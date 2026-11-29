@@ -51,6 +51,15 @@ describe('My Pay without pay amounts', () => {
     expect(payBranch).toContain("paySummaryText(locale, 'myRefunds')");
   });
 
+  it('keeps the settlement table (compensation wording, raw states) off the short view', () => {
+    const settlements = payBranch.indexOf('<section class="record-list full pay-settlements">');
+    expect(settlements).toBeGreaterThan(0);
+    const guard = payBranch.lastIndexOf('{#if !data.compensationHidden}', settlements);
+    expect(guard).toBeGreaterThan(
+      payBranch.lastIndexOf('{#snippet payActivityTable()}', settlements),
+    );
+  });
+
   it('has the new copy in EN, ES and PT without compensation wording', () => {
     for (const locale of ['en', 'es', 'pt'] as const)
       for (const key of [

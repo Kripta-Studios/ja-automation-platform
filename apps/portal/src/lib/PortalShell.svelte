@@ -5135,6 +5135,8 @@
             </table>
           </TableRegion>
         </section>
+        <!-- Settlement amounts and states stay on the full view; the short view has "When you are paid". -->
+        {#if !data.compensationHidden}
         <section class="record-list full pay-settlements">
           <div class="panel-title">
             <div>
@@ -5221,6 +5223,7 @@
             </table>
           </TableRegion>
         </section>
+        {/if}
         {/snippet}
         {#snippet payRefundTable()}
         <section

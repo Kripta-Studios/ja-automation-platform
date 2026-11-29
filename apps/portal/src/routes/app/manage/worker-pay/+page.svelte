@@ -231,7 +231,7 @@
   {#if data.selectedWorker && data.pay}
     <!-- Review 2026-11-29 item 8: printed (or saved as PDF) for the worker, with the
          J&A letterhead and one summary table; the screen view keeps its cards. -->
-    <header class="print-letterhead" data-print-letterhead>
+    <div class="print-letterhead" data-print-letterhead>
       <img src={`${base}/app/logo.png`} alt="J&amp;A Automation" />
       <div>
         <strong>J&amp;A Automation</strong>
@@ -251,7 +251,7 @@
           <dd>{wp('reportPrinted', { date: printedOn })}</dd>
         </div>
       </dl>
-    </header>
+    </div>
     <section class="pay-card print-only" aria-labelledby="owner-pay-print-summary-title">
       <h2 id="owner-pay-print-summary-title">{wp('summaryTitle')}</h2>
       <table class="print-summary" data-print-summary>
@@ -523,108 +523,6 @@
   @page {
     margin: 12mm;
   }
-  /* Review 2026-11-29 item 8: no clipped columns on A4/Letter, headings kept with their
-     tables, empty sections left out, the J&A letterhead and one summary table. */
-  @media print {
-    .back-link,
-    .worker-pay-filter,
-    .print-trigger,
-    .screen-only,
-    .print-empty,
-    .pay-interval-line a,
-    .owner-pay > header {
-      display: none !important;
-    }
-    :global(.portal-chrome),
-    :global(.skip-link),
-    :global(.workspace-back),
-    :global(.bottom-nav),
-    :global(.owner-pay .ui-table-region-instruction) {
-      display: none !important;
-    }
-    .print-letterhead {
-      display: grid;
-      grid-template-columns: auto 1fr auto;
-      align-items: center;
-      gap: 0 1rem;
-      padding-bottom: 0.5rem;
-      border-bottom: 2px solid #1f2a37;
-    }
-    .print-letterhead img {
-      height: 14mm;
-      width: auto;
-    }
-    .print-letterhead > div {
-      display: grid;
-    }
-    .print-letterhead strong {
-      font-size: 14pt;
-    }
-    .print-letterhead dl {
-      margin: 0;
-      display: grid;
-      gap: 0.1rem;
-      font-size: 9pt;
-      text-align: right;
-    }
-    .print-letterhead dl div {
-      display: flex;
-      gap: 0.35rem;
-      justify-content: flex-end;
-    }
-    .print-letterhead dt {
-      font-weight: 600;
-    }
-    .print-letterhead dd {
-      margin: 0;
-    }
-    .print-only {
-      display: block;
-    }
-    .owner-pay {
-      gap: 0.6rem;
-      font-size: 9.5pt;
-    }
-    .pay-card {
-      padding: 0;
-      border: 0;
-      border-radius: 0;
-    }
-    .pay-card h2 {
-      font-size: 11.5pt;
-      break-after: avoid;
-      page-break-after: avoid;
-    }
-    .pay-card .muted {
-      break-before: avoid;
-      break-after: avoid;
-    }
-    :global(.owner-pay .table-scroll) {
-      overflow: visible !important;
-      max-width: none !important;
-      break-before: avoid;
-    }
-    table {
-      min-width: 0 !important;
-      width: 100%;
-      font-size: 8.5pt;
-    }
-    thead {
-      display: table-header-group;
-    }
-    tr {
-      break-inside: avoid;
-      page-break-inside: avoid;
-    }
-    th {
-      white-space: normal;
-    }
-    th,
-    td {
-      padding: 0.25rem 0.3rem;
-      overflow-wrap: anywhere;
-    }
-  }
   .pay-interval-line {
     margin: 0;
     display: flex;
@@ -730,6 +628,116 @@
     .pay-filters,
     .money-grid {
       grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  /* Review 2026-11-29 item 8: no clipped columns on A4/Letter, headings kept with their
+     tables, empty sections left out, the J&A letterhead and one summary table. Last in
+     the sheet so it overrides the screen rules above. */
+  @media print {
+    .back-link,
+    .worker-pay-filter,
+    .print-trigger,
+    .screen-only,
+    .print-empty,
+    .pay-interval-line a,
+    .owner-pay > header {
+      display: none !important;
+    }
+    :global(.portal-chrome),
+    :global(.skip-link),
+    :global(.workspace-back),
+    :global(.bottom-nav),
+    :global(.owner-pay .ui-table-region-instruction) {
+      display: none !important;
+    }
+    .print-letterhead {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 0 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid #1f2a37;
+    }
+    .print-letterhead img {
+      height: 14mm;
+      width: auto;
+    }
+    .print-letterhead > div {
+      display: grid;
+    }
+    .print-letterhead strong {
+      font-size: 14pt;
+    }
+    .print-letterhead dl {
+      margin: 0;
+      display: grid;
+      gap: 0.1rem;
+      font-size: 9pt;
+      text-align: right;
+    }
+    .print-letterhead dl div {
+      display: flex;
+      gap: 0.35rem;
+      justify-content: flex-end;
+    }
+    .print-letterhead dt {
+      font-weight: 600;
+    }
+    .print-letterhead dd {
+      margin: 0;
+    }
+    .print-only {
+      display: block;
+    }
+    .owner-pay {
+      gap: 0.6rem;
+      font-size: 9.5pt;
+    }
+    .pay-card {
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+    }
+    .pay-card h2 {
+      font-size: 11.5pt;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    .pay-card .muted {
+      break-before: avoid;
+      break-after: avoid;
+    }
+    :global(.owner-pay .table-scroll) {
+      overflow: visible !important;
+      max-width: none !important;
+      break-before: avoid;
+    }
+    table {
+      min-width: 0 !important;
+      width: 100%;
+      font-size: 8.5pt;
+    }
+    thead {
+      display: table-header-group;
+    }
+    tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    th {
+      white-space: normal;
+    }
+    th,
+    td {
+      padding: 0.25rem 0.3rem;
+      overflow-wrap: break-word;
+    }
+    td:first-child {
+      white-space: nowrap;
+    }
+    :global(html),
+    :global(body) {
+      background: #fff !important;
     }
   }
 </style>

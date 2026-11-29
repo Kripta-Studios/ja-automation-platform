@@ -253,7 +253,8 @@ export type PortalData = {
   }>;
   payOutstanding?: Array<{
     currency: string;
-    settlementMinor: string;
+    /** Absent on My Pay: workers and PMs receive no settlement amount. */
+    settlementMinor?: string;
     reimbursementMinor: string;
   }>;
   reimbursements?: PortalRow[];

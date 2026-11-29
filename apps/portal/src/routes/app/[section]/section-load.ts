@@ -893,7 +893,10 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           settlements,
           payActivities,
           payExpenses,
-          payOutstanding: workerPayOutstanding(settlements, payExpenses),
+          // Own refunds only: settlements carry no amount for this person (item 3).
+          payOutstanding: workerPayOutstanding(settlements, payExpenses).map(
+            ({ currency, reimbursementMinor }) => ({ currency, reimbursementMinor }),
+          ),
           // Review 2026-11-29 item 29: Paid / Scheduled per pay period, no amounts.
           payPeriods: ownPayPeriodStatus(settlements),
           // T41: link a project only when its page opens for this person.

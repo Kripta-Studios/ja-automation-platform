@@ -100,7 +100,10 @@ function seeded() {
     whoPaid: 'worker',
     receiptRequired: false,
   });
-  base.sqlite.prepare('UPDATE expense SET expense_policy_required=0 WHERE id=?').run(expense.id);
+  // Approved, so My Pay also lists it as an outstanding own refund.
+  base.sqlite
+    .prepare("UPDATE expense SET expense_policy_required=0,approval_state='approved' WHERE id=?")
+    .run(expense.id);
   const now = new Date().toISOString();
   base.sqlite
     .prepare(
@@ -151,6 +154,9 @@ describe('worker pay DTO contract (allowlist)', () => {
     expect(json).toMatch(/"kind":"per_diem"/u);
     expect(json).toContain('"paymentState":"scheduled"');
     expect((data as { pay: { approvedMinutes: number } }).pay.approvedMinutes).toBe(960);
+    expect((data as { payOutstanding: unknown[] }).payOutstanding).toEqual([
+      { currency: 'EUR', reimbursementMinor: '1999' },
+    ]);
   });
 
   it('the stored statement snapshot carries only own refunds and "0" placeholders', () => {

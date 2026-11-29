@@ -167,6 +167,15 @@ pnpm ops:jobs:loop
 pnpm ops:jobs
 ```
 
+Without a build (development and tests), run the runner straight from the TypeScript sources.
+Plain `node deployment/scripts/jobs-run.mjs` fails with `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`;
+the wrapper starts it with Node's `--experimental-transform-types` loader:
+
+```powershell
+pnpm ops:jobs:dev            # one cycle
+pnpm ops:jobs:dev -- --loop  # keep running
+```
+
 The worker resolves the active deployment singleton service-actor binding, verifies the private
 document root, rejects symlink/path escapes, writes atomically, and rechecks PDF magic bytes, byte
 length and SHA-256 before publishing or serving a file. Provision or rotate the binding with the

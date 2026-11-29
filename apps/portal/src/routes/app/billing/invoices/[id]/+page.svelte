@@ -1323,10 +1323,10 @@
     {moneyText(locale, 'balance')}:
     <strong>{paymentFormat(balance.outstandingMinor, balance.currency)}</strong>
     {#if BigInt(balance.collectedMinor) > 0n}
-      · {moneyText(locale, 'collected')}: {paymentFormat(balance.collectedMinor, balance.currency)}
+      {' '}· {moneyText(locale, 'collected')}: {paymentFormat(balance.collectedMinor, balance.currency)}
     {/if}
     {#if BigInt(balance.creditedMinor ?? '0') > 0n}
-      · {q('creditNotesApplied')}: −{paymentFormat(balance.creditedMinor, balance.currency)}
+      {' '}· {q('creditNotesApplied')}: −{paymentFormat(balance.creditedMinor, balance.currency)}
     {/if}
   </p>
   {#if balance.history?.length}
@@ -1348,9 +1348,9 @@
     <h1>{invoice.invoice_number || (isCreditNote ? q('draftCreditNote') : t('Draft invoice'))}</h1>
     <p>
       {invoice.project_number}{#if invoice.project_name}
-        · {invoice.project_name}{/if}
+        {' '}· {invoice.project_name}{/if}
       {#if isCreditNote && invoice.credit_note_for_invoice_number}
-        · {q('creditNoteOf').replace('{number}', String(invoice.credit_note_for_invoice_number))}{/if}
+        {' '}· {q('creditNoteOf').replace('{number}', String(invoice.credit_note_for_invoice_number))}{/if}
     </p>
     {#if !isCreditNote && invoice.stream_type === 'expense'}
       <!-- Expenses on a separate invoice (owner request 2026-11-26). -->

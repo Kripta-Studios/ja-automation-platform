@@ -46,6 +46,7 @@
   import { billingStreamDefaults } from '../billing-stream-defaults';
   import { billingFixText } from '../billing-fix-copy';
   import { confirmBeforeSubmit } from '../ui/confirm-submit';
+  import { intervalLabel } from '../interval-copy';
 
   const draftPeriodWarning: ProblemData = {
     code: 'WARNING_BILLING_DRAFT_PERIOD_SCOPE',
@@ -6268,10 +6269,11 @@
               <label>
                 <span>{translate('Cadence')}</span>
                 <select name="cadenceType" bind:value={setupCadence} required>
-                  <option value="weekly">{translate('Weekly')}</option>
-                  <option value="every_14_days">{translate('Every 14 days')}</option>
-                  <option value="semi_monthly">{translate('Semi-monthly')}</option>
-                  <option value="monthly">{translate('Monthly')}</option>
+                  <!-- FIN-11: the same interval words as client, project and settlement. -->
+                  <option value="weekly">{intervalLabel(locale, 'weekly')}</option>
+                  <option value="every_14_days">{intervalLabel(locale, 'every_14_days')}</option>
+                  <option value="semi_monthly">{intervalLabel(locale, 'semi_monthly')}</option>
+                  <option value="monthly">{intervalLabel(locale, 'monthly')}</option>
                   <option value="custom">{translate('Custom')}</option>
                   <option value="milestone">{translate('Milestone')}</option>
                   <option value="manual">{translate('Manual')}</option>

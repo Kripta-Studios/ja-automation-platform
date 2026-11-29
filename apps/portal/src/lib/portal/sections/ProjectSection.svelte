@@ -1278,7 +1278,7 @@
                 >
                   <h3>
                     {value(assignment, 'project_number')}{#if project}
-                      · {projectName(project)}
+                      {' '}· {projectName(project)}
                     {/if} · {personDisplayName(value(assignment, 'worker_name'))}
                   </h3>
                   {#if assignmentDateContext(assignment)}

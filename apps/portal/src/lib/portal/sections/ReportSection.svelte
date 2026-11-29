@@ -1823,7 +1823,7 @@
                   'Report created by',
                 )}: {personDisplayName(rowText(row, 'created_by_name') || rowText(row, 'author_name'))}
                 {#if rowText(row, 'reviewed_by_name')}
-                  · {translate('Reviewed by')}: {rowText(row, 'reviewed_by_name')}
+                  {' '}· {translate('Reviewed by')}: {rowText(row, 'reviewed_by_name')}
                 {/if}
               </small>
               <span class="report-register-open">{translate('Open report')} <DirectionIcon /></span>
@@ -1946,7 +1946,7 @@
                   'Report created by',
                 )}: {personDisplayName(rowText(row, 'created_by_name') || rowText(row, 'author_name'))}
                 {#if rowText(row, 'reviewed_by_name')}
-                  · {translate('Reviewed by')}: {rowText(row, 'reviewed_by_name')}
+                  {' '}· {translate('Reviewed by')}: {rowText(row, 'reviewed_by_name')}
                 {/if}
               </small>
               <span class="report-register-open">{translate('Open report')} <DirectionIcon /></span>

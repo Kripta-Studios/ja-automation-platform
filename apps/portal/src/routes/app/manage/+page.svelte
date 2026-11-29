@@ -315,14 +315,14 @@
                 row.status || row.approval_state ? 'status' : 'availability',
                 row.status ?? row.approval_state ?? row.availability,
               )}{#if data.area === 'project_milestone' && row.amount_minor != null && row.currency}
-                · <strong data-milestone-amount
+                {' '}· <strong data-milestone-amount
                   >{formatPortalMoney(
                     BigInt(String(row.amount_minor)),
                     normalizePortalLocale(data.locale),
                     String(row.currency),
                   )}</strong
                 >{/if}{#if data.area === 'planning_assignment' && row.planned_minutes != null}
-                · {t('Planned hours (optional)')}: {localeDecimalHoursFromMinutes(row.planned_minutes, normalizePortalLocale(data.locale))} h{/if}
+                {' '}· {t('Planned hours (optional)')}: {localeDecimalHoursFromMinutes(row.planned_minutes, normalizePortalLocale(data.locale))} h{/if}
             </p>
             <details
               open={data.focusId === row.id ||

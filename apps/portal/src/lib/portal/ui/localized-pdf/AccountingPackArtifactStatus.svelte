@@ -619,7 +619,7 @@
               ? 'Vista previa del PDF guardado'
               : locale === 'pt'
                 ? 'Prévia do PDF salvo'
-                : 'Preview saved PDF'}<span class="sr-only"> · {packContext}</span></button
+                : 'Preview saved PDF'}<span class="sr-only">{' '}· {packContext}</span></button
         >
       {/if}
       {#each accountingPackExportTypes as artifact}

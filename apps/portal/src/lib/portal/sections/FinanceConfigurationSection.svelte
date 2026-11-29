@@ -139,7 +139,7 @@
   const reviewPayers = [
     ['worker', 'Worker'],
     ['company_card', 'Company card'],
-    ['company_direct', 'Company'],
+    ['company_direct', 'Company direct'],
     ['client', 'Client'],
     ['third_party', 'Third party'],
   ] as const;
@@ -644,6 +644,47 @@
     if (attempted && !categories.some(([value]) => value === attempted))
       categories.push([attempted, attempted]);
     return categories;
+  });
+  /**
+   * Item 17 (owner decision): "Set up how <person>'s expenses are paid" opens this form
+   * prefilled from the expense that waits (…&expense=<id>#person-expense-policies): the
+   * person's assignment on that date, who paid, the category and the assignment dates.
+   * Nothing is saved until Finance or the owner submits it.
+   */
+  const policyPrefill = $derived.by(() => {
+    const expenseId = $page.url.searchParams.get('expense');
+    if (!expenseId) return null;
+    const expense = (data.financeExpenses ?? []).find((row) => rowValue(row, 'id') === expenseId);
+    if (!expense) return null;
+    const spentOn = rowValue(expense, 'spent_on');
+    const assignment = configurableCommercialTerms.find(
+      (person) =>
+        rowValue(person, 'workerId') === rowValue(expense, 'worker_id') &&
+        rowValue(person, 'assignmentStartsOn') <= spentOn &&
+        (!rowValue(person, 'assignmentEndsOn') || rowValue(person, 'assignmentEndsOn') >= spentOn),
+    );
+    if (!assignment) return null;
+    const whoPaid = rowValue(expense, 'who_paid');
+    return {
+      memberId: rowValue(assignment, 'assignmentId'),
+      payer: ['worker', 'company_card', 'company_direct', 'client', 'third_party'].includes(whoPaid)
+        ? whoPaid
+        : whoPaid === 'company'
+          ? 'company_card'
+          : 'worker',
+      category: rowValue(expense, 'category'),
+      from: rowValue(assignment, 'assignmentStartsOn'),
+      to: rowValue(assignment, 'assignmentEndsOn'),
+    };
+  });
+  let policyPrefilled = false;
+  $effect(() => {
+    if (policyPrefilled || !policyPrefill || failedConfigurationAction) return;
+    policyPrefilled = true;
+    selectedPolicyMemberId = policyPrefill.memberId;
+    expensePolicyPayer = policyPrefill.payer;
+    if (policyPrefill.payer !== 'worker') expensePolicyWorkerReimbursement = 'none';
+    if (policyPrefill.payer === 'client') expensePolicyClientRecovery = 'client_direct';
   });
   const policyAssignmentStart = $derived(
     selectedPolicyAssignment ? rowValue(selectedPolicyAssignment, 'assignmentStartsOn') : '',
@@ -1355,7 +1396,7 @@
                   >{translate('Reimbursement source')}: {reimbursementReviewSource(
                     reimbursementReview.source,
                   )}{#if reimbursementReview.sourceEffectiveFrom}
-                    · {translate('Effective from')}: {reimbursementReview.sourceEffectiveFrom}{/if}
+                    {' '}· {translate('Effective from')}: {reimbursementReview.sourceEffectiveFrom}{/if}
                 </small>
                 <small
                   >{translate('Selected expense policy')}: {reimbursementReview.policy.id} ·
@@ -1717,7 +1758,9 @@
               <select
                 id="expense-policy-category"
                 name="category"
-                value={failedValue('createAssignmentExpensePolicy', 'category') ?? ''}
+                value={failedValue('createAssignmentExpensePolicy', 'category') ??
+                  policyPrefill?.category ??
+                  ''}
               >
                 <option value="">{translate('All categories')}</option>
                 {#each policyCategoryOptions as [value, label]}
@@ -1731,7 +1774,7 @@
                 name="effectiveFrom"
                 type="date"
                 value={failedValue('createAssignmentExpensePolicy', 'effectiveFrom') ??
-                  data.financeToday ??
+                  (policyPrefill?.from || data.financeToday) ??
                   ''}
                 min={policyAssignmentStart || undefined}
                 max={policyAssignmentEnd || undefined}
@@ -1747,7 +1790,9 @@
                 id="expense-policy-to"
                 name="effectiveTo"
                 type="date"
-                value={failedValue('createAssignmentExpensePolicy', 'effectiveTo') ?? ''}
+                value={failedValue('createAssignmentExpensePolicy', 'effectiveTo') ??
+                  policyPrefill?.to ??
+                  ''}
                 min={policyAssignmentStart || undefined}
                 max={policyAssignmentEnd || undefined}
                 required={Boolean(policyAssignmentEnd)}

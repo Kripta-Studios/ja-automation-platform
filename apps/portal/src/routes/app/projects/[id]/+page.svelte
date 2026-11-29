@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { intervalLabel } from '$lib/portal/interval-copy';
   import { formatPortalBps } from '$lib/i18n/format';
   import { minorDigitsFor } from '$lib/portal/payment-money';
   import ProjectInvoiceComposer from '$lib/portal/sections/ProjectInvoiceComposer.svelte';
@@ -1862,6 +1863,7 @@
             canSetRates={canWriteFinance}
             extras={data.assignmentExtras ?? null}
             supplierExpenses={data.supplierExpenseRules ?? null}
+            supplierPayers={data.supplierExpensePayers ?? null}
             payIntervals={data.assignmentPayIntervals ?? null}
             viewerId={String(data.user?.id ?? '')}
             roleLabel={(value) => controlled('role', value ?? 'worker')}
@@ -2182,7 +2184,7 @@
               >
                 <div>
                   <strong>{controlled('billingStream', rule.stream_type)}</strong><small
-                    >{controlled('billingStream', rule.cadence_type)} · {display(
+                    >{intervalLabel(locale, String(rule.cadence_type ?? ''))} · {display(
                       rule.currency,
                     )}</small
                   >
@@ -2210,8 +2212,8 @@
               </div>
             {/each}
           </div>
-          {#if canWriteFinance}
-            {#if !activeBillingRules.length}
+          {#if canWriteFinance || isAuditor}
+            {#if canWriteFinance && !activeBillingRules.length}
               <div class="empty-state project-empty-action">
                 <span
                   >{t(
@@ -2228,7 +2230,7 @@
               </div>
             {/if}
             <div class="billing-action-row">
-              {#if activeBillingRules.length}<button
+              {#if canWriteFinance && activeBillingRules.length}<button
                   type="button"
                   class="primary-button"
                   onclick={() => (invoiceOpen = true)}>{t('Create invoice draft')}</button
@@ -2307,6 +2309,7 @@
                 {/if}
               </div>
             {/if}
+            {#if isAuditor}<p class="read-only-note">{h('auditorExportNote')}</p>{/if}
           {:else}<p class="read-only-note">
               {t('Auditor access is read only. Finance actions remain unavailable.')}
             </p>{/if}

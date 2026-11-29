@@ -166,9 +166,9 @@ const copy = {
   // Invoice page
   readyToIssue: ['Ready to issue', 'Lista para emitir', 'Pronta para emitir'],
   issueHelp: [
-    'Check the invoice below. Issuing assigns the number and locks it; it can’t be edited afterwards.',
-    'Revisa la factura abajo. Al emitirla se asigna el número y queda bloqueada; luego no se puede editar.',
-    'Confira a fatura abaixo. Ao emitir, o número é atribuído e ela fica bloqueada; depois não pode ser editada.',
+    'Check the invoice below. Issuing assigns the number and locks this version; a later correction keeps the number and adds a new version.',
+    'Revisa la factura abajo. Al emitirla se asigna el número y esta versión queda bloqueada; una corrección posterior mantiene el número y añade una nueva versión.',
+    'Confira a fatura abaixo. Ao emitir, o número é atribuído e esta versão fica bloqueada; uma correção posterior mantém o número e adiciona uma nova versão.',
   ],
   issueButton: ['Issue invoice', 'Emitir factura', 'Emitir fatura'],
   // D15 (round 2): a credit note is never called an invoice in the page chrome.

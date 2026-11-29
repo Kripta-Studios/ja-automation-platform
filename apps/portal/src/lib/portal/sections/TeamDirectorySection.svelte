@@ -1312,6 +1312,23 @@
     pay: 'tabPay',
     access: 'tabAccess',
   };
+  /**
+   * FIN-10: on a phone the tab strip scrolls sideways; bring the active tab into view
+   * by scrolling the strip only (never the page).
+   */
+  function revealActiveTab(node: HTMLElement, _active: string) {
+    const reveal = () => {
+      const current = node.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!current || node.scrollWidth <= node.clientWidth) return;
+      const strip = node.getBoundingClientRect();
+      const tab = current.getBoundingClientRect();
+      const left =
+        node.scrollLeft + (tab.left - strip.left) - (node.clientWidth - tab.width) / 2;
+      node.scrollLeft = Math.max(0, Math.min(left, node.scrollWidth - node.clientWidth));
+    };
+    requestAnimationFrame(reveal);
+    return { update: () => requestAnimationFrame(reveal) };
+  }
   const personTabs = $derived<PersonTab[]>(
     canManageTeam
       ? ['overview', 'projects', 'hours', 'expenses', 'pay', 'access']
@@ -1681,10 +1698,10 @@
                       : roleLabel(accessRoleForWorker(worker))}</strong
                   >
                   {#if value(worker, 'email')}
-                    · <a href={`mailto:${value(worker, 'email')}`}>{value(worker, 'email')}</a>
+                    {' '}· <a href={`mailto:${value(worker, 'email')}`}>{value(worker, 'email')}</a>
                   {/if}
                   {#if value(worker, 'phone')}
-                    · <a href={`tel:${value(worker, 'phone')}`}>{value(worker, 'phone')}</a>
+                    {' '}· <a href={`tel:${value(worker, 'phone')}`}>{value(worker, 'phone')}</a>
                   {/if}
                 </p>
               </div>
@@ -1704,7 +1721,7 @@
               </div>
             </header>
 
-            <nav class="person__tabs" aria-label={personName(worker)}>
+            <nav class="person__tabs" aria-label={personName(worker)} use:revealActiveTab={personTab}>
               {#each personTabs as tab (tab)}
                 <a
                   href={personHref(workerId(worker), tab)}

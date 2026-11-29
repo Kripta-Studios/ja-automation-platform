@@ -6,7 +6,7 @@
  * Project managers never receive expense money.
  */
 import type { openPortalRepository } from './portal-repository';
-import { isSupplierTimeEntry } from '@ja/database';
+import { AssignmentExpensePolicyRepository, isSupplierTimeEntry } from '@ja/database';
 import { projectVisibility, visibleProjectRecords } from '$lib/portal/project-visibility';
 import {
   isPendingApproval,
@@ -30,6 +30,7 @@ import {
 import { personDisplayName } from '$lib/portal/display-name';
 import { expenseEstimate } from './expense-estimate';
 import { timeDayFacts } from './time-day-review';
+import { expensesAwaitingClassification } from './approved-expenses-waiting';
 import { projectManagerApprovalQueueProjection } from '../../routes/app/[section]/role-projections';
 
 type PortalContext = ReturnType<typeof openPortalRepository>;
@@ -607,7 +608,7 @@ export function loadApprovalQueuePage(
     };
   }
 
-  const financeRows = ['owner_admin', 'finance_admin', 'auditor_read_only'].includes(
+  const financeQueueRows = ['owner_admin', 'finance_admin', 'auditor_read_only'].includes(
     context.principal.role,
   )
     ? visibleProjectRecords(
@@ -615,6 +616,37 @@ export function loadApprovalQueuePage(
         pending.visible.projectIds,
       )
     : [];
+  // Item 18: approved expenses that still wait for Finance's classification (the owner's
+  // approval already took them out of the Finance stage) are listed here too.
+  const queuedIds = new Set(financeQueueRows.map((row) => `${text(row.type)}:${text(row.id)}`));
+  const financeRows = [
+    ...financeQueueRows,
+    ...(['owner_admin', 'finance_admin', 'auditor_read_only'].includes(context.principal.role)
+      ? expensesAwaitingClassification(context.sqlite, [...pending.visible.projectIds]).filter(
+          (row) => !queuedIds.has(`expense:${row.id}`),
+        )
+      : []),
+  ] as typeof financeQueueRows;
+  // Item 17 (owner decision): no automatic default policy. When no person expense policy
+  // matches an expense that waits for classification, the queue says so and links to a
+  // prefilled policy form. Only Owner and Finance may read the policy preview.
+  const policyRepository = ['owner_admin', 'finance_admin'].includes(context.principal.role)
+    ? new AssignmentExpensePolicyRepository(context.sqlite)
+    : null;
+  const withPolicyWarning = (row: Row): Row => {
+    if (
+      !policyRepository ||
+      text(row.type) !== 'expense' ||
+      text(row.commercial_classification_state) === 'classified'
+    )
+      return row;
+    try {
+      const issues = policyRepository.preview(context.principal, text(row.id)).issues ?? [];
+      return issues.includes('missing_policy') ? { ...row, policy_missing: 1 } : row;
+    } catch {
+      return row;
+    }
+  };
   const financeLabels = queueLabels(context, financeRows);
 
   return {
@@ -656,7 +688,7 @@ export function loadApprovalQueuePage(
     approved,
     finance: {
       count: financeRows.length,
-      rows: financeRows.slice(0, 50).map(decorator(context, financeLabels)),
+      rows: financeRows.slice(0, 50).map(decorator(context, financeLabels)).map(withPolicyWarning),
     },
   };
 }

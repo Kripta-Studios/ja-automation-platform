@@ -536,6 +536,14 @@ export function supplierExpenseRulesForViewer(
   source: SupplierExpenseRuleSource;
   effectiveFrom: string | null;
   supplierName: string;
+  /**
+   * Item 14 (SUP-2): the first day the current carrier applies (null: since the start of
+   * the assignment), who carried the expenses before it, and a change saved to start later.
+   * Who pays an expense always follows the rule in force on its own date.
+   */
+  since: string | null;
+  previousCarrier: SupplierExpenseCarrier | null;
+  next: Readonly<{ carrier: SupplierExpenseCarrier; from: string }> | null;
 }> {
   const supplier = supplierOfUser(sqlite, principal.userId);
   if (!supplier) return [];
@@ -579,6 +587,7 @@ export function supplierExpenseRulesForViewer(
       workerId: row.user_id,
       onDate: on,
     })!;
+    const timeline = carrierTimeline(sqlite, row, on, rule.carrier, rule.effectiveFrom);
     return {
       projectId: row.project_id,
       workerId: row.user_id,
@@ -586,8 +595,181 @@ export function supplierExpenseRulesForViewer(
       source: rule.source,
       effectiveFrom: rule.effectiveFrom,
       supplierName: rule.supplierName,
+      ...timeline,
     };
   });
+}
+
+/**
+ * Item 46 (owner decision): a project manager sees, read only, who pays back each external
+ * technician's expenses on a project he manages. Payer and dates only, never amounts.
+ */
+export function supplierExpensePayersForManager(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  projectId: string,
+  today = new Date().toISOString().slice(0, 10),
+): Array<{
+  workerId: string;
+  carrier: SupplierExpenseCarrier;
+  supplierName: string;
+  since: string | null;
+  previousCarrier: SupplierExpenseCarrier | null;
+  next: Readonly<{ carrier: SupplierExpenseCarrier; from: string }> | null;
+}> {
+  if (principal.role !== 'project_manager' || !principal.projectIds.has(projectId)) return [];
+  assertActiveAccount(sqlite, principal, AccessDeniedError);
+  const rows = sqlite
+    .prepare(
+      `SELECT pm.project_id,pm.user_id,pm.starts_on FROM project_member pm
+         JOIN supplier_user_profile p ON p.user_id=pm.user_id AND p.profile='external_technician'
+        WHERE pm.project_id=? AND pm.status='active' AND (pm.ends_on IS NULL OR pm.ends_on>=?)
+        ORDER BY pm.starts_on,pm.id`,
+    )
+    .all(projectId, today) as Array<{ project_id: string; user_id: string; starts_on: string }>;
+  return rows.map((row) => {
+    const on = row.starts_on > today ? row.starts_on : today;
+    const rule = effectiveSupplierExpenseRule(sqlite, {
+      projectId,
+      workerId: row.user_id,
+      onDate: on,
+    })!;
+    return {
+      workerId: row.user_id,
+      carrier: rule.carrier,
+      supplierName: rule.supplierName,
+      ...carrierTimeline(sqlite, row, on, rule.carrier, rule.effectiveFrom),
+    };
+  });
+}
+
+export type SupplierExpensePayback = Readonly<{
+  /** Who pays the technician back: J&A, his own company, or nobody (J&A or the client paid). */
+  paidBackBy: 'ja' | 'supplier' | null;
+  /** J&A refund status of his own expense (pending / scheduled / paid); never an amount rate. */
+  refundState: 'pending' | 'scheduled' | 'paid' | null;
+  refundedOn: string | null;
+}>;
+
+/**
+ * Item 14: per expense, who pays the technician back, using the rule in force on the
+ * expense's own day (`spent_on`), and J&A's refund status when J&A owes it. Own expenses only.
+ */
+export function supplierExpensePaybackForViewer(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  rows: ReadonlyArray<Readonly<Record<string, unknown>>>,
+): Map<string, SupplierExpensePayback> {
+  const result = new Map<string, SupplierExpensePayback>();
+  if (!supplierOfUser(sqlite, principal.userId)) return result;
+  const refund = sqlite.prepare(
+    'SELECT reimbursement_state,reimbursed_at,expected_reimbursement_on FROM expense WHERE id=? AND worker_id=?',
+  );
+  for (const row of rows) {
+    if (String(row.worker_id ?? '') !== principal.userId) continue;
+    const id = String(row.id ?? '');
+    const spentOn = String(row.spent_on ?? '');
+    if (!id || !/^\d{4}-\d{2}-\d{2}$/u.test(spentOn)) continue;
+    const rule = effectiveSupplierExpenseRule(sqlite, {
+      projectId: String(row.project_id ?? ''),
+      workerId: principal.userId,
+      onDate: spentOn,
+    });
+    if (!rule) continue;
+    const treatment = supplierExpenseTreatment(rule.carrier, String(row.who_paid ?? ''));
+    if (treatment === 'supplier_pays_technician') {
+      result.set(id, { paidBackBy: 'supplier', refundState: null, refundedOn: null });
+      continue;
+    }
+    if (treatment !== 'ja_reimburses') {
+      result.set(id, { paidBackBy: null, refundState: null, refundedOn: null });
+      continue;
+    }
+    const state = refund.get(id, principal.userId) as
+      | {
+          reimbursement_state: string | null;
+          reimbursed_at: string | null;
+          expected_reimbursement_on: string | null;
+        }
+      | undefined;
+    const approved = ['approved', 'locked', 'invoiced'].includes(String(row.approval_state ?? ''));
+    const stateName = String(state?.reimbursement_state ?? '');
+    const refundState =
+      state?.reimbursed_at || stateName === 'reimbursed' || stateName === 'paid'
+        ? 'paid'
+        : !approved
+          ? null
+          : stateName === 'scheduled' || state?.expected_reimbursement_on
+            ? 'scheduled'
+            : 'pending';
+    result.set(id, {
+      paidBackBy: 'ja',
+      refundState,
+      refundedOn: state?.reimbursed_at ? state.reimbursed_at.slice(0, 10) : null,
+    });
+  }
+  return result;
+}
+
+function dayBefore(value: string): string {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+
+/** Since when the carrier in force on `on` applies, who carried before, and the next change. */
+function carrierTimeline(
+  sqlite: DatabaseSync,
+  row: Readonly<{ project_id: string; user_id: string; starts_on: string }>,
+  on: string,
+  carrier: SupplierExpenseCarrier,
+  effectiveFrom: string | null,
+): {
+  since: string | null;
+  previousCarrier: SupplierExpenseCarrier | null;
+  next: { carrier: SupplierExpenseCarrier; from: string } | null;
+} {
+  const at = (onDate: string) =>
+    effectiveSupplierExpenseRule(sqlite, {
+      projectId: row.project_id,
+      workerId: row.user_id,
+      onDate,
+    })!;
+  let since: string | null = effectiveFrom;
+  let previousCarrier: SupplierExpenseCarrier | null = null;
+  // Walk back over dated changes that kept the same carrier (bounded: rules are few).
+  for (let step = 0; since && since > row.starts_on && step < 50; step += 1) {
+    const before = at(dayBefore(since));
+    if (before.carrier !== carrier) {
+      previousCarrier = before.carrier;
+      break;
+    }
+    since = before.effectiveFrom;
+  }
+  if (since && since <= row.starts_on) since = null;
+  if (!previousCarrier) since = null;
+  // The next dated change (person or project rule) that changes the carrier.
+  let next: { carrier: SupplierExpenseCarrier; from: string } | null = null;
+  const memberId = memberOn(sqlite, row.project_id, row.user_id, on);
+  let cursor = on;
+  for (let step = 0; step < 50; step += 1) {
+    const candidates = [
+      memberId ? nextRule(sqlite, row.project_id, memberId, cursor) : null,
+      nextRule(sqlite, row.project_id, null, cursor),
+    ]
+      .filter((value): value is RuleRow => Boolean(value))
+      .map((value) => value.effective_from)
+      .sort();
+    const from = candidates[0];
+    if (!from) break;
+    const later = at(from);
+    if (later.carrier !== carrier) {
+      next = { carrier: later.carrier, from };
+      break;
+    }
+    cursor = from;
+  }
+  return { since, previousCarrier, next };
 }
 
 export type SupplierExpenseItem = Readonly<{

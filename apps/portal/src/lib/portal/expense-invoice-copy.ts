@@ -22,9 +22,9 @@ const copy = {
     'Horas e extras em uma fatura; as despesas em uma fatura própria.',
   ],
   clientHelp: [
-    'Default for this client’s projects. A project can choose otherwise on its Billing tab.',
-    'Valor por defecto para los proyectos de este cliente. Cada proyecto puede elegir otra cosa en su pestaña Facturación.',
-    'Padrão para os projetos deste cliente. Cada projeto pode escolher outra opção na aba Faturamento.',
+    'Default for this client’s projects. A project can choose otherwise in Settings → Rates, pay and invoicing.',
+    'Valor por defecto para los proyectos de este cliente. Cada proyecto puede elegir otra cosa en Ajustes → Tarifas, pagos y facturación.',
+    'Padrão para os projetos deste cliente. Cada projeto pode escolher outra opção em Configurações → Tarifas, pagamentos e faturamento.',
   ],
   allInSeparate: [
     'The model says expenses are included in the hourly rates (all-in), but this project bills them on their own invoice. Edit the commercial model if expenses are billed at cost.',
@@ -128,9 +128,9 @@ const copy = {
     'As despesas deste projeto vão na mesma fatura que as horas.',
   ],
   composerChange: [
-    'Change in the project’s Billing tab',
-    'Cambiar en la pestaña Facturación del proyecto',
-    'Alterar na aba Faturamento do projeto',
+    'Change in the project’s Settings → Rates, pay and invoicing',
+    'Cambiar en Ajustes → Tarifas, pagos y facturación del proyecto',
+    'Alterar em Configurações → Tarifas, pagamentos e faturamento do projeto',
   ],
 } satisfies Record<string, Triple>;
 

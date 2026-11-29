@@ -481,13 +481,13 @@
                     <td data-label={se('colWho')}>{item.workerName}</td>
                     <td data-label={se('colWhat')}
                       >{category(item.category)}{#if item.vendor}<span class="sub__muted">
-                          · {item.vendor}</span
+                          {' '}· {item.vendor}</span
                         >{/if}</td
                     >
                     <td data-label={se('colPays')}
                       >{se(`treat_${item.treatment}`)}{#if item.treatment === 'recharge'}<small
                           class="sub__muted"
-                          > · {supplierExpenseStatusLabel(locale, item)}</small
+                          >{' '}· {supplierExpenseStatusLabel(locale, item)}</small
                         >{/if}</td
                     >
                     <td data-label={se('colAmount')} class="num"
@@ -533,7 +533,7 @@
                 {#each recover as item (item.expenseId)}
                   <li>
                     {day(item.spentOn)} · {item.workerName} · {category(item.category)}{#if item.vendor}
-                      · {item.vendor}{/if}
+                      {' '}· {item.vendor}{/if}
                     <strong>{fmt(item.amountMinor, item.currency)}</strong>
                   </li>
                 {/each}
@@ -678,7 +678,12 @@
     margin: 0 auto;
     padding: clamp(1rem, 4vw, 2.5rem);
     display: grid;
+    /* FIN-9: the track never grows past the phone width. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.75rem;
+  }
+  .sub > :global(*) {
+    min-width: 0;
   }
   h1 {
     margin: 0;
@@ -851,9 +856,16 @@
   }
   .sub__head {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     gap: 0.75rem;
     align-items: start;
+  }
+  /* FIN-9: the name block takes the line; the badge wraps under it on a phone. */
+  .sub__head > :first-child {
+    flex: 1 1 14rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .sub__totals {
     display: flex;

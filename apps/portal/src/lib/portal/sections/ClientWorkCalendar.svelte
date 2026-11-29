@@ -124,7 +124,7 @@
                   <small>
                     {#each worker.approvalStates as state, index (state)}
                       {#if index > 0}
-                        ·
+                        {' '}·
                       {/if}{controlledValue?.('status', state) ?? translate(state)}
                     {/each}
                   </small>

@@ -218,6 +218,38 @@ const NOT_RECOVERED_FROM_SUPPLIER_SQL = `NOT EXISTS (SELECT 1 FROM supplier_expe
     JOIN invoice ser_invoice ON ser_invoice.id=ser.invoice_id
    WHERE ser.expense_id=expense.id AND ser_invoice.state NOT IN ('void','cancelled','superseded'))
   AND NOT EXISTS (SELECT 1 FROM supplier_expense_recharge sed WHERE sed.expense_id=expense.id)`;
+/** Expense fields a supplier user may receive (SUP-7). Keep it an allowlist. */
+const SUPPLIER_EXPENSE_KEYS = new Set([
+  'id',
+  'project_id',
+  'worker_id',
+  'spent_on',
+  'occurred_time_local',
+  'time_entry_id',
+  'vendor',
+  'category',
+  'description',
+  'amount_minor',
+  'currency',
+  'payment_method',
+  'approval_state',
+  'who_paid',
+  'receipt_document_id',
+  'receipt_required',
+  'version',
+  'correction_locked',
+  'correction_linked',
+  'active_correction_id',
+  'shared_receipt_allocated',
+  'linked_pair_time_id',
+  'linked_pair_time_version',
+  'linked_pair_time_state',
+  'crew_recorded',
+  'crew_recorded_by_user_id',
+  'project_number',
+  'project_name',
+  'worker_name',
+]);
 
 export class AccessDeniedError extends Error {}
 export class ConflictError extends Error {}
@@ -14486,8 +14518,23 @@ export class PortalRepository {
         throw caught;
       }
     });
-    return [...ownedRows, ...visibleCrewRows].sort((left, right) =>
+    const rows = [...ownedRows, ...visibleCrewRows].sort((left, right) =>
       String(right.spent_on).localeCompare(String(left.spent_on)),
+    );
+    return restrictedSupplier ? this.supplierExpenseProjection(rows) : rows;
+  }
+
+  /**
+   * SUP-7: a supplier's technician or coordinator receives an explicit allowlist
+   * of expense fields. J&A's client name (and any column added later) never
+   * reaches their page data.
+   */
+  private supplierExpenseProjection<T extends Record<string, unknown>>(rows: T[]): T[] {
+    return rows.map(
+      (row) =>
+        Object.fromEntries(
+          Object.entries(row).filter(([key]) => SUPPLIER_EXPENSE_KEYS.has(key)),
+        ) as T,
     );
   }
 

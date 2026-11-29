@@ -37,11 +37,6 @@ export const GET: RequestHandler = ({ locals, url }) => {
   const lang = url.searchParams.get('lang') ?? 'en';
   const locale = lang === 'es' || lang === 'pt' ? lang : 'en';
   const tag = locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-US';
-  if (!payee) error(400, 'Choose a subcontractor');
-  const week = settlementPeriod(
-    url.searchParams.get('week'),
-    parsePayInterval(url.searchParams.get('interval')) ?? 'weekly',
-  );
   const context = openPortalRepository(locals);
   try {
     try {
@@ -51,6 +46,12 @@ export const GET: RequestHandler = ({ locals, url }) => {
     }
     if (!['owner_admin', 'finance_admin'].includes(context.principal.role))
       error(403, 'Finance access required');
+    // Role first (AUD-5): a read-only role gets 403, never a 400 about its input.
+    if (!payee) error(400, 'Choose a subcontractor');
+    const week = settlementPeriod(
+      url.searchParams.get('week'),
+      parsePayInterval(url.searchParams.get('interval')) ?? 'weekly',
+    );
     const detail = settlementDetail(context, { payee, start: week.start, end: week.end });
     if (!detail) error(404, 'Subcontractor not found');
     const t = (

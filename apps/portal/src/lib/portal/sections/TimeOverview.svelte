@@ -453,7 +453,7 @@
     <p class="ov-count muted small" data-testid="ov-count">
       {t('ovShowing', { shown: overview.rows.length, total: overview.rowCount })}
       {#if overview.others}
-        · <a href={href({ show: String(overview.show + 15), cell: null, cpage: null })} data-sveltekit-noscroll
+        {' '}· <a href={href({ show: String(overview.show + 15), cell: null, cpage: null })} data-sveltekit-noscroll
           >{t('ovShowMore', { n: nextShow })}</a
         >
       {/if}

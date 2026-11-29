@@ -627,7 +627,7 @@
           <strong>{displayName}</strong>
           <small
             >{translate('Role')}: {roleLabel(data.user.role)}{#if data.user.role === 'auditor_read_only'}
-              · {translate('Read-only')}{/if}</small
+              {' '}· {translate('Read-only')}{/if}</small
           >
         </div>
         {#each accountNavigation as item}

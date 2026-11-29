@@ -262,7 +262,7 @@
               <div class="source-copy">
                 <h3>
                   {sourceLabel(source.type)}{#if source.workerName}
-                    · {source.workerName}{/if}
+                    {' '}· {source.workerName}{/if}
                 </h3>
                 <p>{source.summary || t('Current source')}</p>
                 <p class="meta">

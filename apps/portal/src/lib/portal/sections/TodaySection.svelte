@@ -155,6 +155,18 @@
         active: decisions.count > 0,
       });
     }
+    // Item 18 (FIN-3): approved expenses that wait for Finance's classification.
+    if (!operationalApprover && inbox.expensesToClassify?.count) {
+      rows.push({
+        id: 'expenses-to-classify',
+        label: h('expensesToClassify'),
+        value: String(inbox.expensesToClassify.count),
+        detail: h('expensesToClassifyDetail'),
+        action: h('classifyExpenses'),
+        href: `${link('approvals', {})}#finance-review`,
+        active: true,
+      });
+    }
     if (inbox.readyToInvoice) {
       const ready = inbox.readyToInvoice;
       const expensesNote = (expenses: { count: number; totals: readonly CurrencyTotal[] } | undefined) =>

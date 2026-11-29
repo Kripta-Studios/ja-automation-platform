@@ -67,7 +67,7 @@ function unavailableProjectResponse(
       : problem(
           'SUPPLIER_REPORT_PROJECT_SCOPE_CHANGED',
           'problem.supplier.reportProjectScopeChanged',
-          'This project is no longer available in your operational report scope. Choose an available project or ask the owner to review your access.',
+          'This project is not in your report. Choose a project you can access or ask the owner to review your access.',
           reference,
           [{ id: 'contact_owner' }],
         ),

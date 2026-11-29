@@ -1308,11 +1308,11 @@
                 aria-invalid={Boolean(fieldError('cadenceType'))}
                 aria-describedby={fieldError('cadenceType') ? errorId('cadenceType') : undefined}
               >
-                <option value="weekly">{t('Weekly')}</option><option value="every_14_days"
-                  >{t('Every 14 days')}</option
+                <option value="weekly">{ic('weekly')}</option><option value="every_14_days"
+                  >{ic('every_14_days')}</option
                 >
-                <option value="semi_monthly">{t('Semi-monthly')}</option><option value="monthly"
-                  >{t('Monthly')}</option
+                <option value="semi_monthly">{ic('semi_monthly')}</option><option value="monthly"
+                  >{ic('monthly')}</option
                 >
                 <option value="milestone">{ic('milestone')}</option>
                 <option value="manual">{t('Manual')}</option>
@@ -1378,11 +1378,11 @@
                     ? errorId('expenseCadenceType')
                     : undefined}
                 >
-                  <option value="weekly">{t('Weekly')}</option><option value="every_14_days"
-                    >{t('Every 14 days')}</option
+                  <option value="weekly">{ic('weekly')}</option><option value="every_14_days"
+                    >{ic('every_14_days')}</option
                   >
-                  <option value="semi_monthly">{t('Semi-monthly')}</option><option value="monthly"
-                    >{t('Monthly')}</option
+                  <option value="semi_monthly">{ic('semi_monthly')}</option><option value="monthly"
+                    >{ic('monthly')}</option
                   >
                   <option value="milestone">{ic('milestone')}</option>
                   <option value="manual">{t('Manual')}</option>

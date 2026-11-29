@@ -208,11 +208,15 @@ describe('supplier report routes with invalid periods', () => {
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(response.headers.get('x-correlation-id')).toBe('request-123');
-    expect(await response.json()).toMatchObject({
+    const body = await response.json();
+    expect(body).toMatchObject({
       code: 'SUPPLIER_REPORT_PROJECT_SCOPE_CHANGED',
       params: {},
       remedies: [{ id: 'contact_owner' }],
     });
+    // SUP-8: a project the supplier never had is not "no longer" available.
+    expect(JSON.stringify(body)).not.toMatch(/no longer/iu);
+    expect(JSON.stringify(body)).toContain('not in your report');
     expect(state.operationalReport).not.toHaveBeenCalled();
   });
 

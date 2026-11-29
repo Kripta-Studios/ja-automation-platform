@@ -3,6 +3,8 @@
  * Used on the project Team tab, the Extras block, Money → Subcontractors, the technician's
  * Expenses page and the supplier coordinator's team page. [en, es, pt-BR].
  */
+import { pluralKey } from './plural';
+
 type CopyValue = readonly [string, string, string];
 
 const copy = {
@@ -219,7 +221,8 @@ const copy = {
     'Facturas al proveedor de este periodo',
     'Faturas ao fornecedor deste período',
   ],
-  recoverCount: ['{count} expense(s)', '{count} gasto(s)', '{count} despesa(s)'],
+  recoverCount: ['{count} expenses', '{count} gastos', '{count} despesas'],
+  recoverCountOne: ['{count} expense', '{count} gasto', '{count} despesa'],
   // Exports and overview
   colKind: ['Line', 'Línea', 'Linha'],
   kindHours: ['Hours', 'Horas', 'Horas'],
@@ -238,6 +241,54 @@ const copy = {
     '{project}: tus gastos los paga tu empresa ({supplier}), no J&A. Pregunta a tu coordinador cómo reclamarlos.',
     '{project}: suas despesas são pagas pela sua empresa ({supplier}), não pela J&A. Pergunte ao seu coordenador como pedir o reembolso.',
   ],
+  // Item 14: who pays follows the rule in force on each expense's own date.
+  techSupplierSince: [
+    '{project}: from {date} your expenses are paid by your company ({supplier}), not by J&A. Ask your coordinator how to claim them. J&A refunds what you paid yourself before {date}.',
+    '{project}: desde el {date} tus gastos los paga tu empresa ({supplier}), no J&A. Pregunta a tu coordinador cómo reclamarlos. J&A te reembolsa lo que pagaste tú antes del {date}.',
+    '{project}: a partir de {date} suas despesas são pagas pela sua empresa ({supplier}), não pela J&A. Pergunte ao seu coordenador como pedir o reembolso. A J&A reembolsa o que você pagou antes de {date}.',
+  ],
+  techJaSince: [
+    '{project}: from {date} J&A reimburses the expenses you pay yourself. What you paid before {date} is refunded by your company ({supplier}).',
+    '{project}: desde el {date} J&A te reembolsa los gastos que pagues tú. Lo que pagaste antes del {date} te lo reembolsa tu empresa ({supplier}).',
+    '{project}: a partir de {date} a J&A reembolsa as despesas que você pagar. O que você pagou antes de {date} é reembolsado pela sua empresa ({supplier}).',
+  ],
+  techNextSupplier: [
+    'From {date} your company ({supplier}) pays them instead of J&A.',
+    'Desde el {date} los paga tu empresa ({supplier}) en lugar de J&A.',
+    'A partir de {date} quem paga é a sua empresa ({supplier}), não a J&A.',
+  ],
+  techNextJa: [
+    'From {date} J&A reimburses them instead of your company.',
+    'Desde el {date} te los reembolsa J&A en lugar de tu empresa.',
+    'A partir de {date} a J&A reembolsa no lugar da sua empresa.',
+  ],
+  paidBackJa: ['Paid back by J&A', 'Te lo reembolsa J&A', 'Reembolso pela J&A'],
+  paidBackSupplier: [
+    'Paid back by your company',
+    'Te lo reembolsa tu empresa',
+    'Reembolso pela sua empresa',
+  ],
+  refundPending: ['refund pending', 'reembolso pendiente', 'reembolso pendente'],
+  refundScheduled: ['refund scheduled', 'reembolso programado', 'reembolso agendado'],
+  refundPaid: ['refunded', 'reembolsado', 'reembolsado'],
+  refundPaidOn: ['refunded on {date}', 'reembolsado el {date}', 'reembolsado em {date}'],
+  coordJaSince: [
+    '{name} · {project}: J&A reimburses the technician from {date}; before that your company refunds him',
+    '{name} · {project}: J&A reembolsa al técnico desde el {date}; antes, se lo reembolsa tu empresa',
+    '{name} · {project}: a J&A reembolsa o técnico a partir de {date}; antes disso, a sua empresa reembolsa',
+  ],
+  coordSupplierSince: [
+    '{name} · {project}: from {date} your company refunds the technician and what J&A paid for him is deducted from your settlement; before that J&A refunds him',
+    '{name} · {project}: desde el {date} tu empresa reembolsa al técnico y lo que J&A pagó por él se descuenta de vuestra liquidación; antes, se lo reembolsa J&A',
+    '{name} · {project}: a partir de {date} sua empresa reembolsa o técnico e o que a J&A pagou por ele é descontado do seu acerto; antes disso, a J&A reembolsa',
+  ],
+  // Item 46: the project manager's read-only line (payer only, no amounts).
+  pmSupplier: [
+    'His company ({supplier}) refunds the technician',
+    'Su empresa ({supplier}) reembolsa al técnico',
+    'A empresa dele ({supplier}) reembolsa o técnico',
+  ],
+  pmBefore: ['before: {value}', 'antes: {value}', 'antes: {value}'],
   coordTitle: [
     'Who pays your technicians’ expenses',
     'Quién paga los gastos de tus técnicos',
@@ -263,10 +314,12 @@ export function supplierExpenseText(
   params: Record<string, string | number> = {},
 ): string {
   const index = locale?.startsWith('es') ? 1 : locale?.startsWith('pt') ? 2 : 0;
-  let value: string = copy[key]?.[index] ?? copy[key]?.[0] ?? key;
+  const chosen = pluralKey(locale, key, params, (candidate) => Object.hasOwn(copy, candidate));
+  let value: string = copy[chosen]?.[index] ?? copy[chosen]?.[0] ?? key;
   for (const [name, replacement] of Object.entries(params))
     value = value.replaceAll(`{${name}}`, String(replacement));
-  return value;
+  // A date that ends in an abbreviation point ("20 de nov.") at the end of a sentence must not print "..".
+  return value.replace(/(?<!\.)\.\.(?!\.)/g, '.');
 }
 
 export function supplierCarrierLabel(locale: string | undefined, carrier: string | null): string {

@@ -315,7 +315,7 @@
               <span class="ov-group-meta">
                 {c('items', { n: group.count })}
                 {#each group.breakdown as item (item.status)}
-                  · {c(expenseStatusLabel[item.status])} {item.count}
+                  {' '}· {c(expenseStatusLabel[item.status])} {item.count}
                 {/each}
               </span>
             </a>
@@ -390,7 +390,7 @@
         <p class="ov-muted ov-count" data-expense-overview-showing>
           {c('ovShowing', { shown: overview.groups.length, total: overview.groupCount })}
           {#if overview.others}
-            · <a href={href({ show: String(overview.show + 15), open: null, opage: null })} data-sveltekit-noscroll data-expense-overview-more
+            {' '}· <a href={href({ show: String(overview.show + 15), open: null, opage: null })} data-sveltekit-noscroll data-expense-overview-more
               >{c('ovShowMore', { n: nextShow })}</a
             >
           {/if}
@@ -579,8 +579,17 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem 0.9rem;
+    align-items: center;
     margin: 0;
     font-weight: 700;
+  }
+  .ov-exports a {
+    /* AUD-6: 40px tap targets on a phone. */
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    min-width: 40px;
+    padding: 0 0.35rem;
   }
   .ov-empty {
     margin: 0;

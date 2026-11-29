@@ -19,7 +19,7 @@
   import { base } from '$app/paths';
   import { extrasText, type AssignmentExtrasCopyKey } from '$lib/portal/assignment-extras-copy';
   import { expenseInvoiceSummary, expenseInvoiceText, type ExpenseInvoiceCopyKey } from '$lib/portal/expense-invoice-copy';
-  import { goto } from '$app/navigation';
+  import { goto, invalidateAll } from '$app/navigation';
   import {
     lastCompletePeriodForCadence,
     periodForCadence,
@@ -718,6 +718,8 @@
         expenseInvoice = 'setting';
         void reloadProjects();
         await loadPreview();
+        // The register below lists the new drafts without a reload (owner review 2026-11-29).
+        await invalidateAll();
         return;
       }
       if (body.ok && body.invoiceIds && body.invoiceIds.length > 1) {
@@ -731,6 +733,7 @@
           purchaseNo: parts[index]?.purchaseNo ?? null,
         }));
         await loadPreview();
+        await invalidateAll();
         return;
       }
       if (body.ok && body.invoiceId) {

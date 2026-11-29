@@ -64,10 +64,12 @@ const copy = {
   days: ['days', 'días', 'dias'],
   po: ['PO', 'Pedido (PO)', 'Pedido (PO)'],
   numberOnIssue: ['Number on issue', 'Número al emitir', 'Número ao emitir'],
+  // Two unissued drafts share the next number until one is issued (owner/finance review
+  // 2026-11-29): the number is the one it gets if it is issued next.
   willBeNumber: [
-    'This invoice will be {number}',
-    'Esta factura será la {number}',
-    'Esta fatura será a {number}',
+    'If issued next: {number}',
+    'Si es la próxima en emitirse: {number}',
+    'Se for a próxima a ser emitida: {number}',
   ],
   amountHeading: ['Amount of this invoice', 'Importe de esta factura', 'Valor desta fatura'],
   selectionNote: [

@@ -71,6 +71,8 @@
     workerName: string;
     projectName: string;
     own: boolean;
+    /** #16: same day logged by two people or over 12 h: approve one by one. */
+    flag: string;
   };
   type Group = {
     key: string;
@@ -329,6 +331,7 @@
       projectName: projectName(row),
       // Only the Owner may decide their own records; everyone else needs another reviewer.
       own: role !== 'owner_admin' && value(row, 'worker_id') === userId,
+      flag: type === 'time' ? value(row, 'day_flag') : '',
     };
   }
 
@@ -345,7 +348,8 @@
           personDisplayName(source.workerName) || items[0]?.workerName || translate('Worker'),
         weekStart: source.weekStart,
         items,
-        actionable: items.filter((item) => !item.own && item.version),
+        // #16: flagged days are left out of Approve week / selected / all.
+        actionable: items.filter((item) => !item.own && item.version && !item.flag),
         minutes: sumMinutes(items),
         projects,
       };
@@ -984,6 +988,13 @@
             })}
           </p>
         {/if}
+        {#if (queue.approveAll.flaggedExcluded ?? 0) > 0}
+          <p class="aq-muted" data-approve-all-flagged>
+            {(queue.approveAll.flaggedExcluded ?? 0) === 1
+              ? t('flaggedExcludedOne')
+              : t('flaggedExcluded', { count: queue.approveAll.flaggedExcluded ?? 0 })}
+          </p>
+        {/if}
         {#if queue.approveAll.ownExcluded > 0}
           <p class="aq-muted">
             {queue.approveAll.ownExcluded === 1
@@ -1206,7 +1217,11 @@
                   {#if !canDecide}
                     <span class="aq-muted">{t('readOnly')}</span>
                   {:else if group.actionable.length === 0}
-                    <span class="aq-muted">{t('ownRecord')}</span>
+                    <span class="aq-muted"
+                      >{group.items.some((item) => item.flag && !item.own)
+                        ? t('flaggedOnly')
+                        : t('ownRecord')}</span
+                    >
                   {:else if confirmApproveFor === group.key}
                     <form
                       class="aq-confirm"
@@ -1277,6 +1292,26 @@
                               <span class="aq-summary">{value(item.row, 'activity_summary')}</span>
                             {/if}
                           </span>
+                          {#if value(item.row, 'entered_by_name')}
+                            <!-- #31: hours a crew chief entered for this worker say so. -->
+                            <span class="aq-entered-by" data-testid="aq-entered-by"
+                              >{t('enteredBy', {
+                                name: personDisplayName(value(item.row, 'entered_by_name')),
+                              })}</span
+                            >
+                          {/if}
+                          {#if item.flag}
+                            <span class="aq-day-flag" role="note" data-testid="aq-day-flag"
+                              >{t(
+                                item.flag === 'over_12h'
+                                  ? 'dayFlagLong'
+                                  : item.flag === 'two_recorders'
+                                    ? 'dayFlagTwo'
+                                    : 'dayFlagBoth',
+                                { hours: hoursText(Number(value(item.row, 'day_minutes'))) },
+                              )}</span
+                            >
+                          {/if}
                         {:else}
                           {#if value(item.row, 'expense_currency')}
                             <span class="aq-day-amount"
@@ -1363,7 +1398,7 @@
                       </div>
                       <div class="aq-day-actions">
                         <a class="aq-link" href={recordHref(item.row)}>{t('open')}</a>
-                        {#if canDecide && !item.own && group.actionable.some((entry) => entry.id === item.id)}
+                        {#if canDecide && !item.own && (group.actionable.some((entry) => entry.id === item.id) || (item.flag && item.version))}
                           <!-- One-item batch: pinned to the version on screen, like Approve week. -->
                           <form
                             method="POST"
@@ -2268,6 +2303,23 @@
     color: var(--ja-steel, #5b6573);
     font-size: 0.9rem;
     overflow-wrap: anywhere;
+  }
+  .aq-entered-by {
+    display: inline-block;
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    background: #eaf1f5;
+    color: #164c68;
+    font-size: 0.85em;
+    font-weight: 600;
+  }
+  .aq-day-flag {
+    display: block;
+    padding: 0.35rem 0.55rem;
+    border-left: 3px solid #b26a00;
+    background: #fff6e3;
+    color: #5c3b00;
+    font-size: 0.9em;
   }
   .aq-resubmitted {
     flex-basis: 100%;

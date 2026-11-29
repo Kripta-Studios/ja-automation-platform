@@ -13,6 +13,8 @@ import {
   stepUpB5Principal,
   type B5LifecycleSecurityFixture,
 } from '../fixtures/b5-lifecycle-security-fixture.js';
+import { readFileSync } from 'node:fs';
+import { timeDayFacts } from '../../apps/portal/src/lib/server/time-day-review';
 
 /** Review 2026-11-29: crew chief items CC-3 (members' own hours) and #31 (grant form). */
 const fixtures: B5LifecycleSecurityFixture[] = [];
@@ -189,5 +191,76 @@ describe("members' own hours for the chief (CC-3)", () => {
     ).toThrow(
       `No crew time was saved. ${name}: A worker cannot enter more than 1440 minutes per day`,
     );
+  });
+});
+
+describe('approval queue day checks (#16) and "Entered by" (#31)', () => {
+  it('flags a day logged by the worker and a chief, over 12 h, and names the chief', () => {
+    const { fixture, crew, owner, chief, first, second } = setup();
+    for (const workerUserId of [first, second])
+      crew.grant(owner, {
+        projectId: fixture.project.id,
+        chiefUserId: chief.userId,
+        workerUserId,
+        startsOn: '2026-01-01',
+      });
+    const member = liveB5Principal(fixture.sqlite, fixture.repository.principalFor(first));
+    const own = fixture.repository.createTimeEntry(member, {
+      projectId: fixture.project.id,
+      workDate,
+      category: 'regular',
+      minutes: 630,
+      summary: 'Own day',
+    }) as { id: string };
+    const batch = crew.createBatch(chief, {
+      requestId: 'crew-review-flags-00001',
+      projectId: fixture.project.id,
+      workDate,
+      category: 'regular',
+      workerIds: [first, second],
+      minutes: 630,
+      summary: '',
+      submit: true,
+    });
+    const rows = [own.id, ...batch.created.map((row) => row.id)].map((id) => {
+      const entry = fixture.sqlite
+        .prepare('SELECT id,project_id,worker_id,work_date date FROM time_entry WHERE id=?')
+        .get(id) as Record<string, unknown>;
+      return { ...entry, type: 'time' };
+    });
+    const facts = timeDayFacts(fixture.sqlite, rows);
+    const chiefName = (
+      fixture.sqlite.prepare('SELECT name FROM user WHERE id=?').get(chief.userId) as {
+        name: string;
+      }
+    ).name;
+    expect(facts.get(own.id)).toEqual({
+      enteredByName: '',
+      flag: 'two_recorders_over_12h',
+      dayMinutes: 1260,
+    });
+    const firstCrewRow = rows.find((row) => row.worker_id === first && row.id !== own.id)!;
+    expect(facts.get(String(firstCrewRow.id))).toMatchObject({
+      enteredByName: chiefName,
+      flag: 'two_recorders_over_12h',
+    });
+    // One recorder and 10:30 h: nothing to check, but the chief is still named.
+    const secondRow = rows.find((row) => row.worker_id === second)!;
+    expect(facts.get(String(secondRow.id))).toEqual({
+      enteredByName: chiefName,
+      flag: '',
+      dayMinutes: 630,
+    });
+  });
+
+  it('keeps flagged days out of every bulk approval', () => {
+    const server = readFileSync('apps/portal/src/lib/server/approval-queue.ts', 'utf8');
+    expect(server).toContain('const actionable = decidableAll.filter((row) => !flagged(row));');
+    const section = readFileSync(
+      'apps/portal/src/lib/portal/sections/ApprovalSection.svelte',
+      'utf8',
+    );
+    expect(section).toContain('!item.own && item.version && !item.flag');
+    expect(section).toContain('data-testid="aq-entered-by"');
   });
 });

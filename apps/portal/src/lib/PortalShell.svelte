@@ -4703,6 +4703,64 @@
           <p class="form-help">
             {paySummaryText(locale, 'period', { start: payDay(data.periodStart), end: payDay(data.periodEnd) })}
           </p>
+          {#if data.compensationHidden}
+            <!-- Owner request 2026-11-29: hours and refunds only, no pay amounts (no rates). -->
+            <div class="pay-summary-grid" data-pay-amounts-hidden>
+              <a class="pay-summary-tile is-earned" href="{base}/app/time?lang={locale}">
+                <span>{paySummaryText(locale, 'approvedHours')}</span>
+                <strong>{hoursFromMinutes(data.pay.approvedMinutes)}</strong>
+                <small>{paySummaryText(locale, 'approvedHoursHint')}</small>
+              </a>
+              <a class="pay-summary-tile" href="{base}/app/time?mode=week&lang={locale}">
+                <span>{paySummaryText(locale, 'waiting')}</span>
+                <strong>{hoursFromMinutes(data.pay.pendingMinutes)}</strong>
+                <small>{paySummaryText(locale, 'pendingHoursHint')}</small>
+                {#if (data.pay.returnedMinutes ?? 0) > 0}<small data-pay-returned
+                    >{paySummaryText(locale, 'returned', {
+                      hours: hoursFromMinutes(data.pay.returnedMinutes ?? 0),
+                    })}</small
+                  >{/if}
+              </a>
+              {#each data.pay.currencyBreakdown ?? [data.pay] as amount (amount.currency)}
+                {@const refunds = (data.payOutstanding ?? []).find((row) => row.currency === amount.currency)?.reimbursementMinor || '0'}
+                <a class="pay-summary-tile" href="{base}/app/expenses?lang={locale}">
+                  <span
+                    >{paySummaryText(locale, 'refundsOwed')}{#if (data.pay.currencyBreakdown?.length ?? 1) > 1}
+                      · {amount.currency}{/if}</span
+                  >
+                  <strong>{paymentMoney(refunds, amount.currency, documentLanguage(locale))}</strong>
+                  <small>{paySummaryText(locale, 'refundsHint')}</small>
+                </a>
+              {/each}
+            </div>
+            {#if (data.pay.extras ?? []).length}
+              <div class="pay-summary-extras" data-pay-extras={(data.pay.extras ?? []).length}>
+                <strong>{extrasText(locale, 'payExtras')}</strong>
+                <ul>
+                  {#each data.pay.extras ?? [] as row, index (index)}
+                    <li>
+                      <span
+                        >{extrasText(locale, row.kind === 'per_diem' ? 'payPerDiem' : 'payAllowance', {
+                          count: row.units,
+                          unit: extrasText(
+                            locale,
+                            row.basis === 'month'
+                              ? row.units === 1
+                                ? 'month'
+                                : 'months'
+                              : row.units === 1
+                                ? 'day'
+                                : 'days',
+                          ),
+                        })}{#if row.state === 'pending'}<small> · {extrasText(locale, 'waiting')}</small>{/if}</span
+                      >
+                    </li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
+            <p class="form-help" data-pay-amounts-note>{paySummaryText(locale, 'amountsHidden')}</p>
+          {:else}
           {#each data.pay.currencyBreakdown ?? [data.pay] as amount (amount.currency)}
             {@const owed = (data.payOutstanding ?? []).find((row) => row.currency === amount.currency)}
             {@const owedTotal = owed
@@ -4792,6 +4850,7 @@
               </div>
             {/if}
           {/each}
+          {/if}
         </section>
         <details class="pay-more">
           <summary>{paySummaryText(locale, 'details')}</summary>
@@ -5007,7 +5066,7 @@
               : (data.pay.currencyBreakdown?.length ?? 1) === 1
                 ? data.pay.approvedMinutes
                 : null}
-            <a href="{base}/app/time" class="metric metric-link">
+            {#if !data.compensationHidden}<a href="{base}/app/time" class="metric metric-link">
               <span>{translate('APPROVED COMPENSATION')} · {amount.currency}</span><strong
                 >{paymentMoney(
                   amount.estimatedApprovedMinor,
@@ -5018,7 +5077,7 @@
               {#if currencyApprovedMinutes !== null}
                 <p>{translate('Approved hours')}: {hoursFromMinutes(currencyApprovedMinutes)}</p>
               {/if}
-            </a>
+            </a>{/if}
             <a href="{base}/app/expenses" class="metric metric-link">
               <span>{translate('APPROVED REIMBURSEMENTS')} · {amount.currency}</span><strong
                 >{paymentMoney(
@@ -5028,12 +5087,12 @@
                 )}</strong
               >
               <p>
-                {translate('Estimated compensation awaiting approval:')}
+                {#if !data.compensationHidden}{translate('Estimated compensation awaiting approval:')}
                 {paymentMoney(
                   amount.estimatedPendingMinor,
                   amount.currency,
                   documentLanguage(locale),
-                )} · {translate('Estimated reimbursements awaiting approval:')}
+                )} · {/if}{translate('Estimated reimbursements awaiting approval:')}
                 {paymentMoney(
                   amount.pendingReimbursementMinor,
                   amount.currency,
@@ -5056,7 +5115,7 @@
           </div>
           {#each data.payOutstanding ?? [] as outstanding}
             <p>
-              {translate('Unpaid reviewed settlements:')}
+              {#if !data.compensationHidden}{translate('Unpaid reviewed settlements:')}
               <strong
                 >{paymentMoney(
                   outstanding.settlementMinor,
@@ -5064,7 +5123,7 @@
                   documentLanguage(locale),
                 )}</strong
               >
-              · {translate('Approved reimbursements awaiting payment:')}
+              · {/if}{translate('Approved reimbursements awaiting payment:')}
               <strong
                 >{paymentMoney(
                   outstanding.reimbursementMinor,
@@ -5154,8 +5213,9 @@
                     >{translate('Approved')}</th
                   ><th>{translate('Pending')}</th><th>{translate('Planned')}</th><th
                     >{translate('Remaining')}</th
-                  ><th>{translate('Approved estimate')}</th><th>{translate('Pending estimate')}</th
-                  ></tr
+                  >{#if !data.compensationHidden}<th>{translate('Approved estimate')}</th><th
+                      >{translate('Pending estimate')}</th
+                    >{/if}</tr
                 ></thead
               >
               <tbody
@@ -5170,21 +5230,24 @@
                       >{hours(row.approvedMinutes ?? 0)}</td
                     ><td>{hours(row.pendingMinutes ?? 0)}</td><td
                       >{row.plannedMinutes === null ? '—' : hours(row.plannedMinutes)}</td
-                    ><td>{row.hoursRemaining === null ? '—' : hours(row.hoursRemaining)}</td><td
-                      >{paymentMoney(
-                        String(row.estimatedApprovedMinor),
-                        String(row.currency),
-                        documentLanguage(locale),
-                      )}</td
-                    ><td
-                      >{paymentMoney(
-                        String(row.estimatedPendingMinor),
-                        String(row.currency),
-                        documentLanguage(locale),
-                      )}</td
-                    ></tr
+                    ><td>{row.hoursRemaining === null ? '—' : hours(row.hoursRemaining)}</td
+                    >{#if !data.compensationHidden}<td
+                        >{paymentMoney(
+                          String(row.estimatedApprovedMinor),
+                          String(row.currency),
+                          documentLanguage(locale),
+                        )}</td
+                      ><td
+                        >{paymentMoney(
+                          String(row.estimatedPendingMinor),
+                          String(row.currency),
+                          documentLanguage(locale),
+                        )}</td
+                      >{/if}</tr
                   >{:else}<tr
-                    ><td colspan="8">{translate('No assignment progress is available.')}</td></tr
+                    ><td colspan={data.compensationHidden ? 6 : 8}
+                      >{translate('No assignment progress is available.')}</td
+                    ></tr
                   >{/each}</tbody
               >
             </table>
@@ -5276,9 +5339,11 @@
                   <th>{translate('Payment state')}</th>
                   <th>{translate('Expected payment')}</th>
                   <th>{translate('Latest actual payment')}</th>
-                  <th>{translate('Reviewed settlement')}</th>
-                  <th>{translate('Actual paid')}</th>
-                  <th>{translate('Remaining')}</th>
+                  {#if !data.compensationHidden}
+                    <th>{translate('Reviewed settlement')}</th>
+                    <th>{translate('Actual paid')}</th>
+                    <th>{translate('Remaining')}</th>
+                  {/if}
                 </tr>
               </thead>
               <tbody>
@@ -5300,6 +5365,7 @@
                     >
                     <td>{String(settlement.expectedPaymentOn ?? translate('Not scheduled'))}</td>
                     <td>{String(settlement.actualPaymentOn ?? translate('Not paid yet'))}</td>
+                    {#if !data.compensationHidden}
                     <td
                       >{paymentMoney(
                         settlement.amountMinor,
@@ -5321,10 +5387,13 @@
                         documentLanguage(locale),
                       )}</td
                     >
+                    {/if}
                   </tr>
                 {:else}
                   <tr>
-                    <td colspan="7">{translate('No compensation settlements in this period.')}</td>
+                    <td colspan={data.compensationHidden ? 4 : 7}
+                      >{translate('No compensation settlements in this period.')}</td
+                    >
                   </tr>
                 {/each}
               </tbody>

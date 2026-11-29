@@ -229,6 +229,8 @@ export type PortalData = {
   invoices?: PortalRow[];
   invoiceEmailDeliveries?: PortalRow[];
   settlements?: PortalRow[];
+  /** Own pay screen without compensation money (owner request 2026-11-29). */
+  compensationHidden?: boolean;
   compensationPayments?: PortalRow[];
   financeToday?: string;
   payActivities?: PortalRow[];

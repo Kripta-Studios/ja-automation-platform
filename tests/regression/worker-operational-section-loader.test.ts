@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { redactOwnPay } from '../../apps/portal/src/lib/server/worker-pay-visibility';
 import { PortalRepository } from '../../packages/database/src/repository';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -289,7 +290,14 @@ describe('operational section loader safe Worker DTOs', () => {
 
   it('preserves own historical My Pay reimbursement fields without requiring current expense detail access', async () => {
     const data = (await sectionLoad(event('pay'))) as unknown as LoadedSection;
-    expect(data.pay).toEqual(historicalPay);
+    // Owner request 2026-11-29: the person's own pay screen carries no
+    // compensation money (amount ÷ hours would reveal the rate). Hours and
+    // reimbursements stay; every compensation estimate arrives as "0".
+    expect(data.pay).toEqual(redactOwnPay(historicalPay));
+    expect(data.pay.estimatedApprovedMinor).toBe('0');
+    expect(JSON.stringify(data.pay)).not.toContain('9007199254740993');
+    expect(data.pay.approvedReimbursementMinor).toBe(historicalPay.approvedReimbursementMinor);
+    expect((data as unknown as { compensationHidden: boolean }).compensationHidden).toBe(true);
     // T41: the expired project is listed as text, never linked to a 403 page.
     expect((data as unknown as { payOpenableProjectIds: string[] }).payOpenableProjectIds).toEqual(
       [],

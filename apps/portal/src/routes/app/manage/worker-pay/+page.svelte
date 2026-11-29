@@ -83,7 +83,7 @@
       )}
     </p>
   </header>
-  <section class="pay-card">
+  <section class="pay-card worker-pay-filter">
     <h2>{t('Select worker and period')}</h2>
     {#if filterProblem}
       <div bind:this={problemContainer} data-worker-pay-filter-problem>
@@ -166,9 +166,16 @@
 
   {#if data.selectedWorker && data.pay}
     <section class="pay-card" aria-labelledby="owner-pay-summary-title">
-      <h2 id="owner-pay-summary-title">
-        {data.selectedWorker.name} · {t('Compensation statement')}
-      </h2>
+      <div class="owner-pay-title-row">
+        <h2 id="owner-pay-summary-title">
+          {data.selectedWorker.name} · {t('Compensation statement')}
+        </h2>
+        <!-- Owner request 2026-11-29: workers no longer see pay amounts; the owner
+             prints or saves this statement as PDF and sends it to them. -->
+        <button type="button" class="print-trigger" onclick={() => window.print()}
+          >{t('Print report')}</button
+        >
+      </div>
       <p class="muted">
         {data.periodStart} → {data.periodEnd} · {t('Estimates are not proof of payment.')}
       </p>
@@ -336,6 +343,27 @@
 </section>
 
 <style>
+  .owner-pay-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+  }
+  @media print {
+    .back-link,
+    .worker-pay-filter,
+    .print-trigger,
+    .owner-pay > header {
+      display: none !important;
+    }
+    :global(.portal-chrome),
+    :global(.skip-link),
+    :global(.workspace-back),
+    :global(.bottom-nav) {
+      display: none !important;
+    }
+  }
   .pay-interval-line {
     margin: 0;
     display: flex;

@@ -1920,6 +1920,12 @@ export type WorkerStatementSnapshot = Readonly<{
     pendingReimbursementMinor: string;
   }>[];
   missingCompensationRules: number;
+  /**
+   * Owner request 2026-11-29: the worker's own statement shows hours, statuses
+   * and expense refunds but no compensation money (amount ÷ hours = the rate).
+   * Compensation amounts in the snapshot are "0" and are not printed.
+   */
+  compensationHidden?: boolean;
   activities: readonly Readonly<{
     id: string;
     projectNumber: string;
@@ -2030,7 +2036,8 @@ function workerActivityCompensation(snapshot: WorkerStatementSnapshot): bigint[]
 function workerStatementRows(snapshot: WorkerStatementSnapshot): readonly Row[] {
   const activityCompensation = workerActivityCompensation(snapshot);
   const mixed = snapshot.currency === 'MULTI';
-  const summaries = snapshot.currencyBreakdown ?? [snapshot];
+  const hidden = snapshot.compensationHidden === true;
+  const summaries = hidden ? [] : (snapshot.currencyBreakdown ?? [snapshot]);
   const rows: Row[] = [
     ...summaries.map((amount) => ({
       recordType: 'compensation_summary',
@@ -2077,8 +2084,8 @@ function workerStatementRows(snapshot: WorkerStatementSnapshot): readonly Row[] 
       endTime: activity.endTime ?? '',
       breakMinutes: activity.breakMinutes ?? '',
       approvalState: activity.approvalState,
-      currency: mixed ? '' : snapshot.currency,
-      amountMinor: mixed ? '' : (activityCompensation[index] ?? 0n).toString(),
+      currency: mixed || hidden ? '' : snapshot.currency,
+      amountMinor: mixed || hidden ? '' : (activityCompensation[index] ?? 0n).toString(),
     })),
     ...snapshot.settlements.map((settlement) => ({
       recordType: 'compensation_settlement',
@@ -2089,14 +2096,14 @@ function workerStatementRows(snapshot: WorkerStatementSnapshot): readonly Row[] 
       periodEnd: settlement.periodEnd,
       projectNumber: settlement.projectNumber,
       projectName: settlement.projectName,
-      currency: settlement.currency,
-      amountMinor: settlement.amountMinor,
+      currency: hidden ? '' : settlement.currency,
+      amountMinor: hidden ? '' : settlement.amountMinor,
       paymentStatus: settlement.paymentState ?? settlement.state,
       expectedPaymentOn: settlement.expectedPaymentOn ?? '',
       settledAt: settlement.settledAt ?? '',
       actualPaymentOn: settlement.actualPaymentOn ?? '',
-      paidAmountMinor: settlement.paidAmountMinor ?? '',
-      remainingAmountMinor: settlement.remainingAmountMinor ?? '',
+      paidAmountMinor: hidden ? '' : (settlement.paidAmountMinor ?? ''),
+      remainingAmountMinor: hidden ? '' : (settlement.remainingAmountMinor ?? ''),
     })),
     ...snapshot.expenses.map((expense) => ({
       recordType: 'reimbursable_expense',
@@ -2126,7 +2133,10 @@ function workerStatementRows(snapshot: WorkerStatementSnapshot): readonly Row[] 
   };
   return rows.map((row) => ({
     ...row,
-    amountMeaning: meanings[String(row.recordType ?? '')] ?? '',
+    amountMeaning:
+      hidden && row.recordType !== 'reimbursable_expense'
+        ? ''
+        : (meanings[String(row.recordType ?? '')] ?? ''),
     amount: majorAmountCell(String(row.currency ?? ''), row.amountMinor, 'en'),
     actualHours: row.actualMinutes == null ? '' : minutesAsHours(row.actualMinutes),
     breakHours:
@@ -2160,6 +2170,7 @@ export function workerStatementHtml(snapshot: WorkerStatementSnapshot): string {
   const common = localizedCopy[locale];
   const activityCompensation = workerActivityCompensation(snapshot);
   const mixed = snapshot.currency === 'MULTI';
+  const hidden = snapshot.compensationHidden === true;
   const activityHoursTotal = sumFiniteNumbers(
     snapshot.activities.map((activity) => activity.actualMinutes),
   );
@@ -2172,8 +2183,12 @@ export function workerStatementHtml(snapshot: WorkerStatementSnapshot): string {
     : sumMinorUnits(snapshot.expenses.map((row) => row.reimbursementAmountMinor));
   const summary = (snapshot.currencyBreakdown ?? [snapshot])
     .flatMap((source) => [
-      [copy.approvedCompensation, source.estimatedApprovedMinor, source.currency],
-      [copy.pendingCompensation, source.estimatedPendingMinor, source.currency],
+      ...(hidden
+        ? []
+        : [
+            [copy.approvedCompensation, source.estimatedApprovedMinor, source.currency],
+            [copy.pendingCompensation, source.estimatedPendingMinor, source.currency],
+          ]),
       [copy.approvedReimbursements, source.approvedReimbursementMinor, source.currency],
       [copy.pendingReimbursements, source.pendingReimbursementMinor, source.currency],
     ])
@@ -2237,6 +2252,10 @@ export function workerStatementHtml(snapshot: WorkerStatementSnapshot): string {
       locale,
     ),
   ]);
+  // Without compensation money the statement keeps only the hour and status
+  // columns (activity: first 6, settlements: first 5).
+  const keep = <T>(values: readonly T[], count: number): T[] =>
+    hidden ? values.slice(0, count) : [...values];
   const activityTable = htmlTable(
     [
       common.date,
@@ -2244,26 +2263,28 @@ export function workerStatementHtml(snapshot: WorkerStatementSnapshot): string {
       common.type,
       copy.activity,
       common.hours,
-      copy.approval,
-      copy.estimatedPay,
+      ...keep([copy.approval, copy.estimatedPay], 1),
     ],
-    activityRows,
+    activityRows.map((row) => keep(row, 6)),
     copy.noActivity,
     {
-      amountIndexes: [6],
+      amountIndexes: hidden ? [] : [6],
       rowFieldKeys: snapshot.activities.map((row) => `source:time:${row.id}`),
       numberIndexes: [4],
-      columnWidths: [11, 21, 10, 28, 6, 11, 13],
+      columnWidths: hidden ? [12, 24, 11, 34, 8, 11] : [11, 21, 10, 28, 6, 11, 13],
       footer: activityRows.length
-        ? [
-            common.total,
-            '',
-            '',
-            '',
-            minutesAsHours(activityHoursTotal) || String(activityHoursTotal),
-            '',
-            mixed ? '—' : exactMoneyText(snapshot.currency, activityAmountTotal, locale),
-          ]
+        ? keep(
+            [
+              common.total,
+              '',
+              '',
+              '',
+              minutesAsHours(activityHoursTotal) || String(activityHoursTotal),
+              '',
+              mixed ? '—' : exactMoneyText(snapshot.currency, activityAmountTotal, locale),
+            ],
+            6,
+          )
         : undefined,
     },
   );
@@ -2273,27 +2294,27 @@ export function workerStatementHtml(snapshot: WorkerStatementSnapshot): string {
       copy.period,
       copy.paymentStatus,
       copy.expectedPayment,
-      copy.actualPayment,
-      copy.reviewedSettlement,
-      copy.actualPaid,
-      copy.remaining,
+      ...keep([copy.actualPayment, copy.reviewedSettlement, copy.actualPaid, copy.remaining], 1),
     ],
-    settlementRows,
+    settlementRows.map((row) => keep(row, 5)),
     copy.noSettlements,
     {
-      amountIndexes: [5, 6, 7],
-      columnWidths: [21, 13, 12, 11, 11, 11, 10, 11],
+      amountIndexes: hidden ? [] : [5, 6, 7],
+      columnWidths: hidden ? [30, 22, 18, 15, 15] : [21, 13, 12, 11, 11, 11, 10, 11],
       footer: settlementRows.length
-        ? [
-            common.total,
-            '',
-            '',
-            '',
-            '',
-            mixed ? '—' : exactMoneyText(snapshot.currency, settlementAmountTotal, locale),
-            '',
-            '',
-          ]
+        ? keep(
+            [
+              common.total,
+              '',
+              '',
+              '',
+              '',
+              mixed ? '—' : exactMoneyText(snapshot.currency, settlementAmountTotal, locale),
+              '',
+              '',
+            ],
+            5,
+          )
         : undefined,
     },
   );

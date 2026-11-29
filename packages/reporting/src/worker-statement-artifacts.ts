@@ -248,7 +248,8 @@ export function assertWorkerStatementSnapshot(
     !safeMinor(snapshot.estimatedPendingMinor) ||
     !safeMinor(snapshot.approvedReimbursementMinor) ||
     !safeMinor(snapshot.pendingReimbursementMinor) ||
-    !requiredInteger(snapshot.missingCompensationRules)
+    !requiredInteger(snapshot.missingCompensationRules) ||
+    (snapshot.compensationHidden !== undefined && typeof snapshot.compensationHidden !== 'boolean')
   )
     throw new Error('WORKER_STATEMENT_SNAPSHOT_INVALID');
   if (snapshot.currencyBreakdown !== undefined) {

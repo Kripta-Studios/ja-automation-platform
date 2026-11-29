@@ -1,4 +1,5 @@
 import { personDisplayName } from '$lib/portal/display-name';
+import { redactOwnPay, redactOwnSettlements } from '$lib/server/worker-pay-visibility';
 import { invoiceSourceHolders } from '$lib/server/invoice-source-holders';
 import { approvedExpensesWaiting } from '$lib/server/approved-expenses-waiting';
 import { randomBytes } from 'node:crypto';
@@ -828,11 +829,11 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           return { ...common, periodStart, periodEnd, payInterval, payPeriodProblem };
         }
 
-        const pay = context.v3.workerPay(context.principal, periodStart, periodEnd);
-        const settlements = context.v3.listCompensationSettlements(
-          context.principal,
-          periodStart,
-          periodEnd,
+        // Owner request 2026-11-29: no compensation money (and so no rate) on the
+        // person's own pay screen; hours, statuses and expense refunds remain.
+        const pay = redactOwnPay(context.v3.workerPay(context.principal, periodStart, periodEnd));
+        const settlements = redactOwnSettlements(
+          context.v3.listCompensationSettlements(context.principal, periodStart, periodEnd),
         );
         // My Pay is always the signed-in person's own statement. A PM can review
         // project-team work elsewhere, but that broader scope must never cross
@@ -878,6 +879,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           periodStart,
           periodEnd,
           payInterval,
+          compensationHidden: true,
           pay,
           settlements,
           payActivities,

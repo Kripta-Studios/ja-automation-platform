@@ -15,6 +15,12 @@ const en = {
   payableWhen: 'Approved hours become payable when J&A closes the pay period. Until then they show under Earned.',
   currencyHeading: 'In {name} ({code})',
   details: 'Details, statement and history',
+  approvedHours: 'Approved hours',
+  approvedHoursHint: 'Hours J&A approved in this period.',
+  pendingHoursHint: 'Hours you sent that are not approved yet.',
+  refundsOwed: 'Expense refunds owed to you',
+  refundsHint: 'Approved expenses you paid that J&A still has to refund.',
+  amountsHidden: 'Pay amounts are not shown here. For questions about your pay, contact J&A.',
 } as const;
 type Key = keyof typeof en;
 const es: Record<Key, string> = {
@@ -31,6 +37,12 @@ const es: Record<Key, string> = {
   payableWhen: 'Las horas aprobadas pasan a pagarse cuando J&A cierra el periodo de pago. Hasta entonces aparecen en Ganado.',
   currencyHeading: 'En {name} ({code})',
   details: 'Detalles, extracto e historial',
+  approvedHours: 'Horas aprobadas',
+  approvedHoursHint: 'Horas que J&A aprobó en este periodo.',
+  pendingHoursHint: 'Horas que enviaste y aún no están aprobadas.',
+  refundsOwed: 'Reembolsos de gastos pendientes',
+  refundsHint: 'Gastos aprobados que pagaste y J&A aún tiene que reembolsarte.',
+  amountsHidden: 'Aquí no se muestran importes de pago. Para dudas sobre tu pago, contacta con J&A.',
 };
 const pt: Record<Key, string> = {
   title: 'Seu pagamento em resumo',
@@ -46,6 +58,12 @@ const pt: Record<Key, string> = {
   payableWhen: 'As horas aprovadas passam a ser pagas quando a J&A fecha o período de pagamento. Até lá aparecem em Ganho.',
   currencyHeading: 'Em {name} ({code})',
   details: 'Detalhes, demonstrativo e histórico',
+  approvedHours: 'Horas aprovadas',
+  approvedHoursHint: 'Horas que a J&A aprovou neste período.',
+  pendingHoursHint: 'Horas que você enviou e ainda não foram aprovadas.',
+  refundsOwed: 'Reembolsos de despesas a receber',
+  refundsHint: 'Despesas aprovadas que você pagou e a J&A ainda vai reembolsar.',
+  amountsHidden: 'Os valores de pagamento não aparecem aqui. Dúvidas sobre seu pagamento, fale com a J&A.',
 };
 export function paySummaryText(
   locale: PortalLocale,

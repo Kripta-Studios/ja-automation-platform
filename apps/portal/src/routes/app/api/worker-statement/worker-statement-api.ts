@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { redactOwnPay, redactOwnSettlements } from '$lib/server/worker-pay-visibility';
 import { randomUUID } from 'node:crypto';
 import { json } from '@sveltejs/kit';
 import {
@@ -495,11 +496,11 @@ export function buildWorkerStatementSnapshot(
     throw new AccessDeniedError('Worker statement access denied');
   context.sqlite.exec('BEGIN');
   try {
-    const pay = context.v3.workerPay(context.principal, periodStart, periodEnd);
-    const settlements = context.v3.listCompensationSettlements(
-      context.principal,
-      periodStart,
-      periodEnd,
+    // Owner request 2026-11-29: the statement carries no compensation money
+    // (and so no rate) — hours, statuses and expense refunds only.
+    const pay = redactOwnPay(context.v3.workerPay(context.principal, periodStart, periodEnd));
+    const settlements = redactOwnSettlements(
+      context.v3.listCompensationSettlements(context.principal, periodStart, periodEnd),
     );
     const expenses = context.repository.listWorkerStatementExpenses(
       context.principal,
@@ -525,6 +526,7 @@ export function buildWorkerStatementSnapshot(
       pendingReimbursementMinor: String(pay.pendingReimbursementMinor),
       ...(pay.currencyBreakdown ? { currencyBreakdown: pay.currencyBreakdown } : {}),
       missingCompensationRules: pay.missingCompensationRules,
+      compensationHidden: true,
       activities: activities.map((row) => ({
         id: rowString(row.id),
         projectNumber: rowString(row.project_number),

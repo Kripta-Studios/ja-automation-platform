@@ -497,4 +497,10 @@
       gap: 0.1rem;
     }
   }
+  @media (max-width: 480px) {
+    /* Two selects side by side cut off "Últimos 7 días" on a phone. */
+    .audit-log__filters {
+      grid-template-columns: 1fr;
+    }
+  }
 </style>

@@ -579,8 +579,17 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem 0.9rem;
+    align-items: center;
     margin: 0;
     font-weight: 700;
+  }
+  .ov-exports a {
+    /* AUD-6: 40px tap targets on a phone. */
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    min-width: 40px;
+    padding: 0 0.35rem;
   }
   .ov-empty {
     margin: 0;

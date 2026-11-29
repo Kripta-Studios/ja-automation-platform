@@ -2774,7 +2774,7 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     'Horas trabalhadas na semana, em uma única visão',
   ],
   'Append-only security and finance audit': [
-    'Auditoría de seguridad y finanzas de solo anexado',
+    'Registro inalterable de seguridad y finanzas',
     'Auditoria de segurança e finanças somente para acréscimos',
   ],
   'Approved and submitted field time': [
@@ -3296,7 +3296,7 @@ export const extractedSectionCoverageOverrides: Record<string, readonly [string,
   'Actual time': ['Horas reales', 'Horas trabalhadas'],
   'Actual values come from approved source records, issued invoices, and append-only payment events.':
     [
-      'Los valores reales proceden de registros fuente aprobados, facturas emitidas y eventos de pago de solo anexado.',
+      'Los valores reales proceden de registros fuente aprobados, facturas emitidas y eventos de pago inalterables.',
       'Os valores reais vêm de registros de origem aprovados, faturas emitidas e eventos de pagamento somente de acréscimo.',
     ],
   'Adjust filters or build a draft from an authorized billing stream.': [

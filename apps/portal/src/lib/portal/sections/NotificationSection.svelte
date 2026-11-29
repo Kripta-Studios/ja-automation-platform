@@ -5,6 +5,7 @@
   import { onMount, tick } from 'svelte';
   import { notificationCopy, notificationRemovedNote } from '../../notifications/copy';
   import { notificationTargetPath } from '../../notifications/target';
+  import { notificationTimestamp } from '../../notifications/timestamp';
   import { standaloneActionMessage } from '../../../routes/app/standalone-locale';
   import ProblemNotice from '../ui/ProblemNotice.svelte';
   import RecordBrowser from '../ui/RecordBrowser.svelte';
@@ -30,6 +31,8 @@
       pages: number;
       pageSize: number;
       unreadOnly: boolean;
+      /** #37: the person's working time zone (IANA), for the times shown. */
+      timeZone?: string;
     };
     records: PortalRow[];
     base: string;
@@ -93,9 +96,9 @@
   );
   // Plain "what happened + where to fix it" line for the person's own work.
   const quickWords = {
-    en: { time: 'Your hours', expense: 'Your expense', daily: 'Your daily report', technical: 'Your technical report', report: 'Your report', needsChanges: 'Changes requested: {what} for {date}', missing: 'Hours not sent for {date}', fix: 'Fix it', logHours: 'Log hours', open: 'Open' },
-    es: { time: 'Tus horas', expense: 'Tu gasto', daily: 'Tu informe diario', technical: 'Tu informe técnico', report: 'Tu informe', needsChanges: 'Cambios solicitados: {what} del {date}', missing: 'Horas sin enviar del {date}', fix: 'Corregir', logHours: 'Registrar horas', open: 'Abrir' },
-    pt: { time: 'Suas horas', expense: 'Sua despesa', daily: 'Seu relatório diário', technical: 'Seu relatório técnico', report: 'Seu relatório', needsChanges: 'Ajustes solicitados: {what} de {date}', missing: 'Horas não enviadas em {date}', fix: 'Corrigir', logHours: 'Registrar horas', open: 'Abrir' },
+    en: { time: 'Your hours', expense: 'Your expense', daily: 'Your daily report', technical: 'Your technical report', report: 'Your report', needsChanges: 'Changes requested: {what} for {date}', missing: 'Hours not sent for {date}', sent: 'Hours sent for {date}', fix: 'Fix it', logHours: 'Log hours', open: 'Open' },
+    es: { time: 'Tus horas', expense: 'Tu gasto', daily: 'Tu informe diario', technical: 'Tu informe técnico', report: 'Tu informe', needsChanges: 'Cambios solicitados: {what} del {date}', missing: 'Horas sin enviar del {date}', sent: 'Horas enviadas del {date}', fix: 'Corregir', logHours: 'Registrar horas', open: 'Abrir' },
+    pt: { time: 'Suas horas', expense: 'Sua despesa', daily: 'Seu relatório diário', technical: 'Seu relatório técnico', report: 'Seu relatório', needsChanges: 'Ajustes solicitados: {what} de {date}', missing: 'Horas não enviadas em {date}', sent: 'Horas enviadas em {date}', fix: 'Corrigir', logHours: 'Registrar horas', open: 'Abrir' },
   } as const;
   const longDate = (iso: string) =>
     /^\d{4}-\d{2}-\d{2}$/u.test(iso)
@@ -111,6 +114,13 @@
     if (kind === 'missing_time') {
       const day = /(\d{4}-\d{2}-\d{2})$/u.exec(String(row.subject_id ?? ''))?.[1] ?? '';
       if (!day) return null;
+      // #37: once the day has sent hours the reminder is resolved: no "Log hours".
+      if (row.missing_time_resolved === true)
+        return {
+          title: words.sent.replace('{date}', longDate(day)),
+          cta: words.open,
+          href: `${base}/app/time?day=${day}&lang=${locale}`,
+        };
       return {
         title: words.missing.replace('{date}', longDate(day)),
         cta: words.logHours,
@@ -306,15 +316,9 @@
       correlationId: '',
     };
   }
+  // #37: times in the person's working time zone (not UTC), with its short name.
   function timestamp(value: unknown): string {
-    const date = new Date(String(value));
-    return Number.isNaN(date.getTime())
-      ? '—'
-      : `${new Intl.DateTimeFormat({ en: 'en-US', es: 'es-ES', pt: 'pt-BR' }[locale], {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-          timeZone: 'UTC',
-        }).format(date)} UTC`;
+    return notificationTimestamp(value, locale, serverPage?.timeZone);
   }
 </script>
 

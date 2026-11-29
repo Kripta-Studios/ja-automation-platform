@@ -1961,7 +1961,7 @@
                             >
                           {:else if group.count > 1 || group.minutes}<small
                               >{group.count}×{#if group.minutes}
-                                · {hours(group.minutes)} h{/if}</small
+                                {' '}· {hours(group.minutes)} h{/if}</small
                             >{/if}
                         </td>
                         <td class="quick-invoice__money">{money(group.amountMinor)}</td>

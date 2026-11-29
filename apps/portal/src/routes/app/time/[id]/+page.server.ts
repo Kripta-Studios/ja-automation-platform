@@ -16,6 +16,11 @@ function crewRecorderName(
   sqlite: ReturnType<typeof openPortalRepository>['sqlite'],
   timeEntryId: string,
 ): string {
+  // Older/minimal schemas (tests) may not have the crew recorder table yet.
+  const hasTable = sqlite
+    .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crew_time_entry_recorder'")
+    .get();
+  if (!hasTable) return '';
   const recorder = sqlite
     .prepare(
       `SELECT u.name,u.email FROM crew_time_entry_recorder rec

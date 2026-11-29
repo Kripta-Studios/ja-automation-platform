@@ -32,12 +32,13 @@ describe('billing review 2026-11-29', () => {
       'apps/portal/src/routes/app/manage/worker-pay/+page.svelte',
       'utf8',
     ).replace(/\s*\n\s*/gu, '');
+    // Merged with the pay group's printable statement (same item): named helpers.
     for (const cell of [
-      "word('timeCategory', row.category)",
-      "word('status', row.approvalState)",
-      "word('status', row.paymentState)",
-      "word('expenseCategory',row.category,)",
-      "word('status', row.reimbursementState)",
+      'timeCategory(row.category)',
+      'approval(row.approvalState)',
+      'paymentStateText(locale, row.paymentState)',
+      'expenseCategory(row.category)',
+      'refundStateText(locale, row.reimbursementState)',
     ])
       expect(page).toContain(cell);
     expect(page).not.toMatch(

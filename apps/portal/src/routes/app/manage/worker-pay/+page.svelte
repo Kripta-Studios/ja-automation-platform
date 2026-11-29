@@ -10,9 +10,16 @@
   import { ProblemNotice, TableRegion } from '$lib/portal/ui';
   import type { ProblemData } from '$lib/problem/contract';
   import { intervalCopy, intervalLabel, periodRange } from '$lib/portal/interval-copy';
+  import {
+    translateControlledValue,
+    type ControlledValueDomain,
+  } from '$lib/i18n/controlled-values';
   let { data } = $props();
   const locale = $derived(normalizePortalLocale(data.locale));
   const t = (value: string) => portalText(locale, value);
+  /** Review 2026-11-29 (#26): stored codes ("regular", "approved", "hotel") in words. */
+  const word = (domain: ControlledValueDomain, value: unknown): string =>
+    translateControlledValue(locale, domain, value == null ? '' : String(value)) || '—';
   const hours = (minutes: unknown): string => {
     const value = clockHoursFromMinutes(minutes);
     return value === '—' ? value : `${value} h`;
@@ -264,9 +271,9 @@
               <tr
                 ><td>{String(row.date)}</td><td
                   >{String(row.projectNumber)} · {String(row.projectName)}</td
-                ><td>{String(row.category)}</td><td>{String(row.activitySummary ?? '—')}</td><td
-                  >{hours(row.actualMinutes)}</td
-                ><td>{String(row.approvalState)}</td></tr
+                ><td>{word('timeCategory', row.category)}</td><td
+                  >{String(row.activitySummary ?? '—')}</td
+                ><td>{hours(row.actualMinutes)}</td><td>{word('status', row.approvalState)}</td></tr
               >
             {:else}<tr><td colspan="6">{t('No activity recorded in this period.')}</td></tr>{/each}
           </tbody>
@@ -295,7 +302,8 @@
                   >{String(row.projectNumber)} · {String(row.periodStart)} → {String(
                     row.periodEnd,
                   )}</td
-                ><td>{String(row.paymentState)}</td><td>{String(row.expectedPaymentOn ?? '—')}</td
+                ><td>{word('status', row.paymentState)}</td><td
+                  >{String(row.expectedPaymentOn ?? '—')}</td
                 ><td>{String(row.actualPaymentOn ?? '—')}</td><td
                   >{amount(row.amountMinor, row.currency)}</td
                 ><td>{amount(row.paidAmountMinor, row.currency)}</td><td
@@ -325,12 +333,15 @@
             {#each data.expenses as row}
               <tr
                 ><td>{String(row.spentOn)}</td><td>{String(row.projectNumber)}</td><td
-                  >{row.vendor ? `${String(row.vendor)} · ` : ''}{String(row.category)}</td
-                ><td>{String(row.approvalState)}</td><td>{String(row.reimbursementState)}</td><td
-                  >{String(row.expectedReimbursementOn ?? '—')}</td
-                ><td>{String(row.reimbursedAt ?? '—')}</td><td
-                  >{amount(row.reimbursementAmountMinor, row.currency)}</td
-                ></tr
+                  >{row.vendor ? `${String(row.vendor)} · ` : ''}{word(
+                    'expenseCategory',
+                    row.category,
+                  )}</td
+                ><td>{word('status', row.approvalState)}</td><td
+                  >{word('status', row.reimbursementState)}</td
+                ><td>{String(row.expectedReimbursementOn ?? '—')}</td><td
+                  >{String(row.reimbursedAt ?? '—')}</td
+                ><td>{amount(row.reimbursementAmountMinor, row.currency)}</td></tr
               >
             {:else}<tr><td colspan="8">{t('No reimbursements in this period.')}</td></tr>{/each}
           </tbody>

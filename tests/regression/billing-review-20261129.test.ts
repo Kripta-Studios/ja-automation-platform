@@ -26,4 +26,22 @@ describe('billing review 2026-11-29', () => {
     expect(composer).toContain("project?.lastInvoicedThrough ? t('sinceLast') : t('allOpenWork')");
     expect(quickInvoiceText('es', 'allOpenWork')).toBe('Todo el trabajo pendiente');
   });
+
+  it('worker pay shows stored codes in words (#26)', () => {
+    const page = readFileSync(
+      'apps/portal/src/routes/app/manage/worker-pay/+page.svelte',
+      'utf8',
+    ).replace(/\s*\n\s*/gu, '');
+    for (const cell of [
+      "word('timeCategory', row.category)",
+      "word('status', row.approvalState)",
+      "word('status', row.paymentState)",
+      "word('expenseCategory',row.category,)",
+      "word('status', row.reimbursementState)",
+    ])
+      expect(page).toContain(cell);
+    expect(page).not.toMatch(
+      /\{String\(row\.(category|approvalState|paymentState|reimbursementState)\)\}/u,
+    );
+  });
 });

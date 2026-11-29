@@ -136,7 +136,7 @@ describe('controlled invoice template registry', () => {
     expect(en).not.toContain('Full unit rate');
     const es = renderInvoiceTemplate(snapshot('es')).body;
     expect(es).toContain('Viáticos (per diem) · Gabriel Lamoglia · 2 días');
-    expect(es).toContain('1.00 mes');
+    expect(es).toContain('1,00 mes');
     const pt = renderInvoiceTemplate(snapshot('pt')).body;
     expect(pt).toContain('Adicional de segurança / periculosidade · Gabriel Lamoglia · 1 mês');
   });

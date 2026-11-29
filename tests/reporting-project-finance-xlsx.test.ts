@@ -829,9 +829,26 @@ describe('project finance XLSX export', () => {
       expect(summary).toContain('<t>Invoice number</t>');
       expect(summary).toContain('<t>Project name</t>');
       expect(cellXml(localized, 2, 'A2')).toContain('<t>Worker</t>');
-      expect(cellXml(localized, 3, 'D2')).toContain('<t>meals</t>');
+      // Review 2026-11-29 (#26): stored codes in the file language; free text stays literal.
+      const word = (en: string, es: string, pt: string) =>
+        locale === 'es' ? es : locale === 'pt' ? pt : en;
+      expect(cellXml(localized, 3, 'D2')).toContain(
+        `<t>${word('meals', 'Comidas', 'Refeições')}</t>`,
+      );
       expect(cellXml(localized, 3, 'E2')).toContain('<t>Due date</t>');
-      expect(cellXml(localized, 3, 'F2')).toContain('<t>worker</t>');
+      expect(cellXml(localized, 3, 'F2')).toContain(
+        `<t>${word('worker', 'El trabajador', 'O trabalhador')}</t>`,
+      );
+      expect(cellXml(localized, 2, 'C2')).toContain(
+        `<t>${word('regular', 'Trabajo', 'Trabalho')}</t>`,
+      );
+      expect(localized.get('xl/worksheets/sheet2.xml')).toContain(
+        `<t>${word('billable', 'Facturable', 'Faturável')}</t>`,
+      );
+      expect(localized.get('xl/worksheets/sheet3.xml')).toContain(
+        `<t>${word('unclassified', 'Sin clasificar', 'Não classificado')}</t>`,
+      );
+      expect(summary).toContain(`<t>${word('tm', 'Tiempo y materiales', 'Tempo e materiais')}</t>`);
       expect(localized.get('xl/worksheets/sheet3.xml')).toContain('<t>9007199254740993</t>');
       expect(localized.get('xl/worksheets/sheet3.xml')).toContain('<t>pending_review</t>');
       expect(cellXml(localized, 6, 'K2')).toContain('2026-09-30T01:19:21.091Z');

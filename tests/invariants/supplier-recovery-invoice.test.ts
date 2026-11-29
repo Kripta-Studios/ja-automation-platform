@@ -11,7 +11,14 @@ import {
   markSettlementPaid,
   settlementDetail,
   settlementOverview,
+  settlementPeriod,
 } from '../../apps/portal/src/lib/server/subcontractor-settlement.ts';
+import {
+  settlementCsv,
+  settlementPeriodCode,
+  settlementPeriodFilePart,
+  settlementPeriodWeekLabel,
+} from '../../apps/portal/src/lib/server/subcontractor-settlement-export.ts';
 import {
   closeB5LifecycleSecurityFixture,
   createB5LifecycleSecurityFixture,
@@ -367,5 +374,45 @@ describe('invoice to the supplier for what is still to recover', () => {
         .prepare('SELECT COUNT(*) n FROM project_member WHERE project_id=?')
         .get(recoveryProjectId),
     ).toEqual({ n: 0 });
+  });
+
+  it('the settlement CSV has the settlement total, labelled expense totals and the page language', () => {
+    const { context, expense } = setup();
+    expense('2026-11-17', 90000);
+    approveSettlement(context, { payee, ...week });
+    const detail = settlementDetail(context, { payee, ...week })!;
+    const period = { ...settlementPeriod(week.start, 'weekly') };
+    const lines = (text: string) =>
+      text
+        .replace(/^\uFEFF/u, '')
+        .trim()
+        .split('\r\n');
+    const en = lines(settlementCsv(detail, period, 'en'));
+    expect(en[0]).toContain(',Currency,');
+    // Settlement 2 × 8 h × 50.00 = 800.00, then the hotel still to recover (900.00).
+    expect(en).toContainEqual(
+      expect.stringMatching(/^Total,2026-W47,D4 Supplier,,,,,EUR,,,800\.00,.*Total EUR/u),
+    );
+    expect(en).toContainEqual(
+      expect.stringMatching(/^Expense total,.*,900\.00,.*Still to recover/u),
+    );
+    expect(en).toContainEqual(expect.stringMatching(/^Hours,.*,8,EUR,50\.00,\/h,400\.00,/u));
+    const es = lines(settlementCsv(detail, period, 'es'));
+    expect(es[0]).toContain(';Moneda;');
+    expect(es[0]).not.toContain('Currency');
+    expect(es).toContainEqual(expect.stringMatching(/^Horas;.*;8;EUR;50,00;\/h;400,00;/u));
+    expect(es).toContainEqual(expect.stringMatching(/^Total;.*;800,00;/u));
+    expect(lines(settlementCsv(detail, period, 'pt'))[0]).toContain(';Moeda;');
+  });
+
+  it('names a two-week settlement by both of its weeks', () => {
+    const period = settlementPeriod('2026-11-10', 'every_14_days');
+    expect([period.start, period.end]).toEqual(['2026-11-09', '2026-11-22']);
+    expect(settlementPeriodCode(period)).toBe('2026-W46–W47');
+    expect(settlementPeriodFilePart(period)).toBe('2026-CW46-47');
+    expect(settlementPeriodWeekLabel(period)).toBe('46–47');
+    const weekly = settlementPeriod('2026-11-10', 'weekly');
+    expect(settlementPeriodCode(weekly)).toBe('2026-W46');
+    expect(settlementPeriodFilePart(weekly)).toBe('2026-CW46');
   });
 });

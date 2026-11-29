@@ -225,6 +225,7 @@ const copy = {
   kindHours: ['Hours', 'Horas', 'Horas'],
   kindExpense: ['Expense', 'Gasto', 'Despesa'],
   kindTotal: ['Total', 'Total', 'Total'],
+  kindExpenseTotal: ['Expense total', 'Total de gastos', 'Total de despesas'],
   colExpenseStatus: ['Expense status', 'Estado del gasto', 'Situação da despesa'],
   // Technician (Expenses page) and coordinator (My team)
   techJa: [

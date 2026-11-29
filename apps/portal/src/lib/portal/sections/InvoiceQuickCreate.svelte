@@ -70,6 +70,7 @@
     openFrom?: string | null;
     openThrough?: string | null;
     sentFrom?: string | null;
+    extrasFrom?: string | null;
   };
   type SplitPart = {
     poKey: string | null;
@@ -141,6 +142,7 @@
     extraKind?: 'per_diem' | 'allowance';
     extraBasis?: 'day' | 'month';
     units?: number;
+    notBilledYet?: boolean;
   };
   type ComponentPart = { available: boolean; included: boolean };
   type PersonComponents = {
@@ -479,9 +481,13 @@
         // are included. Drafts stay with the worker and never pull the start back.
         const lateFrom = project?.sentFrom === undefined ? project?.openFrom : project.sentFrom;
         if (lateFrom && lateFrom < sinceStart) sinceStart = lateFrom;
+        // Per diem / allowance added after their hours were invoiced are still to bill.
+        if (project?.extrasFrom && project.extrasFrom < sinceStart) sinceStart = project.extrasFrom;
         const start = sinceStart < effectiveFrom ? effectiveFrom : sinceStart;
         const end = project?.openThrough && project.openThrough > today ? project.openThrough : today;
-        if (start <= end) choices.push({ id: 'since', label: t('sinceLast'), start, end });
+        // Never invoiced: "Since last invoice" would mislead (finance review 2026-11-29).
+        const label = project?.lastInvoicedThrough ? t('sinceLast') : t('allOpenWork');
+        if (start <= end) choices.push({ id: 'since', label, start, end });
         choices.push({ id: 'last', label: t('lastMonth'), ...monthRange(-1) });
         choices.push({ id: 'current', label: t('thisMonth'), ...monthRange(0) });
       }
@@ -1320,7 +1326,8 @@
     return preview.projected?.state === 'ready' ? preview.projected : null;
   });
   const labor = $derived(shown?.groups.filter((g) => g.kind === 'labor') ?? []);
-  const fees = $derived(shown?.groups.filter((g) => g.kind === 'fee') ?? []);
+  const fees = $derived(shown?.groups.filter((g) => g.kind === 'fee' && !g.notBilledYet) ?? []);
+  const lateExtras = $derived(shown?.groups.filter((g) => g.kind === 'fee' && g.notBilledYet) ?? []);
   const expenses = $derived(shown?.groups.filter((g) => g.kind === 'expense') ?? []);
   const blocking = $derived(preview?.attention.filter((item) => item.blocks !== 'none') ?? []);
   const canIssue = $derived(Boolean(preview && preview.state === 'ready' && blocking.length === 0));
@@ -1923,6 +1930,25 @@
                   {#if fees.length}
                     <tr class="quick-invoice__group-row"><th colspan="2">{t('fees')}</th></tr>
                     {#each fees as group, index (index)}
+                      <tr data-quick-invoice-extra={group.extraKind ? `${group.workerId}:${group.extraKind}` : undefined}>
+                        <td>
+                          <span class="quick-invoice__line-label">{group.label}</span>
+                          {#if group.extraKind}<small
+                              >{x(group.extraKind === 'per_diem' ? 'componentPerDiem' : 'componentAllowance')} · {group.units}
+                              {x(group.extraBasis === 'month' ? (group.units === 1 ? 'month' : 'months') : group.units === 1 ? 'day' : 'days')}{#if group.unitPriceMinor}{` × ${money(group.unitPriceMinor)}`}{/if}</small
+                            >
+                          {:else if group.count > 1 || group.minutes}<small
+                              >{group.count}×{#if group.minutes}
+                                · {hours(group.minutes)} h{/if}</small
+                            >{/if}
+                        </td>
+                        <td class="quick-invoice__money">{money(group.amountMinor)}</td>
+                      </tr>
+                    {/each}
+                  {/if}
+                  {#if lateExtras.length}
+                    <tr class="quick-invoice__group-row" data-quick-invoice-late-extras><th colspan="2">{t('extrasNotBilledYet')}</th></tr>
+                    {#each lateExtras as group, index (index)}
                       <tr data-quick-invoice-extra={group.extraKind ? `${group.workerId}:${group.extraKind}` : undefined}>
                         <td>
                           <span class="quick-invoice__line-label">{group.label}</span>

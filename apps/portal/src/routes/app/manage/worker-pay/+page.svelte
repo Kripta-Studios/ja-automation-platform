@@ -9,7 +9,7 @@
   import { portalText, normalizePortalLocale } from '$lib/portal-i18n';
   import { ProblemNotice, TableRegion } from '$lib/portal/ui';
   import type { ProblemData } from '$lib/problem/contract';
-  import { intervalCopy, intervalLabel, periodRange } from '$lib/portal/interval-copy';
+  import { intervalCopy, payIntervalWithSource, periodRange } from '$lib/portal/interval-copy';
   let { data } = $props();
   const locale = $derived(normalizePortalLocale(data.locale));
   const t = (value: string) => portalText(locale, value);
@@ -182,7 +182,7 @@
       <p class="pay-interval-line" data-pay-interval-line>
         <strong
           >{intervalCopy(locale, 'paid', {
-            interval: intervalLabel(locale, data.payInterval?.interval ?? null),
+            interval: payIntervalWithSource(locale, data.payInterval),
           })}</strong
         >
         {#if data.payInterval?.nextStart && data.payInterval.nextEnd}

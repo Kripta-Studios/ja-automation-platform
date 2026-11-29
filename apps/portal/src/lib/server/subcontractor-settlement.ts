@@ -10,8 +10,9 @@ import {
   type PayInterval,
 } from '@ja/billing-engine';
 import {
-  effectivePayInterval,
   nextPayPeriod,
+  resolvePayInterval,
+  type ResolvedPayInterval,
   paySupplierSettlementWithRecharges,
   rechargesForSettlement,
   supplierExpenseItems,
@@ -133,13 +134,33 @@ function payeeWorkerIds(sqlite: DatabaseSync, payee: PayeeKey): string[] {
   ).map((row) => row.user_id);
 }
 
-/** How often a payee is paid: the person's interval, or the one all a supplier's people share. */
+/**
+ * How often a payee is paid (review 2026-11-29 item 13: the same resolver as My Pay and the
+ * Worker pay review, so an assignment override counts): the person's interval, or the one
+ * all a supplier's people share; null when a supplier's people differ.
+ */
+export function payeeIntervalInfo(
+  sqlite: DatabaseSync,
+  payee: PayeeKey,
+): ResolvedPayInterval | null {
+  const resolved = payeeWorkerIds(sqlite, payee).map((id) => resolvePayInterval(sqlite, id));
+  const intervals = new Set(resolved.map((value) => value.interval));
+  if (intervals.size !== 1) return null;
+  const [first] = resolved;
+  if (!first) return null;
+  if (resolved.length === 1) return first;
+  const sources = new Set(resolved.map((value) => value.source));
+  return {
+    interval: first.interval,
+    source: sources.size === 1 && first.source === 'default' ? 'default' : 'person',
+    projectMemberId: null,
+    projectNumber: null,
+    projectName: null,
+  };
+}
+
 export function payeeInterval(sqlite: DatabaseSync, payee: PayeeKey): PayInterval | null {
-  const intervals = new Set(
-    payeeWorkerIds(sqlite, payee).map((id) => effectivePayInterval(sqlite, id).interval),
-  );
-  const [only] = [...intervals];
-  return intervals.size === 1 && only ? only : null;
+  return payeeIntervalInfo(sqlite, payee)?.interval ?? null;
 }
 
 /** The period the payee's next pay covers (earliest among its people), with its interval. */
@@ -430,6 +451,7 @@ export function settlementOverview(
       ReturnType<typeof summarize> & {
         payable: boolean;
         interval: PayInterval | null;
+        intervalInfo: ResolvedPayInterval | null;
         expenses: {
           deducted: Totals;
           toDeduct: Totals;
@@ -468,7 +490,10 @@ export function settlementOverview(
         ...payee,
         ...summary,
         payable: isPayableSubcontractor(payee.kind),
-        interval: payeeInterval(context.sqlite, payee.key),
+        ...(() => {
+          const intervalInfo = payeeIntervalInfo(context.sqlite, payee.key);
+          return { interval: intervalInfo?.interval ?? null, intervalInfo };
+        })(),
         expenses: expenses
           ? {
               deducted: expenses.deducted,
@@ -579,7 +604,10 @@ export function settlementDetail(
           )
         : null,
     payable: isPayableSubcontractor(payee.kind),
-    interval: payeeInterval(context.sqlite, payee.key),
+    ...(() => {
+      const intervalInfo = payeeIntervalInfo(context.sqlite, payee.key);
+      return { interval: intervalInfo?.interval ?? null, intervalInfo };
+    })(),
     supplierBilling:
       payee.kind === 'supplier' && hasSupplierRecovery(context.sqlite)
         ? (() => {

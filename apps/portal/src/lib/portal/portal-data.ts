@@ -238,7 +238,9 @@ export type PortalData = {
   /** My Pay: the person's pay interval and the period their next pay covers. */
   payInterval?: {
     interval: string | null;
-    source: 'assignment' | 'person' | 'none';
+    source: 'assignment' | 'person' | 'default' | 'none';
+    projectNumber?: string | null;
+    projectName?: string | null;
     nextStart: string | null;
     nextEnd: string | null;
   };

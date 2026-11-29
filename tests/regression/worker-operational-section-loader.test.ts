@@ -15,6 +15,13 @@ vi.mock('@ja/database', () => ({
     period: null,
     lastPaidEnd: null,
   }),
+  describePayInterval: () => ({
+    interval: 'weekly',
+    source: 'default',
+    projectMemberId: null,
+    projectNumber: null,
+    projectName: null,
+  }),
   CrewLeaderRepository: class {
     projects() {
       return [];

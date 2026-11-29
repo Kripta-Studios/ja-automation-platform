@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { intervalCopy, intervalLabel, periodRange } from '$lib/portal/interval-copy';
+  import { intervalCopy, payIntervalWithSource, periodRange } from '$lib/portal/interval-copy';
   import PortalNavIcon from '$lib/PortalNavIcon.svelte';
   import { navIconPath } from '$lib/portal/nav-icons';
   import { extrasText } from '$lib/portal/assignment-extras-copy';
@@ -4679,7 +4679,7 @@
         <p class="pay-interval-line" data-pay-interval-line>
           <strong
             >{intervalCopy(locale, 'paid', {
-              interval: intervalLabel(locale, data.payInterval.interval),
+              interval: payIntervalWithSource(locale, data.payInterval),
             })}</strong
           >
           {#if data.payInterval.nextStart && data.payInterval.nextEnd}

@@ -60,7 +60,7 @@ import {
 } from '$lib/server/mail-directory';
 import { pagePeopleDirectory, peopleQueryFrom } from '$lib/server/team-directory-page';
 import { loadTeamDirectoryExtras } from '$lib/server/team-directory-load';
-import { nextOwnPayPeriod } from '@ja/database';
+import { describePayInterval, nextOwnPayPeriod } from '@ja/database';
 import { withNextInvoicePeriods } from '$lib/server/intervals';
 import {
   includesArchivedProjectHistory,
@@ -796,9 +796,13 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
         // their pay interval is set; otherwise the usual lookback.
         // The person's interval or an assignment override (final verify 2026-11-26).
         const nextPay = nextOwnPayPeriod(context.sqlite, context.principal.userId);
+        // Review 2026-11-29 item 13: the same interval and source as the owner's review.
+        const resolvedInterval = describePayInterval(context.sqlite, nextPay);
         const payInterval = {
-          interval: nextPay.interval,
-          source: nextPay.source,
+          interval: resolvedInterval.interval,
+          source: resolvedInterval.source,
+          projectNumber: resolvedInterval.projectNumber,
+          projectName: resolvedInterval.projectName,
           nextStart: nextPay.period?.start ?? null,
           nextEnd: nextPay.period?.end ?? null,
         };

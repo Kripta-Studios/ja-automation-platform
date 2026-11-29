@@ -49,7 +49,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
   await page.goto(portal(`/crew?project=${projectId}&date=${today}`));
   const grant = page.locator('form[action="?/grant"]');
   await grant.getByLabel('Chief').selectOption(chiefId);
-  await grant.getByLabel('Team member').selectOption(workerId);
+  await grant.locator(`input[name=\"workerUserIds\"][value=\"${workerId}\"]`).check();
   await grant.getByLabel('Effective from').fill(today);
   await grant.getByRole('button', { name: 'Assign chief' }).click();
   await expect(page.locator('.grant-list li').filter({ hasText: workerName })).toBeVisible();
@@ -80,6 +80,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     await expect(chiefPage.locator('dl')).toContainText('Corrected field work');
     await expect(chiefPage.locator('dl')).toContainText('1.25 h');
     await chiefPage.getByRole('button', { name: 'Discard draft' }).click();
+    await chiefPage.getByRole('button', { name: 'Yes, discard' }).click();
     await expect(chiefPage.getByText('No crew hours recorded for this date.')).toBeVisible();
     const check = createDatabase(readE2EFixturePointer().databasePath);
     try {

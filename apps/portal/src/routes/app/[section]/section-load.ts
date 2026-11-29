@@ -4,6 +4,7 @@ import {
   ownPayView,
   ownSettlementsView,
 } from '$lib/server/worker-pay-visibility';
+import { viewerWorkTimeZone, withResolvedMissingTime } from '$lib/server/notification-reminders';
 import { invoiceSourceHolders } from '$lib/server/invoice-source-holders';
 import { approvedExpensesWaiting } from '$lib/server/approved-expenses-waiting';
 import { randomBytes } from 'node:crypto';
@@ -1577,9 +1578,17 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           page: Number(url.searchParams.get('page')) || 1,
           pageSize: 25,
         });
+        // #37: a "Hours not sent" reminder whose day now has sent hours says so (no
+        // Log hours action), and times are shown in the person's working time zone.
+        const records = withResolvedMissingTime(
+          context.sqlite,
+          context.principal.userId,
+          inbox.rows as Record<string, unknown>[],
+        );
+        const viewerTimeZone = viewerWorkTimeZone(context.sqlite, context.principal.userId);
         return {
           ...common,
-          records: inbox.rows,
+          records,
           notificationPage: {
             total: inbox.total,
             all: inbox.all,
@@ -1588,6 +1597,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             pages: inbox.pages,
             pageSize: inbox.pageSize,
             unreadOnly,
+            timeZone: viewerTimeZone,
           },
         };
       }

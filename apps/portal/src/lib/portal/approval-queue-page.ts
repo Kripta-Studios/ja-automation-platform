@@ -245,6 +245,8 @@ export type ApprovalQueuePage = {
     workers: ApprovalWorkerSummary[];
     tokens: string[];
     ownExcluded: number;
+    /** #16: hours on days logged twice or over 12 h, left for one-by-one approval. */
+    flaggedExcluded?: number;
   };
   approved: null | { count: number; rows: Array<Record<string, unknown>> };
   finance: { count: number; rows: Array<Record<string, unknown>> };

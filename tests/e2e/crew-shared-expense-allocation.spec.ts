@@ -76,7 +76,7 @@ async function verifyReceiptAllocation(
     await page.waitForLoadState('networkidle');
     const grant = page.locator('form[data-crew-operation="grant"]');
     await grant.getByLabel('Chief').selectOption(chiefId);
-    await grant.getByLabel('Team member').selectOption(worker.id);
+    await grant.locator(`input[name=\"workerUserIds\"][value=\"${worker.id}\"]`).check();
     await grant.getByLabel('Effective from').fill(date);
     await grant.getByRole('button', { name: 'Assign chief' }).click();
     await expect(page.locator('.grant-list li').filter({ hasText: worker.name })).toBeVisible();

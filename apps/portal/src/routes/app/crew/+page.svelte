@@ -1,6 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import { afterNavigate, beforeNavigate } from '$app/navigation';
+  import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/stores';
   import { onMount, tick } from 'svelte';
   import { untrack } from 'svelte';
@@ -16,6 +16,12 @@
   import { paymentMoney } from '$lib/portal/payment-money';
   import { personDisplayName } from '$lib/portal/display-name';
   import { formatPortalDate } from '$lib/i18n/format';
+  import {
+    crewCopyPlan,
+    crewDayWarnings,
+    crewHoursInput,
+    resetCrewEntryControls,
+  } from '$lib/portal/crew-entry-form';
   import {
     applyStandaloneDocumentLocale,
     persistStandaloneLocale,
@@ -316,33 +322,66 @@
     if (project instanceof HTMLSelectElement) project.value = data.projectId;
     if (date instanceof HTMLInputElement) date.value = data.workDate;
   }
+  // #6: back to the form's defaults (everyone ticked, "Send for approval now"
+  // ticked), never to an empty form that silently saves drafts.
   function clearCrewEntries(): void {
-    selected = [];
+    selected = everyoneAssigned();
     mode = 'shared';
-    for (const control of Array.from(crewEntryForm?.elements ?? [])) {
-      if (control instanceof HTMLTextAreaElement) control.value = '';
-      else if (control instanceof HTMLSelectElement && control.name === 'category')
-        control.value = 'regular';
-      else if (control instanceof HTMLInputElement) {
-        if (control.type === 'checkbox') control.checked = false;
-        else if (control.name === 'sharedHours' || control.name.startsWith('hours_'))
-          control.value = '';
-        else if (control.name === 'requestId') control.value = crypto.randomUUID();
-      }
+    separateWorkConfirmed = false;
+    resetCrewEntryControls(
+      Array.from(crewEntryForm?.elements ?? []).filter(
+        (control): control is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
+          control instanceof HTMLInputElement ||
+          control instanceof HTMLSelectElement ||
+          control instanceof HTMLTextAreaElement,
+      ),
+      () => crypto.randomUUID(),
+    );
+  }
+  // #38: unsaved work is confirmed inline (Continue / Keep editing), like the
+  // other confirmations in the app, never with the browser's confirm().
+  let leaveConfirm = $state<{ message: string; proceed: () => void; stay?: () => void } | null>(
+    null,
+  );
+  let unsavedConfirmed = false;
+  function askBeforeLeaving(message: string, proceed: () => void, stay?: () => void): void {
+    leaveConfirm = { message, proceed, stay };
+    void tick().then(() =>
+      document.getElementById('crew-leave-confirm')?.focus({ preventScroll: true }),
+    );
+  }
+  function continueWithoutSaving(): void {
+    const pending = leaveConfirm;
+    leaveConfirm = null;
+    if (!pending) return;
+    unsavedConfirmed = true;
+    try {
+      pending.proceed();
+    } finally {
+      // A synchronous submit or navigation has already read the flag.
+      setTimeout(() => (unsavedConfirmed = false), 0);
     }
   }
+  function keepEditing(): void {
+    leaveConfirm?.stay?.();
+    leaveConfirm = null;
+  }
   function refreshCrewContext(event: SubmitEvent): void {
-    if (
-      pendingOperation ||
-      (hasUnsavedCrewChanges() &&
-        !window.confirm(
-          t(
-            'Changing the project or date clears unsaved crew hours and receipt allocations. Continue?',
-          ),
-        ))
-    ) {
+    if (pendingOperation) {
       event.preventDefault();
       restoreFilterContext();
+      return;
+    }
+    if (!unsavedConfirmed && hasUnsavedCrewChanges()) {
+      event.preventDefault();
+      const target = event.currentTarget as HTMLFormElement;
+      askBeforeLeaving(
+        t(
+          'Changing the project or date clears unsaved crew hours and receipt allocations. Continue?',
+        ),
+        () => target.requestSubmit(),
+        restoreFilterContext,
+      );
       return;
     }
     clearCrewEntries();
@@ -351,21 +390,29 @@
   }
   beforeNavigate(({ cancel, to, type }) => {
     if (confirmedActionRedirect && to?.url.href === confirmedActionRedirect) return;
-    // Closing or reloading the tab: browsers block confirm() during beforeunload,
+    // Closing or reloading the tab: browsers block dialogs during beforeunload,
     // so let cancel() trigger the browser's own "leave site?" prompt instead.
     if (type === 'leave') {
       if (pendingOperation || hasUnsavedCrewChanges()) cancel();
       return;
     }
-    if (
-      pendingOperation ||
-      (hasUnsavedCrewChanges() &&
-        !window.confirm(
-          t('You have unsaved crew hours or receipt allocations. Leave without saving?'),
-        ))
-    ) {
+    if (pendingOperation) {
       restoreFilterContext();
       cancel();
+      return;
+    }
+    if (!unsavedConfirmed && hasUnsavedCrewChanges()) {
+      restoreFilterContext();
+      cancel();
+      const destination = to?.url;
+      if (destination)
+        askBeforeLeaving(
+          t('You have unsaved crew hours or receipt allocations. Leave without saving?'),
+          () => {
+            if (destination.origin === window.location.origin) void goto(destination.href);
+            else window.location.assign(destination.href);
+          },
+        );
       return;
     }
     clearCrewEntries();
@@ -480,7 +527,9 @@
     const operation = String(result.operation);
     const target = document.querySelector<HTMLFormElement>(`[data-crew-operation="${operation}"]`);
     const fields = result.fieldErrors;
-    if (target && fields && typeof fields === 'object' && !Array.isArray(fields))
+    // #38: hours problems are shown once, next to the hours (see hoursProblem).
+    const hoursOnly = hoursProblemCodes.includes(String(result.code ?? ''));
+    if (target && fields && typeof fields === 'object' && !Array.isArray(fields) && !hoursOnly)
       reportFormFieldErrors(target, fields as Record<string, readonly string[]>);
     // Validation and conflict problems (4xx except sign-in/permission) are shown
     // inline next to the form and its fields, like operational-submit.ts; only
@@ -507,17 +556,27 @@
     else if (rect.bottom > window.innerHeight - 16)
       window.scrollBy({ top: rect.bottom - window.innerHeight + 16, behavior: 'instant' });
   }
-  const preserveCrewForm: SubmitFunction = ({ formElement, cancel }) => {
+  const preserveCrewForm: SubmitFunction = ({ formElement, cancel, submitter }) => {
     const operation = formElement.dataset.crewOperation ?? '';
+    if (pendingOperation) {
+      cancel();
+      return;
+    }
     if (
-      pendingOperation ||
-      (((operation !== 'createBatch' && hasUnsavedCrewEntries()) ||
-        (operation !== 'allocateReceipt' && hasUnsavedReceiptAllocation())) &&
-        !window.confirm(
-          t('You have unsaved crew hours or receipt allocations. Leave without saving?'),
-        ))
+      !unsavedConfirmed &&
+      ((operation !== 'createBatch' && hasUnsavedCrewEntries()) ||
+        (operation !== 'allocateReceipt' && hasUnsavedReceiptAllocation()))
     ) {
       cancel();
+      askBeforeLeaving(
+        t('You have unsaved crew hours or receipt allocations. Leave without saving?'),
+        () =>
+          formElement.requestSubmit(
+            submitter instanceof HTMLButtonElement && submitter.form === formElement
+              ? submitter
+              : undefined,
+          ),
+      );
       return;
     }
     if (operation !== 'createBatch') clearCrewEntries();
@@ -528,18 +587,26 @@
     return async ({ result, update }) => {
       try {
         if (result.type === 'redirect') {
+          if (operation === 'grant') {
+            grantMembers = [];
+            grantChief = '';
+          }
           const destination = new URL(result.location, $page.url);
           const savedCrewContext =
             destination.pathname === $page.url.pathname &&
             destination.searchParams.get('project') === data.projectId;
-          if (
-            !savedCrewContext &&
-            hasUnsavedCrewChanges() &&
-            !window.confirm(
+          if (!savedCrewContext && hasUnsavedCrewChanges()) {
+            askBeforeLeaving(
               t('You have unsaved crew hours or receipt allocations. Leave without saving?'),
-            )
-          )
+              () => {
+                clearCrewEntries();
+                clearReceiptAllocation();
+                confirmedActionRedirect = destination.href;
+                void goto(destination.href);
+              },
+            );
             return;
+          }
           clearCrewEntries();
           clearReceiptAllocation();
           confirmedActionRedirect = destination.href;
@@ -629,6 +696,92 @@
           entry.workerId === workerId && entry.workDate === date,
       )
       .reduce((sum: number, entry: { minutes: number }) => sum + Number(entry.minutes), 0);
+  // CC-3: hours the member logged himself (totals only, never what he wrote).
+  const weekOwnMinutes = (workerId: string, date: string): number =>
+    (data.memberOwnWeek ?? [])
+      .filter(
+        (row: { workerId: string; workDate: string }) =>
+          row.workerId === workerId && row.workDate === date,
+      )
+      .reduce((sum: number, row: { minutes: number }) => sum + Number(row.minutes), 0);
+  const hasMemberOwnHours = $derived((data.memberOwnWeek ?? []).length > 0);
+  const personName = (workerId: string): string =>
+    personDisplayName(
+      data.assigned.find((person: { id: string; name: string }) => person.id === workerId)?.name ??
+        (data.weekEntries ?? []).find((entry: { workerId: string }) => entry.workerId === workerId)
+          ?.workerName ??
+        '',
+    );
+  // CC-3 / #16: warn before saving when a ticked member already has hours that day.
+  let separateWorkConfirmed = $state(false);
+  // #51: copy the hours of the chief's previous crew day.
+  const copyPlan = $derived(
+    crewCopyPlan(
+      data.copySource,
+      data.assigned.map((person: { id: string }) => person.id),
+    ),
+  );
+  async function copyPreviousDay(): Promise<void> {
+    const plan = copyPlan;
+    if (!plan || !crewEntryForm) return;
+    mode = plan.mode;
+    selected = plan.selected;
+    await tick();
+    const field = (name: string) => crewEntryForm?.elements.namedItem(name);
+    const shared = field('sharedHours');
+    if (shared instanceof HTMLInputElement && plan.sharedMinutes !== null)
+      shared.value = crewHoursInput(plan.sharedMinutes);
+    for (const [workerId, minutes] of Object.entries(plan.minutesByWorker)) {
+      const input = field(`hours_${workerId}`);
+      if (input instanceof HTMLInputElement) input.value = crewHoursInput(minutes);
+    }
+    const category = field('category');
+    if (
+      category instanceof HTMLSelectElement &&
+      crewTimeCategories.some((c) => c === plan.category)
+    )
+      category.value = plan.category;
+    const send = field('submit');
+    if (send instanceof HTMLInputElement) send.checked = true;
+    copiedFrom = data.copySource?.date ?? '';
+  }
+  let copiedFrom = $state('');
+  // #38: one hours message, worded for the chosen mode, shown next to the hours.
+  const hoursProblemCodes = ['CREW_SHARED_HOURS_INVALID', 'CREW_INDIVIDUAL_HOURS_INVALID'];
+  const hoursProblem = $derived(
+    form?.operation === 'createBatch' && problem && hoursProblemCodes.includes(problem.code)
+      ? problem
+      : null,
+  );
+  const hoursProblemText = $derived(
+    form?.values?.mode === 'individual'
+      ? t('Enter hours for each ticked member: more than 0 and up to 24, for example 7.5 or 7:30.')
+      : t('Enter the hours per member: more than 0 and up to 24, for example 7.5 or 7:30.'),
+  );
+  const invalidMemberHours = (workerId: string): boolean =>
+    Boolean(hoursProblem?.fieldErrors?.[`hours_${workerId}`]);
+  // CC-3: the 24 h refusal names the worker and the day as the person reads it.
+  const displayedProblem = $derived(
+    problem?.code === 'CREW_DAILY_CAP_EXCEEDED'
+      ? {
+          ...problem,
+          params: { ...problem.params, date: dayLabel(String(problem.params?.date ?? '')) },
+        }
+      : problem,
+  );
+  // #38: on a phone the selected day is scrolled into view in the week grid.
+  let crewWeekScroller = $state<HTMLDivElement>();
+  $effect(() => {
+    void data.workDate;
+    const scroller = crewWeekScroller;
+    if (!scroller) return;
+    void tick().then(() => {
+      const cell = scroller.querySelector<HTMLElement>('thead th.is-selected');
+      if (!cell || scroller.scrollWidth <= scroller.clientWidth) return;
+      const left = cell.offsetLeft - (scroller.clientWidth - cell.offsetWidth) / 2;
+      scroller.scrollTo({ left: Math.max(0, left), behavior: 'instant' });
+    });
+  });
   const weekHasDraft = (workerId: string, date: string): boolean =>
     (data.weekEntries ?? []).some(
       (entry: { workerId: string; workDate: string; approvalState: string }) =>
@@ -638,6 +791,13 @@
     new Intl.DateTimeFormat(locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-GB', {
       weekday: 'short',
       day: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(`${date}T12:00:00Z`));
+  const dayShortLong = (date: string) =>
+    new Intl.DateTimeFormat(locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
       timeZone: 'UTC',
     }).format(new Date(`${date}T12:00:00Z`));
   const dateHref = (date: string) =>
@@ -651,6 +811,16 @@
   let selected = $state<string[]>(
     untrack(() => (Array.isArray(form?.workerIds) ? form.workerIds : everyoneAssigned())),
   );
+  const dayWarnings = $derived(
+    crewDayWarnings(
+      selected,
+      data.workDate,
+      (data.weekEntries ?? []).filter(
+        (entry: { approvalState: string }) => entry.approvalState !== 'rejected',
+      ),
+      data.memberOwnWeek ?? [],
+    ),
+  );
   const assignedKey = $derived(everyoneAssigned().join(',') + '|' + data.workDate);
   let lastAssignedKey = untrack(() => assignedKey);
   $effect(() => {
@@ -662,6 +832,30 @@
         ? form.workerIds
         : everyoneAssigned(),
     );
+  });
+  // #31: chief + several members. The chosen chief and anyone who is already
+  // this chief's own chief (reverse pair) cannot be ticked.
+  let grantChief = $state<string>(
+    untrack(() => (form?.operation === 'grant' ? String(form.values?.chiefUserId ?? '') : '')),
+  );
+  let grantMembers = $state<string[]>(
+    untrack(() =>
+      form?.operation === 'grant' && Array.isArray(form?.workerIds) ? form.workerIds : [],
+    ),
+  );
+  const reverseGrantFor = (memberId: string): boolean =>
+    Boolean(grantChief) &&
+    (data.grants ?? []).some(
+      (grant: { chiefUserId: string; workerUserId: string; status: string }) =>
+        grant.status === 'active' &&
+        grant.chiefUserId === memberId &&
+        grant.workerUserId === grantChief,
+    );
+  $effect(() => {
+    const chief = grantChief;
+    const blocked = untrack(() => grantMembers).filter((id) => id === chief || reverseGrantFor(id));
+    if (blocked.length)
+      grantMembers = untrack(() => grantMembers).filter((id) => !blocked.includes(id));
   });
   let allocationSelected = $state<string[]>(
     untrack(() => (Array.isArray(form?.timeEntryIds) ? form.timeEntryIds : [])),
@@ -727,15 +921,15 @@
     </p>
   </header>
 
-  {#if problem && !allocationProblem}
+  {#if displayedProblem && !allocationProblem && !hoursProblem}
     <div tabindex="-1" data-crew-problem>
       <ProblemNotice
-        {problem}
-        kind={problem.code === 'UNEXPECTED_ERROR' ? 'service' : 'error'}
+        problem={displayedProblem}
+        kind={displayedProblem.code === 'UNEXPECTED_ERROR' ? 'service' : 'error'}
         {remedyLinks}
       />
     </div>
-  {:else if form?.message}
+  {:else if form?.message && !hoursProblem}
     <div class="notice error" role="alert">{form.message}</div>
   {/if}
 
@@ -870,30 +1064,45 @@
           <input type="hidden" name="projectId" value={data.projectId} />
           <label
             >{t('Chief')}
-            <select
-              name="chiefUserId"
-              required
-              value={form?.operation === 'grant' ? form.values?.chiefUserId : ''}
-            >
+            <select name="chiefUserId" required bind:value={grantChief}>
               <option value="">{t('Choose chief')}</option>
               {#each data.candidates as person}<option value={person.id}
                   >{personDisplayName(person.name)}</option
                 >{/each}
             </select>
           </label>
-          <label
-            >{t('Team member')}
-            <select
-              name="workerUserId"
-              required
-              value={form?.operation === 'grant' ? form.values?.workerUserId : ''}
-            >
-              <option value="">{t('Choose worker')}</option>
-              {#each data.candidates as person}<option value={person.id}
-                  >{personDisplayName(person.name)}</option
-                >{/each}
-            </select>
-          </label>
+          <!-- #31: one chief and several members in one submit. -->
+          <fieldset class="grant-members" data-crew-grant-members>
+            <legend>{t('Team members')}</legend>
+            <div class="member-grid">
+              {#each data.candidates as person (person.id)}
+                {@const isChief = person.id === grantChief}
+                {@const reverse = reverseGrantFor(person.id)}
+                <label class="member-name" class:is-unavailable={isChief || reverse}>
+                  <input
+                    type="checkbox"
+                    name="workerUserIds"
+                    value={person.id}
+                    bind:group={grantMembers}
+                    disabled={isChief || reverse}
+                  />
+                  <span
+                    >{personDisplayName(person.name)}{#if isChief}<small>
+                        {' · '}{t('Chosen as chief')}</small
+                      >{:else if reverse}<small>
+                        {' · '}{t('Already chief of {name}', {
+                          name: personDisplayName(
+                            data.candidates.find(
+                              (candidate: { id: string }) => candidate.id === grantChief,
+                            )?.name ?? '',
+                          ),
+                        })}</small
+                      >{/if}</span
+                  >
+                </label>
+              {/each}
+            </div>
+          </fieldset>
           <label
             >{t('Effective from')}
             <input
@@ -911,7 +1120,18 @@
               value={form?.operation === 'grant' ? form.values?.endsOn : ''}
             />
           </label>
-          <button type="submit" disabled={Boolean(pendingOperation)}>{t('Assign chief')}</button>
+          {#if form?.operation === 'grant' && form?.failedWorker}
+            <p class="hint" role="status" data-crew-grant-failed-worker>
+              {t('Not saved for {name}. No delegation was saved; fix it and assign again.', {
+                name: personDisplayName(String(form.failedWorker)),
+              })}
+            </p>
+          {/if}
+          <button
+            type="submit"
+            disabled={Boolean(pendingOperation) || !grantChief || grantMembers.length === 0}
+            >{t('Assign chief')}</button
+          >
         </form>
       {:else}
         <p class="empty">
@@ -1065,7 +1285,7 @@
     {/if}
     {#if weekPeople.length}
       <SectionCard title={t('Crew week')} id="crew-week">
-        <div class="crew-week-scroll">
+        <div class="crew-week-scroll" bind:this={crewWeekScroller}>
           <table class="crew-week">
             <thead>
               <tr>
@@ -1082,14 +1302,24 @@
                 <tr>
                   <th scope="row">{person.name}</th>
                   {#each weekDays as date (date)}
+                    {@const own = weekOwnMinutes(person.id, date)}
                     <td
                       class:is-selected={date === data.workDate}
                       class:has-draft={weekHasDraft(person.id, date)}
                       >{weekMinutes(person.id, date)
                         ? hm(weekMinutes(person.id, date))
-                        : '–'}{#if weekHasDraft(person.id, date)}<span
+                        : own
+                          ? ''
+                          : '–'}{#if weekHasDraft(person.id, date)}<span
                           class="draft-mark"
                           title={t('Draft, not sent yet')}>*</span
+                        >{/if}{#if own}<span
+                          class="own-hours"
+                          data-crew-own-hours
+                          title={t('Logged by {name} (own hours)', { name: person.name })}
+                          ><span class="visually-hidden"
+                            >{t('Logged by {name} (own hours)', { name: person.name })}:
+                          </span>{hm(own)}</span
                         >{/if}</td
                     >
                   {/each}
@@ -1099,12 +1329,39 @@
           </table>
         </div>
         <p class="hint">{t('* draft, not sent yet. Tap a day to log or review its hours.')}</p>
+        {#if hasMemberOwnHours}
+          <p class="hint" data-crew-own-hours-legend>
+            <span class="own-hours own-hours--legend">0:00</span>
+            {t(
+              'Hours in a blue box were logged by the crew members themselves. You see the hours only and cannot change them.',
+            )}
+          </p>
+        {/if}
       </SectionCard>
     {/if}
     <SectionCard title={t('Log team hours')} id="crew-hours">
       <p>
         {t('Everyone is selected. Untick whoever did not work, then enter the hours.')}
       </p>
+      {#if data.assigned.length && copyPlan && data.copySource}
+        <div class="copy-day" data-crew-copy-day>
+          <button
+            type="button"
+            class="secondary"
+            onclick={copyPreviousDay}
+            disabled={Boolean(pendingOperation)}
+            data-crew-copy-previous
+            >{t('Copy hours from {day}', { day: dayShortLong(data.copySource.date) })}</button
+          >
+          {#if copiedFrom}
+            <small role="status"
+              >{t('Copied from {day}. Check the hours, then save.', {
+                day: dayShortLong(copiedFrom),
+              })}</small
+            >
+          {/if}
+        </div>
+      {/if}
       {#if data.assigned.length}
         <form
           bind:this={crewEntryForm}
@@ -1152,6 +1409,10 @@
                           value={submittedValue(`hours_${person.id}`)}
                           placeholder={locale === 'en' ? '7.5' : '7,5'}
                           disabled={!selected.includes(person.id)}
+                          aria-invalid={invalidMemberHours(person.id) ? 'true' : undefined}
+                          aria-describedby={invalidMemberHours(person.id)
+                            ? 'crew-hours-problem'
+                            : undefined}
                           required
                         />
                       </label>
@@ -1159,6 +1420,17 @@
                   </div>
                 {/each}
               </div>
+              {#if hoursProblem && mode === 'individual'}
+                <p
+                  class="field-problem"
+                  id="crew-hours-problem"
+                  role="alert"
+                  tabindex="-1"
+                  data-crew-problem
+                >
+                  {hoursProblemText}
+                </p>
+              {/if}
             </fieldset>
             <fieldset>
               <legend>{t('How to enter hours')}</legend>
@@ -1182,13 +1454,27 @@
                   name="sharedHours"
                   value={submittedValue('sharedHours')}
                   placeholder={locale === 'en' ? '7.5' : '7,5'}
-                  aria-describedby="crew-shared-hours-help"
+                  aria-describedby={hoursProblem
+                    ? 'crew-hours-problem crew-shared-hours-help'
+                    : 'crew-shared-hours-help'}
+                  aria-invalid={hoursProblem ? 'true' : undefined}
                   required
                 />
                 <small id="crew-shared-hours-help"
                   >{t('Enter hours, for example 7.5 or 7:30.')}</small
                 >
               </label>
+              {#if hoursProblem}
+                <p
+                  class="field-problem"
+                  id="crew-hours-problem"
+                  role="alert"
+                  tabindex="-1"
+                  data-crew-problem
+                >
+                  {hoursProblemText}
+                </p>
+              {/if}
             {/if}
             <label
               >{t('Time category')}
@@ -1204,30 +1490,62 @@
                 >{submittedValue('summary')}</textarea
               >
             </label>
+            {#if dayWarnings.length}
+              <div class="day-warning" role="status" data-crew-day-warning>
+                <ul>
+                  {#each dayWarnings as warning (warning.workerId)}
+                    <li>
+                      {t('{name} already has {hours} h on {day}.', {
+                        name: personName(warning.workerId) || t('Worker'),
+                        hours: hm(warning.minutes),
+                        day: dayLabel(data.workDate),
+                      })}
+                    </li>
+                  {/each}
+                </ul>
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    name="separateWork"
+                    value="on"
+                    bind:checked={separateWorkConfirmed}
+                    required
+                  />
+                  {t('These are separate hours. Save them anyway.')}
+                </label>
+              </div>
+            {/if}
             {#if problem?.code === 'CREW_DUPLICATE_TIME'}
               <label class="check">
                 <input type="checkbox" name="allowExactDuplicate" value="on" required />
                 {t('This is separate work. Save another identical time entry.')}
               </label>
             {/if}
-            <label class="check"
-              ><input
-                type="checkbox"
-                name="submit"
-                value="yes"
-                checked={form?.operation === 'createBatch'
-                  ? submittedValue('submit') === 'yes'
-                  : true}
-              />{t('Send for approval now')}</label
-            >
-            <p class="hint">
-              {t('Untick it to keep the hours as a draft and send them later.')}
-            </p>
-            <button type="submit" disabled={Boolean(pendingOperation) || selected.length === 0}
-              >{t('Save')}{#if selected.length}{' '}{selected.length}{' '}{selected.length === 1
-                  ? t('person')
-                  : t('people')}{/if}</button
-            >
+            <!-- #38: on a phone the send option and Save stay in view (sticky bar). -->
+            <div class="crew-save-bar" data-crew-save-bar>
+              <label class="check"
+                ><input
+                  type="checkbox"
+                  name="submit"
+                  value="yes"
+                  checked={form?.operation === 'createBatch'
+                    ? submittedValue('submit') === 'yes'
+                    : true}
+                />{t('Send for approval now')}</label
+              >
+              <p class="hint">
+                {t('Untick it to keep the hours as a draft and send them later.')}
+              </p>
+              <button
+                type="submit"
+                disabled={Boolean(pendingOperation) ||
+                  selected.length === 0 ||
+                  (dayWarnings.length > 0 && !separateWorkConfirmed)}
+                >{t('Save')}{#if selected.length}{' '}{selected.length}{' '}{selected.length === 1
+                    ? t('person')
+                    : t('people')}{/if}</button
+              >
+            </div>
           </fieldset>
         </form>
       {:else}
@@ -1529,6 +1847,23 @@
       {/if}
     </SectionCard>
   {/if}
+  {#if leaveConfirm}
+    <div
+      class="leave-confirm"
+      id="crew-leave-confirm"
+      role="alertdialog"
+      aria-labelledby="crew-leave-confirm-text"
+      tabindex="-1"
+      data-crew-leave-confirm
+    >
+      <p id="crew-leave-confirm-text">{leaveConfirm.message}</p>
+      <div class="leave-confirm-actions">
+        <button type="button" onclick={continueWithoutSaving}>{t('Continue without saving')}</button
+        >
+        <button type="button" class="secondary" onclick={keepEditing}>{t('Keep editing')}</button>
+      </div>
+    </div>
+  {/if}
 </main>
 
 <style>
@@ -1598,6 +1933,97 @@
   .crew-week .draft-mark {
     color: #b26a00;
     font-weight: 700;
+  }
+  /* #38: the day headers are the tap targets ("Tap a day"): at least 40px. */
+  .crew-week thead a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+    padding: 0 0.25rem;
+  }
+  /* CC-3: hours the member logged himself, visibly apart from the chief's rows. */
+  .own-hours {
+    display: inline-block;
+    margin-left: 0.25rem;
+    padding: 0 0.3rem;
+    border: 1px dashed #2f6f9f;
+    border-radius: 0.3rem;
+    background: #eaf3fb;
+    color: #1d4f75;
+    font-size: 0.85em;
+  }
+  .own-hours--legend {
+    margin-left: 0;
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .day-warning {
+    padding: 0.75rem 1rem;
+    border: 1px solid #e0b35a;
+    border-radius: 0.5rem;
+    background: #fff6e3;
+    color: #5c3b00;
+  }
+  .day-warning ul {
+    margin: 0 0 0.5rem;
+    padding-left: 1.1rem;
+  }
+  .field-problem {
+    margin: 0.35rem 0 0;
+    color: var(--ja-status-danger, #a40f18);
+    font-weight: 600;
+  }
+  .copy-day {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+  .crew-save-bar {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .crew-save-bar .hint {
+    margin: 0;
+  }
+  .grant-members {
+    grid-column: 1 / -1;
+  }
+  .member-name.is-unavailable {
+    color: #6b7a86;
+  }
+  .leave-confirm {
+    position: fixed;
+    left: 50%;
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    z-index: 30;
+    transform: translateX(-50%);
+    width: min(36rem, calc(100vw - 2rem));
+    padding: 1rem;
+    border: 1px solid #c5d0d9;
+    border-radius: 0.6rem;
+    background: #fff;
+    color: #152b3a;
+    box-shadow: 0 10px 30px rgb(0 0 0 / 18%);
+  }
+  .leave-confirm p {
+    margin: 0 0 0.75rem;
+    font-weight: 600;
+  }
+  .leave-confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
   .crew-page {
     max-width: 72rem;
@@ -1925,6 +2351,24 @@
     }
     .crew-page {
       padding: 0.8rem;
+    }
+    /* #38: Save stays in view above the phone navigation. */
+    .crew-save-bar {
+      position: sticky;
+      bottom: calc(4.2rem + env(safe-area-inset-bottom, 0px));
+      z-index: 2;
+      margin: 0 -0.5rem;
+      padding: 0.6rem 0.75rem;
+      border: 1px solid #c5d0d9;
+      border-radius: 0.5rem;
+      background: #fff;
+      box-shadow: 0 -4px 12px rgb(0 0 0 / 8%);
+    }
+    .crew-save-bar .hint {
+      font-size: 0.8rem;
+    }
+    .leave-confirm {
+      bottom: calc(4.6rem + env(safe-area-inset-bottom, 0px));
     }
   }
 </style>

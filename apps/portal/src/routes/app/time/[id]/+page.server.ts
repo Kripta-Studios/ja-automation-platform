@@ -11,6 +11,20 @@ import {
 } from '$lib/server/actions/time-correction-dependency';
 import type { Actions, PageServerLoad } from './$types';
 
+/** The crew chief who entered this time row for the worker (name only), or ''. */
+function crewRecorderName(
+  sqlite: ReturnType<typeof openPortalRepository>['sqlite'],
+  timeEntryId: string,
+): string {
+  const recorder = sqlite
+    .prepare(
+      `SELECT u.name,u.email FROM crew_time_entry_recorder rec
+         JOIN user u ON u.id=rec.recorded_by_user_id WHERE rec.time_entry_id=? LIMIT 1`,
+    )
+    .get(timeEntryId) as { name: string | null; email: string | null } | undefined;
+  return recorder ? String(recorder.name || recorder.email || '') : '';
+}
+
 export const load: PageServerLoad = ({ locals, params }) => {
   if (!locals.user) redirect(303, '/j-aautomation/app/login');
   const context = openPortalRepository(locals);
@@ -248,6 +262,8 @@ export const load: PageServerLoad = ({ locals, params }) => {
       user: locals.user,
       reviewOnly: false,
       record: safeRecord,
+      // #31: hours a crew chief entered for the worker say who entered them (name only).
+      enteredByName: crewRecorderName(context.sqlite, params.id),
       // T41: offer "Open project" only when that page opens for this person
       // (own entry on a project the PM works on but does not manage).
       canOpenProject: context.repository.canOpenProject(
@@ -330,6 +346,7 @@ export const load: PageServerLoad = ({ locals, params }) => {
                 project_number: row.project_number,
                 project_name: row.project_name,
               },
+              enteredByName: crewRecorderName(context.sqlite, row.id),
             };
           }
         }

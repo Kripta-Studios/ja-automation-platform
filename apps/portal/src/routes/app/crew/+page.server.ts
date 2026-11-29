@@ -3,6 +3,7 @@ import { error, isRedirect, redirect } from '@sveltejs/kit';
 import { parseMajorToMinor } from '@ja/billing-engine';
 import {
   AccessDeniedError,
+  CrewGrantMemberError,
   CrewLeaderRepository,
   CrewReceiptAmountError,
   CrewSharedExpenseAllocationRepository,
@@ -264,6 +265,23 @@ const crewProblems: Record<string, CrewProblem> = {
     field: 'endsOn',
     remedy: 'review_delegations',
   },
+  'Reverse crew delegation already exists': {
+    status: 409,
+    code: 'CREW_DELEGATION_REVERSE',
+    key: 'problem.crew.reverseDelegation',
+    message:
+      'This team member is already the chief of the person you chose. Two people cannot be each other’s chief on the same project.',
+    field: 'workerUserIds',
+    remedy: 'review_delegations',
+  },
+  'Choose at least one team member': {
+    status: 400,
+    code: 'CREW_GRANT_MEMBERS_REQUIRED',
+    key: 'problem.crew.grantMembersRequired',
+    message: 'Choose at least one team member for this chief.',
+    field: 'workerUserIds',
+    remedy: 'review_delegations',
+  },
   'Active crew delegation not found': {
     status: 409,
     code: 'CREW_DELEGATION_RECORD_CHANGED',
@@ -394,6 +412,49 @@ export function _crewPageActionFailure(
   timeEntryIds: string[] = [],
 ) {
   const extras = { operation, actionName: operation, values, workerIds, timeEntryIds };
+  // Review 2026-11-29 (#31): a multi-member grant names the member that failed.
+  if (error instanceof CrewGrantMemberError) {
+    const known = crewProblems[error.original.message];
+    if (known)
+      return actionFail(known.status, known.key, {}, known.message, {
+        ...extras,
+        code: known.code,
+        remedies: [{ id: known.remedy }],
+        fieldErrors: 'field' in known && known.field ? { [known.field]: [known.key] } : {},
+        failedWorker: error.workerName,
+      });
+    return actionFailure(error.original, { ...extras, failedWorker: error.workerName });
+  }
+  // CC-3: the 24 h cap and other per-worker refusals name the worker (and the day).
+  const blocked =
+    (error instanceof ValidationError || error instanceof ConflictError) &&
+    /^No crew time was saved\. (.+): ([^:]+)$/u.exec(error.message);
+  if (blocked && blocked[2] === 'A worker cannot enter more than 1440 minutes per day')
+    return actionFail(
+      409,
+      'problem.crew.dailyCapExceeded',
+      { worker: blocked[1]!, date: values.workDate ?? '' },
+      `No crew time was saved: ${blocked[1]} would have more than 24 hours on ${values.workDate ?? ''}. Check the hours already logged that day.`,
+      {
+        ...extras,
+        code: 'CREW_DAILY_CAP_EXCEEDED',
+        remedies: [{ id: 'review_crew_day' }],
+        fieldErrors: {},
+      },
+    );
+  if (blocked && blocked[2] !== 'Identical time entry already exists' && !crewProblems[blocked[2]!])
+    return actionFail(
+      409,
+      'problem.crew.batchWorkerBlockedNamed',
+      { worker: blocked[1]! },
+      `No crew time was saved because ${blocked[1]} has a date, assignment, or existing time conflict. Review that worker and the current entries.`,
+      {
+        ...extras,
+        code: 'CREW_BATCH_WORKER_BLOCKED',
+        remedies: [{ id: 'review_crew_day' }],
+        fieldErrors: {},
+      },
+    );
   if (
     error instanceof ValidationError ||
     error instanceof ConflictError ||
@@ -625,6 +686,50 @@ function minutesFromHours(value: string, label: string): number {
   return minutes;
 }
 
+type CrewCopySource = {
+  date: string;
+  category: string;
+  rows: { workerId: string; minutes: number }[];
+} | null;
+
+/**
+ * #51: the chief's most recent earlier day with crew hours (up to 14 days back),
+ * limited to members who are still on the crew on the selected date. Hours and
+ * category only; the activity text is not copied.
+ */
+function crewCopySource(
+  crew: CrewLeaderRepository,
+  principal: Parameters<CrewLeaderRepository['entries']>[0],
+  projectId: string,
+  workDate: string,
+  assigned: readonly { id: string }[],
+): CrewCopySource {
+  if (!assigned.length) return null;
+  const earlier = crew
+    .entries(principal, projectId, shiftIsoDate(workDate, -14), shiftIsoDate(workDate, -1))
+    .filter((entry) => entry.workDate < workDate);
+  const date = earlier.reduce(
+    (latest, entry) => (entry.workDate > latest ? entry.workDate : latest),
+    '',
+  );
+  if (!date) return null;
+  const onCrew = new Set(assigned.map((person) => person.id));
+  const minutes = new Map<string, number>();
+  const categories = new Map<string, number>();
+  for (const entry of earlier) {
+    if (entry.workDate !== date || !onCrew.has(entry.workerId)) continue;
+    minutes.set(entry.workerId, (minutes.get(entry.workerId) ?? 0) + Number(entry.minutes));
+    categories.set(entry.category, (categories.get(entry.category) ?? 0) + 1);
+  }
+  if (!minutes.size) return null;
+  const category = [...categories].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'regular';
+  return {
+    date,
+    category,
+    rows: [...minutes].map(([workerId, total]) => ({ workerId, minutes: Math.min(total, 1440) })),
+  };
+}
+
 export const load: PageServerLoad = ({ locals, url }) => {
   if (!locals.user || !locals.session) redirect(303, '/j-aautomation/app/login');
   const context = openPortalRepository(locals);
@@ -686,6 +791,8 @@ export const load: PageServerLoad = ({ locals, url }) => {
       assigned: [],
       entries: [],
       weekEntries: [] as ReturnType<CrewLeaderRepository['entries']>,
+      memberOwnWeek: [] as ReturnType<CrewLeaderRepository['memberOwnMinutes']>,
+      copySource: null as CrewCopySource,
       weekStart: '',
       openDrafts: [] as ReturnType<CrewLeaderRepository['entries']>,
       receipts: [],
@@ -772,6 +879,22 @@ export const load: PageServerLoad = ({ locals, url }) => {
               shiftIsoDate(crewWeekStart(workDate), 6),
             )
           : [],
+      // CC-3: hours members logged themselves (totals only) in the same week, so a
+      // day is not logged twice without the chief knowing.
+      memberOwnWeek:
+        !owner && projectId
+          ? crew.memberOwnMinutes(
+              context.principal,
+              projectId,
+              crewWeekStart(workDate),
+              shiftIsoDate(crewWeekStart(workDate), 6),
+            )
+          : [],
+      // #51: "Copy yesterday" prefills from the chief's latest earlier crew day.
+      copySource:
+        !owner && projectId
+          ? crewCopySource(crew, context.principal, projectId, workDate, assigned)
+          : null,
       openDrafts:
         !owner && projectId
           ? crew
@@ -830,10 +953,15 @@ function action(
     try {
       const crew = new CrewLeaderRepository(context.sqlite);
       if (operation === 'grant') {
-        crew.grant(context.principal, {
+        // Review 2026-11-29 (#31): one chief and several members per submit.
+        const members = [
+          ...formData.getAll('workerUserIds').map(String),
+          ...(value('workerUserId') ? [value('workerUserId')] : []),
+        ];
+        crew.grantMany(context.principal, {
           projectId: value('projectId'),
           chiefUserId: value('chiefUserId'),
-          workerUserId: value('workerUserId'),
+          workerUserIds: members,
           startsOn: value('startsOn'),
           endsOn: value('endsOn') || undefined,
         });
@@ -979,7 +1107,9 @@ function action(
         caught,
         operation,
         values,
-        formData.getAll('workerIds').filter((entry): entry is string => typeof entry === 'string'),
+        formData
+          .getAll(operation === 'grant' ? 'workerUserIds' : 'workerIds')
+          .filter((entry): entry is string => typeof entry === 'string'),
         formData
           .getAll('timeEntryIds')
           .filter((entry): entry is string => typeof entry === 'string'),

@@ -8,7 +8,6 @@
   import { page } from '$app/stores';
   import { enhance } from '$app/forms';
   import type { SubmitFunction } from '@sveltejs/kit';
-  import { confirmBeforeSubmit } from '$lib/portal/ui/confirm-submit';
   import { onMount, tick } from 'svelte';
   import type { PortalLocale } from '$lib/portal-i18n';
   import { translateControlledValue } from '$lib/i18n/controlled-values';
@@ -68,6 +67,7 @@
     else if (rect.bottom > window.innerHeight - 16)
       window.scrollBy({ top: rect.bottom - window.innerHeight + 16, behavior: 'instant' });
   }
+  let confirmDiscard = $state(false);
   const preserveDetailForm: SubmitFunction = () => {
     const scrollTop = window.scrollY;
     return async ({ result, update }) => {
@@ -410,10 +410,7 @@
         method="POST"
         action={`?/discard&lang=${locale}`}
         data-crew-time-operation="discard"
-        use:enhance={confirmBeforeSubmit(
-          () => t('Discard this crew draft? It cannot be undone.'),
-          preserveDetailForm,
-        )}
+        use:enhance={preserveDetailForm}
         use:formValidation
       >
         <input
@@ -421,7 +418,20 @@
           name="version"
           value={submittedValue('version', String(record.version))}
         />
-        <button type="submit" class="discard">{t('Discard draft')}</button>
+        <!-- Review #38: asks inline (Yes / Cancel), not with the browser's confirm(). -->
+        {#if confirmDiscard}
+          <div class="discard-confirm" role="alert" data-crew-discard-confirm>
+            <p>{t('Discard this crew draft? It cannot be undone.')}</p>
+            <button type="submit" class="discard">{t('Yes, discard')}</button>
+            <button type="button" class="secondary" onclick={() => (confirmDiscard = false)}
+              >{t('Cancel')}</button
+            >
+          </div>
+        {:else}
+          <button type="button" class="discard" onclick={() => (confirmDiscard = true)}
+            >{t('Discard draft')}</button
+          >
+        {/if}
       </form>
     </SectionCard>
   {:else if record.approvalState === 'draft' && !record.editable}
@@ -520,6 +530,28 @@
   }
   .discard {
     background: #7c2d2d;
+  }
+  .discard-confirm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .discard-confirm p {
+    flex-basis: 100%;
+    margin: 0;
+    font-weight: 600;
+  }
+  .discard-confirm .secondary {
+    min-height: 2.7rem;
+    padding: 0.55rem 1rem;
+    border: 0;
+    border-radius: 0.45rem;
+    background: #eaf1f5;
+    color: #164c68;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
   }
   .notice {
     padding: 0.8rem;

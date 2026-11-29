@@ -29,6 +29,7 @@ import {
 } from '$lib/portal/approval-queue-page';
 import { personDisplayName } from '$lib/portal/display-name';
 import { expenseEstimate } from './expense-estimate';
+import { timeDayFacts } from './time-day-review';
 import { projectManagerApprovalQueueProjection } from '../../routes/app/[section]/role-projections';
 
 type PortalContext = ReturnType<typeof openPortalRepository>;
@@ -468,7 +469,19 @@ export function loadApprovalQueuePage(
   const query = parseApprovalQueueQuery(url.searchParams, fallbackTab);
   const isOwner = context.principal.role === 'owner_admin';
   const labels = queueLabels(context, pending.rows);
-  const decorate = decorator(context, labels);
+  // #16 / #31: who entered crew hours, and days to check before bulk approval.
+  const dayFacts = timeDayFacts(context.sqlite, decidable);
+  const baseDecorate = decorator(context, labels);
+  const decorate = (row: Row): Row => {
+    const facts = row.type === 'time' ? dayFacts.get(text(row.id)) : undefined;
+    return {
+      ...baseDecorate(row),
+      ...(facts?.enteredByName ? { entered_by_name: facts.enteredByName } : {}),
+      ...(facts?.flag ? { day_flag: facts.flag, day_minutes: facts.dayMinutes } : {}),
+    };
+  };
+  const flagged = (row: Row): boolean =>
+    row.type === 'time' && Boolean(dayFacts.get(text(row.id))?.flag);
   const filters = {
     search: query.search,
     worker: query.worker,
@@ -533,9 +546,12 @@ export function loadApprovalQueuePage(
   const ownable = isOwner
     ? []
     : approvable.filter((row) => text(row.worker_id) === context.principal.userId);
-  const actionable = isOwner
+  const decidableAll = isOwner
     ? approvable
     : approvable.filter((row) => viewerCanDecide(context, row));
+  // #16: flagged days are approved one by one after a look, never in bulk.
+  const actionable = decidableAll.filter((row) => !flagged(row));
+  const flaggedExcluded = decidableAll.length - actionable.length;
   const batchRows = actionable.slice(0, APPROVAL_BATCH_LIMIT);
   const versionOf = {
     time: context.sqlite.prepare('SELECT version FROM time_entry WHERE id=?'),
@@ -635,6 +651,7 @@ export function loadApprovalQueuePage(
       workers,
       tokens,
       ownExcluded: ownable.length,
+      flaggedExcluded,
     },
     approved,
     finance: {

@@ -265,6 +265,9 @@
     }
   });
   const workerDisplay = $derived(personName(record.worker_name));
+  const enteredByName = $derived(
+    'enteredByName' in data ? String((data as { enteredByName?: string }).enteredByName ?? '') : '',
+  );
   /** Same words as the Time form (Work / Travel / Overtime / Standby). */
   const categoryText = (category: unknown): string =>
     category === 'regular'
@@ -334,7 +337,15 @@
       <dl class="record-facts">
         <div>
           <dt>{t('Worker')}</dt>
-          <dd>{workerDisplay}</dd>
+          <dd>
+            {workerDisplay}
+            {#if enteredByName}
+              <!-- #31: crew hours say which chief entered them. -->
+              <small class="entered-by" data-time-entered-by
+                >{t('Entered by {name}').replace('{name}', personName(enteredByName))}</small
+              >
+            {/if}
+          </dd>
         </div>
         <div>
           <dt>{t('Project')}</dt>
@@ -394,6 +405,12 @@
         <span class="portal-kicker">{t('Time entry')}</span>
         <h1>{record.project_number} · <span class="time-detail-date">{workDateText}</span></h1>
         <p>{record.project_name} · {workerDisplay}</p>
+        {#if enteredByName}
+          <!-- #31: crew hours say which chief entered them (full detail view too). -->
+          <small class="entered-by" data-time-entered-by
+            >{t('Entered by {name}').replace('{name}', personName(enteredByName))}</small
+          >
+        {/if}
       </div>
       <span class="state-tag">{statusLabel}</span>
     </header>
@@ -727,6 +744,12 @@
 {/if}
 
 <style>
+  .entered-by {
+    display: block;
+    margin-top: 0.2rem;
+    color: #164c68;
+    font-weight: 600;
+  }
   /* A class, not a style attribute: the CSP allows no inline styles. */
   .time-detail-date {
     white-space: nowrap;

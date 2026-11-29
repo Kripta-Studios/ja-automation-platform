@@ -29,6 +29,8 @@ export type HubPersonHours = {
   monthMinutes: number;
   totalMinutes: number;
   waitingMinutes: number;
+  /** #44: sent back to the worker (needs changes), not waiting for approval. */
+  sentBackMinutes: number;
   draftMinutes: number;
   approvedMinutes: number;
 };
@@ -146,7 +148,8 @@ export function projectHubData(
       `SELECT t.worker_id workerId,u.name name,
               SUM(t.minutes) totalMinutes,
               SUM(CASE WHEN t.work_date>=? AND t.work_date<=? THEN t.minutes ELSE 0 END) monthMinutes,
-              SUM(CASE WHEN t.approval_state IN ('submitted','needs_changes') THEN t.minutes ELSE 0 END) waitingMinutes,
+              SUM(CASE WHEN t.approval_state='submitted' THEN t.minutes ELSE 0 END) waitingMinutes,
+              SUM(CASE WHEN t.approval_state='needs_changes' THEN t.minutes ELSE 0 END) sentBackMinutes,
               SUM(CASE WHEN t.approval_state='draft' THEN t.minutes ELSE 0 END) draftMinutes,
               SUM(CASE WHEN t.approval_state IN ('approved','locked') THEN t.minutes ELSE 0 END) approvedMinutes
          FROM time_entry t JOIN user u ON u.id=t.worker_id
@@ -161,6 +164,7 @@ export function projectHubData(
     totalMinutes: Number(row.totalMinutes ?? 0),
     monthMinutes: Number(row.monthMinutes ?? 0),
     waitingMinutes: Number(row.waitingMinutes ?? 0),
+    sentBackMinutes: Number(row.sentBackMinutes ?? 0),
     draftMinutes: Number(row.draftMinutes ?? 0),
     approvedMinutes: Number(row.approvedMinutes ?? 0),
   }));

@@ -57,7 +57,7 @@ test('chief records a worker expense from crew hours without seeing that worker 
   await page.goto(portal(`/crew?project=${projectId}&date=${date}`));
   const grant = page.locator('form[action="?/grant"]');
   await grant.getByLabel('Chief').selectOption(chiefId);
-  await grant.getByLabel('Team member').selectOption(workerId);
+  await grant.locator(`input[name=\"workerUserIds\"][value=\"${workerId}\"]`).check();
   await grant.getByLabel('Effective from').fill(date);
   await grant.getByRole('button', { name: 'Assign chief' }).click();
   await expect(page.locator('.grant-list li').filter({ hasText: workerName })).toBeVisible();

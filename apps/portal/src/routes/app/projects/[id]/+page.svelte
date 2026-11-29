@@ -505,6 +505,7 @@
     ...(isWorker ? [] : [{ id: 'settings' as const, label: h('tabSettings') }]),
   ] satisfies Array<{ id: TabId; label: string }>);
   const hub = $derived(data.hub as ProjectHubData);
+  const hubSentBack = $derived(hub.hours.people.some((row) => (row.sentBackMinutes ?? 0) > 0));
   const rawTabParam = $derived(page.url.searchParams.get('tab') ?? '');
   const settingsGroup = $derived(
     page.url.searchParams.get('group') ??
@@ -1894,6 +1895,7 @@
                     <th scope="col">{h('thisMonth')}</th>
                     <th scope="col">{h('total')}</th>
                     <th scope="col">{h('waiting')}</th>
+                    {#if hubSentBack}<th scope="col">{h('sentBack')}</th>{/if}
                     <th scope="col">{h('drafts')}</th>
                   </tr>
                 </thead>
@@ -1908,6 +1910,12 @@
                       <td data-label={h('waiting')} class:hub-warn={row.waitingMinutes > 0}
                         >{row.waitingMinutes ? hours(row.waitingMinutes) : '—'}</td
                       >
+                      {#if hubSentBack}
+                        <!-- #44: sent-back hours are the worker's to fix, not "Waiting". -->
+                        <td data-label={h('sentBack')} data-hub-sent-back
+                          >{row.sentBackMinutes ? hours(row.sentBackMinutes) : '—'}</td
+                        >
+                      {/if}
                       <td data-label={h('drafts')}
                         >{row.draftMinutes ? hours(row.draftMinutes) : '—'}</td
                       >
@@ -1922,6 +1930,11 @@
                     <td data-label={h('waiting')}
                       >{hours(hub.hours.people.reduce((sum, row) => sum + row.waitingMinutes, 0))}</td
                     >
+                    {#if hubSentBack}
+                      <td data-label={h('sentBack')}
+                        >{hours(hub.hours.people.reduce((sum, row) => sum + row.sentBackMinutes, 0))}</td
+                      >
+                    {/if}
                     <td data-label={h('drafts')}
                       >{hours(hub.hours.people.reduce((sum, row) => sum + row.draftMinutes, 0))}</td
                     >

@@ -124,21 +124,13 @@ test('crew delegation explains invalid, stale, duplicate, and role failures', as
   let grant = page.locator('form[data-crew-operation="grant"]');
   await expect(grant).toBeVisible();
 
+  // Review #31: the chosen chief cannot be ticked as his own team member.
+  const member = (id: string) => grant.locator(`input[name="workerUserIds"][value="${id}"]`);
   await grant.locator('[name="chiefUserId"]').selectOption(fixture.chiefId);
-  await grant.locator('[name="workerUserId"]').selectOption(fixture.chiefId);
-  const samePersonResponse = page.waitForResponse(
-    (r) => r.request().method() === 'POST' && r.url().includes('?/grant'),
-  );
-  await grant.getByRole('button').click();
-  expect((await samePersonResponse).status()).toBe(200);
-  let notice = page.locator('[data-crew-problem] [data-ui="problem-notice"]');
-  await expect(notice).toHaveAttribute('data-problem-code', 'CREW_SAME_PERSON');
-  await expect(grant.locator('[name="chiefUserId"]')).toHaveValue(fixture.chiefId);
-  await expect(grant.locator('[name="workerUserId"]')).toHaveValue(fixture.chiefId);
-  await expect(page.locator('[data-crew-problem]')).toBeFocused();
-  trace.push({ step: 'same-person', code: 'CREW_SAME_PERSON', retained: true });
+  await expect(member(fixture.chiefId)).toBeDisabled();
+  trace.push({ step: 'same-person', code: 'CREW_SAME_PERSON', blockedInForm: true });
 
-  await grant.locator('[name="workerUserId"]').selectOption(fixture.memberId);
+  await member(fixture.memberId).check();
   await grant.locator('[name="startsOn"]').fill(workDate);
   setAssignmentStatus(fixture.databasePath, fixture.projectId, fixture.memberId, 'inactive');
   try {
@@ -149,7 +141,7 @@ test('crew delegation explains invalid, stale, duplicate, and role failures', as
     expect((await staleResponse).status()).toBe(200);
     notice = page.locator('[data-crew-problem] [data-ui="problem-notice"]');
     await expect(notice).toHaveAttribute('data-problem-code', 'CREW_ASSIGNMENT_REQUIRED');
-    await expect(grant.locator('[name="workerUserId"]')).toHaveValue(fixture.memberId);
+    await expect(member(fixture.memberId)).toBeChecked();
     await expect(grant.locator('[name="startsOn"]')).toHaveValue(workDate);
     await expect(page.locator('[data-crew-problem]')).toBeFocused();
     trace.push({ step: 'assignment-changed', code: 'CREW_ASSIGNMENT_REQUIRED', retained: true });
@@ -160,7 +152,7 @@ test('crew delegation explains invalid, stale, duplicate, and role failures', as
   await page.goto(qaPortal(`/crew?project=${fixture.projectId}&date=${workDate}&lang=${locale}`));
   grant = page.locator('form[data-crew-operation="grant"]');
   await grant.locator('[name="chiefUserId"]').selectOption(fixture.chiefId);
-  await grant.locator('[name="workerUserId"]').selectOption(fixture.memberId);
+  await member(fixture.memberId).check();
   await grant.locator('[name="startsOn"]').fill(workDate);
   const successResponse = page.waitForResponse(
     (r) => r.request().method() === 'POST' && r.url().includes('?/grant'),
@@ -173,7 +165,7 @@ test('crew delegation explains invalid, stale, duplicate, and role failures', as
 
   grant = page.locator('form[data-crew-operation="grant"]');
   await grant.locator('[name="chiefUserId"]').selectOption(fixture.chiefId);
-  await grant.locator('[name="workerUserId"]').selectOption(fixture.memberId);
+  await member(fixture.memberId).check();
   await grant.locator('[name="startsOn"]').fill(workDate);
   await grant.locator('[name="endsOn"]').fill(endDate);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
@@ -211,9 +203,11 @@ test('crew delegation explains invalid, stale, duplicate, and role failures', as
   await expect(page.locator('form[data-crew-operation="grant"] [name="chiefUserId"]')).toHaveValue(
     fixture.chiefId,
   );
-  await expect(page.locator('form[data-crew-operation="grant"] [name="workerUserId"]')).toHaveValue(
-    fixture.memberId,
-  );
+  await expect(
+    page.locator(
+      `form[data-crew-operation="grant"] input[name="workerUserIds"][value="${fixture.memberId}"]`,
+    ),
+  ).toBeChecked();
   await expect(page.locator('form[data-crew-operation="grant"] [name="startsOn"]')).toHaveValue(
     workDate,
   );

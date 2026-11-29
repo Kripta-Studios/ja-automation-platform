@@ -1,5 +1,6 @@
 import { projectClientWorkflowLiterals } from './project-client-workflow-literals';
 import { explicitCoverageLiterals } from './coverage-literals';
+import { crewReviewProblemEnglish } from './crew-review-literals';
 
 /**
  * User-facing literals that predate the typed catalog are covered here while
@@ -9733,6 +9734,7 @@ function englishActionMessage(key: string): string {
 }
 
 const problemEnglish: Record<string, string> = {
+  ...crewReviewProblemEnglish,
   'problem.access.localMailboxExists':
     'This mailbox already exists. Link it from Mail accounts or uncheck the option to create portal access only.',
   'problem.access.localMailboxUnavailable':

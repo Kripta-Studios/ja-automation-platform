@@ -1,5 +1,9 @@
 import { personDisplayName } from '$lib/portal/display-name';
-import { ownPayView, ownSettlementsView } from '$lib/server/worker-pay-visibility';
+import {
+  ownPayPeriodStatus,
+  ownPayView,
+  ownSettlementsView,
+} from '$lib/server/worker-pay-visibility';
 import { invoiceSourceHolders } from '$lib/server/invoice-source-holders';
 import { approvedExpensesWaiting } from '$lib/server/approved-expenses-waiting';
 import { randomBytes } from 'node:crypto';
@@ -890,6 +894,8 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           payActivities,
           payExpenses,
           payOutstanding: workerPayOutstanding(settlements, payExpenses),
+          // Review 2026-11-29 item 29: Paid / Scheduled per pay period, no amounts.
+          payPeriods: ownPayPeriodStatus(settlements),
           // T41: link a project only when its page opens for this person.
           payOpenableProjectIds: [
             ...new Set(

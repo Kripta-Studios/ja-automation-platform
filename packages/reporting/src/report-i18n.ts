@@ -506,6 +506,8 @@ export const reportCopy: Record<ReportLocale, ReportCopy> = { en, pt, es };
 
 export type WorkerStatementCopy = Readonly<{
   title: string;
+  /** Review 2026-11-29 item 24: the worker's own statement holds hours and refunds only. */
+  hiddenTitle: string;
   approvedCompensation: string;
   pendingCompensation: string;
   approvedReimbursements: string;
@@ -535,6 +537,7 @@ export type WorkerStatementCopy = Readonly<{
 const workerStatements: Record<ReportLocale, WorkerStatementCopy> = {
   en: {
     title: 'Worker compensation statement',
+    hiddenTitle: 'Hours and refunds statement',
     approvedCompensation: 'Approved compensation',
     pendingCompensation: 'Pending compensation',
     approvedReimbursements: 'Approved reimbursements',
@@ -562,6 +565,7 @@ const workerStatements: Record<ReportLocale, WorkerStatementCopy> = {
   },
   pt: {
     title: 'Extrato de remuneração do trabalhador',
+    hiddenTitle: 'Extrato de horas e reembolsos',
     approvedCompensation: 'Remuneração aprovada',
     pendingCompensation: 'Remuneração pendente',
     approvedReimbursements: 'Reembolsos aprovados',
@@ -588,7 +592,8 @@ const workerStatements: Record<ReportLocale, WorkerStatementCopy> = {
     noReimbursableExpenses: 'Nenhuma despesa reembolsável neste período.',
   },
   es: {
-    title: 'Estado de compensación del trabajador',
+    title: 'Extracto de compensación del trabajador',
+    hiddenTitle: 'Extracto de horas y reembolsos',
     approvedCompensation: 'Compensación aprobada',
     pendingCompensation: 'Compensación pendiente',
     approvedReimbursements: 'Reembolsos aprobados',

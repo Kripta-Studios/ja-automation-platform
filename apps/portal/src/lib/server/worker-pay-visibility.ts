@@ -131,3 +131,49 @@ export type OwnSettlementView = Readonly<{
 export function ownSettlementsView(settlements: readonly Row[]): OwnSettlementView[] {
   return settlements.map((row) => pick(row, SETTLEMENT_KEYS) as OwnSettlementView);
 }
+
+export type OwnPayPeriodStatus = Readonly<{
+  periodStart: string;
+  periodEnd: string;
+  /** paid: all paid · partly_paid · scheduled: a payment date is set · reviewed: no date yet. */
+  status: 'paid' | 'partly_paid' | 'scheduled' | 'reviewed';
+  /** Paid: the latest payment day. Scheduled: the earliest planned day. */
+  date: string | null;
+}>;
+
+/**
+ * Review 2026-11-29 item 29: one Paid / Scheduled line per pay period on My Pay (all
+ * projects of the period together), from the reviewed (settled) settlements, no amounts.
+ */
+export function ownPayPeriodStatus(
+  settlements: readonly OwnSettlementView[],
+): OwnPayPeriodStatus[] {
+  const groups = new Map<string, OwnSettlementView[]>();
+  for (const row of settlements) {
+    if (row.state !== 'settled' || !row.periodStart || !row.periodEnd) continue;
+    const key = `${row.periodStart}|${row.periodEnd}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  const dates = (values: Array<string | null | undefined>) =>
+    values.filter((value): value is string => Boolean(value)).sort();
+  return [...groups.values()]
+    .map((rows): OwnPayPeriodStatus => {
+      const { periodStart, periodEnd } = rows[0]!;
+      const paid = rows.filter((row) => row.paymentState === 'paid');
+      const touched = rows.filter((row) =>
+        ['paid', 'partially_paid'].includes(String(row.paymentState)),
+      );
+      const paidDates = dates(touched.map((row) => row.actualPaymentOn));
+      const planned = dates(
+        rows.filter((row) => row.paymentState === 'scheduled').map((row) => row.expectedPaymentOn),
+      );
+      if (paid.length === rows.length)
+        return { periodStart, periodEnd, status: 'paid', date: paidDates.at(-1) ?? null };
+      if (touched.length)
+        return { periodStart, periodEnd, status: 'partly_paid', date: paidDates.at(-1) ?? null };
+      if (planned.length === rows.length)
+        return { periodStart, periodEnd, status: 'scheduled', date: planned[0] ?? null };
+      return { periodStart, periodEnd, status: 'reviewed', date: null };
+    })
+    .sort((left, right) => right.periodStart.localeCompare(left.periodStart));
+}

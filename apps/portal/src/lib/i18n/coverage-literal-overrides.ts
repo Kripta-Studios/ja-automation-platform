@@ -2487,7 +2487,7 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   'Compare draft': ['Comparar borrador', 'Comparar rascunho'],
   'Compensation rules': ['Reglas de compensación', 'Regras de remuneração'],
   'Compensation settlements': ['Liquidaciones de compensación', 'Liquidações de remuneração'],
-  'Compensation statement': ['Estado de compensación', 'Extrato de remuneração'],
+  'Compensation statement': ['Extracto de compensación', 'Extrato de remuneração'],
   'Compensation statement rules': [
     'Reglas del estado de compensación',
     'Regras do extrato de remuneração',
@@ -4832,7 +4832,7 @@ export const extractedSectionCoverageOverrides: Record<string, readonly [string,
       'El reembolso del trabajador y la recuperación del gasto del cliente son independientes de la facturación al cliente y el cobro de facturas.',
       'O reembolso do colaborador e a recuperação da despesa do cliente são separados do faturamento do cliente e do recebimento de faturas.',
     ],
-  'Worker statement': ['Estado del trabajador', 'Extrato do colaborador'],
+  'Worker statement': ['Extracto del trabajador', 'Extrato do colaborador'],
   'Workers and PMs record operational truth. Finance configuration determines its commercial interpretation.':
     [
       'Los trabajadores y PM registran la verdad operativa. La configuración financiera determina su interpretación comercial.',

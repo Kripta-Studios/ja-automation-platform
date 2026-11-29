@@ -244,6 +244,13 @@ export type PortalData = {
     nextStart: string | null;
     nextEnd: string | null;
   };
+  /** My Pay (review 2026-11-29 item 29): Paid / Scheduled per pay period, no amounts. */
+  payPeriods?: Array<{
+    periodStart: string;
+    periodEnd: string;
+    status: 'paid' | 'partly_paid' | 'scheduled' | 'reviewed';
+    date: string | null;
+  }>;
   payOutstanding?: Array<{
     currency: string;
     settlementMinor: string;

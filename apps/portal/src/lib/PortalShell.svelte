@@ -4752,7 +4752,7 @@
                                 ? 'day'
                                 : 'days',
                           ),
-                        })}{#if row.state === 'pending'}<small> · {extrasText(locale, 'waiting')}</small>{/if}</span
+                        })}{#if row.state === 'pending'}<small>{` · ${extrasText(locale, 'waiting')}`}</small>{/if}</span
                       >
                     </li>
                   {/each}
@@ -4841,7 +4841,7 @@
                                 ? 'day'
                                 : 'days',
                           ),
-                        })}{#if row.state === 'pending'}<small> · {extrasText(locale, 'waiting')}</small>{/if}</span
+                        })}{#if row.state === 'pending'}<small>{` · ${extrasText(locale, 'waiting')}`}</small>{/if}</span
                       >
                       <strong>{paymentMoney(row.amountMinor, row.currency, documentLanguage(locale))}</strong>
                     </li>
@@ -4852,16 +4852,23 @@
           {/each}
           {/if}
         </section>
-        <details class="pay-more">
-          <summary>{paySummaryText(locale, 'details')}</summary>
+        <!-- Review 2026-11-29 items 24/35: people who do not see pay amounts get a short page:
+             summary, when they are paid, My hours, My refunds and one download. -->
+        {#snippet payStatementExport()}
         <section class="record-list full pay-export-actions" aria-labelledby="pay-export-title">
           <div class="panel-title">
             <div>
-              <h2 id="pay-export-title">{translate('Worker statement')}</h2>
+              <h2 id="pay-export-title">
+                {data.compensationHidden
+                  ? paySummaryText(locale, 'statementTitle')
+                  : translate('Worker statement')}
+              </h2>
               <p class="form-help">
-                {translate(
-                  'Download your own activity, compensation, settlement, and reimbursement statement for this period.',
-                )}
+                {data.compensationHidden
+                  ? paySummaryText(locale, 'downloadHint')
+                  : translate(
+                      'Download your own activity, compensation, settlement, and reimbursement statement for this period.',
+                    )}
               </p>
             </div>
             <div class="record-actions">
@@ -4891,7 +4898,9 @@
                   onclick={() => void requestWorkerStatement()}
                   >{workerStatementBusy || workerStatementPolling
                     ? billingFixText(locale, 'preparing')
-                    : translate('Generate report')}</button
+                    : data.compensationHidden
+                      ? paySummaryText(locale, 'download')
+                      : translate('Generate report')}</button
                 >
               {/if}
               {#each ['pdf', 'csv'] as format}
@@ -5057,6 +5066,286 @@
             </p>
           {/if}
         </section>
+        {/snippet}
+        {#snippet payActivityTable()}
+        <section class="record-list full pay-activity" aria-labelledby="pay-activity-title">
+          <div class="panel-title">
+            <div>
+              <h2 id="pay-activity-title">
+                {data.compensationHidden
+                  ? paySummaryText(locale, 'myHours')
+                  : translate('Own activity detail')}
+              </h2>
+              <p class="form-help">
+                {data.compensationHidden
+                  ? paySummaryText(locale, 'myHoursHint')
+                  : translate(
+                      'Actual operational activity included in this period. Compensation interpretation remains governed by project rules.',
+                    )}
+              </p>
+            </div>
+            <span>{data.payActivities?.length ?? 0} {translate((data.payActivities?.length ?? 0) === 1 ? 'entry' : 'entries')}</span>
+          </div>
+          <TableRegion
+            class="table-wrap worker-pay-table"
+            mobileMode="scroll"
+            label={translate('Own activity detail')}
+          >
+            <table>
+              <caption class="sr-only">{translate('Own activity detail')}</caption>
+              <thead>
+                <tr>
+                  <th>{translate('Date')}</th>
+                  <th>{translate('Project')}</th>
+                  <th>{translate('Category')}</th>
+                  <th>{translate('Activity')}</th>
+                  <th>{translate('Actual hours')}</th>
+                  <th>{translate('Approval')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each data.payActivities ?? [] as activity}
+                  <tr>
+                    <td>{String(activity.date ?? '—')}</td>
+                    <td
+                      >{String(activity.projectNumber ?? '—')} · {String(
+                        activity.projectName ?? '',
+                      )}</td
+                    >
+                    <td>{controlledValue('category', activity.category)}</td>
+                    <td>{String(activity.activitySummary ?? '—')}</td>
+                    <td>
+                      {#if activity.startTime && activity.endTime}
+                        <strong>{String(activity.startTime)} – {String(activity.endTime)}</strong
+                        ><br />
+                      {/if}
+                      {hours(activity.actualMinutes ?? 0)}
+                      {#if Number(activity.breakMinutes ?? 0) > 0}
+                        · {translate('Break')}: {hoursFromMinutes(activity.breakMinutes)}
+                      {/if}
+                    </td>
+                    <td>{controlledValue('status', activity.approvalState)}</td>
+                  </tr>
+                {:else}
+                  <tr>
+                    <td colspan="6">{translate('No activity recorded in this period.')}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </TableRegion>
+        </section>
+        <section class="record-list full pay-settlements">
+          <div class="panel-title">
+            <div>
+              <h2>{translate('Settlement status')}</h2>
+              <p>
+                {translate(
+                  'Your reviewed compensation, recorded actual payments and remaining balance. Finalizing a settlement is not proof of payment.',
+                )}
+              </p>
+            </div>
+            <span>{data.settlements?.length ?? 0}</span>
+          </div>
+          <TableRegion
+            class="table-wrap worker-pay-table"
+            mobileMode="scroll"
+            label={translate('Settlement status')}
+          >
+            <table>
+              <caption class="sr-only">{translate('Settlement status')}</caption>
+              <thead>
+                <tr>
+                  <th>{translate('Project / period')}</th>
+                  <th>{translate('Payment state')}</th>
+                  <th>{translate('Expected payment')}</th>
+                  <th>{translate('Latest actual payment')}</th>
+                  {#if !data.compensationHidden}
+                    <th>{translate('Reviewed settlement')}</th>
+                    <th>{translate('Actual paid')}</th>
+                    <th>{translate('Remaining')}</th>
+                  {/if}
+                </tr>
+              </thead>
+              <tbody>
+                {#each data.settlements ?? [] as settlement}
+                  <tr>
+                    <td>
+                      {#if payProjectOpens(settlement.projectId)}<a
+                          class="project-progress-link"
+                          href="{base}/app/projects/{String(settlement.projectId ?? '')}"
+                        >
+                          {String(settlement.projectNumber ?? '—')} · {String(
+                            settlement.periodStart ?? '—',
+                          )} → {String(settlement.periodEnd ?? '—')}
+                        </a>{:else}{String(settlement.projectNumber ?? '—')} · {String(
+                          settlement.periodStart ?? '—',
+                        )} → {String(settlement.periodEnd ?? '—')}{/if}
+                    </td>
+                    <td>{controlledValue('status', settlement.paymentState ?? settlement.state)}</td
+                    >
+                    <td>{String(settlement.expectedPaymentOn ?? translate('Not scheduled'))}</td>
+                    <td>{String(settlement.actualPaymentOn ?? translate('Not paid yet'))}</td>
+                    {#if !data.compensationHidden}
+                    <td
+                      >{paymentMoney(
+                        settlement.amountMinor,
+                        String(settlement.currency),
+                        documentLanguage(locale),
+                      )}</td
+                    >
+                    <td
+                      >{paymentMoney(
+                        settlement.paidAmountMinor,
+                        String(settlement.currency),
+                        documentLanguage(locale),
+                      )}</td
+                    >
+                    <td
+                      >{paymentMoney(
+                        settlement.remainingAmountMinor,
+                        String(settlement.currency),
+                        documentLanguage(locale),
+                      )}</td
+                    >
+                    {/if}
+                  </tr>
+                {:else}
+                  <tr>
+                    <td colspan={data.compensationHidden ? 4 : 7}
+                      >{translate('No compensation settlements in this period.')}</td
+                    >
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </TableRegion>
+        </section>
+        {/snippet}
+        {#snippet payRefundTable()}
+        <section
+          class="record-list full pay-reimbursements"
+          aria-labelledby="pay-reimbursements-title"
+        >
+          <div class="panel-title">
+            <div>
+              <h2 id="pay-reimbursements-title">
+                {data.compensationHidden
+                  ? paySummaryText(locale, 'myRefunds')
+                  : translate('Reimbursement status')}
+              </h2>
+              <p>
+                {data.compensationHidden
+                  ? paySummaryText(locale, 'myRefundsHint')
+                  : translate(
+                      'Expected and actual reimbursement dates for your own approved expenses.',
+                    )}
+              </p>
+            </div>
+            <span>{data.payExpenses?.length ?? 0}</span>
+          </div>
+          <TableRegion
+            class="table-wrap worker-pay-table"
+            mobileMode="scroll"
+            label={translate('Reimbursement status')}
+          >
+            <table>
+              <caption class="sr-only">{translate('Reimbursement status')}</caption>
+              <thead>
+                <tr>
+                  <th>{translate('Date')}</th>
+                  <th>{translate('Project')}</th>
+                  <th>{translate('Vendor / category')}</th>
+                  <th>{translate('State')}</th>
+                  <th>{translate('Expected reimbursement')}</th>
+                  <th>{translate('Actual reimbursement')}</th>
+                  <th>{translate('Own amount')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each data.payExpenses ?? [] as expense}
+                  <tr>
+                    <td>{String(expense.spentOn ?? '—')}</td>
+                    <td>{String(expense.projectNumber ?? '—')}</td>
+                    <td
+                      >{String(expense.vendor || expense.description || 'Expense')} · {controlledValue(
+                        'expenseCategory',
+                        expense.category,
+                      )}</td
+                    >
+                    <td
+                      >{controlledValue(
+                        'status',
+                        expense.reimbursementState ?? expense.approvalState,
+                      )}</td
+                    >
+                    <td>{String(expense.expectedReimbursementOn ?? translate('Not scheduled'))}</td>
+                    <td>{String(expense.reimbursedAt ?? translate('Not reimbursed yet'))}</td>
+                    <td
+                      >{paymentMoney(
+                        expense.reimbursementAmountMinor,
+                        String(expense.currency),
+                        documentLanguage(locale),
+                      )}</td
+                    >
+                  </tr>
+                {:else}
+                  <tr>
+                    <td colspan="7"
+                      >{data.compensationHidden
+                        ? paySummaryText(locale, 'noRefunds')
+                        : translate('No reimbursable expenses in this period.')}</td
+                    >
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </TableRegion>
+        </section>
+        {/snippet}
+        {#if data.compensationHidden}
+          <section class="record-list full pay-periods" aria-labelledby="pay-periods-title" data-pay-periods>
+            <div class="panel-title">
+              <div>
+                <h2 id="pay-periods-title">{paySummaryText(locale, 'payStatusTitle')}</h2>
+                <p class="form-help">{paySummaryText(locale, 'payStatusHint')}</p>
+              </div>
+            </div>
+            {#if (data.payPeriods ?? []).length}
+              <ul class="pay-period-list">
+                {#each data.payPeriods ?? [] as period (`${period.periodStart}:${period.periodEnd}`)}
+                  <li data-pay-period-status={period.status}>
+                    <strong>{periodRange(locale, period.periodStart, period.periodEnd)}</strong>
+                    <span
+                      class="state-tag"
+                      data-ui="status-badge"
+                      data-variant={period.status === 'paid'
+                        ? 'success'
+                        : period.status === 'reviewed'
+                          ? 'neutral'
+                          : 'warning'}
+                      >{period.status === 'paid'
+                        ? paySummaryText(locale, 'payStatusPaid', { date: payDay(period.date ?? '') })
+                        : period.status === 'partly_paid'
+                          ? paySummaryText(locale, 'payStatusPartly', { date: payDay(period.date ?? '') })
+                          : period.status === 'scheduled'
+                            ? paySummaryText(locale, 'payStatusScheduled', { date: payDay(period.date ?? '') })
+                            : paySummaryText(locale, 'payStatusReviewed')}</span
+                    >
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="form-help">{paySummaryText(locale, 'payStatusNone')}</p>
+            {/if}
+          </section>
+          {@render payActivityTable()}
+          {@render payRefundTable()}
+          {@render payStatementExport()}
+        {:else}
+        <details class="pay-more">
+          <summary>{paySummaryText(locale, 'details')}</summary>
+        {@render payStatementExport()}
         <div class="finance-grid">
           {#each data.pay.currencyBreakdown ?? [data.pay] as amount}
             {@const currencyApprovedMinutes = data.pay.projectProgress
@@ -5253,223 +5542,10 @@
             </table>
           </TableRegion>
         </section>
-        <section class="record-list full pay-activity" aria-labelledby="pay-activity-title">
-          <div class="panel-title">
-            <div>
-              <h2 id="pay-activity-title">{translate('Own activity detail')}</h2>
-              <p class="form-help">
-                {translate(
-                  'Actual operational activity included in this period. Compensation interpretation remains governed by project rules.',
-                )}
-              </p>
-            </div>
-            <span>{data.payActivities?.length ?? 0} {translate((data.payActivities?.length ?? 0) === 1 ? 'entry' : 'entries')}</span>
-          </div>
-          <TableRegion
-            class="table-wrap worker-pay-table"
-            mobileMode="scroll"
-            label={translate('Own activity detail')}
-          >
-            <table>
-              <caption class="sr-only">{translate('Own activity detail')}</caption>
-              <thead>
-                <tr>
-                  <th>{translate('Date')}</th>
-                  <th>{translate('Project')}</th>
-                  <th>{translate('Category')}</th>
-                  <th>{translate('Activity')}</th>
-                  <th>{translate('Actual hours')}</th>
-                  <th>{translate('Approval')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each data.payActivities ?? [] as activity}
-                  <tr>
-                    <td>{String(activity.date ?? '—')}</td>
-                    <td
-                      >{String(activity.projectNumber ?? '—')} · {String(
-                        activity.projectName ?? '',
-                      )}</td
-                    >
-                    <td>{controlledValue('category', activity.category)}</td>
-                    <td>{String(activity.activitySummary ?? '—')}</td>
-                    <td>
-                      {#if activity.startTime && activity.endTime}
-                        <strong>{String(activity.startTime)} – {String(activity.endTime)}</strong
-                        ><br />
-                      {/if}
-                      {hours(activity.actualMinutes ?? 0)}
-                      {#if Number(activity.breakMinutes ?? 0) > 0}
-                        · {translate('Break')}: {hoursFromMinutes(activity.breakMinutes)}
-                      {/if}
-                    </td>
-                    <td>{controlledValue('status', activity.approvalState)}</td>
-                  </tr>
-                {:else}
-                  <tr>
-                    <td colspan="6">{translate('No activity recorded in this period.')}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </TableRegion>
-        </section>
-        <section class="record-list full pay-settlements">
-          <div class="panel-title">
-            <div>
-              <h2>{translate('Settlement status')}</h2>
-              <p>
-                {translate(
-                  'Your reviewed compensation, recorded actual payments and remaining balance. Finalizing a settlement is not proof of payment.',
-                )}
-              </p>
-            </div>
-            <span>{data.settlements?.length ?? 0}</span>
-          </div>
-          <TableRegion
-            class="table-wrap worker-pay-table"
-            mobileMode="scroll"
-            label={translate('Settlement status')}
-          >
-            <table>
-              <caption class="sr-only">{translate('Settlement status')}</caption>
-              <thead>
-                <tr>
-                  <th>{translate('Project / period')}</th>
-                  <th>{translate('Payment state')}</th>
-                  <th>{translate('Expected payment')}</th>
-                  <th>{translate('Latest actual payment')}</th>
-                  {#if !data.compensationHidden}
-                    <th>{translate('Reviewed settlement')}</th>
-                    <th>{translate('Actual paid')}</th>
-                    <th>{translate('Remaining')}</th>
-                  {/if}
-                </tr>
-              </thead>
-              <tbody>
-                {#each data.settlements ?? [] as settlement}
-                  <tr>
-                    <td>
-                      {#if payProjectOpens(settlement.projectId)}<a
-                          class="project-progress-link"
-                          href="{base}/app/projects/{String(settlement.projectId ?? '')}"
-                        >
-                          {String(settlement.projectNumber ?? '—')} · {String(
-                            settlement.periodStart ?? '—',
-                          )} → {String(settlement.periodEnd ?? '—')}
-                        </a>{:else}{String(settlement.projectNumber ?? '—')} · {String(
-                          settlement.periodStart ?? '—',
-                        )} → {String(settlement.periodEnd ?? '—')}{/if}
-                    </td>
-                    <td>{controlledValue('status', settlement.paymentState ?? settlement.state)}</td
-                    >
-                    <td>{String(settlement.expectedPaymentOn ?? translate('Not scheduled'))}</td>
-                    <td>{String(settlement.actualPaymentOn ?? translate('Not paid yet'))}</td>
-                    {#if !data.compensationHidden}
-                    <td
-                      >{paymentMoney(
-                        settlement.amountMinor,
-                        String(settlement.currency),
-                        documentLanguage(locale),
-                      )}</td
-                    >
-                    <td
-                      >{paymentMoney(
-                        settlement.paidAmountMinor,
-                        String(settlement.currency),
-                        documentLanguage(locale),
-                      )}</td
-                    >
-                    <td
-                      >{paymentMoney(
-                        settlement.remainingAmountMinor,
-                        String(settlement.currency),
-                        documentLanguage(locale),
-                      )}</td
-                    >
-                    {/if}
-                  </tr>
-                {:else}
-                  <tr>
-                    <td colspan={data.compensationHidden ? 4 : 7}
-                      >{translate('No compensation settlements in this period.')}</td
-                    >
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </TableRegion>
-        </section>
-        <section
-          class="record-list full pay-reimbursements"
-          aria-labelledby="pay-reimbursements-title"
-        >
-          <div class="panel-title">
-            <div>
-              <h2 id="pay-reimbursements-title">{translate('Reimbursement status')}</h2>
-              <p>
-                {translate(
-                  'Expected and actual reimbursement dates for your own approved expenses.',
-                )}
-              </p>
-            </div>
-            <span>{data.payExpenses?.length ?? 0}</span>
-          </div>
-          <TableRegion
-            class="table-wrap worker-pay-table"
-            mobileMode="scroll"
-            label={translate('Reimbursement status')}
-          >
-            <table>
-              <caption class="sr-only">{translate('Reimbursement status')}</caption>
-              <thead>
-                <tr>
-                  <th>{translate('Date')}</th>
-                  <th>{translate('Project')}</th>
-                  <th>{translate('Vendor / category')}</th>
-                  <th>{translate('State')}</th>
-                  <th>{translate('Expected reimbursement')}</th>
-                  <th>{translate('Actual reimbursement')}</th>
-                  <th>{translate('Own amount')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each data.payExpenses ?? [] as expense}
-                  <tr>
-                    <td>{String(expense.spentOn ?? '—')}</td>
-                    <td>{String(expense.projectNumber ?? '—')}</td>
-                    <td
-                      >{String(expense.vendor || expense.description || 'Expense')} · {controlledValue(
-                        'expenseCategory',
-                        expense.category,
-                      )}</td
-                    >
-                    <td
-                      >{controlledValue(
-                        'status',
-                        expense.reimbursementState ?? expense.approvalState,
-                      )}</td
-                    >
-                    <td>{String(expense.expectedReimbursementOn ?? translate('Not scheduled'))}</td>
-                    <td>{String(expense.reimbursedAt ?? translate('Not reimbursed yet'))}</td>
-                    <td
-                      >{paymentMoney(
-                        expense.reimbursementAmountMinor,
-                        String(expense.currency),
-                        documentLanguage(locale),
-                      )}</td
-                    >
-                  </tr>
-                {:else}
-                  <tr>
-                    <td colspan="7">{translate('No reimbursable expenses in this period.')}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </TableRegion>
-        </section>
+        {@render payActivityTable()}
+        {@render payRefundTable()}
         </details>
+        {/if}
       {/if}
     {:else if data.section === 'projects' && projectDirectoryView === 'clients'}
       <ClientDirectorySection
@@ -8438,6 +8514,51 @@
     flex-wrap: wrap;
     gap: 0.35rem;
     align-items: center;
+  }
+  /* Review 2026-11-29 item 35: "Use this period" is a real tap target, not 21px text. */
+  .pay-interval-line a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.5rem;
+    padding: 0 0.85rem;
+    border: 1px solid var(--ja-border-strong, #b9b9b3);
+    border-radius: 0.5rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .pay-period-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
+  }
+  .pay-period-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem 1rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--ja-border, #deded8);
+  }
+  .pay-period-list .state-tag {
+    white-space: normal;
+  }
+  /* Count badges ("8 registros") never overflow their pill; long button labels wrap. */
+  .pay-activity .panel-title > span,
+  .pay-reimbursements .panel-title > span {
+    flex: 0 0 auto;
+    min-width: max-content;
+    padding: 0.15rem 0.6rem;
+  }
+  .pay-export-actions .record-actions {
+    flex-wrap: wrap;
+  }
+  .pay-export-actions .record-actions button,
+  .pay-export-actions .record-actions a {
+    white-space: normal;
+    max-width: 100%;
   }
   .pay-summary {
     display: grid;

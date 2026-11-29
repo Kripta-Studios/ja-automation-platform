@@ -42,6 +42,9 @@ vi.mock('@ja/database', async (importOriginal) => {
         scenario.rowCalls.push('entries');
         return [];
       }
+      memberOwnMinutes() {
+        return [];
+      }
     },
     CrewSharedExpenseAllocationRepository: class {
       allocatedReceipts() {

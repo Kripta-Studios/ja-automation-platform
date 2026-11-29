@@ -65,7 +65,7 @@ test('owner grants project crew; chief logs shared and individual actual hours',
   const grant = page.locator('form[action="?/grant"]');
   for (const workerId of [firstId, secondId]) {
     await grant.getByLabel('Chief').selectOption(chiefId);
-    await grant.getByLabel('Team member').selectOption(workerId);
+    await grant.locator(`input[name=\"workerUserIds\"][value=\"${workerId}\"]`).check();
     await grant.getByLabel('Effective from').fill(today);
     await grant.getByRole('button', { name: 'Assign chief' }).click();
     await expect(

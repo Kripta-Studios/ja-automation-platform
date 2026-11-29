@@ -49,7 +49,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
   await page.goto(portal(`/crew?project=${projectId}&date=${today}`));
   const grant = page.locator('form[action="?/grant"]');
   await grant.getByLabel('Chief').selectOption(chiefId);
-  await grant.getByLabel('Team member').selectOption(workerId);
+  await grant.locator(`input[name=\"workerUserIds\"][value=\"${workerId}\"]`).check();
   await grant.getByLabel('Effective from').fill(today);
   await grant.getByRole('button', { name: 'Assign chief' }).click();
   await expect(page.locator('.grant-list li').filter({ hasText: workerName })).toBeVisible();

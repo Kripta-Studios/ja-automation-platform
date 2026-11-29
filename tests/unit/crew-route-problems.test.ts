@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const scenario = vi.hoisted(() => ({
   message: '',
-  kind: 'conflict' as 'conflict' | 'validation' | 'access' | 'unexpected',
+  kind: 'conflict' as 'conflict' | 'validation' | 'access' | 'unexpected' | 'member',
   allocation: null as null | {
     id: string;
     expenseId: string;
@@ -20,6 +20,11 @@ vi.mock('@ja/database', async (importOriginal) => {
     if (scenario.kind === 'unexpected') throw new Error(scenario.message);
     if (scenario.kind === 'validation') throw new original.ValidationError(scenario.message);
     if (scenario.kind === 'access') throw new original.AccessDeniedError(scenario.message);
+    if (scenario.kind === 'member')
+      throw new original.CrewGrantMemberError(
+        new original.ConflictError(scenario.message),
+        'Lucas Machuca',
+      );
     throw new original.ConflictError(scenario.message);
   };
   return {
@@ -28,6 +33,10 @@ vi.mock('@ja/database', async (importOriginal) => {
       grant() {
         verdict();
         return { id: 'grant-1' };
+      }
+      grantMany() {
+        verdict();
+        return { ids: ['grant-1'] };
       }
       createBatch() {
         verdict();
@@ -293,6 +302,62 @@ describe('crew route problem contract', () => {
       });
     },
   );
+
+  it('names the member when one of several delegations fails (review #31)', async () => {
+    scenario.message = 'Reverse crew delegation already exists';
+    scenario.kind = 'member';
+    const form = new FormData();
+    form.set('projectId', 'project-1');
+    form.set('chiefUserId', 'chief-1');
+    form.append('workerUserIds', 'worker-1');
+    form.append('workerUserIds', 'worker-2');
+    form.set('startsOn', '2026-11-01');
+    const response = await crewActions.grant!({
+      locals: { user: { id: 'chief-1' } },
+      request: request(form),
+    } as never);
+    expect(response).toMatchObject({
+      status: 409,
+      data: {
+        code: 'CREW_DELEGATION_REVERSE',
+        messageKey: 'problem.crew.reverseDelegation',
+        failedWorker: 'Lucas Machuca',
+        workerIds: ['worker-1', 'worker-2'],
+        fieldErrors: { workerUserIds: ['problem.crew.reverseDelegation'] },
+      },
+    });
+  });
+
+  it.each([
+    [
+      'No crew time was saved. Lucas Machuca: A worker cannot enter more than 1440 minutes per day',
+      'CREW_DAILY_CAP_EXCEEDED',
+      'problem.crew.dailyCapExceeded',
+      { worker: 'Lucas Machuca', date: '2026-11-03' },
+    ],
+    [
+      'No crew time was saved. Lucas Machuca: Worker assignment does not cover the work date',
+      'CREW_BATCH_WORKER_BLOCKED',
+      'problem.crew.batchWorkerBlockedNamed',
+      { worker: 'Lucas Machuca' },
+    ],
+  ])('names the blocked worker (CC-3): %s', async (message, code, messageKey, params) => {
+    scenario.message = message;
+    scenario.kind = 'validation';
+    const form = new FormData();
+    form.set('requestId', 'request-1234567890');
+    form.set('projectId', 'project-1');
+    form.set('workDate', '2026-11-03');
+    form.set('mode', 'shared');
+    form.set('sharedHours', '10.5');
+    form.set('category', 'regular');
+    form.set('workerIds', 'worker-1');
+    const response = await crewActions.createBatch!({
+      locals: { user: { id: 'chief-1' } },
+      request: request(form),
+    } as never);
+    expect(response).toMatchObject({ status: 409, data: { code, messageKey, params } });
+  });
 
   it('returns a precise stale batch problem with retained entries', async () => {
     scenario.message = 'Batch request was used with different values';

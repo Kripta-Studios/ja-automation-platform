@@ -83,6 +83,11 @@
   );
   // Pages with their own breadcrumb back link do not get a second "← Back".
   const ownBackLink = $derived($page.route.id === '/app/projects/[id]');
+  // #38: Crew hours is a top-level page; without a known origin, Back goes to
+  // Today instead of reloading /app/crew itself.
+  const backFallback = $derived(
+    $page.route.id === '/app/crew' ? `${base}/app` : `${base}/app/${section}`,
+  );
   const itemHref = (item: NavItem) =>
     item.href ?? `${base}/app/${item.section === 'today' ? '' : item.section}`;
   const auth = createAuthClient({
@@ -187,7 +192,7 @@
     });
   }
   function back(event: MouseEvent) {
-    if (!origin) return;
+    if (!origin || origin.split(/[?#]/u)[0] === $page.url.pathname) return;
     event.preventDefault();
     navigateToOrigin();
   }
@@ -259,7 +264,7 @@
       {#if !ownBackLink}
         <a
           class="workspace-back"
-          href={origin ?? `${base}/app/${section}`}
+          href={origin && origin.split(/[?#]/u)[0] !== $page.url.pathname ? origin : backFallback}
           data-origin-back
           onclick={back}><DirectionIcon direction="left" /> {translate('Back')}</a
         >

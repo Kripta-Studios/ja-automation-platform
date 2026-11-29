@@ -1,4 +1,5 @@
 import { auditG2LiteralOverrides } from './audit-g2-literals';
+import { crewReviewLiteralOverrides } from './crew-review-literals';
 
 /** Natural translations for literals whose source wording is sentence-like. */
 export const explicitCoverageLiteralOverrides: Record<string, readonly [string, string]> = {
@@ -18,6 +19,7 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     'Desmarque para guardar as horas como rascunho e enviá-las depois.',
   ],
   ...auditG2LiteralOverrides,
+  ...crewReviewLiteralOverrides,
   'Accounting Pack status and actions': [
     'Estado y acciones del paquete contable',
     'Status e ações do pacote contábil',

@@ -98,6 +98,25 @@ function optionalNote(value: string | undefined): string {
   return trimmed;
 }
 
+/** A grant for one member of a multi-member submit failed; carries the member's name. */
+export class CrewGrantMemberError extends Error {
+  readonly original: ValidationError | ConflictError;
+  readonly workerName: string;
+  constructor(cause: ValidationError | ConflictError, workerName: string) {
+    super(cause.message);
+    this.name = 'CrewGrantMemberError';
+    this.original = cause;
+    this.workerName = workerName;
+  }
+}
+
+/** Hours a crew member logged outside this chief's crew entries (minutes only). */
+export type CrewMemberOwnMinutes = Readonly<{
+  workerId: string;
+  workDate: string;
+  minutes: number;
+}>;
+
 /** Named, owner-granted project crew time entry. No rate or compensation projection. */
 export class CrewLeaderRepository {
   private readonly sqlite: DatabaseSync;
@@ -472,6 +491,14 @@ export class CrewLeaderRepository {
         )
         .get(input.projectId, input.chiefUserId, input.workerUserId);
       if (existing) throw new ConflictError('Active crew delegation already exists');
+      // Review 2026-11-29 (#31): two people cannot be each other's chief on one project.
+      const reverse = this.sqlite
+        .prepare(
+          `SELECT 1 FROM crew_leader_grant WHERE project_id=? AND chief_user_id=? AND worker_user_id=?
+         AND status='active' LIMIT 1`,
+        )
+        .get(input.projectId, input.workerUserId, input.chiefUserId);
+      if (reverse) throw new ConflictError('Reverse crew delegation already exists');
       const id = newId();
       this.sqlite
         .prepare(
@@ -492,6 +519,47 @@ export class CrewLeaderRepository {
       recordAuditEvent(this.sqlite, principal, 'crew.grant', 'crew_leader_grant', id, input);
       return { id };
     });
+  }
+
+  /**
+   * Review 2026-11-29 (#31): one chief and several members in one submit. All
+   * delegations are saved together or none (the first failing member is named).
+   */
+  grantMany(
+    principal: Principal,
+    input: {
+      projectId: string;
+      chiefUserId: string;
+      workerUserIds: readonly string[];
+      startsOn: string;
+      endsOn?: string;
+    },
+  ): { ids: string[] } {
+    this.assertOwner(principal);
+    const workerUserIds = [...new Set(input.workerUserIds.map((id) => id.trim()).filter(Boolean))];
+    if (workerUserIds.length === 0 || workerUserIds.length > 100)
+      throw new ValidationError('Choose at least one team member');
+    return this.transaction(() => ({
+      ids: workerUserIds.map((workerUserId) => {
+        try {
+          return this.grant(principal, { ...input, workerUserId }).id;
+        } catch (caught) {
+          if (caught instanceof ValidationError || caught instanceof ConflictError)
+            throw new CrewGrantMemberError(caught, this.personName(workerUserId));
+          throw caught;
+        }
+      }),
+    }));
+  }
+
+  private personName(userId: string): string {
+    return (
+      (
+        this.sqlite.prepare('SELECT name FROM user WHERE id=?').get(userId) as
+          | { name: string }
+          | undefined
+      )?.name || 'Team member'
+    );
   }
 
   revoke(principal: Principal, id: string): void {
@@ -612,6 +680,59 @@ export class CrewLeaderRepository {
           billingStatus === 'unlocked' &&
           billingLockId === null &&
           !this.hasLinkedEvidence(row.id, false),
+      }));
+  }
+
+  /**
+   * Review 2026-11-29 (CC-3): hours each delegated member already has on this
+   * project that this chief did not enter (usually logged by the member
+   * himself). Totals per person and day only: never the activity text, the
+   * category, money or the record itself. A day is included only when the
+   * chief's delegation covers that member on that date.
+   */
+  memberOwnMinutes(
+    principal: Principal,
+    projectId: string,
+    from: string,
+    to: string,
+  ): CrewMemberOwnMinutes[] {
+    assertDate(from, 'From date');
+    assertDate(to, 'To date');
+    if (to < from) throw new ValidationError('End date must follow start date');
+    this.assertChief(principal);
+    const rows = this.sqlite
+      .prepare(
+        `SELECT t.worker_id workerId,t.work_date workDate,SUM(t.minutes) minutes
+           FROM time_entry t
+          WHERE t.project_id=? AND t.work_date BETWEEN ? AND ?
+            AND t.worker_id<>?
+            AND t.approval_state NOT IN ('void','rejected')
+            AND t.worker_id IN (SELECT g.worker_user_id FROM crew_leader_grant g
+                                 WHERE g.project_id=t.project_id AND g.chief_user_id=? AND g.status='active')
+            AND NOT EXISTS (SELECT 1 FROM crew_time_entry_recorder rec
+                             WHERE rec.time_entry_id=t.id AND rec.recorded_by_user_id=?)
+          GROUP BY t.worker_id,t.work_date
+          ORDER BY t.work_date,t.worker_id`,
+      )
+      .all(projectId, from, to, principal.userId, principal.userId, principal.userId) as Array<{
+      workerId: string;
+      workDate: string;
+      minutes: number;
+    }>;
+    return rows
+      .filter((row) => {
+        try {
+          this.assertScope(principal, row.workerId, projectId, row.workDate);
+          return true;
+        } catch (caught) {
+          if (caught instanceof AccessDeniedError) return false;
+          throw caught;
+        }
+      })
+      .map((row) => ({
+        workerId: String(row.workerId),
+        workDate: String(row.workDate),
+        minutes: Number(row.minutes),
       }));
   }
 

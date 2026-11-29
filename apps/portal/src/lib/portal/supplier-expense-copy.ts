@@ -237,6 +237,47 @@ const copy = {
     '{project}: tus gastos los paga tu empresa ({supplier}), no J&A. Pregunta a tu coordinador cómo reclamarlos.',
     '{project}: suas despesas são pagas pela sua empresa ({supplier}), não pela J&A. Pergunte ao seu coordenador como pedir o reembolso.',
   ],
+  // Item 14: who pays follows the rule in force on each expense's own date.
+  techSupplierSince: [
+    '{project}: from {date} your expenses are paid by your company ({supplier}), not by J&A. Ask your coordinator how to claim them. J&A refunds what you paid yourself before {date}.',
+    '{project}: desde el {date} tus gastos los paga tu empresa ({supplier}), no J&A. Pregunta a tu coordinador cómo reclamarlos. J&A te reembolsa lo que pagaste tú antes del {date}.',
+    '{project}: a partir de {date} suas despesas são pagas pela sua empresa ({supplier}), não pela J&A. Pergunte ao seu coordenador como pedir o reembolso. A J&A reembolsa o que você pagou antes de {date}.',
+  ],
+  techJaSince: [
+    '{project}: from {date} J&A reimburses the expenses you pay yourself. What you paid before {date} is refunded by your company ({supplier}).',
+    '{project}: desde el {date} J&A te reembolsa los gastos que pagues tú. Lo que pagaste antes del {date} te lo reembolsa tu empresa ({supplier}).',
+    '{project}: a partir de {date} a J&A reembolsa as despesas que você pagar. O que você pagou antes de {date} é reembolsado pela sua empresa ({supplier}).',
+  ],
+  techNextSupplier: [
+    'From {date} your company ({supplier}) pays them instead of J&A.',
+    'Desde el {date} los paga tu empresa ({supplier}) en lugar de J&A.',
+    'A partir de {date} quem paga é a sua empresa ({supplier}), não a J&A.',
+  ],
+  techNextJa: [
+    'From {date} J&A reimburses them instead of your company.',
+    'Desde el {date} te los reembolsa J&A en lugar de tu empresa.',
+    'A partir de {date} a J&A reembolsa no lugar da sua empresa.',
+  ],
+  paidBackJa: ['Paid back by J&A', 'Te lo reembolsa J&A', 'Reembolso pela J&A'],
+  paidBackSupplier: [
+    'Paid back by your company',
+    'Te lo reembolsa tu empresa',
+    'Reembolso pela sua empresa',
+  ],
+  refundPending: ['refund pending', 'reembolso pendiente', 'reembolso pendente'],
+  refundScheduled: ['refund scheduled', 'reembolso programado', 'reembolso agendado'],
+  refundPaid: ['refunded', 'reembolsado', 'reembolsado'],
+  refundPaidOn: ['refunded on {date}', 'reembolsado el {date}', 'reembolsado em {date}'],
+  coordJaSince: [
+    '{name} · {project}: J&A reimburses the technician from {date}; before that your company refunds him',
+    '{name} · {project}: J&A reembolsa al técnico desde el {date}; antes, se lo reembolsa tu empresa',
+    '{name} · {project}: a J&A reembolsa o técnico a partir de {date}; antes disso, a sua empresa reembolsa',
+  ],
+  coordSupplierSince: [
+    '{name} · {project}: from {date} your company refunds the technician and what J&A paid for him is deducted from your settlement; before that J&A refunds him',
+    '{name} · {project}: desde el {date} tu empresa reembolsa al técnico y lo que J&A pagó por él se descuenta de vuestra liquidación; antes, se lo reembolsa J&A',
+    '{name} · {project}: a partir de {date} sua empresa reembolsa o técnico e o que a J&A pagou por ele é descontado do seu acerto; antes disso, a J&A reembolsa',
+  ],
   coordTitle: [
     'Who pays your technicians’ expenses',
     'Quién paga los gastos de tus técnicos',

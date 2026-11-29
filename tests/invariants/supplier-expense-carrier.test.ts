@@ -8,6 +8,7 @@ import {
   V3ValidationError,
   effectiveSupplierExpenseRule,
   supplierExpenseRulesForViewer,
+  supplierExpensePaybackForViewer,
 } from '@ja/database';
 import {
   approveSettlement,
@@ -250,6 +251,48 @@ describe('D4 permissions', () => {
       }),
     ]);
     expect(supplierExpenseRulesForViewer(f.sqlite, f.outsider, '2026-11-20')).toEqual([]);
+  });
+
+  it('names the rule date, who paid before and a later change; each expense follows its own date (item 14)', () => {
+    const env = setup();
+    const { f } = env;
+    env.rules.setProjectRule(env.finance, {
+      projectId: f.project.id,
+      carrier: 'supplier',
+      effectiveFrom: '2026-11-20',
+    });
+    expect(supplierExpenseRulesForViewer(f.sqlite, f.worker, '2026-11-29')[0]).toMatchObject({
+      carrier: 'supplier',
+      since: '2026-11-20',
+      previousCarrier: 'ja',
+      next: null,
+    });
+    expect(supplierExpenseRulesForViewer(f.sqlite, f.worker, '2026-11-10')[0]).toMatchObject({
+      carrier: 'ja',
+      since: null,
+      previousCarrier: null,
+      next: { carrier: 'supplier', from: '2026-11-20' },
+    });
+    const before = env.expense(f.worker.userId, '2026-11-15', 2340);
+    const after = env.expense(f.worker.userId, '2026-11-25', 1800);
+    const direct = env.expense(f.worker.userId, '2026-11-25', 900, 'company_direct');
+    const someoneElse = env.expense(f.outsider.userId, '2026-11-15', 500);
+    const rows = f.sqlite
+      .prepare('SELECT id,project_id,worker_id,spent_on,who_paid,approval_state FROM expense')
+      .all() as Array<Record<string, unknown>>;
+    const payback = supplierExpensePaybackForViewer(f.sqlite, f.worker, rows);
+    expect(payback.get(before)).toEqual({
+      paidBackBy: 'ja',
+      refundState: 'pending',
+      refundedOn: null,
+    });
+    expect(payback.get(after)).toMatchObject({ paidBackBy: 'supplier', refundState: null });
+    expect(payback.get(direct)).toMatchObject({ paidBackBy: null });
+    // Only his own expenses, and never an amount or rate.
+    expect(payback.has(someoneElse)).toBe(false);
+    for (const value of payback.values())
+      expect(Object.keys(value).sort()).toEqual(['paidBackBy', 'refundState', 'refundedOn']);
+    expect(supplierExpensePaybackForViewer(f.sqlite, f.outsider, rows).size).toBe(0);
   });
 
   it('a technician never receives the client name or finance columns of his expenses (SUP-7)', () => {

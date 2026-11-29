@@ -7,6 +7,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import {
   AssignmentExpensePolicyRepository,
   supplierExpenseRulesForViewer,
+  supplierExpensePaybackForViewer,
   CrewLeaderRepository,
   MailIdentityRepository,
   listInvoiceEmailDeliveries,
@@ -697,6 +698,31 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
                 }
               : row,
           );
+        // Item 14 (SUP-2): a supplier's technician sees, per expense, who pays him back
+        // under the rule in force on the expense's own date, and J&A's refund status.
+        const payback =
+          context.principal.role === 'worker'
+            ? readSupplierExpenseRules(() => [
+                supplierExpensePaybackForViewer(
+                  context.sqlite,
+                  context.principal,
+                  records as Array<Record<string, unknown>>,
+                ),
+              ])[0]
+            : undefined;
+        const capturedRecords = payback?.size
+          ? records.map((row) => {
+              const item = payback.get(String(row.id));
+              return item
+                ? {
+                    ...row,
+                    paid_back_by: item.paidBackBy,
+                    refund_state: item.refundState,
+                    refunded_on: item.refundedOn,
+                  }
+                : row;
+            })
+          : records;
         // T54 (finance-43): capture lists only projects this person can book on. The
         // owner records for anyone; Finance and project managers only where they hold an
         // active assignment themselves (the server refuses the others anyway).
@@ -719,7 +745,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           ...common,
           projects: captureProjects,
           expenseView,
-          records,
+          records: capturedRecords,
           // D4: a supplier's technician sees plainly who pays his expenses on each project.
           supplierExpenseRules: readSupplierExpenseRules(() =>
             supplierExpenseRulesForViewer(context.sqlite, context.principal),
@@ -732,6 +758,9 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
               ),
               carrier: rule.carrier,
               supplierName: rule.supplierName,
+              since: rule.since,
+              previousCarrier: rule.previousCarrier,
+              next: rule.next,
             }),
           ).filter((rule) => rule.projectName),
           expenseCapture: {

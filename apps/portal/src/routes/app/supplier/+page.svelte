@@ -1628,10 +1628,27 @@
         <ul data-supplier-expense-rules>
           {#each data.supplierExpenseRules as rule (rule.workerId)}
             <li data-supplier-expense-rule={rule.carrier}>
-              {supplierExpenseText(data.locale, rule.carrier === 'supplier' ? 'coordSupplier' : 'coordJa', {
-                name: data.assigned.find((t) => String(t.id) === rule.workerId)?.name ?? '',
-                project: data.projects.find((p) => String(p.id) === rule.projectId)?.name ?? '',
-              })}
+              <!-- Item 14: the rule date and who paid before it. -->
+              {supplierExpenseText(
+                data.locale,
+                rule.since && rule.previousCarrier && rule.previousCarrier !== rule.carrier
+                  ? rule.carrier === 'supplier'
+                    ? 'coordSupplierSince'
+                    : 'coordJaSince'
+                  : rule.carrier === 'supplier'
+                    ? 'coordSupplier'
+                    : 'coordJa',
+                {
+                  name: data.assigned.find((t) => String(t.id) === rule.workerId)?.name ?? '',
+                  project: data.projects.find((p) => String(p.id) === rule.projectId)?.name ?? '',
+                  date: rule.since ? shortDate(rule.since) : '',
+                },
+              )}{#if rule.next}
+                {' '}{supplierExpenseText(
+                  data.locale,
+                  rule.next.carrier === 'supplier' ? 'techNextSupplier' : 'techNextJa',
+                  { date: shortDate(rule.next.from), supplier: rule.supplierName },
+                )}{/if}
             </li>
           {/each}
         </ul>

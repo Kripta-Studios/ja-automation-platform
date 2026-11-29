@@ -76,8 +76,46 @@
       projectName: string;
       carrier: 'ja' | 'supplier';
       supplierName: string;
+      since?: string | null;
+      previousCarrier?: 'ja' | 'supplier' | null;
+      next?: { carrier: 'ja' | 'supplier'; from: string } | null;
     }>,
   );
+  /** Item 14: banner text with the rule date, who paid before and any later change. */
+  function supplierRuleText(rule: (typeof supplierRules)[number]): string {
+    const params = { project: rule.projectName, supplier: rule.supplierName };
+    const base =
+      rule.since && rule.previousCarrier && rule.previousCarrier !== rule.carrier
+        ? supplierExpenseText(locale, rule.carrier === 'supplier' ? 'techSupplierSince' : 'techJaSince', {
+            ...params,
+            date: shortDay(rule.since),
+          })
+        : supplierExpenseText(locale, rule.carrier === 'supplier' ? 'techSupplier' : 'techJa', params);
+    return rule.next
+      ? `${base} ${supplierExpenseText(locale, rule.next.carrier === 'supplier' ? 'techNextSupplier' : 'techNextJa', { ...params, date: shortDay(rule.next.from) })}`
+      : base;
+  }
+  /** Item 14: "Paid back by J&A · refund pending" on a technician's own expense. */
+  function paybackText(row: Row): string {
+    const by = text(row, 'paid_back_by');
+    if (by === 'supplier') return supplierExpenseText(locale, 'paidBackSupplier');
+    if (by !== 'ja') return '';
+    const state = text(row, 'refund_state');
+    const refunded = text(row, 'refunded_on');
+    const status =
+      state === 'paid'
+        ? refunded
+          ? supplierExpenseText(locale, 'refundPaidOn', { date: shortDay(refunded) })
+          : supplierExpenseText(locale, 'refundPaid')
+        : state === 'scheduled'
+          ? supplierExpenseText(locale, 'refundScheduled')
+          : state === 'pending'
+            ? supplierExpenseText(locale, 'refundPending')
+            : '';
+    return status
+      ? `${supplierExpenseText(locale, 'paidBackJa')} · ${status}`
+      : supplierExpenseText(locale, 'paidBackJa');
+  }
   const canOverridePayer = $derived(['owner_admin', 'finance_admin'].includes(role));
   const canRecord = $derived(!isAuditor);
   const text = (row: Row | undefined, key: string): string => {
@@ -170,6 +208,13 @@
     return typeof format.formatRange === 'function'
       ? format.formatRange(from, to)
       : `${format.format(from)} – ${format.format(to)}`;
+  }
+  function shortDay(date: string): string {
+    const parsed = new Date(`${date}T00:00:00Z`);
+    if (!Number.isFinite(parsed.valueOf())) return date;
+    return new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
+      parsed,
+    );
   }
   function dayLabel(date: string): string {
     const parsed = new Date(`${date}T00:00:00Z`);
@@ -899,10 +944,7 @@
           {#if supplierRules.length > 0}
             {#each supplierRules as rule (rule.projectId)}
               <p class="xp-muted" data-supplier-expense-note={rule.carrier}>
-                {supplierExpenseText(locale, rule.carrier === 'supplier' ? 'techSupplier' : 'techJa', {
-                  project: rule.projectName,
-                  supplier: rule.supplierName,
-                })}
+                {supplierRuleText(rule)}
               </p>
             {/each}
           {:else}
@@ -992,6 +1034,11 @@
                           >· <span class="xp-warn">{c('noReceipt')}</span></span
                         >{/if}
                     </p>
+                    {#if isSupplierTechnician && paybackText(row)}
+                      <p class="xp-row-meta" data-expense-paid-back-by={text(row, 'paid_back_by')}>
+                        {paybackText(row)}
+                      </p>
+                    {/if}
                   </div>
                   <div class="xp-row-side">
                     <strong class="xp-amount"

@@ -135,6 +135,13 @@ describe('copy the previous crew day (#51)', () => {
 });
 
 describe('crew page polish (#38)', () => {
+  it('discarding a crew draft asks inline, without the browser confirm()', () => {
+    const detail = readFileSync('apps/portal/src/routes/app/crew/time/[id]/+page.svelte', 'utf8');
+    expect(detail).not.toContain('confirmBeforeSubmit');
+    expect(detail).toContain('data-crew-discard-confirm');
+    expect(portalText('es', 'Yes, discard')).toBe('Sí, descartar');
+  });
+
   it('asks inline instead of the browser confirm()', () => {
     expect(crewPage).not.toMatch(/window\.confirm\(/u);
     expect(crewPage).toContain('data-crew-leave-confirm');

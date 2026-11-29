@@ -80,6 +80,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     await expect(chiefPage.locator('dl')).toContainText('Corrected field work');
     await expect(chiefPage.locator('dl')).toContainText('1.25 h');
     await chiefPage.getByRole('button', { name: 'Discard draft' }).click();
+    await chiefPage.getByRole('button', { name: 'Yes, discard' }).click();
     await expect(chiefPage.getByText('No crew hours recorded for this date.')).toBeVisible();
     const check = createDatabase(readE2EFixturePointer().databasePath);
     try {

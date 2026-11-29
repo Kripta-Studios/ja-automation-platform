@@ -8,6 +8,7 @@ import {
   toCsv,
 } from '@ja/reporting';
 import { xlsxFromSheets } from '../packages/reporting/src/exports.ts';
+import { translateFinanceExportValue } from '../packages/reporting/src/report-i18n.ts';
 
 function unzip(bytes: Uint8Array): Map<string, string> {
   const files = new Map<string, string>();
@@ -876,4 +877,23 @@ describe('project finance XLSX export', () => {
       expect(JSON.stringify(snapshot)).toBe(before);
     },
   );
+
+  it('puts every stored expense billing treatment in words in ES/PT (review 2026-11-29 #26)', () => {
+    for (const code of [
+      'reimbursable_at_cost',
+      'reimbursable_plus_markup',
+      'all_in',
+      'internal_non_billable',
+      'client_direct',
+      'allowance_per_diem',
+      'informational',
+    ]) {
+      expect(translateFinanceExportValue('treatment', code, 'en')).toBe(code);
+      for (const locale of ['es', 'pt'] as const)
+        expect(translateFinanceExportValue('treatment', code, locale)).not.toBe(code);
+    }
+    expect(translateFinanceExportValue('treatment', 'internal_non_billable', 'es')).toBe(
+      'No se cobra al cliente',
+    );
+  });
 });

@@ -805,8 +805,12 @@ const financeExportValues: Record<
     reimbursable: ['Se cobra al cliente al coste', 'Cobrado do cliente pelo custo'],
     reimbursable_at_cost: ['Se cobra al cliente al coste', 'Cobrado do cliente pelo custo'],
     reimbursable_with_markup: ['Se cobra al cliente con margen', 'Cobrado do cliente com margem'],
+    reimbursable_plus_markup: ['Se cobra al cliente con margen', 'Cobrado do cliente com margem'],
     all_in: ['Incluido en la tarifa', 'Incluído na tarifa'],
     non_billable: ['No se cobra al cliente', 'Não cobrado do cliente'],
+    internal_non_billable: ['No se cobra al cliente', 'Não cobrado do cliente'],
+    client_direct: ['Lo paga el cliente directamente', 'Pago diretamente pelo cliente'],
+    informational: ['Solo informativo', 'Apenas informativo'],
     allowance_per_diem: ['Viáticos (per diem)', 'Diárias (per diem)'],
   },
   classification: {

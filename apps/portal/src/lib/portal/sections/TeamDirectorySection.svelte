@@ -1826,6 +1826,7 @@
                   personId={workerId(worker)}
                   rules={personPayRules}
                   showRates={canManageTeam}
+                  canOpenPayStatement={canManageTeam}
                   payInterval={personPayInterval}
                   {locale}
                   today={todayIso}

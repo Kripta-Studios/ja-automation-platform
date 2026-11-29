@@ -33,6 +33,7 @@
     "jobs:build": "vite build --config deployment/vite.jobs.config.ts && vite build --config deployment/vite.owner-policy.config.ts",
     "ops:jobs": "pnpm run jobs:build && node deployment/jobs-build/jobs-run.mjs",
     "ops:jobs:loop": "pnpm run jobs:build && node deployment/jobs-build/jobs-run.mjs --loop",
+    "ops:jobs:dev": "node deployment/scripts/jobs-run-dev.mjs",
     "preview:release": "pnpm --filter @ja/portal build && pnpm run jobs:build && node scripts/preview-release.mjs",
     "ops:service-actor": "pnpm --filter @ja/database service-actor",
     "ops:backup:test": "node deployment/scripts/backup-test.mjs",

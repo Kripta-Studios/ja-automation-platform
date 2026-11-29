@@ -12,11 +12,7 @@
   import { requestGuidedRecovery } from '$lib/portal/guided-recovery/events';
   import type { PortalLocale } from '$lib/portal-i18n';
   import { translateControlledValue } from '$lib/i18n/controlled-values';
-  import {
-    currencyMinorDigits,
-    isCurrency,
-    parseMajorToMinor,
-  } from '@ja/billing-engine';
+  import { currencyMinorDigits, isCurrency, parseMajorToMinor } from '@ja/billing-engine';
   import { paymentMoney } from '$lib/portal/payment-money';
   import { personDisplayName } from '$lib/portal/display-name';
   import { formatPortalDate } from '$lib/i18n/format';
@@ -133,6 +129,8 @@
       if (control instanceof HTMLSelectElement)
         return control.name === 'category' && control.value !== 'regular';
       if (!(control instanceof HTMLInputElement) || control.type === 'hidden') return false;
+      // Who is ticked and "send now" are defaults, not typed data.
+      if (control.name === 'workerIds' || control.name === 'submit') return false;
       if (control.type === 'checkbox') return control.checked;
       if (control.type === 'radio') return control.checked && control.value === 'individual';
       return Boolean(control.value.trim());
@@ -572,14 +570,19 @@
     const workerId = params.get('worker') ?? '';
     const name = workerId
       ? personDisplayName(
-          data.assigned.find((person: { id: string; name: string }) => person.id === workerId)?.name ??
-            (data.weekEntries ?? []).find((entry: { workerId: string }) => entry.workerId === workerId)
-              ?.workerName ??
+          data.assigned.find((person: { id: string; name: string }) => person.id === workerId)
+            ?.name ??
+            (data.weekEntries ?? []).find(
+              (entry: { workerId: string }) => entry.workerId === workerId,
+            )?.workerName ??
             '',
         )
       : '';
     if (kind === 'discarded') return t('Crew draft discarded.');
-    if (kind === 'sent') return n === 1 ? t('1 crew draft sent for approval.') : t('{n} crew drafts sent for approval.', { n });
+    if (kind === 'sent')
+      return n === 1
+        ? t('1 crew draft sent for approval.')
+        : t('{n} crew drafts sent for approval.', { n });
     const who = name || t('{n} crew members', { n });
     return kind === 'savedSent'
       ? t('Saved and sent {hours} h for {who}.', { hours: hm(minutes), who })
@@ -594,7 +597,9 @@
     ),
   );
   const pastGrants = $derived(
-    (data.grants ?? []).filter((grant: { id: string }) => !liveGrants.some((live: { id: string }) => live.id === grant.id)),
+    (data.grants ?? []).filter(
+      (grant: { id: string }) => !liveGrants.some((live: { id: string }) => live.id === grant.id),
+    ),
   );
   const noticeInEntries = $derived(
     $page.url.hash === '#crew-entries' &&
@@ -619,7 +624,10 @@
   });
   const weekMinutes = (workerId: string, date: string): number =>
     (data.weekEntries ?? [])
-      .filter((entry: { workerId: string; workDate: string }) => entry.workerId === workerId && entry.workDate === date)
+      .filter(
+        (entry: { workerId: string; workDate: string }) =>
+          entry.workerId === workerId && entry.workDate === date,
+      )
       .reduce((sum: number, entry: { minutes: number }) => sum + Number(entry.minutes), 0);
   const weekHasDraft = (workerId: string, date: string): boolean =>
     (data.weekEntries ?? []).some(
@@ -637,9 +645,24 @@
   let mode = $state<'shared' | 'individual'>(
     untrack(() => (form?.values?.mode === 'individual' ? 'individual' : 'shared')),
   );
+  // A crew lead usually logs the whole team at once: everyone starts selected
+  // (untick whoever did not work). After a failed save, keep what was sent.
+  const everyoneAssigned = (): string[] => data.assigned.map((person: { id: string }) => person.id);
   let selected = $state<string[]>(
-    untrack(() => (Array.isArray(form?.workerIds) ? form.workerIds : [])),
+    untrack(() => (Array.isArray(form?.workerIds) ? form.workerIds : everyoneAssigned())),
   );
+  const assignedKey = $derived(everyoneAssigned().join(',') + '|' + data.workDate);
+  let lastAssignedKey = untrack(() => assignedKey);
+  $effect(() => {
+    const key = assignedKey;
+    if (key === lastAssignedKey) return;
+    lastAssignedKey = key;
+    selected = untrack(() =>
+      form?.operation === 'createBatch' && Array.isArray(form?.workerIds)
+        ? form.workerIds
+        : everyoneAssigned(),
+    );
+  });
   let allocationSelected = $state<string[]>(
     untrack(() => (Array.isArray(form?.timeEntryIds) ? form.timeEntryIds : [])),
   );
@@ -697,12 +720,10 @@
 
 <main class="crew-page">
   <header>
-    <p class="eyebrow">{t('Project workforce')}</p>
-    <h1>{t('Project crew time')}</h1>
+    <p class="eyebrow">{t('Crew hours')}</p>
+    <h1>{t('Log hours for your team')}</h1>
     <p>
-      {t(
-        'Record actual hours for each delegated person. Each row stays tied to its worker and follows the normal approval process.',
-      )}
+      {t('Pick the day, enter the hours and send. Your own hours go in Time as usual.')}
     </p>
   </header>
 
@@ -826,7 +847,7 @@
           <small id="crew-date-error" class="filter-field-error">{filterErrorText('date')}</small>
         {/if}
       </div>
-      <button type="submit" disabled={Boolean(pendingOperation)}>{t('Show project')}</button>
+      <button type="submit" disabled={Boolean(pendingOperation)}>{t('Open day')}</button>
     </form>
   {/if}
 
@@ -855,7 +876,8 @@
               value={form?.operation === 'grant' ? form.values?.chiefUserId : ''}
             >
               <option value="">{t('Choose chief')}</option>
-              {#each data.candidates as person}<option value={person.id}>{personDisplayName(person.name)}</option
+              {#each data.candidates as person}<option value={person.id}
+                  >{personDisplayName(person.name)}</option
                 >{/each}
             </select>
           </label>
@@ -867,7 +889,8 @@
               value={form?.operation === 'grant' ? form.values?.workerUserId : ''}
             >
               <option value="">{t('Choose worker')}</option>
-              {#each data.candidates as person}<option value={person.id}>{personDisplayName(person.name)}</option
+              {#each data.candidates as person}<option value={person.id}
+                  >{personDisplayName(person.name)}</option
                 >{/each}
             </select>
           </label>
@@ -904,67 +927,70 @@
           )}
         </p>
         {#snippet grantItem(grant: (typeof data.grants)[number])}
-  <li>
-    <div class="delegation-detail">
-      {t('Chief')}: <strong>{personDisplayName(grant.chiefName)}</strong> ·
-      {t('Team member')}: <strong>{personDisplayName(grant.workerName)}</strong><br />
-      <small
-        >{dayLabel(grant.startsOn)} → {grant.endsOn ? dayLabel(grant.endsOn) : t('open ended')} · {grant.status ===
-        'revoked'
-          ? t('Revoked')
-          : status(grant.status)}</small
-      >
-      {#if grant.status === 'active'}
-        {@const covered = delegationDateCoverage(grant)}
-        {#if covered !== null}
-          <small class="delegation-date-coverage">
-            {t(
-              covered
-                ? 'Selected work date {date}: within delegation dates.'
-                : 'Selected work date {date}: outside delegation dates.',
-              { date: dayLabel(data.workDate) },
-            )}
-          </small>
-        {/if}
-      {/if}
-    </div>
-    {#if grant.status === 'active'}
-      <form
-        method="POST"
-        action={`?/revoke&${actionContext}`}
-        data-crew-operation="revoke"
-        use:enhance={preserveCrewForm}
-        use:formValidation
-      >
-        <input type="hidden" name="id" value={grant.id} />
-        <input type="hidden" name="projectId" value={data.projectId} />
-        <!-- Asks inline (Yes / Cancel) like the other confirmations in the app. -->
-        {#if confirmRevokeFor === grant.id}
-          <span class="revoke-confirm" role="alert" data-crew-revoke-confirm>
-            <span
-              >{revokeConfirmText(
-                personDisplayName(grant.chiefName),
-                personDisplayName(grant.workerName),
-              )}</span
-            >
-            <button type="submit" class="secondary" disabled={Boolean(pendingOperation)}
-              >{t('Yes, revoke')}</button
-            >
-            <button type="button" class="secondary" onclick={() => (confirmRevokeFor = null)}
-              >{t('Cancel')}</button
-            >
-          </span>
-        {:else}
-          <button
-            type="button"
-            class="secondary"
-            disabled={Boolean(pendingOperation)}
-            onclick={() => (confirmRevokeFor = grant.id)}>{t('Revoke')}</button
-          >
-        {/if}
-      </form>
-    {/if}
-  </li>
+          <li>
+            <div class="delegation-detail">
+              {t('Chief')}: <strong>{personDisplayName(grant.chiefName)}</strong> ·
+              {t('Team member')}: <strong>{personDisplayName(grant.workerName)}</strong><br />
+              <small
+                >{dayLabel(grant.startsOn)} → {grant.endsOn
+                  ? dayLabel(grant.endsOn)
+                  : t('open ended')} · {grant.status === 'revoked'
+                  ? t('Revoked')
+                  : status(grant.status)}</small
+              >
+              {#if grant.status === 'active'}
+                {@const covered = delegationDateCoverage(grant)}
+                {#if covered !== null}
+                  <small class="delegation-date-coverage">
+                    {t(
+                      covered
+                        ? 'Selected work date {date}: within delegation dates.'
+                        : 'Selected work date {date}: outside delegation dates.',
+                      { date: dayLabel(data.workDate) },
+                    )}
+                  </small>
+                {/if}
+              {/if}
+            </div>
+            {#if grant.status === 'active'}
+              <form
+                method="POST"
+                action={`?/revoke&${actionContext}`}
+                data-crew-operation="revoke"
+                use:enhance={preserveCrewForm}
+                use:formValidation
+              >
+                <input type="hidden" name="id" value={grant.id} />
+                <input type="hidden" name="projectId" value={data.projectId} />
+                <!-- Asks inline (Yes / Cancel) like the other confirmations in the app. -->
+                {#if confirmRevokeFor === grant.id}
+                  <span class="revoke-confirm" role="alert" data-crew-revoke-confirm>
+                    <span
+                      >{revokeConfirmText(
+                        personDisplayName(grant.chiefName),
+                        personDisplayName(grant.workerName),
+                      )}</span
+                    >
+                    <button type="submit" class="secondary" disabled={Boolean(pendingOperation)}
+                      >{t('Yes, revoke')}</button
+                    >
+                    <button
+                      type="button"
+                      class="secondary"
+                      onclick={() => (confirmRevokeFor = null)}>{t('Cancel')}</button
+                    >
+                  </span>
+                {:else}
+                  <button
+                    type="button"
+                    class="secondary"
+                    disabled={Boolean(pendingOperation)}
+                    onclick={() => (confirmRevokeFor = grant.id)}>{t('Revoke')}</button
+                  >
+                {/if}
+              </form>
+            {/if}
+          </li>
         {/snippet}
         {#if liveGrants.length}
           <ul class="grant-list">
@@ -973,7 +999,14 @@
         {:else}<p class="empty">{t('No active crew delegations for this project.')}</p>{/if}
         {#if pastGrants.length}
           <details class="past-grants">
-            <summary>{t(pastGrants.length === 1 ? '1 ended or revoked delegation' : '{n} ended or revoked delegations', { n: pastGrants.length })}</summary>
+            <summary
+              >{t(
+                pastGrants.length === 1
+                  ? '1 ended or revoked delegation'
+                  : '{n} ended or revoked delegations',
+                { n: pastGrants.length },
+              )}</summary
+            >
             <ul class="grant-list">
               {#each pastGrants as grant (grant.id)}{@render grantItem(grant)}{/each}
             </ul>
@@ -1003,13 +1036,22 @@
             {#each data.openDrafts as draft (draft.id)}
               <li>
                 <label
-                  ><input type="checkbox" name="draft" value={`${draft.id}:${draft.version}`} checked />
+                  ><input
+                    type="checkbox"
+                    name="draft"
+                    value={`${draft.id}:${draft.version}`}
+                    checked
+                  />
                   <span
-                    ><strong>{personDisplayName(draft.workerName)}</strong> · {longDate(draft.workDate)} ·
+                    ><strong>{personDisplayName(draft.workerName)}</strong> · {longDate(
+                      draft.workDate,
+                    )} ·
                     {hm(Number(draft.minutes))} h · {timeCategory(draft.category)}</span
                   ></label
                 >
-                <a class="secondary-link" href={`/j-aautomation/app/crew/time/${draft.id}?lang=${locale}`}
+                <a
+                  class="secondary-link"
+                  href={`/j-aautomation/app/crew/time/${draft.id}?lang=${locale}`}
                   >{t('Edit draft')}</a
                 >
               </li>
@@ -1040,8 +1082,12 @@
                 <tr>
                   <th scope="row">{person.name}</th>
                   {#each weekDays as date (date)}
-                    <td class:is-selected={date === data.workDate} class:has-draft={weekHasDraft(person.id, date)}
-                      >{weekMinutes(person.id, date) ? hm(weekMinutes(person.id, date)) : '–'}{#if weekHasDraft(person.id, date)}<span
+                    <td
+                      class:is-selected={date === data.workDate}
+                      class:has-draft={weekHasDraft(person.id, date)}
+                      >{weekMinutes(person.id, date)
+                        ? hm(weekMinutes(person.id, date))
+                        : '–'}{#if weekHasDraft(person.id, date)}<span
                           class="draft-mark"
                           title={t('Draft, not sent yet')}>*</span
                         >{/if}</td
@@ -1057,10 +1103,7 @@
     {/if}
     <SectionCard title={t('Log team hours')} id="crew-hours">
       <p>
-        {t('Use one worker for a single entry, or select several. Shared hours apply')}
-        <strong>{t('to each selected worker')}</strong>{t(
-          '; individual hours let you enter a different amount per person.',
-        )}
+        {t('Everyone is selected. Untick whoever did not work, then enter the hours.')}
       </p>
       {#if data.assigned.length}
         <form
@@ -1172,18 +1215,18 @@
                 type="checkbox"
                 name="submit"
                 value="yes"
-                checked={submittedValue('submit') === 'yes'}
-              />{t('Submit for approval now')}</label
+                checked={form?.operation === 'createBatch'
+                  ? submittedValue('submit') === 'yes'
+                  : true}
+              />{t('Send for approval now')}</label
             >
             <p class="hint">
-              {t(
-                'Entries saved as drafts can be submitted later. Submission does not approve your own crew hours.',
-              )}
+              {t('Untick it to keep the hours as a draft and send them later.')}
             </p>
             <button type="submit" disabled={Boolean(pendingOperation) || selected.length === 0}
-              >{t('Save')}{#if selected.length}
-                {selected.length}
-                {selected.length === 1 ? t('person') : t('people')}{/if}</button
+              >{t('Save')}{#if selected.length}{' '}{selected.length}{' '}{selected.length === 1
+                  ? t('person')
+                  : t('people')}{/if}</button
             >
           </fieldset>
         </form>
@@ -1195,7 +1238,10 @@
         </p>
       {/if}
     </SectionCard>
-    <SectionCard title={t('Entries recorded on {dia}', { dia: dayLabel(data.workDate) })} id="crew-entries">
+    <SectionCard
+      title={t('Entries recorded on {dia}', { dia: dayLabel(data.workDate) })}
+      id="crew-entries"
+    >
       {#if notice && noticeInEntries}
         <!-- T37/G6: a save lands on this card (#crew-entries), so its confirmation is shown here, in view on a phone. -->
         <p class="crew-notice" role="status" data-crew-notice>{notice}</p>
@@ -1247,7 +1293,9 @@
       title={t('Allocate one crew receipt')}
       id="crew-receipts"
       collapsible
-      expanded={Boolean(allocationProblem) || $page.url.searchParams.has('receipt') || form?.operation === 'allocateReceipt'}
+      expanded={Boolean(allocationProblem) ||
+        $page.url.searchParams.has('receipt') ||
+        form?.operation === 'allocateReceipt'}
     >
       {#if !data.assigned.length}
         <p>

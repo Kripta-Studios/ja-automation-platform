@@ -70,9 +70,12 @@ test('chief records a worker expense from crew hours without seeing that worker 
     await signIn(chiefPage, 'worker');
     await chiefPage.goto(portal(`/crew?project=${projectId}&date=${date}`));
     const entry = chiefPage.locator('form[action="?/createBatch"]');
+    // Everyone starts selected; tick only the workers this case needs.
+    for (const box of await entry.locator('input[name=workerIds]').all()) await box.uncheck();
     await entry.locator(`input[name=workerIds][value="${workerId}"]`).check();
     await entry.getByLabel('Hours per member').fill('2.5');
     await entry.getByLabel('Work performed').fill('Installed site sensors');
+    await entry.getByLabel('Send for approval now').uncheck(); // keep as draft
     await entry.getByRole('button', { name: 'Save 1 person' }).click();
     const expenseLink = chiefPage.getByRole('link', { name: `Add expense for ${workerName}` });
     await expect(expenseLink).toBeVisible();

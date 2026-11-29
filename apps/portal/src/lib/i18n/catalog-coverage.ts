@@ -6,6 +6,12 @@ import {
 
 /** Generated from literal translation calls and action message keys. Keep this inventory in sync with the source. */
 const projectCrewCalculationKeys = [
+  'Log hours for your team',
+  'Pick the day, enter the hours and send. Your own hours go in Time as usual.',
+  'Open day',
+  'Everyone is selected. Untick whoever did not work, then enter the hours.',
+  'Send for approval now',
+  'Untick it to keep the hours as a draft and send them later.',
   'project.personTerms.payerDraftHelp',
   'Project access could not be refreshed on this device. Stay online and reload before using offline forms. Your unsent drafts and attachments are preserved.',
   'If a worker is not listed, ask the owner to assign them to a project you manage first.',

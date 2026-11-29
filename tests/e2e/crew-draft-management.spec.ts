@@ -62,9 +62,12 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     await signIn(chiefPage, 'worker');
     await chiefPage.goto(portal(`/crew?project=${projectId}&date=${today}`));
     const create = chiefPage.locator('form[action="?/createBatch"]');
+    // Everyone starts selected; tick only the workers this case needs.
+    for (const box of await create.locator('input[name=workerIds]').all()) await box.uncheck();
     await create.locator(`input[name=workerIds][value="${workerId}"]`).check();
     await create.getByLabel('Hours per member').fill('1');
     await create.getByLabel('Work performed').fill('Initial field work');
+    await create.getByLabel('Send for approval now').uncheck(); // keep as draft
     await create.getByRole('button', { name: 'Save 1 person' }).click();
     await expect(chiefPage.locator('.entry-list li')).toHaveCount(1);
     await chiefPage.getByRole('link', { name: 'Edit draft' }).click();
@@ -95,10 +98,14 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
 
     // A returned source remains visible after its append-only correction exists.
     const secondCreate = chiefPage.locator('form[action="?/createBatch"]');
+    // Everyone starts selected; tick only the workers this case needs.
+    for (const box of await secondCreate.locator('input[name=workerIds]').all())
+      await box.uncheck();
     await secondCreate.locator(`input[name=workerIds][value="${workerId}"]`).check();
     await secondCreate.getByLabel('Hours per member').fill('0.1');
     const returnedSummary = `${workerName} returned synthetic crew work`;
     await secondCreate.getByLabel('Work performed').fill(returnedSummary);
+    await secondCreate.getByLabel('Send for approval now').uncheck(); // keep as draft
     await secondCreate.getByRole('button', { name: 'Save 1 person' }).click();
     const returnedRow = chiefPage.locator('.entry-list li').filter({ hasText: returnedSummary });
     await expect(returnedRow).toBeVisible();

@@ -2,16 +2,47 @@ import { auditG2LiteralOverrides } from './audit-g2-literals';
 
 /** Natural translations for literals whose source wording is sentence-like. */
 export const explicitCoverageLiteralOverrides: Record<string, readonly [string, string]> = {
+  'Log hours for your team': ['Registra las horas de tu equipo', 'Registre as horas da sua equipe'],
+  'Pick the day, enter the hours and send. Your own hours go in Time as usual.': [
+    'Elige el día, escribe las horas y envía. Tus propias horas van en Horas, como siempre.',
+    'Escolha o dia, digite as horas e envie. Suas próprias horas vão em Horas, como sempre.',
+  ],
+  'Open day': ['Abrir día', 'Abrir dia'],
+  'Everyone is selected. Untick whoever did not work, then enter the hours.': [
+    'Todos están seleccionados. Desmarca a quien no trabajó y escribe las horas.',
+    'Todos estão selecionados. Desmarque quem não trabalhou e digite as horas.',
+  ],
+  'Send for approval now': ['Enviar ahora para aprobación', 'Enviar agora para aprovação'],
+  'Untick it to keep the hours as a draft and send them later.': [
+    'Desmárcalo para guardar las horas como borrador y enviarlas más tarde.',
+    'Desmarque para guardar as horas como rascunho e enviá-las depois.',
+  ],
   ...auditG2LiteralOverrides,
-  'Accounting Pack status and actions': ['Estado y acciones del paquete contable', 'Status e ações do pacote contábil'],
+  'Accounting Pack status and actions': [
+    'Estado y acciones del paquete contable',
+    'Status e ações do pacote contábil',
+  ],
   'Billing stream actions': ['Acciones del flujo de facturación', 'Ações do fluxo de faturamento'],
-  'Check the billing stream fields before saving.': ['Revisa los campos del flujo de facturación antes de guardar.', 'Revise os campos do fluxo de faturamento antes de salvar.'],
+  'Check the billing stream fields before saving.': [
+    'Revisa los campos del flujo de facturación antes de guardar.',
+    'Revise os campos do fluxo de faturamento antes de salvar.',
+  ],
   'Contact purpose': ['Motivo del contacto', 'Finalidade do contato'],
-  'Could not archive billing stream.': ['No se pudo archivar el flujo de facturación.', 'Não foi possível arquivar o fluxo de faturamento.'],
-  'Could not close this period.': ['No se pudo cerrar este periodo.', 'Não foi possível fechar este período.'],
-  'Created': ['Fecha de creación', 'Data de criação'],
-  'Delivery': ['Entrega', 'Entrega'],
-  'Eligibility blockers stay on the affected stream or invoice. Review approved sources and the effective date interval before creating a draft.': ['Los impedimentos de facturación aparecen en el flujo o la factura afectados. Revisa los registros aprobados y el intervalo de vigencia antes de crear un borrador.', 'Os impedimentos de faturamento aparecem no fluxo ou na fatura afetada. Revise os registros aprovados e o intervalo de vigência antes de criar um rascunho.'],
+  'Could not archive billing stream.': [
+    'No se pudo archivar el flujo de facturación.',
+    'Não foi possível arquivar o fluxo de faturamento.',
+  ],
+  'Could not close this period.': [
+    'No se pudo cerrar este periodo.',
+    'Não foi possível fechar este período.',
+  ],
+  Created: ['Fecha de creación', 'Data de criação'],
+  Delivery: ['Entrega', 'Entrega'],
+  'Eligibility blockers stay on the affected stream or invoice. Review approved sources and the effective date interval before creating a draft.':
+    [
+      'Los impedimentos de facturación aparecen en el flujo o la factura afectados. Revisa los registros aprobados y el intervalo de vigencia antes de crear un borrador.',
+      'Os impedimentos de faturamento aparecem no fluxo ou na fatura afetada. Revise os registros aprovados e o intervalo de vigência antes de criar um rascunho.',
+    ],
   'Invoice number': ['Número de factura', 'Número da fatura'],
   'Issuer and tax': ['Emisor e impuestos', 'Emissor e impostos'],
   'Open client contacts': ['Abrir contactos del cliente', 'Abrir contatos do cliente'],
@@ -22,10 +53,11 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   // Read-only billing settings for auditors (Z1, 2026-11-19).
   Details: ['Detalles', 'Detalhes'],
   record: ['registro', 'registro'],
-  'A billing stream sets cadence, template and tax for one project. Read only: Finance creates, approves and issues the invoices.': [
-    'Un flujo de facturación fija la cadencia, la plantilla y el impuesto de un proyecto. Solo lectura: Finanzas crea, aprueba y emite las facturas.',
-    'Um fluxo de faturamento define a cadência, o modelo e o imposto de um projeto. Somente leitura: o Financeiro cria, aprova e emite as faturas.',
-  ],
+  'A billing stream sets cadence, template and tax for one project. Read only: Finance creates, approves and issues the invoices.':
+    [
+      'Un flujo de facturación fija la cadencia, la plantilla y el impuesto de un proyecto. Solo lectura: Finanzas crea, aprueba y emite las facturas.',
+      'Um fluxo de faturamento define a cadência, o modelo e o imposto de um projeto. Somente leitura: o Financeiro cria, aprova e emite as faturas.',
+    ],
   // Billing fixes: draft-only PO / payment terms (2026-11-17).
   'Also use for future invoices of this project': [
     'Usar también en las próximas facturas de este proyecto',
@@ -41,10 +73,11 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   Rates: ['Tarifas', 'Tarifas'],
   'Detailed analysis': ['Análisis detallado', 'Análise detalhada'],
   // One-password-per-person and simplified Team access forms (2026-11-16).
-  'Sets a new password. If this person has a Webmail mailbox, the same password is set there too.': [
-    'Pone una contraseña nueva. Si esta persona tiene buzón de Webmail, se pone allí la misma contraseña.',
-    'Define uma nova senha. Se esta pessoa tiver caixa de correio do Webmail, a mesma senha é definida lá também.',
-  ],
+  'Sets a new password. If this person has a Webmail mailbox, the same password is set there too.':
+    [
+      'Pone una contraseña nueva. Si esta persona tiene buzón de Webmail, se pone allí la misma contraseña.',
+      'Define uma nova senha. Se esta pessoa tiver caixa de correio do Webmail, a mesma senha é definida lá também.',
+    ],
   'Account address': ['Dirección de la cuenta', 'Endereço da conta'],
   'Type a username like juan.perez and @j-aautomation.com is added for you.': [
     'Escribe un usuario como juan.perez y se añadirá @j-aautomation.com automáticamente.',
@@ -127,10 +160,11 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   'Reset password': ['Restablecer contraseña', 'Redefinir senha'],
   'Set first password': ['Poner la primera contraseña', 'Definir a primeira senha'],
   'Save first password': ['Guardar la primera contraseña', 'Salvar a primeira senha'],
-  'This person has no sign-in yet. Sets a first portal password so they can sign in with their email. Give it to the person in a safe way.': [
-    'Esta persona aún no tiene acceso. Pone una primera contraseña del portal para que pueda entrar con su correo. Entrégala a la persona de forma segura.',
-    'Esta pessoa ainda não tem acesso. Define uma primeira senha do portal para que possa entrar com o seu e-mail. Entregue-a à pessoa de forma segura.',
-  ],
+  'This person has no sign-in yet. Sets a first portal password so they can sign in with their email. Give it to the person in a safe way.':
+    [
+      'Esta persona aún no tiene acceso. Pone una primera contraseña del portal para que pueda entrar con su correo. Entrégala a la persona de forma segura.',
+      'Esta pessoa ainda não tem acesso. Define uma primeira senha do portal para que possa entrar com o seu e-mail. Entregue-a à pessoa de forma segura.',
+    ],
   'New password': ['Contraseña nueva', 'Nova senha'],
   'Save new password': ['Guardar contraseña nueva', 'Salvar nova senha'],
   PASSWORD: ['CONTRASEÑA', 'SENHA'],
@@ -1186,10 +1220,11 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   ],
   'An existing correction is': ['La corrección existente está', 'A correção existente está'],
   'Correction of this entry:': ['Corrección de este registro:', 'Correção deste registro:'],
-  'This record was rejected. Ask the reviewer or the project owner before recording replacement work.': [
-    'Este registro fue rechazado. Consulta al revisor o al propietario del proyecto antes de registrar trabajo de reemplazo.',
-    'Este registro foi rejeitado. Consulte o revisor ou o proprietário do projeto antes de registrar trabalho de substituição.',
-  ],
+  'This record was rejected. Ask the reviewer or the project owner before recording replacement work.':
+    [
+      'Este registro fue rechazado. Consulta al revisor o al propietario del proyecto antes de registrar trabajo de reemplazo.',
+      'Este registro foi rejeitado. Consulte o revisor ou o proprietário do projeto antes de registrar trabalho de substituição.',
+    ],
   'The recorded worker owns this correction. Ask them to review it from their Time register.': [
     'La corrección pertenece al trabajador registrado. Pídele que la revise desde su registro de horas.',
     'A correção pertence ao trabalhador registrado. Peça que a revise no seu registro de horas.',
@@ -3201,7 +3236,10 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   'This week + next': ['Esta semana y la próxima', 'Esta semana e a próxima'],
   'Last week': ['Semana pasada', 'Semana passada'],
   'All dates': ['Todas las fechas', 'Todas as datas'],
-  'Showing {from}–{to} of {total}': ['Mostrando {from}–{to} de {total}', 'Mostrando {from}–{to} de {total}'],
+  'Showing {from}–{to} of {total}': [
+    'Mostrando {from}–{to} de {total}',
+    'Mostrando {from}–{to} de {total}',
+  ],
   Pages: ['Páginas', 'Páginas'],
   'Show more': ['Mostrar más', 'Mostrar mais'],
   Entries: ['Registros', 'Registros'],
@@ -5167,10 +5205,11 @@ export const extractedSectionCoverageOverrides: Record<string, readonly [string,
     'El correo con la factura corregida está en cola.',
     'O e-mail com a fatura corrigida está na fila.',
   ],
-  'Saving creates version {next} of this invoice. Version {current} and its PDF stay in the history.': [
-    'Al guardar se crea la versión {next} de esta factura. La versión {current} y su PDF quedan en el historial.',
-    'Ao salvar, é criada a versão {next} desta fatura. A versão {current} e o PDF dela ficam no histórico.',
-  ],
+  'Saving creates version {next} of this invoice. Version {current} and its PDF stay in the history.':
+    [
+      'Al guardar se crea la versión {next} de esta factura. La versión {current} y su PDF quedan en el historial.',
+      'Ao salvar, é criada a versão {next} desta fatura. A versão {current} e o PDF dela ficam no histórico.',
+    ],
   'Reason (optional)': ['Motivo (opcional)', 'Motivo (opcional)'],
   'Any unused number. Leave empty to use the automatic number.': [
     'Cualquier número no usado. Déjelo vacío para usar el número automático.',
@@ -5214,7 +5253,10 @@ export const extractedSectionCoverageOverrides: Record<string, readonly [string,
     'Número de ruta para transferencias (nacional)',
     'Número de roteamento para transferência (doméstica)',
   ],
-  'SWIFT code for EUR payments': ['Código SWIFT para pagos en EUR', 'Código SWIFT para pagamentos em EUR'],
+  'SWIFT code for EUR payments': [
+    'Código SWIFT para pagos en EUR',
+    'Código SWIFT para pagamentos em EUR',
+  ],
   'DUE DATE': ['FECHA DE VENCIMIENTO', 'DATA DE VENCIMENTO'],
   Discount: ['Descuento', 'Desconto'],
   'Discount Amount': ['Importe del descuento', 'Valor do desconto'],

@@ -92,9 +92,12 @@ async function verifyReceiptAllocation(
     await chiefPage.waitForLoadState('networkidle');
     const batch = chiefPage.locator('form[data-crew-operation="createBatch"]');
     for (const worker of workers)
-      await batch.locator(`input[name=workerIds][value="${worker.id}"]`).check();
+      // Everyone starts selected; tick only the workers this case needs.
+      for (const box of await batch.locator('input[name=workerIds]').all()) await box.uncheck();
+    await batch.locator(`input[name=workerIds][value="${worker.id}"]`).check();
     await batch.getByLabel('Hours per member').fill('2.5');
     await batch.getByLabel('Work performed').fill('Shared installation materials');
+    await batch.getByLabel('Send for approval now').uncheck(); // keep as draft
     await batch.getByRole('button', { name: 'Save 2 people' }).click();
     await expect(chiefPage.locator('.entry-list li')).toHaveCount(2);
 

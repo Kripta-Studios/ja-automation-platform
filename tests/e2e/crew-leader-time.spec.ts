@@ -86,16 +86,18 @@ test('owner grants project crew; chief logs shared and individual actual hours',
     const entry = chiefPage.locator('form[action="?/createBatch"]');
     const viewport = chiefPage.viewportSize();
     if (!viewport) throw new Error('Expected a configured browser viewport');
-    const buttonBox = await entry.getByRole('button', { name: 'Save 0 people' }).boundingBox();
+    const buttonBox = await entry.getByRole('button', { name: /^Save/ }).boundingBox();
     expect(buttonBox?.height).toBeGreaterThanOrEqual(44);
     expect(
       await chiefPage.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(viewport.width + 1);
+    // Everyone starts selected; tick only the workers this case needs.
+    for (const box of await entry.locator('input[name=workerIds]').all()) await box.uncheck();
     await entry.locator(`input[name=workerIds][value="${firstId}"]`).check();
     await entry.locator(`input[name=workerIds][value="${secondId}"]`).check();
     await entry.getByLabel('Hours per member').fill('7.5');
     await entry.getByLabel('Work performed').fill('Installed field panels');
-    await entry.getByLabel('Submit for approval now').check();
+    await entry.getByLabel('Send for approval now').check();
     await entry.getByRole('button', { name: 'Save 2 people' }).click();
     await expect(chiefPage.locator('.entry-list li')).toHaveCount(2);
     await expect(
@@ -136,11 +138,14 @@ test('owner grants project crew; chief logs shared and individual actual hours',
       resultDb.sqlite.close();
     }
     await entry.getByLabel('Different hours for each member').check();
+    // Everyone starts selected; tick only the workers this case needs.
+    for (const box of await entry.locator('input[name=workerIds]').all()) await box.uncheck();
     await entry.locator(`input[name=workerIds][value="${firstId}"]`).check();
     await entry.locator(`input[name=workerIds][value="${secondId}"]`).check();
     await entry.getByLabel(`Hours for ${secondName}`).fill('1.5');
     await entry.getByLabel(`Hours for ${firstName}`).fill('2');
     await entry.getByLabel('Work performed').fill('Final panel checks');
+    await entry.getByLabel('Send for approval now').uncheck(); // keep as draft
     await entry.getByRole('button', { name: 'Save 2 people' }).click();
     await expect(chiefPage.locator('.entry-list li')).toHaveCount(4);
     const checkDb = createDatabase(readE2EFixturePointer().databasePath);

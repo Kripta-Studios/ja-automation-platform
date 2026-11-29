@@ -1698,10 +1698,10 @@
                       : roleLabel(accessRoleForWorker(worker))}</strong
                   >
                   {#if value(worker, 'email')}
-                    · <a href={`mailto:${value(worker, 'email')}`}>{value(worker, 'email')}</a>
+                    {' '}· <a href={`mailto:${value(worker, 'email')}`}>{value(worker, 'email')}</a>
                   {/if}
                   {#if value(worker, 'phone')}
-                    · <a href={`tel:${value(worker, 'phone')}`}>{value(worker, 'phone')}</a>
+                    {' '}· <a href={`tel:${value(worker, 'phone')}`}>{value(worker, 'phone')}</a>
                   {/if}
                 </p>
               </div>

@@ -505,12 +505,12 @@
                     <td>{supplierCategoryLabel(data.locale, row.category)}</td>
                     <td class="nowrap"
                       >{#if row.startTime && row.endTime}{row.startTime} – {row.endTime}{#if row.breakMinutes}
-                          · {r.breakShort} {decimalHours(row.breakMinutes)} h{/if}{:else}—{/if}</td
+                          {' '}· {r.breakShort} {decimalHours(row.breakMinutes)} h{/if}{:else}—{/if}</td
                     >
                     <td class="nowrap">{decimalHours(row.minutes)} h</td>
                     <td>
                       {supplierStateLabel(data.locale, row.state)}{#if row.isSuperseded}
-                        · {c.superseded}{/if}
+                        {' '}· {c.superseded}{/if}
                       {#if !row.isSuperseded && row.reviewNote && (row.state === 'needs_changes' || row.state === 'rejected')}
                         <p class="review-note"><strong>{d.reviewNote}:</strong> {row.reviewNote}</p>
                       {/if}

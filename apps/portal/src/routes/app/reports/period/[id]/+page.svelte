@@ -1242,7 +1242,7 @@
           {followupCopy.exactBinding}: v{display(followup.snapshotVersion)} ·
           <code>{display(followup.snapshotSha256)}</code>
           {#if !followup.pdfReady}
-            · {followupCopy.pdfRequired}
+            {' '}· {followupCopy.pdfRequired}
           {/if}
         </p>
 
@@ -1610,7 +1610,7 @@
             {#if typeof item.startTime === 'string' && typeof item.endTime === 'string'}
               <small
                 >{item.startTime}–{item.endTime}{#if typeof item.breakMinutes === 'number'}
-                  · {t('Break')}: {hours(item.breakMinutes)}{/if}</small
+                  {' '}· {t('Break')}: {hours(item.breakMinutes)}{/if}</small
               >
             {/if}
           </div>

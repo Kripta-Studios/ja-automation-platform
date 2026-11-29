@@ -139,7 +139,7 @@
   const reviewPayers = [
     ['worker', 'Worker'],
     ['company_card', 'Company card'],
-    ['company_direct', 'Company'],
+    ['company_direct', 'Company direct'],
     ['client', 'Client'],
     ['third_party', 'Third party'],
   ] as const;
@@ -1396,7 +1396,7 @@
                   >{translate('Reimbursement source')}: {reimbursementReviewSource(
                     reimbursementReview.source,
                   )}{#if reimbursementReview.sourceEffectiveFrom}
-                    · {translate('Effective from')}: {reimbursementReview.sourceEffectiveFrom}{/if}
+                    {' '}· {translate('Effective from')}: {reimbursementReview.sourceEffectiveFrom}{/if}
                 </small>
                 <small
                   >{translate('Selected expense policy')}: {reimbursementReview.policy.id} ·

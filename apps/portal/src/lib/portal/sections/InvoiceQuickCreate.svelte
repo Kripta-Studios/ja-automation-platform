@@ -1469,10 +1469,10 @@
                     <strong>{candidate.number} · {candidate.name}</strong>
                     <span
                       >{candidate.client} · {candidate.currency}{#if candidate.unbilledMinutes > 0}
-                        · <b class="quick-invoice__unbilled"
+                        {' '}· <b class="quick-invoice__unbilled"
                           >{hours(candidate.unbilledMinutes)} h {t('unbilled')}</b
                         >{/if}{#if !candidate.streams.length}
-                        · <em>{t('noBillingSetup')}</em>{/if}</span
+                        {' '}· <em>{t('noBillingSetup')}</em>{/if}</span
                     >
                   </button>
                 </li>
@@ -1725,7 +1725,7 @@
                                 onchange={(event) =>
                                   setComponent(person.workerId, part, (event.currentTarget as HTMLInputElement).checked)}
                                 data-quick-invoice-part={`${person.workerId}:${part}`}
-                              />{x(label)}{#if !person[part].included}<small> · {x('leftOut')}</small>{/if}</label
+                              />{x(label)}{#if !person[part].included}<small>{' '}· {x('leftOut')}</small>{/if}</label
                             >
                           {/if}
                         {/each}
@@ -1755,7 +1755,7 @@
                   /><span
                     ><strong>{e('choiceLabel')}</strong><small
                       >{e(choice.separate ? 'separateHelp' : 'sameHelp')}{#if !choice.changesSetting}
-                        · {expenseInvoiceSummary(locale, choice.setting, choice.source)}{/if}</small
+                        {' '}· {expenseInvoiceSummary(locale, choice.setting, choice.source)}{/if}</small
                     ></span
                   ></label
                 >
@@ -1791,7 +1791,7 @@
                           <span class="quick-invoice__line-label">{group.label}</span>
                           <small
                             >{group.detail} · {hours(group.minutes)} h{#if group.unitPriceMinor}{` × ${money(group.unitPriceMinor)}`}{/if}{#if group.overrideHours && group.workedMinutes !== undefined}
-                              · {quickInvoiceFormat(locale, 'lineWorked', { hours: hours(group.workedMinutes) })}{/if}</small
+                              {' '}· {quickInvoiceFormat(locale, 'lineWorked', { hours: hours(group.workedMinutes) })}{/if}</small
                           >
                           {#if group.overrideRate || group.overrideHours}<span class="quick-invoice__badge" data-quick-invoice-override
                               >{t('invoiceOnlyBadge')}</span
@@ -1932,7 +1932,7 @@
                             >
                           {:else if group.count > 1 || group.minutes}<small
                               >{group.count}×{#if group.minutes}
-                                · {hours(group.minutes)} h{/if}</small
+                                {' '}· {hours(group.minutes)} h{/if}</small
                             >{/if}
                         </td>
                         <td class="quick-invoice__money">{money(group.amountMinor)}</td>
@@ -2140,7 +2140,7 @@
                   {:else if companion.state === 'existing' && companion.existingInvoice}
                     <p class="quick-invoice__muted">{e('companionExisting')}</p>
                     <a class="secondary-button" href={`${base}/app/billing/invoices/${encodeURIComponent(companion.existingInvoice.id)}?lang=${locale}`}
-                      >{t('openInvoice')}{#if companion.existingInvoice.number} · {companion.existingInvoice.number}{/if}</a
+                      >{t('openInvoice')}{#if companion.existingInvoice.number}{' '}· {companion.existingInvoice.number}{/if}</a
                     >
                   {:else if (preview.expenseChoice?.openCount ?? 0) > 0}
                     <p class="quick-invoice__muted" data-quick-invoice-companion-waiting>
@@ -2151,7 +2151,8 @@
                   {:else}
                     <p class="quick-invoice__amber">{e('companionBlocked')}</p>
                   {/if}
-                  {#if leftOut}
+                  {#if leftOut && companion.state !== 'existing'}
+                    <!-- Item 34: once the expense draft exists they are on it, not "left out". -->
                     <p class="quick-invoice__muted">{e('companionLeftOut', { count: leftOut })}</p>
                   {/if}
                   {#if companion.billingRuleId && companion.state !== 'ready'}
@@ -2167,7 +2168,7 @@
                 class="primary-button"
                 href={`${base}/app/billing/invoices/${encodeURIComponent(preview.existingInvoice.id)}?lang=${locale}`}
                 >{t('openInvoice')}{#if preview.existingInvoice.number}
-                  · {preview.existingInvoice.number}{/if}</a
+                  {' '}· {preview.existingInvoice.number}{/if}</a
               >
             {:else if preview.state === 'empty' && !preview.attention.some((item) => item.blocks !== 'none')}
               <p class="quick-invoice__plain" role="status" data-quick-invoice-nothing>

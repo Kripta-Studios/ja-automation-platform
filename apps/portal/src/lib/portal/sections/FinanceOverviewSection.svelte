@@ -3371,7 +3371,7 @@
                       interval: intervalLabel(locale, chosenWorker.payInterval),
                     })}
                     {#if chosenWorker.nextPeriodStart && chosenWorker.nextPeriodEnd}
-                      · {intervalCopy(locale, 'nextPay', {
+                      {' '}· {intervalCopy(locale, 'nextPay', {
                         range: periodRange(
                           locale,
                           chosenWorker.nextPeriodStart,

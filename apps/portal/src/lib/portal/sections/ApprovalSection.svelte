@@ -1124,7 +1124,7 @@
               count: totalCount,
             })}
         {#if activeTab !== 'reports'}
-          · {activeTab === 'time'
+          {' '}· {activeTab === 'time'
             ? `${hoursText(queue.matching.minutes)} · ${countLabel('time', queue.matching.timeCount)}`
             : [
                 countLabel('expense', queue.matching.expenseCount),
@@ -1276,10 +1276,10 @@
                           <span class="aq-day-detail">
                             {categoryLabel(value(item.row, 'time_category'))}
                             {#if value(item.row, 'start_time') && value(item.row, 'end_time')}
-                              · {value(item.row, 'start_time')}–{value(item.row, 'end_time')}
+                              {' '}· {value(item.row, 'start_time')}–{value(item.row, 'end_time')}
                             {/if}
                             {#if Number(value(item.row, 'break_minutes')) > 0}
-                              · {t('breakMinutes', { minutes: value(item.row, 'break_minutes') })}
+                              {' '}· {t('breakMinutes', { minutes: value(item.row, 'break_minutes') })}
                             {/if}
                             · {item.projectName}
                             {#if value(item.row, 'activity_summary')}
@@ -1300,7 +1300,7 @@
                                 >{rowEstimate(
                                   item.row,
                                 )}{#if role === 'owner_admin' || role === 'finance_admin'}
-                                  · <a href={`${base}/app/finance/conversions`}
+                                  {' '}· <a href={`${base}/app/finance/conversions`}
                                     >{t('convertLink')}</a
                                   >{/if}</span
                               >

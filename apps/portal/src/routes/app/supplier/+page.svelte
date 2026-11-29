@@ -1937,7 +1937,7 @@
                 {:else}
                   {portalText(data.locale, 'problem.supplier.timeSubmissionUnavailable')}
                   {#if submissionFailure.remedies.some((remedy) => remedy.id === 'contact_owner')}
-                    · {portalText(data.locale, 'problem.remedy.contactOwner')}
+                    {' '}· {portalText(data.locale, 'problem.remedy.contactOwner')}
                   {/if}
                 {/if}
               </li>

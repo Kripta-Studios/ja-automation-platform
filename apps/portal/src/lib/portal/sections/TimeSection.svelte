@@ -1080,7 +1080,7 @@
       aria-label={`${label}: ${cell.kind === 'unassigned' ? cellTitle(cell) : `${hoursText(cell.originalMinutes) || '0:00'} ${t('hoursUnit')} · ${statusLabel(cell.status ?? 'submitted')}`}`}
     >
       {#if cell.kind === 'unassigned'}
-        ·
+        {' '}·
       {:else}
         {hoursText(cell.originalMinutes) || '0:00'}
         {#if cell.status === 'approved'}<span aria-hidden="true" class="mark">✓</span>{:else if cell.status === 'submitted'}<span
@@ -1776,7 +1776,7 @@
                 ? `${t('weekTotal')}: ${hm(weekTotal)} ${t('hoursUnit')}`
                 : t('weekSoFar', { hours: hm(weekTotal) })}
               {#if weekDraftMinutes && !weekEndNear}
-                · {t('notSubmittedHours', { hours: hm(weekDraftMinutes) })}
+                {' '}· {t('notSubmittedHours', { hours: hm(weekDraftMinutes) })}
               {/if}
             </p>
             {#if weekDraftMinutes && weekEndNear && canSubmit}
@@ -1839,7 +1839,7 @@
       <details class="week-sheet" data-testid="time-week-sheet" open={weekSheets.length > 0 || sheetMessage !== null}>
         <summary>
           <strong>{t('sheetTitle')}</strong>
-          {#if weekSheets.length}<span class="muted"> · {t('sheetCount', { n: weekSheets.length })}</span>{/if}
+          {#if weekSheets.length}<span class="muted">{' '}· {t('sheetCount', { n: weekSheets.length })}</span>{/if}
         </summary>
         <p class="muted small">{t('sheetHint')}</p>
         {#if weekSheets.length}
@@ -1910,7 +1910,7 @@
               <tr class:day-long={dayLong(index)} class:day-sent={!daySendMinutes(index)}
                 ><th scope="row">{dayName(date, 'long')}</th><td
                   >{hm(dayTotals[index])} {t('hoursUnit')}{dayLong(index) ? ' ⚠' : ''}{#if !daySendMinutes(index)}
-                    <span class="muted small"> · {t('alreadySent')}</span>{/if}</td
+                    <span class="muted small">{' '}· {t('alreadySent')}</span>{/if}</td
                 ></tr
               >
             {/if}

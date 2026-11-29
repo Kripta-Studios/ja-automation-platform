@@ -571,7 +571,7 @@
                     <strong>{row.name || translate('Unnamed client')}</strong>
                     <small
                       >{row.code || translate('No client number')}{#if row.primaryContact?.name}
-                        · {row.primaryContact.name}{/if}</small
+                        {' '}· {row.primaryContact.name}{/if}</small
                     >
                   </a>
                   <span class="client-row__projects">{projectsLabel(row.openProjects)}</span>
@@ -989,7 +989,7 @@
                   <span
                     >{value(contact, 'role') ||
                       translate('Contact')}{#if value(contact, 'contact_type') === 'onsite'}
-                      · {translate('Onsite contact')}{/if}</span
+                      {' '}· {translate('Onsite contact')}{/if}</span
                   >
                   {#if value(contact, 'company')}<span>{value(contact, 'company')}</span>{/if}
                   {#if value(contact, 'email')}

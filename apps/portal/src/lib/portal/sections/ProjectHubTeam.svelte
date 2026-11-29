@@ -760,7 +760,7 @@
         </div>
         {#if extras !== null}
           <details class="hub-extras" data-hub-add-extras>
-            <summary>{x('extras')}{#if extrasChosen(addExtras)}<small> · {extrasSummary(locale, addExtras)}</small>{/if}</summary>
+            <summary>{x('extras')}{#if extrasChosen(addExtras)}<small>{' '}· {extrasSummary(locale, addExtras)}</small>{/if}</summary>
             <AssignmentExtrasFields bind:values={addExtras} {currency} {locale} idPrefix="add" />
           </details>
         {/if}
@@ -892,7 +892,7 @@
         <p class="hub-supplier-expenses__line">
           <strong>{se('title')}: {supplierCarrierLabel(locale, rule.carrier)}</strong
           >{#if rule.carrier && rule.effectiveFrom}<small
-              > · {se('since', { date: formatDate(rule.effectiveFrom) })}</small
+              >{' '}· {se('since', { date: formatDate(rule.effectiveFrom) })}</small
             >{/if}
           {#if !supplierEditing}
             <button

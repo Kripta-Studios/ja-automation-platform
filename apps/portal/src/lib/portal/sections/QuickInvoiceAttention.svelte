@@ -826,7 +826,7 @@
               {@const only = options.legalEntities[0]!}
               <p class="qa__field" data-setup-issuer={only.id}>
                 <span>{t('issuer')}</span>
-                <strong>{only.code} · {only.name}</strong>{#if only.canIssue === false}<small class="qa__muted"> · {t('issuerIncomplete')}</small>{/if}
+                <strong>{only.code} · {only.name}</strong>{#if only.canIssue === false}<small class="qa__muted">{' '}· {t('issuerIncomplete')}</small>{/if}
               </p>
             {:else}
               <label class="qa__field">

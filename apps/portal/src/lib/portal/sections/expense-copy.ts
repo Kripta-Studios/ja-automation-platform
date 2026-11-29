@@ -1,4 +1,5 @@
 import type { PortalLocale } from '../../portal-i18n';
+import { pluralKey } from '../plural';
 
 /** Copy for the simplified expense screen (en-US / es-ES / pt-BR). */
 const en = {
@@ -53,6 +54,7 @@ const en = {
   week: 'Week of {range}',
   total: 'Total',
   drafts: '{n} not submitted',
+  draftsOne: '{n} not submitted',
   submitWeek: 'Submit for approval',
   confirmTitle: 'Submit for approval?',
   confirmBody:
@@ -238,6 +240,7 @@ const es: Copy = {
   week: 'Semana del {range}',
   total: 'Total',
   drafts: '{n} sin enviar',
+  draftsOne: '{n} sin enviar',
   submitWeek: 'Enviar a aprobación',
   confirmTitle: '¿Enviar a aprobación?',
   confirmBody:
@@ -421,6 +424,7 @@ const pt: Copy = {
   week: 'Semana de {range}',
   total: 'Total',
   drafts: '{n} não enviadas',
+  draftsOne: '{n} não enviada',
   submitWeek: 'Enviar para aprovação',
   confirmTitle: 'Enviar para aprovação?',
   confirmBody:
@@ -564,9 +568,9 @@ export function expenseCopy(
 ): string {
   const table = catalogs[locale] ?? en;
   // Singular wording ("1 expense", never "1 expenses") when "<key>One" exists.
-  const one = `${key}One` as ExpenseCopyKey;
-  const template =
-    Number(params.n) === 1 && Object.hasOwn(table, one) ? table[one] : (table[key] ?? en[key]);
+  // Item 34: the plural rule of the page language (Intl.PluralRules).
+  const chosen = pluralKey(locale, key, params, (candidate) => Object.hasOwn(table, candidate));
+  const template = table[chosen] ?? en[chosen] ?? en[key];
   return template.replace(/\{(\w+)\}/gu, (match, name: string) =>
     name in params ? String(params[name]) : match,
   );

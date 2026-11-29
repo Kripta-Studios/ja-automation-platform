@@ -3,6 +3,8 @@
  * Used on the project Team tab, the Extras block, Money → Subcontractors, the technician's
  * Expenses page and the supplier coordinator's team page. [en, es, pt-BR].
  */
+import { pluralKey } from './plural';
+
 type CopyValue = readonly [string, string, string];
 
 const copy = {
@@ -219,7 +221,8 @@ const copy = {
     'Facturas al proveedor de este periodo',
     'Faturas ao fornecedor deste período',
   ],
-  recoverCount: ['{count} expense(s)', '{count} gasto(s)', '{count} despesa(s)'],
+  recoverCount: ['{count} expenses', '{count} gastos', '{count} despesas'],
+  recoverCountOne: ['{count} expense', '{count} gasto', '{count} despesa'],
   // Exports and overview
   colKind: ['Line', 'Línea', 'Linha'],
   kindHours: ['Hours', 'Horas', 'Horas'],
@@ -310,7 +313,8 @@ export function supplierExpenseText(
   params: Record<string, string | number> = {},
 ): string {
   const index = locale?.startsWith('es') ? 1 : locale?.startsWith('pt') ? 2 : 0;
-  let value: string = copy[key]?.[index] ?? copy[key]?.[0] ?? key;
+  const chosen = pluralKey(locale, key, params, (candidate) => Object.hasOwn(copy, candidate));
+  let value: string = copy[chosen]?.[index] ?? copy[chosen]?.[0] ?? key;
   for (const [name, replacement] of Object.entries(params))
     value = value.replaceAll(`{${name}}`, String(replacement));
   return value;

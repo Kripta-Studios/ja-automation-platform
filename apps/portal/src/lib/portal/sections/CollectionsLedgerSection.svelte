@@ -1393,7 +1393,7 @@
               <td>
                 {sourceCount(row)}
                 {#if missingSourceCount(row) !== '0'}
-                  <small> · {missingSourceCount(row)} {translate('missing')}</small>
+                  <small>{' '}· {missingSourceCount(row)} {translate('missing')}</small>
                 {/if}
               </td>
               <td>

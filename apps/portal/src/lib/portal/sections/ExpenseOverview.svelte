@@ -315,7 +315,7 @@
               <span class="ov-group-meta">
                 {c('items', { n: group.count })}
                 {#each group.breakdown as item (item.status)}
-                  · {c(expenseStatusLabel[item.status])} {item.count}
+                  {' '}· {c(expenseStatusLabel[item.status])} {item.count}
                 {/each}
               </span>
             </a>
@@ -390,7 +390,7 @@
         <p class="ov-muted ov-count" data-expense-overview-showing>
           {c('ovShowing', { shown: overview.groups.length, total: overview.groupCount })}
           {#if overview.others}
-            · <a href={href({ show: String(overview.show + 15), open: null, opage: null })} data-sveltekit-noscroll data-expense-overview-more
+            {' '}· <a href={href({ show: String(overview.show + 15), open: null, opage: null })} data-sveltekit-noscroll data-expense-overview-more
               >{c('ovShowMore', { n: nextShow })}</a
             >
           {/if}

@@ -1,3 +1,5 @@
+import { pluralKey } from '$lib/portal/plural';
+
 const en = {
   title: 'Subcontractor settlement',
   intro:
@@ -14,14 +16,16 @@ const en = {
   approved: 'Approved',
   paid: 'Paid',
   apply: 'Search',
-  scope: '{period} · {count} subcontractors with approved hours',
-  scopeOne: '{period} · 1 subcontractor with approved hours',
+  // Item 34 / D7: the list also shows J&A's own workers (read only), so not all are subcontractors.
+  scope: '{period} · {count} suppliers and people with approved hours',
+  scopeOne: '{period} · 1 supplier or person with approved hours',
   showing: 'Showing {shown} of {total}',
   more: 'Show more',
   none: 'No approved hours in this period.',
   supplier: 'Supplier',
   person: 'Individual',
   workers: '{count} workers',
+  workersOne: '{count} worker',
   hours: '{hours} h',
   owed: 'Owed',
   estimate: 'Estimate',
@@ -73,14 +77,15 @@ const es: Record<Key, string> = {
   approved: 'Aprobada',
   paid: 'Pagada',
   apply: 'Buscar',
-  scope: '{period} · {count} subcontratistas con horas aprobadas',
-  scopeOne: '{period} · 1 subcontratista con horas aprobadas',
+  scope: '{period} · {count} proveedores y personas con horas aprobadas',
+  scopeOne: '{period} · 1 proveedor o persona con horas aprobadas',
   showing: 'Mostrando {shown} de {total}',
   more: 'Ver más',
   none: 'No hay horas aprobadas en este período.',
   supplier: 'Proveedor',
   person: 'Individual',
   workers: '{count} trabajadores',
+  workersOne: '{count} trabajador',
   hours: '{hours} h',
   owed: 'A pagar',
   estimate: 'Estimación',
@@ -132,14 +137,15 @@ const pt: Record<Key, string> = {
   approved: 'Aprovado',
   paid: 'Pago',
   apply: 'Buscar',
-  scope: '{period} · {count} subcontratados com horas aprovadas',
-  scopeOne: '{period} · 1 subcontratado com horas aprovadas',
+  scope: '{period} · {count} fornecedores e pessoas com horas aprovadas',
+  scopeOne: '{period} · 1 fornecedor ou pessoa com horas aprovadas',
   showing: 'Mostrando {shown} de {total}',
   more: 'Ver mais',
   none: 'Não há horas aprovadas neste período.',
   supplier: 'Fornecedor',
   person: 'Individual',
   workers: '{count} trabalhadores',
+  workersOne: '{count} trabalhador',
   hours: '{hours} h',
   owed: 'A pagar',
   estimate: 'Estimativa',
@@ -183,5 +189,7 @@ export function settlementText(
   params: Record<string, string | number> = {},
 ) {
   const table = copies[locale === 'es' || locale === 'pt' ? locale : 'en'];
-  return table[key].replace(/\{(\w+)\}/gu, (_, name: string) => String(params[name] ?? ''));
+  // Item 34: "1 worker", never "1 workers" (Intl.PluralRules of the page language).
+  const chosen = pluralKey(locale, key, params, (candidate) => Object.hasOwn(table, candidate));
+  return table[chosen].replace(/\{(\w+)\}/gu, (_, name: string) => String(params[name] ?? ''));
 }

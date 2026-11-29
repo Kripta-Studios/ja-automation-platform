@@ -4726,7 +4726,7 @@
                 <a class="pay-summary-tile" href="{base}/app/expenses?lang={locale}">
                   <span
                     >{paySummaryText(locale, 'refundsOwed')}{#if (data.pay.currencyBreakdown?.length ?? 1) > 1}
-                      · {amount.currency}{/if}</span
+                      {' '}· {amount.currency}{/if}</span
                   >
                   <strong>{paymentMoney(refunds, amount.currency, documentLanguage(locale))}</strong>
                   <small>{paySummaryText(locale, 'refundsHint')}</small>
@@ -4752,7 +4752,7 @@
                                 ? 'day'
                                 : 'days',
                           ),
-                        })}{#if row.state === 'pending'}<small> · {extrasText(locale, 'waiting')}</small>{/if}</span
+                        })}{#if row.state === 'pending'}<small>{' '}· {extrasText(locale, 'waiting')}</small>{/if}</span
                       >
                     </li>
                   {/each}
@@ -4841,7 +4841,7 @@
                                 ? 'day'
                                 : 'days',
                           ),
-                        })}{#if row.state === 'pending'}<small> · {extrasText(locale, 'waiting')}</small>{/if}</span
+                        })}{#if row.state === 'pending'}<small>{' '}· {extrasText(locale, 'waiting')}</small>{/if}</span
                       >
                       <strong>{paymentMoney(row.amountMinor, row.currency, documentLanguage(locale))}</strong>
                     </li>
@@ -5300,7 +5300,7 @@
                       {/if}
                       {hours(activity.actualMinutes ?? 0)}
                       {#if Number(activity.breakMinutes ?? 0) > 0}
-                        · {translate('Break')}: {hoursFromMinutes(activity.breakMinutes)}
+                        {' '}· {translate('Break')}: {hoursFromMinutes(activity.breakMinutes)}
                       {/if}
                     </td>
                     <td>{controlledValue('status', activity.approvalState)}</td>

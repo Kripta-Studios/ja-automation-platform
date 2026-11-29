@@ -2,6 +2,8 @@
  * Copy for the project hub and client page (owner round 2026-11-16).
  * Tuples are en-US, es-ES, pt-BR.
  */
+import { pluralKey } from './plural';
+
 type CopyValue = readonly [string, string, string];
 
 const copy = {
@@ -21,9 +23,14 @@ const copy = {
   figUnbilled: ['Approved, not invoiced', 'Aprobado sin facturar', 'Aprovado sem faturar'],
   figUnbilledHours: ['{hours} approved', '{hours} aprobadas', '{hours} aprovadas'],
   figInDrafts: [
-    'already in {count} draft invoice(s)',
-    'ya en {count} borrador(es) de factura',
-    'já em {count} rascunho(s) de fatura',
+    'already in {count} draft invoices',
+    'ya en {count} borradores de factura',
+    'já em {count} rascunhos de fatura',
+  ],
+  figInDraftsOne: [
+    'already in {count} draft invoice',
+    'ya en {count} borrador de factura',
+    'já em {count} rascunho de fatura',
   ],
   figBudget: ['Budget used', 'Presupuesto usado', 'Orçamento usado'],
   figBudgetOf: ['of {amount}', 'de {amount}', 'de {amount}'],
@@ -126,12 +133,18 @@ const copy = {
   ],
   attBillingSetupAction: ['Set up invoicing', 'Configurar facturación', 'Configurar faturamento'],
   attDrafts: [
-    '{count} invoice draft(s) not issued yet',
-    '{count} borrador(es) de factura sin emitir',
-    '{count} rascunho(s) de fatura não emitido(s)',
+    '{count} invoice drafts not issued yet',
+    '{count} borradores de factura sin emitir',
+    '{count} rascunhos de fatura não emitidos',
+  ],
+  attDraftsOne: [
+    '{count} invoice draft not issued yet',
+    '{count} borrador de factura sin emitir',
+    '{count} rascunho de fatura não emitido',
   ],
   attDraftsAction: ['Open invoices', 'Ver facturas', 'Ver faturas'],
-  attOverdue: ['{count} invoice(s) overdue', '{count} factura(s) vencida(s)', '{count} fatura(s) vencida(s)'],
+  attOverdue: ['{count} invoices overdue', '{count} facturas vencidas', '{count} faturas vencidas'],
+  attOverdueOne: ['{count} invoice overdue', '{count} factura vencida', '{count} fatura vencida'],
   attNoTeam: [
     'Nobody is assigned to this project',
     'No hay nadie asignado a este proyecto',
@@ -440,7 +453,9 @@ export function hubText(
   params: Record<string, string | number> = {},
 ): string {
   const index = locale?.startsWith('es') ? 1 : locale?.startsWith('pt') ? 2 : 0;
-  let value: string = copy[key]?.[index] ?? copy[key]?.[0] ?? key;
+  // Item 34: "1 draft invoice", never "1 draft invoice(s)".
+  const chosen = pluralKey(locale, key, params, (candidate) => Object.hasOwn(copy, candidate));
+  let value: string = copy[chosen]?.[index] ?? copy[chosen]?.[0] ?? key;
   for (const [name, replacement] of Object.entries(params))
     value = value.replaceAll(`{${name}}`, String(replacement));
   return value;

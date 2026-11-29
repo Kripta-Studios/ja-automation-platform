@@ -514,7 +514,9 @@ export class PlanningRepository {
     )
       return this.deps.sqlite
         .prepare(
-          'SELECT id,project_number,name,status,currency,timezone,start_date,planned_end_date,actual_end_date,version FROM project ORDER BY project_number',
+          // A project that only carries invoices to a supplier (recharged expenses) is
+          // not operational: it stays in billing, the ledger and Subcontractors only.
+          'SELECT id,project_number,name,status,currency,timezone,start_date,planned_end_date,actual_end_date,version FROM project p WHERE NOT EXISTS (SELECT 1 FROM supplier_recovery_project srp WHERE srp.project_id=p.id) ORDER BY project_number',
         )
         .all();
     const rows = this.deps.sqlite

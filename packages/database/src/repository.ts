@@ -99,7 +99,7 @@ import { decodeTechnicalReportChange, isValidIanaTimeZone } from '@ja/schemas';
 import { recordAuditEvent } from './core/audit.ts';
 import { ProjectCloseoutService } from './domains/closeout/project-closeout-service.ts';
 import { assertActiveAccount, assertLiveSession } from './core/authorization.ts';
-import { workerOperationalProjectScope } from './core/project-access.ts';
+import { assertOperationalProject, workerOperationalProjectScope } from './core/project-access.ts';
 import { verifyPrivatePdfArtifact } from './core/private-pdf-proof.ts';
 import { nextNumberSequence } from './core/sequence.ts';
 import { assertSafeStorageKey } from './core/storage-key.ts';
@@ -5158,6 +5158,7 @@ export class PortalRepository {
         if (principal.role === 'worker')
           this.assertProjectObjectAccess(principal, input.projectId, input.spentOn, workerId);
       }
+      assertOperationalProject(this.sqlite, input.projectId);
       assertDate(input.spentOn, 'Expense date');
       assertExpenseOccurrenceTime(input.occurredTimeLocal);
       const assignment = this.sqlite
@@ -12223,7 +12224,7 @@ export class PortalRepository {
         : '';
     const projects = this.sqlite
       .prepare(
-        `SELECT count(*) count FROM project p${where}${where ? ' AND' : ' WHERE'} p.status='active'`,
+        `SELECT count(*) count FROM project p${where}${where ? ' AND' : ' WHERE'} p.status='active' AND NOT EXISTS (SELECT 1 FROM supplier_recovery_project srp WHERE srp.project_id=p.id)`,
       )
       .get(...projectFilter) as { count: number };
     const hours = this.sqlite
@@ -16499,6 +16500,7 @@ export class PortalRepository {
             }
           }
         }
+        assertOperationalProject(this.sqlite, input.projectId);
         const existingMembership = this.sqlite
           .prepare(
             "SELECT id,status FROM project_member WHERE project_id=? AND user_id=? AND assignment_role='project_manager' AND (status='active' OR starts_on=?) ORDER BY status='active' DESC,starts_on DESC,id LIMIT 1",

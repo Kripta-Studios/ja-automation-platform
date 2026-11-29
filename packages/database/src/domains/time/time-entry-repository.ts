@@ -1,5 +1,8 @@
 import { assertLiveSession } from '../../core/authorization.ts';
-import { workerOperationalProjectScope } from '../../core/project-access.ts';
+import {
+  assertOperationalProject,
+  workerOperationalProjectScope,
+} from '../../core/project-access.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { newId, type Principal } from '@ja/domain';
@@ -405,6 +408,7 @@ export class TimeEntryRepository {
       )
         throw this.deps.errors.accessDenied('Supplier staff hours are recorded by their coordinator');
       this.assertEffectiveMembership(principal, input.projectId, workerId, input.workDate);
+      assertOperationalProject(this.deps.sqlite, input.projectId);
       this.deps.assertDate(input.workDate, 'Work date');
       if (!Number.isInteger(input.minutes) || input.minutes < 0 || input.minutes > 1440)
         throw this.deps.errors.validation('Minutes must be an integer from 0 to 1440');

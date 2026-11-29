@@ -251,7 +251,7 @@ export class CrewLeaderRepository {
     if (principal.role === 'owner_admin')
       return this.sqlite
         .prepare(
-          "SELECT id,name FROM project WHERE status IN ('active','planned','paused') ORDER BY name",
+          "SELECT id,name FROM project p WHERE status IN ('active','planned','paused') AND NOT EXISTS (SELECT 1 FROM supplier_recovery_project srp WHERE srp.project_id=p.id) ORDER BY name",
         )
         .all() as { id: string; name: string }[];
     this.assertChief(principal);

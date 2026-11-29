@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   AccessDeniedError,
+  CrewLeaderRepository,
   SupplierExpenseRuleRepository,
   isSupplierBillingDetailsRequired,
 } from '@ja/database';
@@ -317,5 +318,54 @@ describe('invoice to the supplier for what is still to recover', () => {
       toRecover: [{ currency: 'EUR', minor: '90000' }],
       invoiced: [],
     });
+  });
+
+  it('the recovery project stays in billing only: no lists, pickers, people, hours or expenses', () => {
+    const { f, context, expense, owner } = setup();
+    expense('2026-11-17', 90000);
+    approveSettlement(context, { payee, ...week });
+    const { invoices } = createSupplierRecoveryInvoice(context, { payee, ...week, billing });
+    const recoveryProjectId = invoices[0]!.projectId;
+    const ids = (rows: unknown[]) => rows.map((row) => String((row as { id: string }).id));
+    // Operational lists (Home, Projects, Time, Planning, Team pickers) and crew hours.
+    expect(ids(f.repository.listAssignedProjects(owner))).not.toContain(recoveryProjectId);
+    expect(ids(f.repository.listAssignedProjects(context.principal))).not.toContain(
+      recoveryProjectId,
+    );
+    expect(ids(f.repository.listAssignedProjects(owner))).toContain(f.project.id);
+    expect(ids(new CrewLeaderRepository(f.sqlite).projects(owner))).not.toContain(
+      recoveryProjectId,
+    );
+    // Billing still lists it, with its invoice.
+    expect(ids(f.repository.listFinanceProjects(context.principal))).toContain(recoveryProjectId);
+    // The server refuses people, hours and expenses on it.
+    expect(() =>
+      f.repository.assignWorker(owner, {
+        projectId: recoveryProjectId,
+        workerId: f.worker.userId,
+        startsOn: '2026-11-16',
+      }),
+    ).toThrow(/only carries invoices to a supplier/u);
+    expect(() =>
+      f.repository.createExpense(
+        owner,
+        {
+          projectId: recoveryProjectId,
+          spentOn: '2026-11-17',
+          category: 'hotel',
+          currency: 'EUR',
+          amountMinor: 1000,
+          description: 'Stay',
+        } as never,
+        f.worker.userId,
+        undefined,
+        { ensureAssignment: true },
+      ),
+    ).toThrow(/only carries invoices to a supplier/u);
+    expect(
+      f.sqlite
+        .prepare('SELECT COUNT(*) n FROM project_member WHERE project_id=?')
+        .get(recoveryProjectId),
+    ).toEqual({ n: 0 });
   });
 });

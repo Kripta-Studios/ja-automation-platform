@@ -158,6 +158,8 @@ describe('crew page polish (#38)', () => {
       /!displayedProblem|displayedProblem && !allocationProblem && !hoursProblem/u,
     );
     expect(crewPage).toContain('!hoursOnly');
+    // The raw server message must not reappear as the top notice either.
+    expect(crewPage).toContain('{:else if form?.message && !hoursProblem}');
     for (const locale of ['es', 'pt'] as const) {
       expect(
         portalText(

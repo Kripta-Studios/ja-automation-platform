@@ -929,7 +929,7 @@
         {remedyLinks}
       />
     </div>
-  {:else if form?.message}
+  {:else if form?.message && !hoursProblem}
     <div class="notice error" role="alert">{form.message}</div>
   {/if}
 

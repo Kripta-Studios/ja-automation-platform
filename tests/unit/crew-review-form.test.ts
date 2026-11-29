@@ -175,3 +175,12 @@ describe('crew page polish (#38)', () => {
     expect(layout).toContain("$page.route.id === '/app/crew' ? `${base}/app`");
   });
 });
+
+describe('"Entered by <chief>" on the time detail (review #31)', () => {
+  it('shows the badge in the full detail view, not only in the review-only view', () => {
+    const detail = readFileSync('apps/portal/src/routes/app/time/[id]/+page.svelte', 'utf8');
+    const fullView = detail.slice(detail.indexOf('<main class="record-detail-page">'));
+    expect(fullView).toContain('data-time-entered-by');
+    expect(detail.match(/data-time-entered-by/gu)).toHaveLength(2);
+  });
+});

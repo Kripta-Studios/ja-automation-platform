@@ -405,6 +405,12 @@
         <span class="portal-kicker">{t('Time entry')}</span>
         <h1>{record.project_number} · <span class="time-detail-date">{workDateText}</span></h1>
         <p>{record.project_name} · {workerDisplay}</p>
+        {#if enteredByName}
+          <!-- #31: crew hours say which chief entered them (full detail view too). -->
+          <small class="entered-by" data-time-entered-by
+            >{t('Entered by {name}').replace('{name}', personName(enteredByName))}</small
+          >
+        {/if}
       </div>
       <span class="state-tag">{statusLabel}</span>
     </header>

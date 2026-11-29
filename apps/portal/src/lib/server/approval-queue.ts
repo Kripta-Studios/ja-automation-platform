@@ -29,6 +29,7 @@ import {
 } from '$lib/portal/approval-queue-page';
 import { personDisplayName } from '$lib/portal/display-name';
 import { expenseEstimate } from './expense-estimate';
+import { expensesAwaitingClassification } from './approved-expenses-waiting';
 import { projectManagerApprovalQueueProjection } from '../../routes/app/[section]/role-projections';
 
 type PortalContext = ReturnType<typeof openPortalRepository>;
@@ -591,7 +592,7 @@ export function loadApprovalQueuePage(
     };
   }
 
-  const financeRows = ['owner_admin', 'finance_admin', 'auditor_read_only'].includes(
+  const financeQueueRows = ['owner_admin', 'finance_admin', 'auditor_read_only'].includes(
     context.principal.role,
   )
     ? visibleProjectRecords(
@@ -599,6 +600,17 @@ export function loadApprovalQueuePage(
         pending.visible.projectIds,
       )
     : [];
+  // Item 18: approved expenses that still wait for Finance's classification (the owner's
+  // approval already took them out of the Finance stage) are listed here too.
+  const queuedIds = new Set(financeQueueRows.map((row) => `${text(row.type)}:${text(row.id)}`));
+  const financeRows = [
+    ...financeQueueRows,
+    ...(['owner_admin', 'finance_admin', 'auditor_read_only'].includes(context.principal.role)
+      ? expensesAwaitingClassification(context.sqlite, [...pending.visible.projectIds]).filter(
+          (row) => !queuedIds.has(`expense:${row.id}`),
+        )
+      : []),
+  ] as typeof financeQueueRows;
   const financeLabels = queueLabels(context, financeRows);
 
   return {

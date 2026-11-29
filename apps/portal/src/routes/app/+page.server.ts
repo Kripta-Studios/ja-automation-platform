@@ -25,7 +25,10 @@ import {
 } from '$lib/portal/home-inbox';
 import { mondayOf } from '$lib/server/portal-week';
 import { assistantCanonicalOwner } from '$lib/server/assistant-canonical-owner';
-import { approvedExpensesWaiting } from '$lib/server/approved-expenses-waiting';
+import {
+  approvedExpensesWaiting,
+  expensesAwaitingClassification,
+} from '$lib/server/approved-expenses-waiting';
 export const load: PageServerLoad = ({ locals, url }) => {
   if (!locals.user) redirect(303, '/j-aautomation/app/login');
   if (locals.user.status === 'suspended' || locals.user.status === 'offboarded')
@@ -303,6 +306,21 @@ export const load: PageServerLoad = ({ locals, url }) => {
         : null,
       ...(isOwner ? { projects: projectGlance } : {}),
       ...(isOwner ? { billingDecisions: billingDecisionSummary() } : {}),
+      // Item 18 (FIN-3): approved expenses that wait for Finance's classification.
+      ...(isOwner
+        ? {
+            expensesToClassify: (() => {
+              try {
+                return {
+                  count: expensesAwaitingClassification(context.sqlite, [...visible.projectIds])
+                    .length,
+                };
+              } catch {
+                return { count: 0 };
+              }
+            })(),
+          }
+        : {}),
     };
     return {
       homeInbox,

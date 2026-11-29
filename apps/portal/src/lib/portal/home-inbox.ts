@@ -231,6 +231,8 @@ export type HomeInbox = {
    * Owner and Finance only.
    */
   billingDecisions?: { count: number; minutes: number };
+  /** Item 18: approved expenses waiting for Finance's classification. Owner and Finance only. */
+  expensesToClassify?: { count: number };
   projects?: ProjectGlance[];
 };
 

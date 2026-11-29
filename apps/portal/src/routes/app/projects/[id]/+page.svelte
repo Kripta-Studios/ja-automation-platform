@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { intervalLabel } from '$lib/portal/interval-copy';
   import { formatPortalBps } from '$lib/i18n/format';
   import { minorDigitsFor } from '$lib/portal/payment-money';
   import ProjectInvoiceComposer from '$lib/portal/sections/ProjectInvoiceComposer.svelte';
@@ -2170,7 +2171,7 @@
               >
                 <div>
                   <strong>{controlled('billingStream', rule.stream_type)}</strong><small
-                    >{controlled('billingStream', rule.cadence_type)} · {display(
+                    >{intervalLabel(locale, String(rule.cadence_type ?? ''))} · {display(
                       rule.currency,
                     )}</small
                   >

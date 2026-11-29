@@ -1490,6 +1490,10 @@ const exact: Record<string, readonly [string, string]> = {
     'No se puede reintentar este informe fallido. Pide ayuda al propietario o al equipo de Finanzas.',
     'Não é possível tentar novamente este demonstrativo com falha. Peça ajuda ao proprietário ou à equipe de Finanças.',
   ],
+  'problem.workerStatement.outdated': [
+    'Este extracto se hizo con un formato anterior y ya no se puede abrir. Genera uno nuevo para este período.',
+    'Este demonstrativo foi feito com um formato anterior e não pode mais ser aberto. Gere um novo para este período.',
+  ],
   'problem.workerStatement.retryLimit': [
     'Este informe alcanzó su límite de reintentos. Pide ayuda al propietario o al equipo de Finanzas.',
     'Este demonstrativo atingiu o limite de tentativas. Peça ajuda ao proprietário ou à equipe de Finanças.',
@@ -11010,6 +11014,8 @@ const problemEnglish: Record<string, string> = {
     'This statement has changed state. Review its current status before trying again.',
   'problem.workerStatement.retryNotAllowed':
     'This statement failure cannot be retried. Contact the owner or finance team for help.',
+  'problem.workerStatement.outdated':
+    'This statement was made with an older layout and can no longer be opened. Generate a new one for this period.',
   'problem.workerStatement.retryLimit':
     'This statement reached its retry limit. Contact the owner or finance team for help.',
   'problem.workerStatement.retryChanged':

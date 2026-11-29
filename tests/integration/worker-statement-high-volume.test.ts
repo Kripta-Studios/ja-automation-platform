@@ -236,6 +236,8 @@ function queuedArtifact(
         approvedReimbursementMinor: '0',
         pendingReimbursementMinor: '0',
         missingCompensationRules: 0,
+        // Every statement built since 2026-11-29 hides pay amounts (review item 22).
+        compensationHidden: true,
         activities: [],
         settlements: [],
         expenses: [],

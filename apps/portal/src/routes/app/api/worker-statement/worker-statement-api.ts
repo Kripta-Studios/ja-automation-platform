@@ -128,6 +128,13 @@ const statementProblems = {
       'This statement changed while retrying. Review its current status before trying again.',
     remedies: [{ id: 'check_statement_status' }],
   },
+  outdated: {
+    code: 'WORKER_STATEMENT_OUTDATED',
+    messageKey: 'problem.workerStatement.outdated',
+    message:
+      'This statement was made with an older layout and can no longer be opened. Generate a new one for this period.',
+    remedies: [{ id: 'review_my_pay' }],
+  },
   artifactPending: {
     code: 'WORKER_STATEMENT_ARTIFACT_PENDING',
     messageKey: 'problem.workerStatement.artifactPending',
@@ -273,6 +280,7 @@ export function workerStatementFailure(cause: unknown, headers?: HeadersInit): R
       'Worker statement retry limit reached': 'retryLimit',
       'Worker statement retry was lost': 'retryChanged',
       'Worker statement artifact is not ready': 'artifactPending',
+      'Worker statement predates hidden pay amounts': 'outdated',
       'Worker statement artifact integrity check failed': 'integrityFailed',
     } as const;
     const known = problem[cause.message as keyof typeof problem];

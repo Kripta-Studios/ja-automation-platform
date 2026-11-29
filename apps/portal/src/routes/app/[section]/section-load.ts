@@ -1,5 +1,5 @@
 import { personDisplayName } from '$lib/portal/display-name';
-import { redactOwnPay, redactOwnSettlements } from '$lib/server/worker-pay-visibility';
+import { ownPayView, ownSettlementsView } from '$lib/server/worker-pay-visibility';
 import { invoiceSourceHolders } from '$lib/server/invoice-source-holders';
 import { approvedExpensesWaiting } from '$lib/server/approved-expenses-waiting';
 import { randomBytes } from 'node:crypto';
@@ -831,8 +831,9 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
 
         // Owner request 2026-11-29: no compensation money (and so no rate) on the
         // person's own pay screen; hours, statuses and expense refunds remain.
-        const pay = redactOwnPay(context.v3.workerPay(context.principal, periodStart, periodEnd));
-        const settlements = redactOwnSettlements(
+        // Review 2026-11-29 item 3: allowlisted DTOs, not a denylist of known amounts.
+        const pay = ownPayView(context.v3.workerPay(context.principal, periodStart, periodEnd));
+        const settlements = ownSettlementsView(
           context.v3.listCompensationSettlements(context.principal, periodStart, periodEnd),
         );
         // My Pay is always the signed-in person's own statement. A PM can review

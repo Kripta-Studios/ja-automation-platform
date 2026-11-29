@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { redactOwnPay, redactOwnSettlements } from '$lib/server/worker-pay-visibility';
+import { ownPayView, ownSettlementsView } from '$lib/server/worker-pay-visibility';
 import { randomUUID } from 'node:crypto';
 import { json } from '@sveltejs/kit';
 import {
@@ -498,8 +498,10 @@ export function buildWorkerStatementSnapshot(
   try {
     // Owner request 2026-11-29: the statement carries no compensation money
     // (and so no rate) — hours, statuses and expense refunds only.
-    const pay = redactOwnPay(context.v3.workerPay(context.principal, periodStart, periodEnd));
-    const settlements = redactOwnSettlements(
+    // Review 2026-11-29 item 3: allowlisted views; the "0" amounts below only keep
+    // the stored snapshot shape the artifact schema requires.
+    const pay = ownPayView(context.v3.workerPay(context.principal, periodStart, periodEnd));
+    const settlements = ownSettlementsView(
       context.v3.listCompensationSettlements(context.principal, periodStart, periodEnd),
     );
     const expenses = context.repository.listWorkerStatementExpenses(
@@ -520,12 +522,23 @@ export function buildWorkerStatementSnapshot(
       currency: String(pay.currency),
       approvedMinutes: pay.approvedMinutes,
       pendingMinutes: pay.pendingMinutes,
-      estimatedApprovedMinor: String(pay.estimatedApprovedMinor),
-      estimatedPendingMinor: String(pay.estimatedPendingMinor),
+      estimatedApprovedMinor: '0',
+      estimatedPendingMinor: '0',
       approvedReimbursementMinor: String(pay.approvedReimbursementMinor),
       pendingReimbursementMinor: String(pay.pendingReimbursementMinor),
-      ...(pay.currencyBreakdown ? { currencyBreakdown: pay.currencyBreakdown } : {}),
-      missingCompensationRules: pay.missingCompensationRules,
+      ...(pay.currencyBreakdown
+        ? {
+            currencyBreakdown: pay.currencyBreakdown.map((row) => ({
+              currency: row.currency,
+              estimatedApprovedMinor: '0',
+              estimatedPendingMinor: '0',
+              approvedReimbursementMinor: row.approvedReimbursementMinor,
+              pendingReimbursementMinor: row.pendingReimbursementMinor,
+            })),
+          }
+        : {}),
+      // Missing pay rules are the owner's to fix (Worker pay review), not the worker's.
+      missingCompensationRules: 0,
       compensationHidden: true,
       activities: activities.map((row) => ({
         id: rowString(row.id),
@@ -550,12 +563,12 @@ export function buildWorkerStatementSnapshot(
         projectName: rowString(row.projectName),
         periodStart: rowString(row.periodStart),
         periodEnd: rowString(row.periodEnd),
-        amountMinor: rowString(row.amountMinor),
+        amountMinor: '0',
         currency: rowString(row.currency),
         state: rowString(row.state),
         paymentState: rowString(row.paymentState),
-        paidAmountMinor: rowString(row.paidAmountMinor),
-        remainingAmountMinor: rowString(row.remainingAmountMinor),
+        paidAmountMinor: '0',
+        remainingAmountMinor: '0',
         actualPaymentOn:
           row.actualPaymentOn === null || row.actualPaymentOn === undefined
             ? null

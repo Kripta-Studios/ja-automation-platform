@@ -147,6 +147,8 @@ const copy = {
   updating: ['Updating…', 'Actualizando…', 'Atualizando…'],
   // My Pay
   payExtras: ['Extras in this estimate', 'Extras en esta estimación', 'Extras nesta estimativa'],
+  // Review 2026-11-29 item 24: no "estimate" wording where pay amounts are hidden.
+  payExtrasHidden: ['Extras in this period', 'Extras de este período', 'Extras deste período'],
   payPerDiem: [
     'Per diem · {count} {unit}',
     'Viáticos · {count} {unit}',

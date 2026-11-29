@@ -4735,7 +4735,7 @@
             </div>
             {#if (data.pay.extras ?? []).length}
               <div class="pay-summary-extras" data-pay-extras={(data.pay.extras ?? []).length}>
-                <strong>{extrasText(locale, 'payExtras')}</strong>
+                <strong>{extrasText(locale, 'payExtrasHidden')}</strong>
                 <ul>
                   {#each data.pay.extras ?? [] as row, index (index)}
                     <li>

@@ -291,6 +291,11 @@ const copy = {
     'Avanzado: facturar registros concretos, periodo completo, exportación financiera',
     'Avançado: faturar registros específicos, período completo, exportação financeira',
   ],
+  auditorExportNote: [
+    'Read-only access: you can download the finance export, but not create or change invoices.',
+    'Acceso de solo lectura: puedes descargar la exportación financiera, pero no crear ni cambiar facturas.',
+    'Acesso somente leitura: você pode baixar a exportação financeira, mas não criar nem alterar faturas.',
+  ],
   // Settings
   settingsIntro: [
     'Everything you set once. Open a group to change it.',

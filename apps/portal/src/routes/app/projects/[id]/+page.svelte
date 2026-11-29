@@ -2197,8 +2197,8 @@
               </div>
             {/each}
           </div>
-          {#if canWriteFinance}
-            {#if !activeBillingRules.length}
+          {#if canWriteFinance || isAuditor}
+            {#if canWriteFinance && !activeBillingRules.length}
               <div class="empty-state project-empty-action">
                 <span
                   >{t(
@@ -2215,7 +2215,7 @@
               </div>
             {/if}
             <div class="billing-action-row">
-              {#if activeBillingRules.length}<button
+              {#if canWriteFinance && activeBillingRules.length}<button
                   type="button"
                   class="primary-button"
                   onclick={() => (invoiceOpen = true)}>{t('Create invoice draft')}</button
@@ -2294,6 +2294,7 @@
                 {/if}
               </div>
             {/if}
+            {#if isAuditor}<p class="read-only-note">{h('auditorExportNote')}</p>{/if}
           {:else}<p class="read-only-note">
               {t('Auditor access is read only. Finance actions remain unavailable.')}
             </p>{/if}

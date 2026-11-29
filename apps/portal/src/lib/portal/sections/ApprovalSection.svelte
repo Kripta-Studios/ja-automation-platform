@@ -126,6 +126,15 @@
     return `${base}/app/api/documents/${encodeURIComponent(value(row, 'receipt_document_id'))}?view=1`;
   }
 
+  function personPolicyHref(row: Row): string {
+    const params = new URLSearchParams({
+      view: 'commercial',
+      project: value(row, 'project_id'),
+      expense: value(row, 'id'),
+    });
+    return `${base}/app/finance?${params.toString()}#person-expense-policies`;
+  }
+
   function expenseClassificationHref(row: Row): string {
     const params = new URLSearchParams({
       view: 'commercial',
@@ -1796,10 +1805,21 @@
               </a>
               <div class="aq-group-action">
                 {#if rowType(row) === 'expense' && value(row, 'commercial_classification_state') !== 'classified'}
-                  <span class="aq-finance-note" data-finance-classification-required>
-                    {t('classifyFirst')}
-                    <a class="aq-link" href={expenseClassificationHref(row)}>{t('classify')}</a>
-                  </span>
+                  {#if value(row, 'policy_missing') === '1'}
+                    <!-- Item 17: no default policy is created; say what is missing and link
+                         to the policy form prefilled for this person and expense. -->
+                    <span class="aq-finance-note aq-finance-note--warn" role="note" data-expense-policy-missing>
+                      {t('policyMissing', { person: workerName(row) })}
+                      <a class="aq-link" href={personPolicyHref(row)}
+                        >{t('setUpPolicy', { person: workerName(row) })}</a
+                      >
+                    </span>
+                  {:else}
+                    <span class="aq-finance-note" data-finance-classification-required>
+                      {t('classifyFirst')}
+                      <a class="aq-link" href={expenseClassificationHref(row)}>{t('classify')}</a>
+                    </span>
+                  {/if}
                 {:else if isAuditor}
                   <span class="aq-muted">{t('readOnly')}</span>
                 {:else}
@@ -2407,6 +2427,13 @@
   }
   .aq-finance-note {
     font-size: 0.9rem;
+  }
+  .aq-finance-note--warn {
+    display: block;
+    padding: 0.4rem 0.6rem;
+    border-left: 3px solid #b54708;
+    background: #fff7ed;
+    border-radius: 6px;
   }
   .aq-finance-form {
     display: flex;

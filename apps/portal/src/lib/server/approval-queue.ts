@@ -6,7 +6,7 @@
  * Project managers never receive expense money.
  */
 import type { openPortalRepository } from './portal-repository';
-import { isSupplierTimeEntry } from '@ja/database';
+import { AssignmentExpensePolicyRepository, isSupplierTimeEntry } from '@ja/database';
 import { projectVisibility, visibleProjectRecords } from '$lib/portal/project-visibility';
 import {
   isPendingApproval,
@@ -611,6 +611,26 @@ export function loadApprovalQueuePage(
         )
       : []),
   ] as typeof financeQueueRows;
+  // Item 17 (owner decision): no automatic default policy. When no person expense policy
+  // matches an expense that waits for classification, the queue says so and links to a
+  // prefilled policy form. Only Owner and Finance may read the policy preview.
+  const policyRepository = ['owner_admin', 'finance_admin'].includes(context.principal.role)
+    ? new AssignmentExpensePolicyRepository(context.sqlite)
+    : null;
+  const withPolicyWarning = (row: Row): Row => {
+    if (
+      !policyRepository ||
+      text(row.type) !== 'expense' ||
+      text(row.commercial_classification_state) === 'classified'
+    )
+      return row;
+    try {
+      const issues = policyRepository.preview(context.principal, text(row.id)).issues ?? [];
+      return issues.includes('missing_policy') ? { ...row, policy_missing: 1 } : row;
+    } catch {
+      return row;
+    }
+  };
   const financeLabels = queueLabels(context, financeRows);
 
   return {
@@ -651,7 +671,7 @@ export function loadApprovalQueuePage(
     approved,
     finance: {
       count: financeRows.length,
-      rows: financeRows.slice(0, 50).map(decorator(context, financeLabels)),
+      rows: financeRows.slice(0, 50).map(decorator(context, financeLabels)).map(withPolicyWarning),
     },
   };
 }

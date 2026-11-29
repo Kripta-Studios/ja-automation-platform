@@ -13,3 +13,18 @@ export function expensePolicyIssueLabels(
   if (!issues?.length) return [translate('No matching policy')];
   return issues.map((issue) => translate(issueLabels[issue] ?? 'Expense policy needs review.'));
 }
+
+/**
+ * The issues as one sentence: labels already end in a period, so they are joined with a
+ * space and exactly one final period is kept (FIN-12: no "date..").
+ */
+export function expensePolicyIssueSentence(
+  issues: readonly string[] | undefined,
+  translate: (message: string) => string,
+): string {
+  const text = expensePolicyIssueLabels(issues, translate)
+    .map((label) => label.trim().replace(/[.。]+$/u, ''))
+    .filter(Boolean)
+    .join('. ');
+  return text ? `${text}.` : '';
+}

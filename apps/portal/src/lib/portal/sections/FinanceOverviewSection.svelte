@@ -28,7 +28,8 @@
   import type { PortalLocale } from '../../portal-i18n';
   import type { ProblemData } from '../../problem/contract';
   import type { PortalData, PortalRow as Row } from '../portal-data';
-  import { expensePolicyIssueLabels } from '../expense-policy-issues';
+  import { expensePolicyIssueSentence } from '../expense-policy-issues';
+  import { approvalQueueText } from './approval-queue-copy';
   import { financeProjectReviewHref, financeReviewProjectId } from '../finance-review-links';
   import FinanceConfigurationSection from './FinanceConfigurationSection.svelte';
   import MoneyOverview from './MoneyOverview.svelte';
@@ -3147,12 +3148,17 @@
                           </label>
                         {:else}
                           <p class="muted" data-expense-policy-blocker>
-                            {translate('Expense policy configuration required')}: {expensePolicyIssueLabels(
+                            {translate('Expense policy configuration required')}: {expensePolicyIssueSentence(
                               policyPreview?.issues,
                               translate,
-                            ).join(', ')}.
+                            )}
                             <a href={personExpensePolicyHref(expense)}
-                              >{translate('Configure person expense policy')}</a
+                              >{policyPreview?.issues?.includes('missing_policy') &&
+                              value(expense, 'worker_name', 'workerName')
+                                ? approvalQueueText(locale, 'setUpPolicy', {
+                                    person: personDisplayName(value(expense, 'worker_name', 'workerName')),
+                                  })
+                                : translate('Configure person expense policy')}</a
                             >
                           </p>
                         {/if}

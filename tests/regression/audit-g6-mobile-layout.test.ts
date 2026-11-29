@@ -31,7 +31,7 @@ describe('audit G6 mobile layout regressions', () => {
   it('T37/T58: crew save confirmation is scrolled into view; phone empty states are short', () => {
     const crew = read('apps/portal/src/routes/app/crew/+page.svelte');
     expect(crew).toContain("$page.url.hash === '#crew-entries'");
-    const entries = crew.slice(crew.indexOf('id="crew-entries">'));
+    const entries = crew.slice(crew.indexOf('id="crew-entries"'));
     expect(entries.slice(0, 400)).toContain('{#if notice && noticeInEntries}');
     const responsive = read('apps/portal/src/styles/portal/responsive.css');
     expect(responsive).toMatch(/main \.empty\s*\{\s*min-height: 6rem;/);

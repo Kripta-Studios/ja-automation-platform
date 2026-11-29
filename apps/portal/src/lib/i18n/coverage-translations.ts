@@ -3904,8 +3904,8 @@ const exact: Record<string, readonly [string, string]> = {
     '{projectName} está {status} e não está disponível para relatórios operacionais. Escolha um projeto disponível ou revise o seu status.',
   ],
   'problem.supplier.reportProjectScopeChanged': [
-    'Este proyecto ya no está disponible con tu acceso operativo actual. Elige un proyecto al que tengas acceso o consulta al responsable del proyecto.',
-    'Este projeto já não está disponível com o seu acesso operacional atual. Escolha um projeto a que tenha acesso ou entre em contato com o responsável do projeto.',
+    'Este proyecto no está en tu informe. Elige un proyecto al que tengas acceso o pide al propietario que revise tu acceso.',
+    'Este projeto não está no seu relatório. Escolha um projeto a que tenha acesso ou peça ao proprietário para revisar o seu acesso.',
   ],
   'problem.supplier.reportSupplierUnavailable': [
     'El proveedor seleccionado ya no está disponible para este informe. Elige otro proveedor.',
@@ -10655,7 +10655,7 @@ const problemEnglish: Record<string, string> = {
   'problem.supplier.reportProjectUnavailable':
     '{projectName} is {status} and is unavailable for operational reports. Choose an available project or review its status.',
   'problem.supplier.reportProjectScopeChanged':
-    'This project is no longer available under your current operational access. Choose a project you can access or contact the project owner.',
+    'This project is not in your report. Choose a project you can access or ask the owner to review your access.',
   'problem.supplier.reportSupplierUnavailable':
     'The selected supplier is no longer available for this report. Choose another supplier.',
   'problem.supplier.reportNoProjects':

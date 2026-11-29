@@ -539,10 +539,19 @@
   .supplier-page {
     min-width: 0;
     display: grid;
+    /* SUP-3: a plain grid track grows to the 8-column table and the whole
+       page scrolled sideways on a phone; the table scrolls in its own box. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
   }
   .supplier-report-results {
     scroll-margin-top: 5rem;
+    min-width: 0;
+  }
+  .supplier-report-results :global(section),
+  .supplier-report-results :global(article) {
+    min-width: 0;
+    max-width: 100%;
   }
   .csv-problem-container :global([data-ui='problem-notice']) {
     scroll-margin-top: 5rem;
@@ -567,6 +576,8 @@
   }
   .report-table-wrap {
     overflow-x: auto;
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
   }
   .report-table {
     width: 100%;

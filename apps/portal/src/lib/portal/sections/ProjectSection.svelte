@@ -160,6 +160,37 @@
   let assignmentProjectFilter = $state($page.url.searchParams.get('project')?.trim() ?? '');
   let assignmentWorkerFilter = $state($page.url.searchParams.get('worker')?.trim() ?? '');
   let assignmentForm: HTMLFormElement | undefined = $state();
+  // #45: a manager's assignment only succeeds when the owner's cost and pay terms
+  // already cover the dates. Check (yes/no only) before the manager submits.
+  let assignmentTermsMissing = $state<string | null>(null);
+  let assignmentTermsCheck = 0;
+  async function checkAssignmentTerms(): Promise<void> {
+    if (role !== 'project_manager' || !assignmentForm) return;
+    const fields = new FormData(assignmentForm);
+    const query = new URLSearchParams();
+    for (const name of ['projectId', 'workerId', 'startsOn', 'endsOn'])
+      query.set(name, String(fields.get(name) ?? ''));
+    const check = ++assignmentTermsCheck;
+    if (!query.get('projectId') || !query.get('workerId') || !query.get('startsOn')) {
+      assignmentTermsMissing = null;
+      return;
+    }
+    try {
+      const response = await fetch(`${base}/app/projects/assignment-terms?${query}`, {
+        headers: { accept: 'application/json' },
+      });
+      const result = response.ok ? ((await response.json()) as { covered?: boolean }) : null;
+      if (check !== assignmentTermsCheck) return;
+      const workerSelect = assignmentForm?.elements.namedItem('workerId');
+      const workerLabel =
+        workerSelect instanceof HTMLSelectElement
+          ? (workerSelect.selectedOptions[0]?.textContent ?? '').trim()
+          : '';
+      assignmentTermsMissing = result?.covered === false ? workerLabel || translate('Worker') : null;
+    } catch {
+      if (check === assignmentTermsCheck) assignmentTermsMissing = null;
+    }
+  }
   const normalizedLocale = $derived(normalizePortalLocale(locale));
   $effect(() => {
     assignmentProjectFilter = assignmentPage.url.searchParams.get('project')?.trim() ?? '';
@@ -1016,6 +1047,7 @@
           use:formValidation
           method="POST"
           action="?/assignWorker"
+          onchange={checkAssignmentTerms}
           class="project-section__assignment-form"
           use:dirtyFormGuard={{ initialDirty: Boolean(assignmentProblem) }}
         >
@@ -1040,9 +1072,14 @@
                 correct_fields: {
                   label: portalText(normalizedLocale, 'problem.remedy.correctFields'),
                 },
-                contact_project_owner: {
-                  label: portalText(normalizedLocale, 'problem.remedy.contactOwner'),
-                },
+                // #45: the finance-setup message already says to ask the owner.
+                ...(displayedAssignmentProblem.code === 'ASSIGNMENT_FINANCE_SETUP_REQUIRED'
+                  ? {}
+                  : {
+                      contact_project_owner: {
+                        label: portalText(normalizedLocale, 'problem.remedy.contactOwner'),
+                      },
+                    }),
                 review_assignments: {
                   label: portalText(normalizedLocale, 'problem.remedy.reviewAssignments'),
                   href: assignmentWorkflowHref(assignmentPage.url, 'updateAssignment'),
@@ -1128,7 +1165,19 @@
               )}
             </p>
           {/if}
-          <button type="submit" disabled={workers.length === 0 || Boolean(blockedAssignmentStatus)}
+          {#if role === 'project_manager' && assignmentTermsMissing}
+            <!-- #45: said before submitting, once (no second "contact the owner" line). -->
+            <p class="form-help project-section__assignment-terms" role="status" data-assignment-terms-missing>
+              {translate(
+                'The owner has not set cost and pay terms for {name} on these dates yet. Ask the owner to set them, then assign.',
+              ).replace('{name}', assignmentTermsMissing)}
+            </p>
+          {/if}
+          <button
+            type="submit"
+            disabled={workers.length === 0 ||
+              Boolean(blockedAssignmentStatus) ||
+              (role === 'project_manager' && Boolean(assignmentTermsMissing))}
             >{translate('Assign')}</button
           >
         </form>
@@ -1588,6 +1637,15 @@
   .project-section__assignment-finance-handoff,
   .project-section__assignment-help {
     grid-column: 1 / -1;
+  }
+
+  .project-section__assignment-terms {
+    grid-column: 1 / -1;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid #e0b35a;
+    border-radius: 0.5rem;
+    background: #fff6e3;
+    color: #5c3b00;
   }
 
   .project-section__assignment-finance-handoff {

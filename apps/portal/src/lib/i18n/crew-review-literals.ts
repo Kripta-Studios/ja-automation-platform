@@ -46,6 +46,12 @@ export const crewReviewLiteralOverrides: Record<string, readonly [string, string
   'Keep editing': ['Seguir editando', 'Continuar editando'],
   'Yes, discard': ['Sí, descartar', 'Sim, descartar'],
   'Entered by {name}': ['Registrado por {name}', 'Registrado por {name}'],
+  // PM "Assign worker" (#45).
+  'The owner has not set cost and pay terms for {name} on these dates yet. Ask the owner to set them, then assign.':
+    [
+      'El propietario aún no ha fijado el coste y las condiciones de pago de {name} para estas fechas. Pídele que las fije y luego asigna.',
+      'O proprietário ainda não definiu o custo e as condições de pagamento de {name} para estas datas. Peça que ele as defina e depois atribua.',
+    ],
   // Server problems with a named worker (CC-3, #31).
   'problem.crew.reverseDelegation': [
     'Este miembro ya es jefe de la persona que elegiste. Dos personas no pueden ser jefe una de la otra en el mismo proyecto.',

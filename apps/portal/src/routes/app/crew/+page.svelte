@@ -1088,9 +1088,9 @@
                   />
                   <span
                     >{personDisplayName(person.name)}{#if isChief}<small>
-                        · {t('Chosen as chief')}</small
+                        {' · '}{t('Chosen as chief')}</small
                       >{:else if reverse}<small>
-                        · {t('Already chief of {name}', {
+                        {' · '}{t('Already chief of {name}', {
                           name: personDisplayName(
                             data.candidates.find(
                               (candidate: { id: string }) => candidate.id === grantChief,

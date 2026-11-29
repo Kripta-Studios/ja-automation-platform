@@ -9,6 +9,7 @@ import {
   effectiveSupplierExpenseRule,
   supplierExpenseRulesForViewer,
   supplierExpensePaybackForViewer,
+  supplierExpensePayersForManager,
 } from '@ja/database';
 import {
   approveSettlement,
@@ -293,6 +294,30 @@ describe('D4 permissions', () => {
     for (const value of payback.values())
       expect(Object.keys(value).sort()).toEqual(['paidBackBy', 'refundState', 'refundedOn']);
     expect(supplierExpensePaybackForViewer(f.sqlite, f.outsider, rows).size).toBe(0);
+  });
+
+  it('the project manager reads who pays back each technician, payer only (item 46)', () => {
+    const env = setup();
+    const { f } = env;
+    env.rules.setProjectRule(env.finance, {
+      projectId: f.project.id,
+      carrier: 'supplier',
+      effectiveFrom: '2026-11-20',
+    });
+    const payers = supplierExpensePayersForManager(f.sqlite, f.manager, f.project.id, '2026-11-29');
+    expect(payers).toEqual([
+      {
+        workerId: f.worker.userId,
+        carrier: 'supplier',
+        supplierName: 'D4 Supplier',
+        since: '2026-11-20',
+        previousCarrier: 'ja',
+        next: null,
+      },
+    ]);
+    // Nobody else gets this read (owner/finance use the editable view; workers get nothing).
+    expect(supplierExpensePayersForManager(f.sqlite, f.outsider, f.project.id)).toEqual([]);
+    expect(supplierExpensePayersForManager(f.sqlite, f.manager, 'another-project')).toEqual([]);
   });
 
   it('a technician never receives the client name or finance columns of his expenses (SUP-7)', () => {

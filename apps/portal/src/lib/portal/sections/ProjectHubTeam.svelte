@@ -69,6 +69,7 @@
     canSetRates = false,
     extras = null,
     supplierExpenses = null,
+    supplierPayers = null,
     payIntervals = null,
     viewerId = '',
     roleLabel,
@@ -106,6 +107,15 @@
         effective: { carrier: 'ja' | 'supplier'; source: string; effectiveFrom: string | null };
       }>;
     } | null;
+    /** Item 46, project manager: who pays back each external technician (payer only). */
+    supplierPayers?: ReadonlyArray<{
+      workerId: string;
+      carrier: 'ja' | 'supplier';
+      supplierName: string;
+      since: string | null;
+      previousCarrier: 'ja' | 'supplier' | null;
+      next: { carrier: 'ja' | 'supplier'; from: string } | null;
+    }> | null;
     /** Owner/Finance: pay interval per assignment id (null: not shown). */
     payIntervals?: Record<
       string,
@@ -431,6 +441,10 @@
   const se = (key: SupplierExpenseCopyKey, params: Record<string, string | number> = {}) =>
     supplierExpenseText(locale, key, params);
   let supplierEditing = $state(false);
+  /** Item 46: plain payer words for the project manager's read-only line. */
+  function payerLabel(carrier: 'ja' | 'supplier', supplierName: string): string {
+    return carrier === 'supplier' ? se('pmSupplier', { supplier: supplierName }) : se('ja');
+  }
   let supplierChoice = $state<'' | 'ja' | 'supplier'>('');
   let supplierFrom = $state('');
   let supplierError = $state('');
@@ -1101,8 +1115,27 @@
               </div>
             {/if}
           {/if}
+          {#if supplierPayers?.find((payer) => payer.workerId === row.workerId)}
+            {@const payer = supplierPayers.find((item) => item.workerId === row.workerId)!}
+            <div class="hub-team-rate" data-hub-supplier-expense-payer={row.workerId}>
+              <span class="hub-label">{se('title')}</span>
+              <span
+                >{payerLabel(payer.carrier, payer.supplierName)}{#if payer.since || payer.next}<small
+                    class="hub-extras-from"
+                    >{#if payer.since}{se('since', { date: formatDate(payer.since) })}{#if payer.previousCarrier}&nbsp;· {se(
+                          'pmBefore',
+                          { value: payerLabel(payer.previousCarrier, payer.supplierName) },
+                        )}{/if}{/if}{#if payer.next}{payer.since ? ' · ' : ''}{se('next', {
+                        date: formatDate(payer.next.from),
+                        value: payerLabel(payer.next.carrier, payer.supplierName),
+                      })}{/if}</small
+                  >{/if}</span
+              >
+            </div>
+          {/if}
           {#if canManage && !isOwner && isSupplierStaff(row)}
-            <small class="surface-intro">{h('supplierStaffByOwner')}</small>
+            <!-- pm-4: its own full-width line, never drawn over the role line. -->
+            <small class="surface-intro hub-team-note">{h('supplierStaffByOwner')}</small>
           {:else if canChange(row)}
             <!-- Y5: a project manager does not end their own membership (the owner does). -->
             <div class="hub-row-buttons">
@@ -1372,7 +1405,8 @@
   }
   .hub-people-pick {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    /* other-1: wide enough for a name and an e-mail; long e-mails wrap. */
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16.25rem), 1fr));
     gap: 0.25rem 0.75rem;
     max-height: 16rem;
     overflow: auto;
@@ -1384,6 +1418,10 @@
     gap: 0.5rem;
     min-height: var(--ja-target-min, 2.75rem);
     cursor: pointer;
+  }
+  .hub-pick > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .hub-pick-note {
     display: block;
@@ -1458,6 +1496,12 @@
     align-items: center;
     font-weight: 600;
     color: var(--project-muted, #77756d);
+  }
+  .hub-team-note {
+    grid-column: 1 / -1;
+    display: block;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .hub-team-row-past {
     grid-template-columns: minmax(0, 1fr) auto;

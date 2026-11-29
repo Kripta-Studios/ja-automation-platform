@@ -278,6 +278,13 @@ const copy = {
     '{name} · {project}: desde el {date} tu empresa reembolsa al técnico y lo que J&A pagó por él se descuenta de vuestra liquidación; antes, se lo reembolsa J&A',
     '{name} · {project}: a partir de {date} sua empresa reembolsa o técnico e o que a J&A pagou por ele é descontado do seu acerto; antes disso, a J&A reembolsa',
   ],
+  // Item 46: the project manager's read-only line (payer only, no amounts).
+  pmSupplier: [
+    'His company ({supplier}) refunds the technician',
+    'Su empresa ({supplier}) reembolsa al técnico',
+    'A empresa dele ({supplier}) reembolsa o técnico',
+  ],
+  pmBefore: ['before: {value}', 'antes: {value}', 'antes: {value}'],
   coordTitle: [
     'Who pays your technicians’ expenses',
     'Quién paga los gastos de tus técnicos',

@@ -600,6 +600,49 @@ export function supplierExpenseRulesForViewer(
   });
 }
 
+/**
+ * Item 46 (owner decision): a project manager sees, read only, who pays back each external
+ * technician's expenses on a project he manages. Payer and dates only, never amounts.
+ */
+export function supplierExpensePayersForManager(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  projectId: string,
+  today = new Date().toISOString().slice(0, 10),
+): Array<{
+  workerId: string;
+  carrier: SupplierExpenseCarrier;
+  supplierName: string;
+  since: string | null;
+  previousCarrier: SupplierExpenseCarrier | null;
+  next: Readonly<{ carrier: SupplierExpenseCarrier; from: string }> | null;
+}> {
+  if (principal.role !== 'project_manager' || !principal.projectIds.has(projectId)) return [];
+  assertActiveAccount(sqlite, principal, AccessDeniedError);
+  const rows = sqlite
+    .prepare(
+      `SELECT pm.project_id,pm.user_id,pm.starts_on FROM project_member pm
+         JOIN supplier_user_profile p ON p.user_id=pm.user_id AND p.profile='external_technician'
+        WHERE pm.project_id=? AND pm.status='active' AND (pm.ends_on IS NULL OR pm.ends_on>=?)
+        ORDER BY pm.starts_on,pm.id`,
+    )
+    .all(projectId, today) as Array<{ project_id: string; user_id: string; starts_on: string }>;
+  return rows.map((row) => {
+    const on = row.starts_on > today ? row.starts_on : today;
+    const rule = effectiveSupplierExpenseRule(sqlite, {
+      projectId,
+      workerId: row.user_id,
+      onDate: on,
+    })!;
+    return {
+      workerId: row.user_id,
+      carrier: rule.carrier,
+      supplierName: rule.supplierName,
+      ...carrierTimeline(sqlite, row, on, rule.carrier, rule.effectiveFrom),
+    };
+  });
+}
+
 export type SupplierExpensePayback = Readonly<{
   /** Who pays the technician back: J&A, his own company, or nobody (J&A or the client paid). */
   paidBackBy: 'ja' | 'supplier' | null;

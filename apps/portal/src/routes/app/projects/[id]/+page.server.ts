@@ -29,6 +29,7 @@ import {
   clientBillingInterval,
   ExpenseInvoiceSettingsRepository,
   SupplierExpenseRuleRepository,
+  supplierExpensePayersForManager,
   expenseArrangementStart,
   projectExpenseArrangement,
   ProjectPersonDefaultsRepository,
@@ -247,6 +248,19 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       supplierExpenseRules:
         context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin'
           ? projectSupplierExpenseRules(context, params.id)
+          : null,
+      // Item 46 (owner decision): the PM reads who pays back external technicians'
+      // expenses (payer and dates only, never amounts).
+      supplierExpensePayers:
+        context.principal.role === 'project_manager'
+          ? (() => {
+              try {
+                return supplierExpensePayersForManager(context.sqlite, context.principal, params.id);
+              } catch (cause) {
+                console.error('Supplier expense payers unavailable', cause);
+                return null;
+              }
+            })()
           : null,
       // Owner request 2026-11-25: how often each person on this project is paid.
       assignmentPayIntervals:

@@ -317,7 +317,8 @@ export function supplierExpenseText(
   let value: string = copy[chosen]?.[index] ?? copy[chosen]?.[0] ?? key;
   for (const [name, replacement] of Object.entries(params))
     value = value.replaceAll(`{${name}}`, String(replacement));
-  return value;
+  // A date that ends in an abbreviation point ("20 de nov.") at the end of a sentence must not print "..".
+  return value.replace(/(?<!\.)\.\.(?!\.)/g, '.');
 }
 
 export function supplierCarrierLabel(locale: string | undefined, carrier: string | null): string {

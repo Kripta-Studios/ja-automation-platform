@@ -84,3 +84,22 @@ describe('no separator loses its leading space', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe('a date with an abbreviation point does not double the sentence period', () => {
+  it('prints "antes de 20 de nov." once in Portuguese', () => {
+    const text = supplierExpenseText('pt', 'techSupplierSince', {
+      project: 'BBS Mexico',
+      supplier: 'Acme',
+      date: '20 de nov.',
+    });
+    expect(text).not.toMatch(/\.\.(?!\.)/);
+    expect(text.endsWith('antes de 20 de nov.')).toBe(true);
+    expect(
+      supplierExpenseText('en', 'techSupplierSince', {
+        project: 'P',
+        supplier: 'S',
+        date: 'Nov 20',
+      }),
+    ).toMatch(/before Nov 20\.$/);
+  });
+});

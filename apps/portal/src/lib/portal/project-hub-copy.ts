@@ -268,6 +268,7 @@ const copy = {
   thisMonth: ['This month', 'Este mes', 'Este mês'],
   total: ['Total', 'Total', 'Total'],
   waiting: ['Waiting', 'Pendiente', 'Pendente'],
+  sentBack: ['Sent back', 'Devuelto', 'Devolvido'],
   drafts: ['Not sent', 'Sin enviar', 'Não enviado'],
   approved: ['Approved', 'Aprobado', 'Aprovado'],
   noHours: ['No hours recorded on this project yet.', 'Aún no hay horas en este proyecto.', 'Ainda não há horas neste projeto.'],

@@ -10,7 +10,13 @@
   import { ProblemNotice, TableRegion } from '$lib/portal/ui';
   import type { ProblemData } from '$lib/problem/contract';
   import { intervalCopy, payIntervalWithSource, periodRange } from '$lib/portal/interval-copy';
-  import { workerPayCopy, type WorkerPayCopyKey } from '$lib/portal/worker-pay-copy';
+  import {
+    paymentStateText,
+    refundStateText,
+    workerPayCopy,
+    type WorkerPayCopyKey,
+  } from '$lib/portal/worker-pay-copy';
+  import { translateControlledValue } from '$lib/i18n/controlled-values';
   let { data } = $props();
   const locale = $derived(normalizePortalLocale(data.locale));
   const t = (value: string) => portalText(locale, value);
@@ -72,6 +78,54 @@
   const hasEstimatedRefunds = $derived(
     (data.expenses ?? []).some((row) => awaitingClassification(row as Record<string, unknown>)),
   );
+  // Review 2026-11-29 item 8: the printed report is handed to the worker, so every state
+  // and category is in the page language, never a raw code.
+  const timeCategory = (value: unknown) =>
+    translateControlledValue(locale, 'timeCategory', String(value ?? '')) || '—';
+  const approval = (value: unknown) =>
+    translateControlledValue(locale, 'status', String(value ?? '')) || '—';
+  const expenseCategory = (value: unknown) =>
+    translateControlledValue(locale, 'expenseCategory', String(value ?? '')) || '—';
+  const printedOn = new Date().toISOString().slice(0, 10);
+  const sumMinor = (rows: Array<Record<string, unknown>>, key: string, currency: string) =>
+    rows
+      .filter((row) => String(row.currency) === currency && /^-?\d+$/u.test(String(row[key] ?? '')))
+      .reduce((total, row) => total + BigInt(String(row[key])), 0n);
+  /** One summary row per currency: hours, pay, refunds, paid, still to pay. */
+  const summaryRows = $derived.by(() => {
+    const pay = data.pay;
+    if (!pay) return [];
+    const breakdown = pay.currencyBreakdown ?? [];
+    const settlements = (data.settlements ?? []) as Array<Record<string, unknown>>;
+    const expenses = (data.expenses ?? []) as Array<Record<string, unknown>>;
+    const progress = (pay.projectProgress ?? []) as Array<Record<string, unknown>>;
+    return breakdown.map((row) => {
+      const currency = String(row.currency);
+      const owed = (data.outstanding ?? []).find((entry) => entry.currency === currency);
+      const minutes =
+        breakdown.length === 1
+          ? Number(pay.approvedMinutes ?? 0)
+          : progress
+              .filter((entry) => String(entry.currency) === currency)
+              .reduce((total, entry) => total + Number(entry.approvedMinutes ?? 0), 0);
+      const refundsPaid = sumMinor(
+        expenses.filter((entry) => entry.reimbursementState === 'reimbursed'),
+        'reimbursementAmountMinor',
+        currency,
+      );
+      return {
+        currency,
+        minutes,
+        pay: String(row.estimatedApprovedMinor),
+        pending: String(row.estimatedPendingMinor),
+        refunds: String(row.approvedReimbursementMinor),
+        paid: String(sumMinor(settlements, 'paidAmountMinor', currency) + refundsPaid),
+        toPay: String(
+          BigInt(owed?.settlementMinor ?? '0') + BigInt(owed?.reimbursementMinor ?? '0'),
+        ),
+      };
+    });
+  });
   const amount = (minor: unknown, currency: unknown) =>
     paymentMoney(
       minor,
@@ -175,7 +229,57 @@
   </section>
 
   {#if data.selectedWorker && data.pay}
-    <section class="pay-card" aria-labelledby="owner-pay-summary-title">
+    <!-- Review 2026-11-29 item 8: printed (or saved as PDF) for the worker, with the
+         J&A letterhead and one summary table; the screen view keeps its cards. -->
+    <header class="print-letterhead" data-print-letterhead>
+      <img src={`${base}/app/logo.png`} alt="J&amp;A Automation" />
+      <div>
+        <strong>J&amp;A Automation</strong>
+        <span>{wp('reportTitle')}</span>
+      </div>
+      <dl>
+        <div>
+          <dt>{wp('reportWorker')}</dt>
+          <dd>{data.selectedWorker.name}</dd>
+        </div>
+        <div>
+          <dt>{wp('reportPeriod')}</dt>
+          <dd>{periodRange(locale, data.periodStart, data.periodEnd)}</dd>
+        </div>
+        <div>
+          <dt></dt>
+          <dd>{wp('reportPrinted', { date: printedOn })}</dd>
+        </div>
+      </dl>
+    </header>
+    <section class="pay-card print-only" aria-labelledby="owner-pay-print-summary-title">
+      <h2 id="owner-pay-print-summary-title">{wp('summaryTitle')}</h2>
+      <table class="print-summary" data-print-summary>
+        <thead
+          ><tr
+            ><th>{wp('summaryCurrency')}</th><th>{wp('summaryHours')}</th><th>{wp('summaryPay')}</th
+            ><th>{wp('summaryPending')}</th><th>{wp('summaryRefunds')}</th><th
+              >{wp('summaryPaid')}</th
+            ><th>{wp('summaryToPay')}</th></tr
+          ></thead
+        >
+        <tbody>
+          {#each summaryRows as row (row.currency)}
+            <tr
+              ><td>{row.currency}</td><td>{hours(row.minutes)}</td><td
+                >{amount(row.pay, row.currency)}</td
+              ><td>{amount(row.pending, row.currency)}</td><td
+                >{amount(row.refunds, row.currency)}</td
+              ><td>{amount(row.paid, row.currency)}</td><td
+                ><strong>{amount(row.toPay, row.currency)}</strong></td
+              ></tr
+            >
+          {/each}
+        </tbody>
+      </table>
+      <p class="muted">{wp('reportEstimates')}</p>
+    </section>
+    <section class="pay-card screen-only" aria-labelledby="owner-pay-summary-title">
       <div class="owner-pay-title-row">
         <h2 id="owner-pay-summary-title">
           {data.selectedWorker.name} · {t('Compensation statement')}
@@ -233,13 +337,22 @@
         {t('Approved hours')}: {hours(data.pay.approvedMinutes)} · {t('Pending actual time')}:
         {hours(data.pay.pendingMinutes)}
       </p>
-      {#if data.pay.missingCompensationRules > 0}<p role="status">
-          {data.pay.missingCompensationRules}
-          {t('time record(s) have no matching compensation rule and require Finance review.')}
+      {#if data.pay.missingCompensationRules > 0}<p
+          class="missing-rules"
+          role="status"
+          data-missing-pay-rules
+        >
+          <!-- Review 2026-11-29 item 24: the owner fixes missing pay rules here; the
+               worker's My Pay no longer shows this alert. -->
+          {wp('missingRules', { count: data.pay.missingCompensationRules })}
+          <a
+            href={`${base}/app/projects?view=team&person=${encodeURIComponent(data.selectedWorker.id)}&tab=pay`}
+            >{wp('missingRulesLink')}</a
+          >
         </p>{/if}
     </section>
 
-    <section class="pay-card" aria-labelledby="owner-pay-outstanding-title">
+    <section class="pay-card screen-only" aria-labelledby="owner-pay-outstanding-title">
       <h2 id="owner-pay-outstanding-title">{t('Payment still outstanding')}</h2>
       <p class="muted">
         {t('Reviewed settlements and approved reimbursements awaiting actual payment.')}
@@ -261,9 +374,18 @@
         </p>{/if}
     </section>
 
-    <section class="pay-card" aria-labelledby="owner-pay-activities-title">
+    <section
+      class="pay-card"
+      class:print-empty={data.activities.length === 0}
+      aria-labelledby="owner-pay-activities-title"
+    >
       <h2 id="owner-pay-activities-title">{t('Activity detail')}</h2>
-      <TableRegion class="table-scroll" mobileMode="scroll" label={t('Activity detail')}>
+      <TableRegion
+        class="table-scroll"
+        mobileMode="scroll"
+        label={t('Activity detail')}
+        scrollInstruction={wp('scrollHint')}
+      >
         <table>
           <thead
             ><tr
@@ -277,9 +399,8 @@
               <tr
                 ><td>{String(row.date)}</td><td
                   >{String(row.projectNumber)} · {String(row.projectName)}</td
-                ><td>{String(row.category)}</td><td>{String(row.activitySummary ?? '—')}</td><td
-                  >{hours(row.actualMinutes)}</td
-                ><td>{String(row.approvalState)}</td></tr
+                ><td>{timeCategory(row.category)}</td><td>{String(row.activitySummary ?? '—')}</td
+                ><td>{hours(row.actualMinutes)}</td><td>{approval(row.approvalState)}</td></tr
               >
             {:else}<tr><td colspan="6">{t('No activity recorded in this period.')}</td></tr>{/each}
           </tbody>
@@ -287,10 +408,19 @@
       </TableRegion>
     </section>
 
-    <section class="pay-card" aria-labelledby="owner-pay-settlements-title">
+    <section
+      class="pay-card"
+      class:print-empty={data.settlements.length === 0}
+      aria-labelledby="owner-pay-settlements-title"
+    >
       <h2 id="owner-pay-settlements-title">{t('Settlement status')}</h2>
       <p class="muted">{t('A reviewed settlement is not proof of payment.')}</p>
-      <TableRegion class="table-scroll" mobileMode="scroll" label={t('Settlement status')}>
+      <TableRegion
+        class="table-scroll"
+        mobileMode="scroll"
+        label={t('Settlement status')}
+        scrollInstruction={wp('scrollHint')}
+      >
         <table>
           <thead
             ><tr
@@ -308,7 +438,8 @@
                   >{String(row.projectNumber)} · {String(row.periodStart)} → {String(
                     row.periodEnd,
                   )}</td
-                ><td>{String(row.paymentState)}</td><td>{String(row.expectedPaymentOn ?? '—')}</td
+                ><td>{paymentStateText(locale, row.paymentState)}</td><td
+                  >{String(row.expectedPaymentOn ?? '—')}</td
                 ><td>{String(row.actualPaymentOn ?? '—')}</td><td
                   >{amount(row.amountMinor, row.currency)}</td
                 ><td>{amount(row.paidAmountMinor, row.currency)}</td><td
@@ -321,9 +452,18 @@
       </TableRegion>
     </section>
 
-    <section class="pay-card" aria-labelledby="owner-pay-expenses-title">
+    <section
+      class="pay-card"
+      class:print-empty={data.expenses.length === 0}
+      aria-labelledby="owner-pay-expenses-title"
+    >
       <h2 id="owner-pay-expenses-title">{t('Reimbursements')}</h2>
-      <TableRegion class="table-scroll" mobileMode="scroll" label={t('Reimbursements')}>
+      <TableRegion
+        class="table-scroll"
+        mobileMode="scroll"
+        label={t('Reimbursements')}
+        scrollInstruction={wp('scrollHint')}
+      >
         <table>
           <thead
             ><tr
@@ -338,13 +478,18 @@
             {#each data.expenses as row}
               <tr
                 ><td>{String(row.spentOn)}</td><td>{String(row.projectNumber)}</td><td
-                  >{row.vendor ? `${String(row.vendor)} · ` : ''}{String(row.category)}</td
-                ><td>{String(row.approvalState)}</td><td>{String(row.reimbursementState)}</td><td
-                  >{String(row.expectedReimbursementOn ?? '—')}</td
-                ><td>{String(row.reimbursedAt ?? '—')}</td><td
-                  >{amount(row.reimbursementAmountMinor, row.currency)}{#if awaitingClassification(row)}<br
-                    /><small class="estimate-tag" data-awaiting-classification
-                      >{wp('awaitingClassification')}</small
+                  >{row.vendor ? `${String(row.vendor)} · ` : ''}{expenseCategory(row.category)}</td
+                ><td>{approval(row.approvalState)}</td><td
+                  >{refundStateText(locale, row.reimbursementState)}</td
+                ><td>{String(row.expectedReimbursementOn ?? '—')}</td><td
+                  >{String(row.reimbursedAt ?? '—')}</td
+                ><td
+                  >{amount(
+                    row.reimbursementAmountMinor,
+                    row.currency,
+                  )}{#if awaitingClassification(row)}<br /><small
+                      class="estimate-tag"
+                      data-awaiting-classification>{wp('awaitingClassification')}</small
                     >{/if}</td
                 ></tr
               >
@@ -366,18 +511,118 @@
     justify-content: space-between;
     gap: 0.5rem 1rem;
   }
+  .print-letterhead,
+  .print-only {
+    display: none;
+  }
+  .missing-rules {
+    padding: 0.6rem 0.8rem;
+    border-left: 4px solid var(--ja-status-warning, #a15c00);
+    background: var(--ja-status-warning-soft, #fff6e5);
+  }
+  @page {
+    margin: 12mm;
+  }
+  /* Review 2026-11-29 item 8: no clipped columns on A4/Letter, headings kept with their
+     tables, empty sections left out, the J&A letterhead and one summary table. */
   @media print {
     .back-link,
     .worker-pay-filter,
     .print-trigger,
+    .screen-only,
+    .print-empty,
+    .pay-interval-line a,
     .owner-pay > header {
       display: none !important;
     }
     :global(.portal-chrome),
     :global(.skip-link),
     :global(.workspace-back),
-    :global(.bottom-nav) {
+    :global(.bottom-nav),
+    :global(.owner-pay .ui-table-region-instruction) {
       display: none !important;
+    }
+    .print-letterhead {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 0 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid #1f2a37;
+    }
+    .print-letterhead img {
+      height: 14mm;
+      width: auto;
+    }
+    .print-letterhead > div {
+      display: grid;
+    }
+    .print-letterhead strong {
+      font-size: 14pt;
+    }
+    .print-letterhead dl {
+      margin: 0;
+      display: grid;
+      gap: 0.1rem;
+      font-size: 9pt;
+      text-align: right;
+    }
+    .print-letterhead dl div {
+      display: flex;
+      gap: 0.35rem;
+      justify-content: flex-end;
+    }
+    .print-letterhead dt {
+      font-weight: 600;
+    }
+    .print-letterhead dd {
+      margin: 0;
+    }
+    .print-only {
+      display: block;
+    }
+    .owner-pay {
+      gap: 0.6rem;
+      font-size: 9.5pt;
+    }
+    .pay-card {
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+    }
+    .pay-card h2 {
+      font-size: 11.5pt;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    .pay-card .muted {
+      break-before: avoid;
+      break-after: avoid;
+    }
+    :global(.owner-pay .table-scroll) {
+      overflow: visible !important;
+      max-width: none !important;
+      break-before: avoid;
+    }
+    table {
+      min-width: 0 !important;
+      width: 100%;
+      font-size: 8.5pt;
+    }
+    thead {
+      display: table-header-group;
+    }
+    tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    th {
+      white-space: normal;
+    }
+    th,
+    td {
+      padding: 0.25rem 0.3rem;
+      overflow-wrap: anywhere;
     }
   }
   .pay-interval-line {

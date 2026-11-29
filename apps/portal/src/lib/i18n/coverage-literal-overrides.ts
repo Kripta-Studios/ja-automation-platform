@@ -5189,7 +5189,7 @@ export const extractedSectionCoverageOverrides: Record<string, readonly [string,
     'Os dados bancários valem para todas as faturas deste emissor. Cada proprietário é avisado da alteração.',
   ],
   'Click any underlined text or a line of the invoice to change it.': [
-    'Haga clic en cualquier texto subrayado o en una línea de la factura para cambiarlo.',
+    'Haz clic en cualquier texto subrayado o en una línea de la factura para cambiarlo.',
     'Clique em qualquer texto sublinhado ou em uma linha da fatura para alterá-lo.',
   ],
   'Correct this issued invoice': ['Corregir esta factura emitida', 'Corrigir esta fatura emitida'],
@@ -5222,7 +5222,7 @@ export const extractedSectionCoverageOverrides: Record<string, readonly [string,
   'Client email': ['Correo del cliente', 'E-mail do cliente'],
   'Click any underlined value or a line of the invoice to correct it. Each save keeps the same invoice number and creates a new version; earlier versions and their PDFs stay in the history.':
     [
-      'Haga clic en cualquier valor subrayado o en una línea de la factura para corregirlo. Cada guardado mantiene el mismo número de factura y crea una nueva versión; las versiones anteriores y sus PDF quedan en el historial.',
+      'Haz clic en cualquier valor subrayado o en una línea de la factura para corregirlo. Cada guardado mantiene el mismo número de factura y crea una nueva versión; las versiones anteriores y sus PDF quedan en el historial.',
       'Clique em qualquer valor sublinhado ou em uma linha da fatura para corrigi-lo. Cada salvamento mantém o mesmo número da fatura e cria uma nova versão; as versões anteriores e seus PDFs ficam no histórico.',
     ],
   'Versions of this invoice': ['Versiones de esta factura', 'Versões desta fatura'],

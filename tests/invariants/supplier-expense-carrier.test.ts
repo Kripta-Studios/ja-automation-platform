@@ -251,6 +251,28 @@ describe('D4 permissions', () => {
     ]);
     expect(supplierExpenseRulesForViewer(f.sqlite, f.outsider, '2026-11-20')).toEqual([]);
   });
+
+  it('a technician never receives the client name or finance columns of his expenses (SUP-7)', () => {
+    const env = setup();
+    const { f } = env;
+    env.expense(f.worker.userId, '2026-11-17', 2340);
+    env.expense(f.outsider.userId, '2026-11-17', 1200);
+    const technicianRows = f.repository.listExpensesForScope(f.worker) as Array<
+      Record<string, unknown>
+    >;
+    expect(technicianRows.length).toBeGreaterThan(0);
+    for (const row of technicianRows) {
+      expect(row).not.toHaveProperty('client_name');
+      for (const key of Object.keys(row))
+        expect(key).not.toMatch(/client|reimburse|billing|invoice|rate|margin|cost/u);
+      expect(row).toMatchObject({ spent_on: '2026-11-17', amount_minor: 2340 });
+    }
+    // A J&A worker keeps the existing projection.
+    const workerRows = f.repository.listExpensesForScope(f.outsider) as Array<
+      Record<string, unknown>
+    >;
+    expect(workerRows[0]).toHaveProperty('client_name');
+  });
 });
 
 describe('D4 reimbursements', () => {

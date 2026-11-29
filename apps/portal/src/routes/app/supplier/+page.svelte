@@ -3,7 +3,7 @@
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
   import TimeIntervalFields from '$lib/portal/ui/TimeIntervalFields.svelte';
   import { durationMinutes, localToday } from '$lib/portal/ui/time-entry-clock';
-  import { supplierRosterForDate } from '$lib/portal/supplier-roster';
+  import { supplierRosterForDate, supplierRosterOutsideDate } from '$lib/portal/supplier-roster';
   import { validSupplierPersonHours } from '$lib/portal/supplier-person-hours';
   import { centerNavigationTarget } from '$lib/portal/ui/navigation-target';
   import {
@@ -456,10 +456,27 @@
       technician.name.toLocaleLowerCase().includes(teamSearch.toLocaleLowerCase()),
     ),
   );
+  // #47: a technician who is not on the team on the chosen date stays listed
+  // (greyed, with the date that explains it). His tick is held and comes back
+  // when the date is inside his assignment again; it is never submitted.
+  const outsideAssigned = $derived(
+    supplierRosterOutsideDate(data.assigned, batchWorkDate).filter(({ technician }) =>
+      technician.name.toLocaleLowerCase().includes(teamSearch.toLocaleLowerCase()),
+    ),
+  );
+  let heldWorkerIds = $state<string[]>([]);
   $effect(() => {
     const eligibleIds = new Set(eligibleAssigned.map((technician) => technician.id));
-    if (selectedWorkerIds.some((id) => !eligibleIds.has(id)))
-      selectedWorkerIds = selectedWorkerIds.filter((id) => eligibleIds.has(id));
+    const held = untrack(() => heldWorkerIds);
+    const restored = held.filter((id) => eligibleIds.has(id));
+    const dropped = selectedWorkerIds.filter((id) => !eligibleIds.has(id));
+    if (dropped.length || restored.length) {
+      heldWorkerIds = [...held.filter((id) => !eligibleIds.has(id)), ...dropped];
+      selectedWorkerIds = [
+        ...selectedWorkerIds.filter((id) => eligibleIds.has(id)),
+        ...restored.filter((id) => !selectedWorkerIds.includes(id)),
+      ];
+    }
   });
   const draftEntries = $derived(data.entries.filter((entry) => entry.state === 'draft'));
   const openDrafts = $derived(data.openDrafts ?? []);
@@ -1804,7 +1821,25 @@
                 <span>{technician.name} · {teamPeriod(technician.startsOn, technician.endsOn)}</span
                 >
               </label>
-            {:else}<p class="muted">{m.noMatches}</p>{/each}
+            {:else}{#if !outsideAssigned.length}<p class="muted">{m.noMatches}</p>{/if}{/each}
+            {#each outsideAssigned as outside (outside.technician.id)}
+              <label
+                class="check batch-technician batch-technician--outside"
+                data-supplier-outside={outside.technician.id}
+              >
+                <input
+                  type="checkbox"
+                  disabled
+                  checked={heldWorkerIds.includes(String(outside.technician.id))}
+                />
+                <span
+                  >{outside.technician.name} · {(outside.reason === 'before'
+                    ? c.notOnTeamFrom
+                    : c.notOnTeamUntil
+                  ).replace('{date}', shortDate(outside.date))}</span
+                >
+              </label>
+            {/each}
           </div>
         </div>
         <label data-ui="field"
@@ -2631,6 +2666,10 @@
     border: 1px solid var(--ja-card-border);
     border-radius: 0.5rem;
     background: var(--ja-surface-subtle, #f7f7f6);
+  }
+  .batch-technician--outside {
+    color: var(--ja-muted, #66707a);
+    font-style: italic;
   }
   .batch-technician,
   .draft-selector {

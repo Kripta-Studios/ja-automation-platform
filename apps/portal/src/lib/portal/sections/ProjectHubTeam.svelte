@@ -1117,7 +1117,7 @@
           {/if}
           {#if supplierPayers?.find((payer) => payer.workerId === row.workerId)}
             {@const payer = supplierPayers.find((item) => item.workerId === row.workerId)!}
-            <div class="hub-team-rate" data-hub-supplier-expense-payer={row.workerId}>
+            <div class="hub-team-rate hub-team-payer" data-hub-supplier-expense-payer={row.workerId}>
               <span class="hub-label">{se('title')}</span>
               <span
                 >{payerLabel(payer.carrier, payer.supplierName)}{#if payer.since || payer.next}<small
@@ -1496,6 +1496,15 @@
     align-items: center;
     font-weight: 600;
     color: var(--project-muted, #77756d);
+  }
+  .hub-team-payer {
+    grid-column: 1 / -1;
+    justify-items: start;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .hub-team-payer small {
+    display: block;
   }
   .hub-team-note {
     grid-column: 1 / -1;

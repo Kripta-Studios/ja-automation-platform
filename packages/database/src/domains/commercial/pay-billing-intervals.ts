@@ -55,7 +55,24 @@ export type NextPay = EffectivePayInterval &
   Readonly<{
     period: DateRange | null;
     lastPaidEnd: string | null;
+    /** The assignment whose own interval is used (source 'assignment'), else null. */
+    projectMemberId?: string | null;
   }>;
+
+/**
+ * Review 2026-11-29 item 13: the one answer to "how often is this person paid", shared by
+ * My Pay, the owner's Worker pay review and the subcontractor settlement. Assignment
+ * override > person setting > weekly by default, with where it comes from.
+ */
+export type ResolvedPayInterval = Readonly<{
+  interval: PayInterval;
+  source: 'assignment' | 'person' | 'default';
+  projectMemberId: string | null;
+  projectNumber: string | null;
+  projectName: string | null;
+}>;
+
+export const DEFAULT_PAY_INTERVAL: PayInterval = 'weekly';
 
 export type ClientBillingInterval = Readonly<{
   cadence: ClientBillingCadence | null;
@@ -157,7 +174,9 @@ export function nextPayPeriod(
     )
     .get(userId, project, project) as { day: string | null } | undefined;
   const lastPaidEnd = last?.day ?? null;
-  if (!interval) return { ...effective, period: null, lastPaidEnd };
+  const projectMemberId =
+    effective.source === 'assignment' ? (options.projectMemberId ?? null) : null;
+  if (!interval) return { ...effective, period: null, lastPaidEnd, projectMemberId };
   const since =
     lastPaidEnd && lastPaidEnd > shiftDays(today, -366) ? lastPaidEnd : shiftDays(today, -366);
   const open = sqlite
@@ -179,6 +198,7 @@ export function nextPayPeriod(
       firstOpenDate: open?.day ?? null,
     }),
     lastPaidEnd,
+    projectMemberId,
   };
 }
 
@@ -211,6 +231,76 @@ export function nextOwnPayPeriod(
     (candidate.period!.end === best.period!.end && candidate.period!.start > best.period!.start)
       ? candidate
       : best,
+  );
+}
+
+/** Name the interval a pay period was chosen with (see ResolvedPayInterval). */
+export function describePayInterval(
+  sqlite: DatabaseSync,
+  next: Pick<NextPay, 'interval' | 'source' | 'projectMemberId'>,
+): ResolvedPayInterval {
+  if (!next.interval || next.source === 'none')
+    return {
+      interval: DEFAULT_PAY_INTERVAL,
+      source: 'default',
+      projectMemberId: null,
+      projectNumber: null,
+      projectName: null,
+    };
+  const project =
+    next.source === 'assignment' && next.projectMemberId
+      ? (sqlite
+          .prepare(
+            `SELECT p.project_number,p.name FROM project_member pm JOIN project p ON p.id=pm.project_id
+              WHERE pm.id=?`,
+          )
+          .get(next.projectMemberId) as { project_number: string; name: string } | undefined)
+      : undefined;
+  return {
+    interval: next.interval,
+    source: next.source === 'assignment' && project ? 'assignment' : 'person',
+    projectMemberId: project ? (next.projectMemberId ?? null) : null,
+    projectNumber: project?.project_number ?? null,
+    projectName: project?.name ?? null,
+  };
+}
+
+/**
+ * How often a person is paid. With an assignment (or a project) its own interval wins;
+ * without one, the interval My Pay opens with (an override on a current assignment or
+ * the person's setting); weekly by default.
+ */
+export function resolvePayInterval(
+  sqlite: DatabaseSync,
+  userId: string,
+  options: Readonly<{
+    today?: string;
+    projectMemberId?: string | null;
+    projectId?: string | null;
+  }> = {},
+): ResolvedPayInterval {
+  const memberId =
+    options.projectMemberId ??
+    (options.projectId
+      ? ((
+          sqlite
+            .prepare(
+              `SELECT id FROM project_member WHERE project_id=? AND user_id=?
+                ORDER BY (status='active') DESC,starts_on DESC,id LIMIT 1`,
+            )
+            .get(options.projectId, userId) as { id: string } | undefined
+        )?.id ?? null)
+      : null);
+  if (memberId) {
+    const effective = effectivePayInterval(sqlite, userId, memberId);
+    return describePayInterval(sqlite, {
+      ...effective,
+      projectMemberId: effective.source === 'assignment' ? memberId : null,
+    });
+  }
+  return describePayInterval(
+    sqlite,
+    nextOwnPayPeriod(sqlite, userId, options.today ? { today: options.today } : {}),
   );
 }
 

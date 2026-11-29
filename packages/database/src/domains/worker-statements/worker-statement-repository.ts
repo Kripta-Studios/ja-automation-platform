@@ -10,6 +10,9 @@ import { assertNoSupplierFinancialAccess } from '../workforce/supplier-access.ts
 export const WORKER_STATEMENT_ARTIFACT_TABLE = 'worker_statement_artifact' as const;
 export const WORKER_STATEMENT_ATTEMPT_TABLE = 'worker_statement_artifact_attempt' as const;
 export const WORKER_STATEMENT_RETRY_TABLE = 'worker_statement_retry_decision' as const;
+/** A statement stored before pay amounts were hidden: never served or retried. */
+export const WORKER_STATEMENT_OUTDATED_MESSAGE =
+  'Worker statement predates hidden pay amounts' as const;
 export const WORKER_STATEMENT_INTEGRITY_TABLE = 'worker_statement_integrity_incident' as const;
 export const WORKER_STATEMENT_JOB_KIND = 'worker_statement_artifact_render' as const;
 export const WORKER_STATEMENT_JOB_CAPABILITY = 'artifact.worker_statement.render' as const;
@@ -648,6 +651,20 @@ export class WorkerStatementRepository {
       throw new ConflictError('Worker statement durable payload is stale or forged');
   }
 
+  /**
+   * Review 2026-11-29 item 22: statements stored before pay amounts were hidden from
+   * workers (2026-11-29) still carry compensation money. Their files are never served
+   * or re-rendered again; the person generates a new statement for the period.
+   */
+  private hidesCompensation(row: WorkerStatementRow): boolean {
+    try {
+      const parsed = JSON.parse(row.snapshot_json) as Record<string, unknown> | null;
+      return Boolean(parsed) && parsed!.compensationHidden === true;
+    } catch {
+      return false;
+    }
+  }
+
   private assertStoredSnapshot(row: WorkerStatementRow): void {
     let parsed: unknown;
     try {
@@ -893,6 +910,7 @@ export class WorkerStatementRepository {
     return this.transaction(() => {
       const row = this.row(segment(artifactId, 'artifactId'));
       this.assertReadable(principal, row);
+      if (!this.hidesCompensation(row)) throw new ConflictError(WORKER_STATEMENT_OUTDATED_MESSAGE);
       if (row.status !== 'failed')
         throw new ConflictError('Only failed worker statements can be retried');
       if (row.retryable !== 1) throw new ConflictError('Worker statement failure is not retryable');
@@ -1484,6 +1502,13 @@ export class WorkerStatementRepository {
     const result = this.transaction(() => {
       const row = this.row(segment(artifactId, 'artifactId'));
       this.assertReadable(principal, row);
+      if (!this.hidesCompensation(row)) {
+        this.recordAccessAudit(principal, row, 'blocked', { reason: 'compensation_not_hidden' });
+        return {
+          kind: 'blocked' as const,
+          error: new ConflictError(WORKER_STATEMENT_OUTDATED_MESSAGE),
+        };
+      }
       if (row.status !== 'ready') {
         this.recordAccessAudit(principal, row, 'blocked', {
           reason: row.integrity_blocked === 1 ? 'integrity_blocked' : 'artifact_not_ready',

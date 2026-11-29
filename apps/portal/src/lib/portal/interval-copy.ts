@@ -120,6 +120,17 @@ const copy = {
   fromPerson: ['person default', 'por defecto de la persona', 'padrão da pessoa'],
   fromClient: ['client default', 'por defecto del cliente', 'padrão do cliente'],
   fromProject: ['this project', 'este proyecto', 'este projeto'],
+  sourceAssignment: [
+    '{interval} ({project} assignment)',
+    '{interval} (asignación {project})',
+    '{interval} (alocação {project})',
+  ],
+  sourcePerson: [
+    '{interval} (person setting)',
+    '{interval} (ajuste de la persona)',
+    '{interval} (configuração da pessoa)',
+  ],
+  sourceDefault: ['{interval} (default)', '{interval} (por defecto)', '{interval} (padrão)'],
   payIntervalIntro: [
     'Used to pick the period of My Pay, the pay review and settlements. It does not change any amount.',
     'Sirve para elegir el período de Mi pago, la revisión de pago y las liquidaciones. No cambia ningún importe.',
@@ -182,6 +193,34 @@ export function intervalLabel(
   if ((CADENCES as readonly string[]).includes(value))
     return intervalCopy(locale, value as (typeof CADENCES)[number]);
   return value;
+}
+
+/**
+ * Review 2026-11-29 item 13: the pay interval with where it comes from, the same words on
+ * My Pay, the Worker pay review and the settlement. "Every 2 weeks (BBS Mexico assignment)".
+ */
+export function payIntervalWithSource(
+  locale: string | undefined,
+  value:
+    | {
+        interval: string | null;
+        source?: string | null;
+        projectName?: string | null;
+        projectNumber?: string | null;
+      }
+    | null
+    | undefined,
+): string {
+  const interval = intervalLabel(locale, value?.interval || 'weekly');
+  if (!value?.interval || value.source === 'default' || value.source === 'none')
+    return intervalCopy(locale, 'sourceDefault', { interval });
+  if (value.source === 'assignment' && (value.projectName || value.projectNumber))
+    return intervalCopy(locale, 'sourceAssignment', {
+      interval,
+      project: String(value.projectName || value.projectNumber),
+    });
+  if (value.source === 'person') return intervalCopy(locale, 'sourcePerson', { interval });
+  return interval;
 }
 
 function intlLocale(locale: string | undefined): string {

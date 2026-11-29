@@ -5,7 +5,7 @@
   import { clockHoursFromMinutes } from '$lib/portal/minute-hours';
   import { settlementText, type SettlementCopyKey } from './copy';
   import { billingFixText } from '$lib/portal/billing-fix-copy';
-  import { intervalCopy, intervalLabel } from '$lib/portal/interval-copy';
+  import { intervalCopy, intervalLabel, payIntervalWithSource } from '$lib/portal/interval-copy';
   import { extrasText } from '$lib/portal/assignment-extras-copy';
   import { translateControlledValue } from '$lib/i18n/controlled-values';
   import {
@@ -224,7 +224,7 @@
                     : ''}
                   {t('hours', { hours: hours(row.minutes) })}
                   · {intervalCopy(locale, 'paid', {
-                    interval: intervalLabel(locale, row.interval ?? 'weekly'),
+                    interval: payIntervalWithSource(locale, row.intervalInfo),
                   })}</small
                 >
               </span>
@@ -289,7 +289,7 @@
           </p>
           <p class="sub__muted" data-payee-interval>
             {intervalCopy(locale, 'paid', {
-              interval: intervalLabel(locale, detail.interval ?? 'weekly'),
+              interval: payIntervalWithSource(locale, detail.intervalInfo),
             })}
           </p>
         </div>

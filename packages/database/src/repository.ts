@@ -8,6 +8,7 @@ import {
   supplierCarriesExpenseSql,
   supplierExpenseTreatment,
 } from './domains/expenses/supplier-expense-carrier.ts';
+import { ownReimbursementSql } from './domains/expenses/own-reimbursement.ts';
 import {
   hasSupplierRecovery,
   normalizeSupplierBilling,
@@ -750,7 +751,7 @@ export const INVOICE_COLLECTION_BEFORE_ISSUE =
  * detail; any other raw kind stays fully redacted.
  */
 const KNOWN_NOTIFICATION_KIND =
-  /^(?:approval_(?:requested|returned|rejected)_(?:time|expense|daily|technical)|missing_time|missing_receipt|period_ready|period_blocked|signature_outstanding|invoice_overdue|budget_exception|cap_exception|settlement_status_changed|worker_payment_status|assignment_published|report_(?:submitted|approved|needs_changes|modified))$/u;
+  /^(?:approval_(?:requested|returned|rejected)_(?:time|expense|daily|technical)|missing_time|missing_receipt|period_ready|period_blocked|signature_outstanding|invoice_overdue|budget_exception|cap_exception|settlement_status_changed|worker_payment_status|pay_period_status|assignment_published|report_(?:submitted|approved|needs_changes|modified))$/u;
 
 /** A number the owner chose for a draft replaces the automatic preview number. */
 function withRequestedNumber<T extends { number: string | null }>(requested: string | null, preview: T): T {
@@ -14607,9 +14608,9 @@ export class PortalRepository {
            AND NOT ${supplierCarriesExpenseSql(this.sqlite, 'e')}
            AND e.approval_state NOT IN ('rejected','void')
            -- T13 (round 2): an approved expense J&A has not classified yet is still owed to
-           -- the worker; until then its receipt amount is the estimate (same rule as My Pay).
-           AND (e.expense_policy_required=0 OR e.commercial_classification_state<>'classified'
-                OR e.reimbursement_amount_minor>0)
+           -- the worker; until then its receipt amount is the estimate (same rule as My Pay;
+           -- review 2026-11-29 item 7: one shared rule with the owner review).
+           AND ${ownReimbursementSql('e')}
            AND NOT EXISTS (
              SELECT 1
                FROM record_correction_link rcl
@@ -14618,7 +14619,6 @@ export class PortalRepository {
                 AND ((rcl.original_id=e.id AND correction.approval_state='approved')
                   OR (rcl.correction_id=e.id AND correction.approval_state<>'approved'))
            )
-           AND COALESCE(e.reimbursement_state,'pending') NOT IN ('rejected','void')
            AND EXISTS (
              SELECT 1
              FROM project_member pm_scope

@@ -21,6 +21,7 @@
     rules,
     payInterval = null,
     showRates = true,
+    canOpenPayStatement = false,
     locale,
     today,
   }: {
@@ -28,6 +29,8 @@
     rules: PortalRow[];
     /** Finance sees only the pay interval here; default rates stay with the Owner. */
     showRates?: boolean;
+    /** Owner only (review 2026-11-29 #19): the worker pay statement route is Owner-only. */
+    canOpenPayStatement?: boolean;
     payInterval?: PersonPayIntervalView | null;
     locale: string;
     today: string;
@@ -268,9 +271,11 @@
   {/if}
 
   <div class="pay-links">
-    <a class="primary-button" href={`${base}/app/manage/worker-pay?worker=${encodeURIComponent(personId)}`}
-      >{c('payStatement')}</a
-    >
+    {#if canOpenPayStatement}
+      <a class="primary-button" href={`${base}/app/manage/worker-pay?worker=${encodeURIComponent(personId)}`}
+        >{c('payStatement')}</a
+      >
+    {/if}
     <a href={`${base}/app/finance?view=commercial`}>{c('payAdvanced')}</a>
   </div>
 </div>

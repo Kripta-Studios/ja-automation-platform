@@ -3253,6 +3253,7 @@ export const PORTAL_ACTION_KEYS = [
   'problem.workerStatement.retryNotFailed',
   'problem.workerStatement.retryNotAllowed',
   'problem.workerStatement.retryLimit',
+  'problem.workerStatement.outdated',
   'problem.workerStatement.retryChanged',
   'problem.workerStatement.artifactPending',
   'problem.workerStatement.artifactFailed',

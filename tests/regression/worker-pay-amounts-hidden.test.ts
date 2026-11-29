@@ -6,8 +6,8 @@ import {
   type WorkerStatementSnapshot,
 } from '@ja/reporting';
 import {
-  redactOwnPay,
-  redactOwnSettlements,
+  ownPayView as redactOwnPay,
+  ownSettlementsView as redactOwnSettlements,
 } from '../../apps/portal/src/lib/server/worker-pay-visibility';
 
 /**
@@ -71,12 +71,12 @@ describe('worker pay amounts hidden (no rates on the worker report)', () => {
     expect(pay.approvedMinutes).toBe(90);
     expect(pay.approvedReimbursementMinor).toBe('1999');
     expect(pay.currencyBreakdown[0]?.pendingReimbursementMinor).toBe('500');
-    expect(pay.extras[0]).toMatchObject({ units: 3, amountMinor: '0' });
+    expect(pay.extras?.[0]).toEqual({ kind: 'per_diem', units: 3, basis: 'day', currency: 'USD' });
     expect(redactOwnSettlements(settlements)[0]).toMatchObject({
       state: 'paid',
       actualPaymentOn: '2026-11-20',
-      amountMinor: '0',
     });
+    expect(redactOwnSettlements(settlements)[0]).not.toHaveProperty('amountMinor');
   });
 
   it('prints a statement (PDF source and CSV) with hours and refunds but no pay amounts', () => {
@@ -89,11 +89,16 @@ describe('worker pay amounts hidden (no rates on the worker report)', () => {
       currency: 'USD',
       approvedMinutes: pay.approvedMinutes,
       pendingMinutes: pay.pendingMinutes,
-      estimatedApprovedMinor: pay.estimatedApprovedMinor,
-      estimatedPendingMinor: pay.estimatedPendingMinor,
+      // The statement builder stores "0" placeholders for the schema's pay amounts.
+      estimatedApprovedMinor: '0',
+      estimatedPendingMinor: '0',
       approvedReimbursementMinor: pay.approvedReimbursementMinor,
       pendingReimbursementMinor: pay.pendingReimbursementMinor,
-      currencyBreakdown: pay.currencyBreakdown,
+      currencyBreakdown: (pay.currencyBreakdown ?? []).map((row) => ({
+        ...row,
+        estimatedApprovedMinor: '0',
+        estimatedPendingMinor: '0',
+      })),
       missingCompensationRules: 0,
       compensationHidden: true,
       activities: [
@@ -108,7 +113,12 @@ describe('worker pay amounts hidden (no rates on the worker report)', () => {
           approvalState: 'approved',
         },
       ],
-      settlements: redactOwnSettlements(settlements),
+      settlements: redactOwnSettlements(settlements).map((row) => ({
+        ...row,
+        amountMinor: '0',
+        paidAmountMinor: '0',
+        remainingAmountMinor: '0',
+      })),
       expenses: [
         {
           id: 'e1',

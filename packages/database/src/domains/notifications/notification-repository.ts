@@ -92,6 +92,17 @@ type SettlementSource = Readonly<{
   updated_at: string;
 }>;
 
+type PayPeriodSource = Readonly<{
+  settlement_id: string;
+  worker_id: string;
+  period_start: string;
+  period_end: string;
+  amount_minor: string;
+  paid_minor: string;
+  expected_payment_on: string | null;
+  actual_payment_on: string | null;
+}>;
+
 type ReimbursementSource = Readonly<{
   expense_id: string;
   worker_id: string;
@@ -822,6 +833,72 @@ export class NotificationRepository {
       const subjectId = `expense:${row.expense_id}:reimbursement:${row.reimbursement_state}:v${row.version}`;
       if (this.enqueue(row.worker_id, 'worker_payment_status', subjectId, now)) created += 1;
     }
+    return created + this.payPeriodNotifications(now);
+  }
+
+  /**
+   * Review 2026-11-29 item 29 (owner decision): tell the person when the pay of a period
+   * is paid or scheduled. One notice per person and period (all projects of that period
+   * together), with dates only, never an amount. A new date gives a new notice. Only
+   * recent news: payments of the last 14 days and dates still to come or just passed.
+   */
+  private payPeriodNotifications(now: string): number {
+    const hasPayments = this.deps.sqlite
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='worker_compensation_payment_event'",
+      )
+      .get();
+    if (!hasPayments) return 0;
+    const rows = this.deps.sqlite
+      .prepare(
+        `SELECT cs.id settlement_id,cs.worker_id,cs.period_start,cs.period_end,
+                CAST(cs.amount_minor AS TEXT) amount_minor,cs.expected_payment_on,
+                CAST(COALESCE((
+                  SELECT SUM(CASE WHEN pe.event_type='payment' THEN pe.amount_minor ELSE -pe.amount_minor END)
+                    FROM worker_compensation_payment_event pe WHERE pe.settlement_id=cs.id
+                ),0) AS TEXT) paid_minor,
+                (SELECT MAX(pe.paid_on) FROM worker_compensation_payment_event pe
+                  WHERE pe.settlement_id=cs.id AND pe.event_type='payment'
+                    AND NOT EXISTS(SELECT 1 FROM worker_compensation_payment_event rv
+                      WHERE rv.event_type='reversal' AND rv.reverses_event_id=pe.id)) actual_payment_on
+           FROM compensation_settlement cs JOIN user u ON u.id=cs.worker_id
+          WHERE cs.state='settled' AND u.status='active' AND u.role IN ('worker','project_manager')
+            -- Supplier staff are paid by their supplier: J&A pay never concerns them here.
+            AND NOT EXISTS(SELECT 1 FROM supplier_user_profile sup WHERE sup.user_id=cs.worker_id)
+          ORDER BY cs.worker_id,cs.period_start,cs.period_end,cs.id`,
+      )
+      .all() as PayPeriodSource[];
+    const groups = new Map<string, PayPeriodSource[]>();
+    for (const row of rows) {
+      const key = `${row.worker_id}|${row.period_start}|${row.period_end}`;
+      groups.set(key, [...(groups.get(key) ?? []), row]);
+    }
+    const today = now.slice(0, 10);
+    const recent = new Date(Date.parse(`${today}T00:00:00Z`) - 14 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    let created = 0;
+    for (const group of groups.values()) {
+      const first = group[0]!;
+      const unpaid = group.filter((row) => BigInt(row.paid_minor) < BigInt(row.amount_minor));
+      const paidDates = group
+        .map((row) => row.actual_payment_on)
+        .filter((value): value is string => Boolean(value))
+        .sort();
+      const scheduled = unpaid
+        .map((row) => row.expected_payment_on)
+        .filter((value): value is string => Boolean(value))
+        .sort();
+      const status =
+        unpaid.length === 0 && paidDates.length
+          ? { state: 'paid', date: paidDates[paidDates.length - 1]! }
+          : unpaid.length === group.length && scheduled.length === unpaid.length
+            ? { state: 'scheduled', date: scheduled[0]! }
+            : null;
+      if (!status || !/^\d{4}-\d{2}-\d{2}$/u.test(status.date) || status.date < recent) continue;
+      const subjectId = `settlement:${first.settlement_id}:pay:${status.state}:${status.date}:${first.period_start}:${first.period_end}`;
+      if (this.enqueue(first.worker_id, 'pay_period_status', subjectId, now)) created += 1;
+    }
     return created;
   }
 
@@ -930,6 +1007,8 @@ export class NotificationRepository {
     }
     if (kind === 'settlement_status_changed')
       return { sourceId, target: '/app/pay', title: 'Worker settlement status changed' };
+    if (kind === 'pay_period_status')
+      return { sourceId, target: '/app/pay', title: 'Pay status' };
     if (kind === 'assignment_published')
       return {
         sourceId,

@@ -17,12 +17,20 @@ const state = vi.hoisted(() => ({
 vi.mock('@ja/database', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@ja/database')>()),
   // The pay interval read (2026-11-25) is not part of these filter checks: nothing set.
-  nextPayPeriod: () => ({
+  // Review 2026-11-29 item 13: the same interval resolver as My Pay.
+  nextOwnPayPeriod: () => ({
     interval: null,
     anchorDate: null,
     source: 'none',
     period: null,
     lastPaidEnd: null,
+  }),
+  describePayInterval: () => ({
+    interval: 'weekly',
+    source: 'default',
+    projectMemberId: null,
+    projectNumber: null,
+    projectName: null,
   }),
   OwnerRecordManagement: class {
     assertOwner() {

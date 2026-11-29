@@ -277,6 +277,21 @@ const copy: Readonly<Record<string, Readonly<Record<NotificationLocale, CopyPair
       body: 'O estado da sua liquidação mudou. Revise o seu registro de pagamentos no portal J&A Automation.',
     },
   },
+  // Review 2026-11-29 item 29: dates only, never an amount.
+  pay_period_status: {
+    en: {
+      subject: 'Your pay was paid or scheduled',
+      body: 'J&A paid or scheduled your pay for a period. Open My Pay to see the date.',
+    },
+    es: {
+      subject: 'Tu pago se pagó o se programó',
+      body: 'J&A pagó o programó tu pago de un período. Abre Mi pago para ver la fecha.',
+    },
+    pt: {
+      subject: 'Seu pagamento foi pago ou agendado',
+      body: 'A J&A pagou ou agendou seu pagamento de um período. Abra Meu pagamento para ver a data.',
+    },
+  },
   worker_payment_status: {
     en: {
       subject: 'Worker payment status changed',

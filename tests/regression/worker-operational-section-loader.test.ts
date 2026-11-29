@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { redactOwnPay } from '../../apps/portal/src/lib/server/worker-pay-visibility';
+import { ownPayView } from '../../apps/portal/src/lib/server/worker-pay-visibility';
 import { PortalRepository } from '../../packages/database/src/repository';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,6 +14,13 @@ vi.mock('@ja/database', () => ({
     source: 'none',
     period: null,
     lastPaidEnd: null,
+  }),
+  describePayInterval: () => ({
+    interval: 'weekly',
+    source: 'default',
+    projectMemberId: null,
+    projectNumber: null,
+    projectName: null,
   }),
   CrewLeaderRepository: class {
     projects() {
@@ -292,9 +299,10 @@ describe('operational section loader safe Worker DTOs', () => {
     const data = (await sectionLoad(event('pay'))) as unknown as LoadedSection;
     // Owner request 2026-11-29: the person's own pay screen carries no
     // compensation money (amount ÷ hours would reveal the rate). Hours and
-    // reimbursements stay; every compensation estimate arrives as "0".
-    expect(data.pay).toEqual(redactOwnPay(historicalPay));
-    expect(data.pay.estimatedApprovedMinor).toBe('0');
+    // reimbursements stay; no compensation estimate (or budget) is sent at all.
+    expect(data.pay).toEqual(ownPayView(historicalPay));
+    expect(data.pay).not.toHaveProperty('estimatedApprovedMinor');
+    expect(JSON.stringify(data.pay)).not.toContain('budgetMinor');
     expect(JSON.stringify(data.pay)).not.toContain('9007199254740993');
     expect(data.pay.approvedReimbursementMinor).toBe(historicalPay.approvedReimbursementMinor);
     expect((data as unknown as { compensationHidden: boolean }).compensationHidden).toBe(true);

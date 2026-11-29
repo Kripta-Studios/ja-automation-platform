@@ -386,8 +386,8 @@ const workerCopy = {
     money: '$1,010.00',
   },
   es: {
-    title: 'Estado de compensación del trabajador',
-    titleParts: ['Estado', 'trabajador'],
+    title: 'Extracto de compensación del trabajador',
+    titleParts: ['Extracto', 'trabajador'],
     approved: 'Compensación aprobada',
     activity: 'Actividad propia',
     scheduled: 'Programado',

@@ -4,7 +4,8 @@ import {
   AccessDeniedError,
   OwnerRecordManagement,
   V3AccessDeniedError,
-  nextPayPeriod,
+  describePayInterval,
+  nextOwnPayPeriod,
 } from '@ja/database';
 import { defaultLookbackPeriod, isRealIsoDate } from '$lib/server/iso-date';
 import { openPortalRepository } from '$lib/server/portal-repository';
@@ -25,18 +26,24 @@ export const load: PageServerLoad = ({ locals, url }) => {
     const workerValues = url.searchParams.getAll('worker');
     const workerId = workerValues[0] ?? '';
     // Owner request 2026-11-25: a chosen person opens on the period their next pay covers.
+    // Review 2026-11-29 item 13: the same interval My Pay uses (an assignment override
+    // counts, not only the person setting), with where it comes from.
     const nextPay =
       workerId && workerValues.length === 1 && /^[A-Za-z0-9_-]{1,200}$/u.test(workerId)
-        ? nextPayPeriod(context.sqlite, workerId)
+        ? nextOwnPayPeriod(context.sqlite, workerId)
         : null;
-    const payInterval = nextPay
-      ? {
-          interval: nextPay.interval,
-          source: nextPay.source,
-          nextStart: nextPay.period?.start ?? null,
-          nextEnd: nextPay.period?.end ?? null,
-        }
-      : null;
+    const resolvedInterval = nextPay ? describePayInterval(context.sqlite, nextPay) : null;
+    const payInterval =
+      nextPay && resolvedInterval
+        ? {
+            interval: resolvedInterval.interval,
+            source: resolvedInterval.source,
+            projectNumber: resolvedInterval.projectNumber,
+            projectName: resolvedInterval.projectName,
+            nextStart: nextPay.period?.start ?? null,
+            nextEnd: nextPay.period?.end ?? null,
+          }
+        : null;
     const fallback = nextPay?.period
       ? { periodStart: nextPay.period.start, periodEnd: nextPay.period.end }
       : defaultLookbackPeriod();

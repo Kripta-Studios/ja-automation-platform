@@ -6,8 +6,31 @@ import { assertLiveSession } from './authorization.ts';
 export const SUPPLIER_RECOVERY_PROJECT_MESSAGE =
   'This project only carries invoices to a supplier: it takes no people, hours or expenses.';
 
+/** Migration 0098 adds supplier_recovery_project; older schemas (migration tests) lack it. */
+const recoveryTableSeen = new WeakMap<DatabaseSync, boolean>();
+export function hasSupplierRecoveryTable(sqlite: DatabaseSync): boolean {
+  let known = recoveryTableSeen.get(sqlite);
+  if (known === undefined) {
+    known = Boolean(
+      sqlite
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='supplier_recovery_project'")
+        .get(),
+    );
+    if (known) recoveryTableSeen.set(sqlite, known);
+  }
+  return known;
+}
+
+/** SQL condition " AND NOT EXISTS(...)" that leaves out supplier recovery projects ('' on old schemas). */
+export function andNotRecoveryProject(sqlite: DatabaseSync, projectAlias: string): string {
+  return hasSupplierRecoveryTable(sqlite)
+    ? ` AND NOT EXISTS (SELECT 1 FROM supplier_recovery_project srp WHERE srp.project_id=${projectAlias}.id)`
+    : '';
+}
+
 /** True for the technical project that carries invoices to a supplier (recharged expenses). */
 export function isSupplierRecoveryProject(sqlite: DatabaseSync, projectId: string): boolean {
+  if (!hasSupplierRecoveryTable(sqlite)) return false;
   return Boolean(
     sqlite.prepare('SELECT 1 FROM supplier_recovery_project WHERE project_id=?').get(projectId),
   );

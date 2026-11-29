@@ -100,7 +100,11 @@ import { decodeTechnicalReportChange, isValidIanaTimeZone } from '@ja/schemas';
 import { recordAuditEvent } from './core/audit.ts';
 import { ProjectCloseoutService } from './domains/closeout/project-closeout-service.ts';
 import { assertActiveAccount, assertLiveSession } from './core/authorization.ts';
-import { assertOperationalProject, workerOperationalProjectScope } from './core/project-access.ts';
+import {
+  andNotRecoveryProject,
+  assertOperationalProject,
+  workerOperationalProjectScope,
+} from './core/project-access.ts';
 import { verifyPrivatePdfArtifact } from './core/private-pdf-proof.ts';
 import { nextNumberSequence } from './core/sequence.ts';
 import { assertSafeStorageKey } from './core/storage-key.ts';
@@ -12270,7 +12274,7 @@ export class PortalRepository {
         : '';
     const projects = this.sqlite
       .prepare(
-        `SELECT count(*) count FROM project p${where}${where ? ' AND' : ' WHERE'} p.status='active' AND NOT EXISTS (SELECT 1 FROM supplier_recovery_project srp WHERE srp.project_id=p.id)`,
+        `SELECT count(*) count FROM project p${where}${where ? ' AND' : ' WHERE'} p.status='active'${andNotRecoveryProject(this.sqlite, 'p')}`,
       )
       .get(...projectFilter) as { count: number };
     const hours = this.sqlite

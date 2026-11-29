@@ -4,6 +4,7 @@ import { newId, type Principal } from '@ja/domain';
 import { recordAuditEvent } from '../../core/audit.ts';
 import { assertActiveAccount, assertLiveSession } from '../../core/authorization.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
+import { andNotRecoveryProject } from '../../core/project-access.ts';
 import { AccessDeniedError, ConflictError, ValidationError } from '../../repository.ts';
 import { TimeEntryRepository, type TimeEntryInput } from '../time/time-entry-repository.ts';
 
@@ -270,7 +271,7 @@ export class CrewLeaderRepository {
     if (principal.role === 'owner_admin')
       return this.sqlite
         .prepare(
-          "SELECT id,name FROM project p WHERE status IN ('active','planned','paused') AND NOT EXISTS (SELECT 1 FROM supplier_recovery_project srp WHERE srp.project_id=p.id) ORDER BY name",
+          `SELECT id,name FROM project p WHERE status IN ('active','planned','paused')${andNotRecoveryProject(this.sqlite, 'p')} ORDER BY name`,
         )
         .all() as { id: string; name: string }[];
     this.assertChief(principal);

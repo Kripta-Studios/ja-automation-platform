@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { canManageAssignments, newId, type Principal } from '@ja/domain';
 import { isValidIanaTimeZone } from '@ja/schemas';
-import { workerOperationalProjectScope } from '../../core/project-access.ts';
+import { andNotRecoveryProject, workerOperationalProjectScope } from '../../core/project-access.ts';
 
 type ErrorFactory = (message: string) => never;
 
@@ -516,7 +516,7 @@ export class PlanningRepository {
         .prepare(
           // A project that only carries invoices to a supplier (recharged expenses) is
           // not operational: it stays in billing, the ledger and Subcontractors only.
-          'SELECT id,project_number,name,status,currency,timezone,start_date,planned_end_date,actual_end_date,version FROM project p WHERE NOT EXISTS (SELECT 1 FROM supplier_recovery_project srp WHERE srp.project_id=p.id) ORDER BY project_number',
+          `SELECT id,project_number,name,status,currency,timezone,start_date,planned_end_date,actual_end_date,version FROM project p WHERE 1=1${andNotRecoveryProject(this.deps.sqlite, 'p')} ORDER BY project_number`,
         )
         .all();
     const rows = this.deps.sqlite

@@ -16,7 +16,7 @@ const fixtures: B5LifecycleSecurityFixture[] = [];
 afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
 const period = { periodStart: '2026-08-01', periodEnd: '2026-08-31' };
 
-function setup() {
+function setup(options: { includeExpenses?: boolean } = {}) {
   const f = createB5LifecycleSecurityFixture();
   fixtures.push(f);
   const finance = stepUpB5Principal(f.sqlite, f.finance, 'late-extras');
@@ -73,6 +73,7 @@ function setup() {
     cadenceType: 'custom',
     currency: 'EUR',
     effectiveFrom: '2026-08-01',
+    ...(options.includeExpenses ? { includeExpenses: true } : {}),
   });
   const memberOf = (userId: string) =>
     (
@@ -147,6 +148,52 @@ describe('quick invoice: extras on their own', () => {
       blocks: 'create',
       people: [expect.objectContaining({ workerId: other.userId })],
     });
+  });
+
+  it("a left-out person's expense waiting for a client decision does not block an extras-only invoice", () => {
+    const s = setup({ includeExpenses: true });
+    s.time(s.worker, '2026-08-03', 480);
+    s.extras(s.workerId);
+    const row = s.f.repository.createExpense(s.worker, {
+      projectId: s.f.project.id,
+      spentOn: '2026-08-03',
+      vendor: 'Hotel',
+      category: 'hotel',
+      description: 'Undecided stay',
+      currency: 'EUR',
+      amountMinor: 15000n,
+      whoPaid: 'worker',
+      receiptRequired: false,
+    });
+    const version = () =>
+      (
+        s.f.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(row.id) as {
+          version: number;
+        }
+      ).version;
+    s.f.repository.submitExpense(s.worker, row.id, version());
+    s.f.repository.operationalApproveExpense(s.f.manager, row.id, 'approved');
+    const input = {
+      projectId: s.f.project.id,
+      ...period,
+      leaveOut: { hours: [s.workerId], expenses: [s.workerId] },
+    };
+    // With the expense on the invoice, the client decision is asked for.
+    const withExpense = quickInvoicePreview(s.context, { projectId: s.f.project.id, ...period });
+    expect(withExpense.attention?.find((item) => item.kind === 'expenseTreatment')).toMatchObject({
+      expenseIds: [row.id],
+    });
+    const preview = quickInvoicePreview(s.context, input);
+    expect(preview.subtotalMinor).toBe('5000');
+    // The left-out expense asks for no client decision and blocks nothing here.
+    expect(preview.attention?.some((item) => item.kind === 'expenseTreatment')).toBe(false);
+    expect(preview.attention?.some((item) => item.blocks === 'create')).toBe(false);
+    const created = quickInvoiceCreate(s.context, {
+      ...input,
+      expectedTotalMinor: preview.totalMinor,
+      requestKey: 'late-extras-expense-left-out',
+    });
+    expect(created.ok).toBe(true);
   });
 
   it('per diem added after the hours were invoiced is still billable', () => {

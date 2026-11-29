@@ -2031,6 +2031,8 @@ function buildAttention(
       source.containingInvoice === null &&
       !source.rechargedToSupplier &&
       !excluded.has(source.id) &&
+      // A person's expenses left out of this invoice ask for no client decision here either.
+      !leftOutIds.has(source.id) &&
       !unclassified.includes(source.id)
     )
       unclassified.push(source.id);

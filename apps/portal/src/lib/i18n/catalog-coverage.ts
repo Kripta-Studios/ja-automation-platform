@@ -3416,6 +3416,7 @@ export const PORTAL_ACTION_KEYS = [
   'problem.expense.ownerEntryRequired',
   'problem.expense.projectTimezoneRequired',
   'problem.expense.fieldsInvalid',
+  'problem.expense.notSaved',
   'problem.expense.receiptTypeOrSize',
   'problem.expense.receiptContentInvalid',
   'problem.expense.receiptPathInvalid',

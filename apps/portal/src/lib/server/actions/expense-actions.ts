@@ -176,6 +176,33 @@ const expenseFieldProblems: Record<string, ExpenseFieldProblem> = {
 function expenseSchemaFailure(error: ZodError, values: Record<string, unknown>) {
   const rawFields = error.flatten().fieldErrors;
   const firstField = Object.keys(rawFields)[0] ?? '';
+  // Review 2026-11-29: a root-level failure (e.g. an unknown form key) has no
+  // field to highlight. Say it was not saved, and log the paths for support,
+  // instead of asking the person to review fields that are not marked.
+  if (!Object.keys(rawFields).length) {
+    console.error(
+      JSON.stringify({
+        event: 'expense.form.rootInvalid',
+        issues: error.issues.map((issue) => ({
+          code: issue.code,
+          path: issue.path.join('.'),
+          keys: 'keys' in issue ? issue.keys : undefined,
+        })),
+      }),
+    );
+    return actionFail(
+      400,
+      'problem.expense.notSaved' as ActionMessageKey,
+      {},
+      'The expense was not saved. Try again; if it fails again, use "Add several" or tell J&A.',
+      {
+        code: 'EXPENSE_NOT_SAVED',
+        values: safeExpenseValues(values),
+        fieldErrors: {},
+        remedies: [],
+      },
+    );
+  }
   const known = expenseFieldProblems[firstField] ?? {
     code: 'EXPENSE_FIELDS_INVALID',
     key: 'problem.expense.fieldsInvalid' as ActionMessageKey,
@@ -1661,6 +1688,11 @@ export const expenseActions = withOperationalActionNames({
     delete object.requestId;
     const allowSeparateExpense = object.allowSeparateExpense === 'on';
     delete object.allowSeparateExpense;
+    // Review 2026-11-29: the form always posts the owner's hidden
+    // "ensureAssignment" choice; the strict expense schema rejects unknown keys,
+    // so read it here and remove it (it broke every single-expense save).
+    const ensureAssignmentChoice = { ensureAssignment: object.ensureAssignment };
+    delete object.ensureAssignment;
     // "Save & send": create the draft and submit it in the same transaction
     // (same canonical submit command, RBAC and audit as the week submit).
     const submitNow = object.submitNow === 'on';
@@ -1810,7 +1842,7 @@ export const expenseActions = withOperationalActionNames({
           requestId,
           {
             allowSeparateExpense,
-            ensureAssignment: ownerEnsureAssignment(context, object),
+            ensureAssignment: ownerEnsureAssignment(context, ensureAssignmentChoice),
             ...(retryIdentity
               ? {
                   auditDetails: {
@@ -1853,6 +1885,8 @@ export const expenseActions = withOperationalActionNames({
     delete object.receipt;
     const submitNow = object.submitNow === 'on';
     delete object.submitNow;
+    // The shared form also posts the create-only "ensureAssignment" field.
+    delete object.ensureAssignment;
     const parsed = parseExpenseUpdateForm(object);
     if (!parsed.success) return expenseSchemaFailure(parsed.error, values);
     const context = openPortalRepository(locals);

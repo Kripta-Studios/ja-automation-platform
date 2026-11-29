@@ -2187,6 +2187,10 @@ const exact: Record<string, readonly [string, string]> = {
     'Revisa los campos de gasto resaltados antes de guardar.',
     'Revise os campos de despesa destacados antes de salvar.',
   ],
+  'problem.expense.notSaved': [
+    'El gasto no se guardó. Inténtalo de nuevo; si vuelve a fallar, usa «Añadir varios» o avisa a J&A.',
+    'A despesa não foi salva. Tente de novo; se falhar outra vez, use «Adicionar várias» ou avise a J&A.',
+  ],
   'problem.expense.receiptTypeOrSize': [
     'Elige un recibo JPG, PNG, WebP, HEIC, HEIF o PDF de menos de 10 MB.',
     'Escolha um recibo JPG, PNG, WebP, HEIC, HEIF ou PDF com menos de 10 MB.',
@@ -11318,6 +11322,8 @@ const problemEnglish: Record<string, string> = {
   'problem.expense.projectTimezoneRequired':
     'The project timezone needs review before you can record crew expenses. Contact the project owner.',
   'problem.expense.fieldsInvalid': 'Review the highlighted expense fields before saving.',
+  'problem.expense.notSaved':
+    'The expense was not saved. Try again; if it fails again, use "Add several" or tell J&A.',
   'problem.expense.receiptTypeOrSize':
     'Choose a JPG, PNG, WebP, HEIC, HEIF, or PDF receipt under 10 MB.',
   'problem.expense.receiptContentInvalid':

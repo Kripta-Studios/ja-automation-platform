@@ -751,7 +751,7 @@ export const INVOICE_COLLECTION_BEFORE_ISSUE =
  * detail; any other raw kind stays fully redacted.
  */
 const KNOWN_NOTIFICATION_KIND =
-  /^(?:approval_(?:requested|returned|rejected)_(?:time|expense|daily|technical)|missing_time|missing_receipt|period_ready|period_blocked|signature_outstanding|invoice_overdue|budget_exception|cap_exception|settlement_status_changed|worker_payment_status|assignment_published|report_(?:submitted|approved|needs_changes|modified))$/u;
+  /^(?:approval_(?:requested|returned|rejected)_(?:time|expense|daily|technical)|missing_time|missing_receipt|period_ready|period_blocked|signature_outstanding|invoice_overdue|budget_exception|cap_exception|settlement_status_changed|worker_payment_status|pay_period_status|assignment_published|report_(?:submitted|approved|needs_changes|modified))$/u;
 
 /** A number the owner chose for a draft replaces the automatic preview number. */
 function withRequestedNumber<T extends { number: string | null }>(requested: string | null, preview: T): T {

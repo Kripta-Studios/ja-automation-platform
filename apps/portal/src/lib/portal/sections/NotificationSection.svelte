@@ -5,6 +5,7 @@
   import { onMount, tick } from 'svelte';
   import { notificationCopy, notificationRemovedNote } from '../../notifications/copy';
   import { notificationTargetPath } from '../../notifications/target';
+  import { periodRange } from '../interval-copy';
   import { standaloneActionMessage } from '../../../routes/app/standalone-locale';
   import ProblemNotice from '../ui/ProblemNotice.svelte';
   import RecordBrowser from '../ui/RecordBrowser.svelte';
@@ -93,9 +94,9 @@
   );
   // Plain "what happened + where to fix it" line for the person's own work.
   const quickWords = {
-    en: { time: 'Your hours', expense: 'Your expense', daily: 'Your daily report', technical: 'Your technical report', report: 'Your report', needsChanges: 'Changes requested: {what} for {date}', missing: 'Hours not sent for {date}', fix: 'Fix it', logHours: 'Log hours', open: 'Open' },
-    es: { time: 'Tus horas', expense: 'Tu gasto', daily: 'Tu informe diario', technical: 'Tu informe técnico', report: 'Tu informe', needsChanges: 'Cambios solicitados: {what} del {date}', missing: 'Horas sin enviar del {date}', fix: 'Corregir', logHours: 'Registrar horas', open: 'Abrir' },
-    pt: { time: 'Suas horas', expense: 'Sua despesa', daily: 'Seu relatório diário', technical: 'Seu relatório técnico', report: 'Seu relatório', needsChanges: 'Ajustes solicitados: {what} de {date}', missing: 'Horas não enviadas em {date}', fix: 'Corrigir', logHours: 'Registrar horas', open: 'Abrir' },
+    en: { time: 'Your hours', expense: 'Your expense', daily: 'Your daily report', technical: 'Your technical report', report: 'Your report', needsChanges: 'Changes requested: {what} for {date}', missing: 'Hours not sent for {date}', fix: 'Fix it', logHours: 'Log hours', open: 'Open', payPaid: 'Your pay for {range} was paid on {date}', payScheduled: 'Your pay for {range} is scheduled for {date}', openPay: 'Open My Pay' },
+    es: { time: 'Tus horas', expense: 'Tu gasto', daily: 'Tu informe diario', technical: 'Tu informe técnico', report: 'Tu informe', needsChanges: 'Cambios solicitados: {what} del {date}', missing: 'Horas sin enviar del {date}', fix: 'Corregir', logHours: 'Registrar horas', open: 'Abrir', payPaid: 'Tu pago del {range} se pagó el {date}', payScheduled: 'Tu pago del {range} está programado para el {date}', openPay: 'Abrir Mi pago' },
+    pt: { time: 'Suas horas', expense: 'Sua despesa', daily: 'Seu relatório diário', technical: 'Seu relatório técnico', report: 'Seu relatório', needsChanges: 'Ajustes solicitados: {what} de {date}', missing: 'Horas não enviadas em {date}', fix: 'Corrigir', logHours: 'Registrar horas', open: 'Abrir', payPaid: 'Seu pagamento de {range} foi pago em {date}', payScheduled: 'Seu pagamento de {range} está agendado para {date}', openPay: 'Abrir Meu pagamento' },
   } as const;
   const longDate = (iso: string) =>
     /^\d{4}-\d{2}-\d{2}$/u.test(iso)
@@ -115,6 +116,22 @@
         title: words.missing.replace('{date}', longDate(day)),
         cta: words.logHours,
         href: `${base}/app/time?day=${day}&focus=hours&lang=${locale}`,
+      };
+    }
+    if (kind === 'pay_period_status') {
+      // Review 2026-11-29 item 29: "Your pay for 16–22 Nov was paid on 28 Nov" (no amount).
+      const pay =
+        /:pay:(paid|scheduled):(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/u.exec(
+          String(row.subject_id ?? ''),
+        );
+      if (!pay) return null;
+      const [, state, day, start, end] = pay;
+      return {
+        title: (state === 'paid' ? words.payPaid : words.payScheduled)
+          .replace('{range}', periodRange(locale, start, end))
+          .replace('{date}', longDate(day!)),
+        cta: words.openPay,
+        href: `${base}/app/pay?start=${start}&end=${end}&lang=${locale}`,
       };
     }
     const returned = /^approval_returned_(time|expense|daily|technical)$/u.exec(kind)?.[1] ??

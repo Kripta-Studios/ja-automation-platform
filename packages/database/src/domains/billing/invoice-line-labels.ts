@@ -146,7 +146,10 @@ export class InvoiceLineLabels {
     return this.pos.get(key) ?? null;
   }
 
-  /** "2026-11-02 · Maico Lubawski · PO 1722812 · regular · Commissioning" */
+  /**
+   * "2026-11-02 · Maico Lubawski · PO 1722812 · Commissioning"; other categories stay named
+   * ("… · overtime · …"). Regular hours need no word (owner review 2026-11-29).
+   */
   laborDescription(input: {
     workerId: string;
     workDate: string;
@@ -158,7 +161,7 @@ export class InvoiceLineLabels {
       input.workDate,
       this.name(input.workerId) || null,
       po ? `PO ${po}` : null,
-      input.category,
+      input.category === 'regular' ? null : input.category,
       input.summary?.trim() || null,
     ]
       .filter((part): part is string => Boolean(part))

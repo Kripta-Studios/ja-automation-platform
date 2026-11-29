@@ -728,8 +728,61 @@ const getLineQuantity = (line: Readonly<Record<string, unknown>>): number => {
   return 1;
 };
 
-const formatQuantity = (qty: number): string => {
-  return qty.toFixed(2);
+/** "1.50" in English, "1,50" in Spanish and Portuguese (owner/finance review 2026-11-29). */
+const formatQuantity = (qty: number, locale: InvoiceLanguage = 'en'): string => {
+  const text = qty.toFixed(2);
+  return locale === 'en' ? text : text.replace('.', ',');
+};
+
+/** Client-facing expense category words, keyed by the English label stored on the line. */
+const EXPENSE_CATEGORY_WORDS: Readonly<Record<string, readonly [es: string, pt: string]>> = {
+  Hotel: ['Hotel', 'Hotel'],
+  Accommodation: ['Alojamiento', 'Hospedagem'],
+  'Rental car': ['Coche de alquiler', 'Carro alugado'],
+  Fuel: ['Combustible', 'Combustível'],
+  Tolls: ['Peajes', 'Pedágios'],
+  Parking: ['Aparcamiento', 'Estacionamento'],
+  Airfare: ['Vuelos', 'Passagens aéreas'],
+  'Ground transport': ['Transporte terrestre', 'Transporte terrestre'],
+  Meals: ['Comidas', 'Refeições'],
+  'Per diem': ['Viáticos (per diem)', 'Diárias (per diem)'],
+  'Project materials': ['Materiales del proyecto', 'Materiais do projeto'],
+  'Tools / consumables': ['Herramientas / consumibles', 'Ferramentas / consumíveis'],
+  Shipping: ['Envíos', 'Frete'],
+  'Phone / data': ['Teléfono / datos', 'Telefone / dados'],
+  'Visa / permit': ['Visado / permiso', 'Visto / autorização'],
+  Other: ['Otros', 'Outros'],
+};
+
+/**
+ * Stored line text in the invoice language (owner/finance/auditor review 2026-11-29): the
+ * "regular" hours category is left out, overtime and expense categories are translated.
+ * Only whole " · " parts that are exactly a known code or label change.
+ */
+const localizedLineText = (
+  line: Readonly<Record<string, unknown>>,
+  description: string,
+  locale: InvoiceLanguage,
+): string => {
+  const type = line.source_type ?? line.sourceType;
+  const parts = description.split(' · ');
+  if (type === 'time') {
+    const overtime = locale === 'es' ? 'horas extra' : locale === 'pt' ? 'horas extras' : 'overtime';
+    return parts
+      .filter((part, index) => index === 0 || part !== 'regular')
+      .map((part, index) =>
+        index > 0 && (part === 'overtime' || part === 'regular → overtime') ? overtime : part,
+      )
+      .join(' · ');
+  }
+  if (type === 'expense' && locale !== 'en')
+    return parts
+      .map((part, index) => {
+        const words = index > 0 ? EXPENSE_CATEGORY_WORDS[part] : undefined;
+        return words ? words[locale === 'es' ? 0 : 1] : part;
+      })
+      .join(' · ');
+  return description;
 };
 
 const billingUnitLabel = (unit: string, locale: InvoiceLanguage): string => {
@@ -800,7 +853,7 @@ const quantitySummary = (
 ): string | undefined => {
   if (!lines.some((line) => ['daily', 'weekly', 'monthly'].includes(billedUnit(line) ?? ''))) {
     const quantity = lines.reduce((sum, line) => sum + getLineQuantity(line), 0);
-    return quantity > 0 ? formatQuantity(quantity) : undefined;
+    return quantity > 0 ? formatQuantity(quantity, locale) : undefined;
   }
   const totals = new Map<string, number>();
   for (const line of lines) {
@@ -810,7 +863,7 @@ const quantitySummary = (
   return (
     [...totals]
       .filter(([, quantity]) => quantity > 0)
-      .map(([unit, quantity]) => `${formatQuantity(quantity)} ${billingUnitLabel(unit, locale)}`)
+      .map(([unit, quantity]) => `${formatQuantity(quantity, locale)} ${billingUnitLabel(unit, locale)}`)
       .join(' · ') || undefined
   );
 };
@@ -835,7 +888,7 @@ const actualTimeNote = (
       : locale === 'pt'
         ? 'Tempo real registrado'
         : 'Actual recorded time';
-  return `<p class="invoice-actual-time">${escape(label)}: ${escape(formatQuantity(minutes / 60))} h</p>`;
+  return `<p class="invoice-actual-time">${escape(label)}: ${escape(formatQuantity(minutes / 60, locale))} h</p>`;
 };
 
 const formatLaborDescription = (
@@ -862,9 +915,9 @@ const formatLaborDescription = (
             : covered
               ? 'Unit already covered'
               : 'Full unit rate';
-      return `${String(desc)} · ${note} (${billingUnitLabel(unit, locale)})`;
+      return `${localizedLineText(line, String(desc), locale)} · ${note} (${billingUnitLabel(unit, locale)})`;
     }
-    return String(desc);
+    return localizedLineText(line, String(desc), locale);
   }
   const worker = lineDisplayValue(line, 'worker_name', 'workerName', 'worker', 'employee_name');
   const date = lineDisplayValue(line, 'work_date', 'workDate', 'service_date', 'date');
@@ -989,7 +1042,7 @@ const quantityColumn = (
   render: (line) => {
     const qty = getLineQuantity(line);
     const unit = billedUnit(line);
-    return escape(`${formatQuantity(qty)}${unit ? ` ${billingUnitLabel(unit, locale)}` : ''}`);
+    return escape(`${formatQuantity(qty, locale)}${unit ? ` ${billingUnitLabel(unit, locale)}` : ''}`);
   },
 });
 
@@ -1145,7 +1198,8 @@ const renderExpensesDetailed = (
       {
         label: localized.description,
         render: (line) => {
-          const desc = lineDisplayValue(line, 'description', 'detail');
+          const stored = lineDisplayValue(line, 'description', 'detail');
+          const desc = stored ? localizedLineText(line, String(stored), locale) : stored;
           const vendor = lineDisplayValue(line, 'vendor', 'merchant', 'supplier');
           if (desc && vendor && !String(desc).includes(String(vendor))) {
             return `${escape(String(desc))} <span class="sub-muted">(${escape(String(vendor))})</span>`;

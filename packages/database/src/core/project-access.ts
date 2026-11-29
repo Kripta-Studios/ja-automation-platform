@@ -1,7 +1,23 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Principal } from '@ja/domain';
-import { AccessDeniedError } from '../repository.ts';
+import { AccessDeniedError, ConflictError } from '../repository.ts';
 import { assertLiveSession } from './authorization.ts';
+
+export const SUPPLIER_RECOVERY_PROJECT_MESSAGE =
+  'This project only carries invoices to a supplier: it takes no people, hours or expenses.';
+
+/** True for the technical project that carries invoices to a supplier (recharged expenses). */
+export function isSupplierRecoveryProject(sqlite: DatabaseSync, projectId: string): boolean {
+  return Boolean(
+    sqlite.prepare('SELECT 1 FROM supplier_recovery_project WHERE project_id=?').get(projectId),
+  );
+}
+
+/** Refuse people, hours and expenses on a supplier recovery project (billing only). */
+export function assertOperationalProject(sqlite: DatabaseSync, projectId: string): void {
+  if (isSupplierRecoveryProject(sqlite, projectId))
+    throw new ConflictError(SUPPLIER_RECOVERY_PROJECT_MESSAGE);
+}
 
 type RecordDates =
   | 'current'

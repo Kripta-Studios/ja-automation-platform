@@ -26,6 +26,11 @@ const copy = {
     'Valor por defecto para los proyectos de este cliente. Cada proyecto puede elegir otra cosa en su pestaña Facturación.',
     'Padrão para os projetos deste cliente. Cada projeto pode escolher outra opção na aba Faturamento.',
   ],
+  allInSeparate: [
+    'The model says expenses are included in the hourly rates (all-in), but this project bills them on their own invoice. Edit the commercial model if expenses are billed at cost.',
+    'El modelo dice que los gastos van incluidos en la tarifa por hora (todo incluido), pero este proyecto los factura en su propia factura. Edita el modelo comercial si los gastos se facturan al coste.',
+    'O modelo diz que as despesas estão incluídas na tarifa por hora (tudo incluído), mas este projeto as fatura em uma fatura própria. Edite o modelo comercial se as despesas forem faturadas ao custo.',
+  ],
   sourceProject: ['this project', 'este proyecto', 'este projeto'],
   sourceClient: ['client default', 'valor del cliente', 'padrão do cliente'],
   sourceDefault: ['not set', 'sin definir', 'não definido'],

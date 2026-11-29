@@ -167,7 +167,9 @@ describe('exact rounding per line group', () => {
       .all(issued.invoiceId) as Array<{ amount: string; description: string }>;
     expect(lines.reduce((sum, line) => sum + BigInt(line.amount), 0n)).toBe(277500n);
     // Every labor line names the worker.
-    for (const line of lines) expect(line.description).toContain(" · B5 Worker · regular");
+    for (const line of lines) expect(line.description).toContain(" · B5 Worker");
+    // Regular hours need no category word on the client invoice (review 2026-11-29).
+    for (const line of lines) expect(line.description).not.toContain('regular');
     const before = snapshotOf(f, issued.invoiceId);
     // Later configuration (PO per assignment, a new project rate) never touches the issued invoice.
     const m = member(f, f.worker.userId);

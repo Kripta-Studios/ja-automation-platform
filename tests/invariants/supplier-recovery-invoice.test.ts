@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   AccessDeniedError,
+  CrewLeaderRepository,
   SupplierExpenseRuleRepository,
   isSupplierBillingDetailsRequired,
 } from '@ja/database';
@@ -10,7 +11,15 @@ import {
   markSettlementPaid,
   settlementDetail,
   settlementOverview,
+  settlementPeriod,
 } from '../../apps/portal/src/lib/server/subcontractor-settlement.ts';
+import { quickInvoicePreview } from '../../apps/portal/src/lib/server/billing-quick-invoice.ts';
+import {
+  settlementCsv,
+  settlementPeriodCode,
+  settlementPeriodFilePart,
+  settlementPeriodWeekLabel,
+} from '../../apps/portal/src/lib/server/subcontractor-settlement-export.ts';
 import {
   closeB5LifecycleSecurityFixture,
   createB5LifecycleSecurityFixture,
@@ -316,6 +325,163 @@ describe('invoice to the supplier for what is still to recover', () => {
       toDeduct: [],
       toRecover: [{ currency: 'EUR', minor: '90000' }],
       invoiced: [],
+    });
+  });
+
+  it('the recovery project stays in billing only: no lists, pickers, people, hours or expenses', () => {
+    const { f, context, expense, owner } = setup();
+    expense('2026-11-17', 90000);
+    approveSettlement(context, { payee, ...week });
+    const { invoices } = createSupplierRecoveryInvoice(context, { payee, ...week, billing });
+    const recoveryProjectId = invoices[0]!.projectId;
+    const ids = (rows: unknown[]) => rows.map((row) => String((row as { id: string }).id));
+    // Operational lists (Home, Projects, Time, Planning, Team pickers) and crew hours.
+    expect(ids(f.repository.listAssignedProjects(owner))).not.toContain(recoveryProjectId);
+    expect(ids(f.repository.listAssignedProjects(context.principal))).not.toContain(
+      recoveryProjectId,
+    );
+    expect(ids(f.repository.listAssignedProjects(owner))).toContain(f.project.id);
+    expect(ids(new CrewLeaderRepository(f.sqlite).projects(owner))).not.toContain(
+      recoveryProjectId,
+    );
+    // Billing still lists it, with its invoice.
+    expect(ids(f.repository.listFinanceProjects(context.principal))).toContain(recoveryProjectId);
+    // The server refuses people, hours and expenses on it.
+    expect(() =>
+      f.repository.assignWorker(owner, {
+        projectId: recoveryProjectId,
+        workerId: f.worker.userId,
+        startsOn: '2026-11-16',
+      }),
+    ).toThrow(/only carries invoices to a supplier/u);
+    expect(() =>
+      f.repository.createExpense(
+        owner,
+        {
+          projectId: recoveryProjectId,
+          spentOn: '2026-11-17',
+          category: 'hotel',
+          currency: 'EUR',
+          amountMinor: 1000,
+          description: 'Stay',
+        } as never,
+        f.worker.userId,
+        undefined,
+        { ensureAssignment: true },
+      ),
+    ).toThrow(/only carries invoices to a supplier/u);
+    expect(
+      f.sqlite
+        .prepare('SELECT COUNT(*) n FROM project_member WHERE project_id=?')
+        .get(recoveryProjectId),
+    ).toEqual({ n: 0 });
+  });
+
+  it('the settlement CSV has the settlement total, labelled expense totals and the page language', () => {
+    const { context, expense } = setup();
+    expense('2026-11-17', 90000);
+    approveSettlement(context, { payee, ...week });
+    const detail = settlementDetail(context, { payee, ...week })!;
+    const period = { ...settlementPeriod(week.start, 'weekly') };
+    const lines = (text: string) =>
+      text
+        .replace(/^\uFEFF/u, '')
+        .trim()
+        .split('\r\n');
+    const en = lines(settlementCsv(detail, period, 'en'));
+    expect(en[0]).toContain(',Currency,');
+    // Settlement 2 × 8 h × 50.00 = 800.00, then the hotel still to recover (900.00).
+    expect(en).toContainEqual(
+      expect.stringMatching(/^Total,2026-W47,D4 Supplier,,,,,EUR,,,800\.00,.*Total EUR/u),
+    );
+    expect(en).toContainEqual(
+      expect.stringMatching(/^Expense total,.*,900\.00,.*Still to recover/u),
+    );
+    expect(en).toContainEqual(expect.stringMatching(/^Hours,.*,8,EUR,50\.00,\/h,400\.00,/u));
+    const es = lines(settlementCsv(detail, period, 'es'));
+    expect(es[0]).toContain(';Moneda;');
+    expect(es[0]).not.toContain('Currency');
+    expect(es).toContainEqual(expect.stringMatching(/^Horas;.*;8;EUR;50,00;\/h;400,00;/u));
+    expect(es).toContainEqual(expect.stringMatching(/^Total;.*;800,00;/u));
+    expect(lines(settlementCsv(detail, period, 'pt'))[0]).toContain(';Moeda;');
+  });
+
+  it('names a two-week settlement by both of its weeks', () => {
+    const period = settlementPeriod('2026-11-10', 'every_14_days');
+    expect([period.start, period.end]).toEqual(['2026-11-09', '2026-11-22']);
+    expect(settlementPeriodCode(period)).toBe('2026-W46–W47');
+    expect(settlementPeriodFilePart(period)).toBe('2026-CW46-47');
+    expect(settlementPeriodWeekLabel(period)).toBe('46–47');
+    const weekly = settlementPeriod('2026-11-10', 'weekly');
+    expect(settlementPeriodCode(weekly)).toBe('2026-W46');
+    expect(settlementPeriodFilePart(weekly)).toBe('2026-CW46');
+  });
+
+  it('the client composer shows an expense recharged to the supplier locked, and never bills it', () => {
+    const { f, context, expense, finance } = setup();
+    const hotel = expense('2026-11-17', 90000);
+    // The client side would bill it at cost (classified reimbursable) on an expense stream.
+    f.sqlite
+      .prepare(
+        "UPDATE expense SET client_treatment='reimbursable',billing_treatment='reimbursable',commercial_classification_state='classified' WHERE id=?",
+      )
+      .run(hotel);
+    const entity = f.sqlite
+      .prepare('SELECT legal_entity_id FROM billing_rule WHERE project_id=? LIMIT 1')
+      .get(f.project.id) as { legal_entity_id: string };
+    const expenseStream = f.repository.createBillingRule(finance, {
+      projectId: f.project.id,
+      legalEntityId: entity.legal_entity_id,
+      streamType: 'expense',
+      cadenceType: 'monthly',
+      currency: 'EUR',
+      effectiveFrom: '2026-01-01',
+    });
+    const quick = { ...context, repository: f.repository } as unknown as Parameters<
+      typeof quickInvoicePreview
+    >[0];
+    const input = {
+      projectId: f.project.id,
+      periodStart: '2026-11-01',
+      periodEnd: '2026-11-30',
+      billingRuleId: expenseStream.id,
+    };
+    // Before: an ordinary expense the client side decides on.
+    const before = quickInvoicePreview(quick, input);
+    expect(before.expenseRows).toEqual([
+      expect.objectContaining({ locked: false, rechargedToSupplier: null }),
+    ]);
+    expect(before.attention?.some((item) => item.kind === 'expenseTreatment')).toBe(true);
+
+    approveSettlement(context, { payee, ...week });
+    const { invoices } = createSupplierRecoveryInvoice(context, { payee, ...week, billing });
+    const draft = quickInvoicePreview(quick, input);
+    expect(draft.expenseRows).toEqual([
+      expect.objectContaining({
+        ref: expect.objectContaining({ id: hotel }),
+        locked: true,
+        rechargedToSupplier: { invoiceNumber: null, deducted: false },
+      }),
+    ]);
+    // Nothing to decide for the client: it is not offered, and blocks nothing.
+    expect(draft.attention?.some((item) => item.kind === 'expenseTreatment')).toBe(false);
+    // The engine never offers it to the client invoice (only this reason, no readiness one).
+    expect(
+      f.repository
+        .invoiceCompositionSources(finance, {
+          projectId: f.project.id,
+          billingRuleId: expenseStream.id,
+          periodStart: '2026-11-01',
+          periodEnd: '2026-11-30',
+        })
+        .sources.find((source) => source.id === hotel)?.blockers,
+    ).toEqual([expect.objectContaining({ code: 'source_recharged_to_supplier' })]);
+
+    f.repository.approveInvoiceDraft(finance, invoices[0]!.id);
+    f.repository.issueInvoice(finance, invoices[0]!.id, 'en');
+    expect(quickInvoicePreview(quick, input).expenseRows?.[0]?.rechargedToSupplier).toEqual({
+      invoiceNumber: 'CP-D4S-001',
+      deducted: false,
     });
   });
 });

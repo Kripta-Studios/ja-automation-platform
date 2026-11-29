@@ -76,6 +76,9 @@ const controlledKeys: Record<ControlledValueDomain, Record<string, string>> = {
     offboarded: 'Offboarded',
     sent: 'Sent',
     partially_paid: 'Partially paid',
+    // Worker pay settlements (review 2026-11-29, #26).
+    scheduled: 'Scheduled',
+    reviewed: 'Reviewed',
     void: 'Void',
     credited: 'Credited',
     credit_note: 'Credit note',

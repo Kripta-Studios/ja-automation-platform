@@ -1193,6 +1193,10 @@
                 onclick={onEditProject}>{t('Edit project commercial model or cap')}</button
               >{/if}
           </p>
+          {#if commercialModel === 'all_in' && expenseInvoice?.mode === 'separate'}
+            <!-- Finance review 2026-11-29: "all-in" contradicts expenses billed on their own invoice. -->
+            <p class="warning" data-all-in-separate-expenses>{ec('allInSeparate')}</p>
+          {/if}
           {#if entityChoices.length === 0}
             <!-- T65: say on the first step that saving needs an issuer in the project currency. -->
             <p class="warning" role="alert" data-issuer-required-step1>

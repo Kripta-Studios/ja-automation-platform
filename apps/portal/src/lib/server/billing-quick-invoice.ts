@@ -14,6 +14,7 @@ import {
   ExpenseInvoiceSettingsRepository,
   ValidationError,
   assertLiveSession,
+  clientExtraCharges,
   currentCurrencyConversion,
   expenseArrangementStart,
   projectExpenseArrangement,
@@ -67,6 +68,11 @@ export type QuickInvoiceProject = {
   openThrough: string | null;
   /** Oldest SENT (submitted/approved) work no live invoice holds: late entries to include. */
   sentFrom?: string | null;
+  /**
+   * Oldest worked day whose per diem / allowance no live invoice holds yet (extras added after
+   * the hours were invoiced): "Since last invoice" starts there too.
+   */
+  extrasFrom?: string | null;
 };
 
 export type QuickInvoiceWarning = {
@@ -100,6 +106,11 @@ export type QuickInvoiceGroup = {
   extraKind?: 'per_diem' | 'allowance';
   extraBasis?: 'day' | 'month';
   units?: number;
+  /**
+   * Extras of days the project already invoiced (the extras were added later, finance review
+   * 2026-11-29): listed as "Extras not billed yet".
+   */
+  notBilledYet?: boolean;
 };
 
 /**
@@ -301,6 +312,11 @@ export type QuickInvoiceExpenseRow = {
   conversion?: { rate: string; amountMinor: string; rateSource: string } | null;
   /** Left out of this invoice by the user (stays unclassified, no longer blocks). */
   excluded: boolean;
+  /**
+   * Recovered from the supplier (owner decision 2026-11-29): shown locked with
+   * "Recharged to supplier (<invoice number>)", never added to the client invoice.
+   */
+  rechargedToSupplier?: { invoiceNumber: string | null; deducted: boolean } | null;
 };
 
 export type QuickInvoiceClient = {
@@ -451,6 +467,41 @@ function enabledStreams(context: Context, projectId?: string): QuickInvoiceStrea
     .map(({ projectId: _projectId, ...stream }) => stream);
 }
 
+/**
+ * Per project: the oldest approved worked day whose per diem or allowance is on no live invoice
+ * (only projects with assignment extras). The engine bills each unit once.
+ */
+function unbilledExtrasFrom(context: Context): Map<string, string> {
+  const result = new Map<string, string>();
+  const projectIds = (
+    context.sqlite
+      .prepare(
+        `SELECT DISTINCT pm.project_id projectId FROM assignment_extra extra
+           JOIN project_member pm ON pm.id=extra.project_member_id`,
+      )
+      .all() as Array<{ projectId: string }>
+  ).map((row) => row.projectId);
+  const days = context.sqlite.prepare(
+    `SELECT DISTINCT worker_id workerId,work_date date FROM time_entry
+      WHERE project_id=? AND approval_state IN ('approved','locked') AND minutes>0
+        AND billability_state IN ('pending','billable')`,
+  );
+  for (const projectId of projectIds) {
+    try {
+      const workedDays = days.all(projectId) as Array<{ workerId: string; date: string }>;
+      if (!workedDays.length) continue;
+      const first = clientExtraCharges(context.sqlite, { projectId, invoiceId: '', workedDays })
+        .map((charge) => charge.units[0]!)
+        .map((unit) => (unit.length === 7 ? `${unit}-01` : unit))
+        .sort()[0];
+      if (first) result.set(projectId, first);
+    } catch {
+      // A hint only: the preview itself prices the extras.
+    }
+  }
+  return result;
+}
+
 export function quickInvoiceProjects(context: Context): QuickInvoiceProject[] {
   authorize(context);
   const projects = context.repository.listFinanceProjects(context.principal);
@@ -520,9 +571,11 @@ export function quickInvoiceProjects(context: Context): QuickInvoiceProject[] {
         .all() as Array<{ projectId: string; through: string }>
     ).map((row) => [row.projectId, row.through]),
   );
+  const extrasFrom = unbilledExtrasFrom(context);
   return projects
     .filter((project) => String(project.status) !== 'archived')
     .map((project) => ({
+      extrasFrom: extrasFrom.get(String(project.id)) ?? null,
       unbilledMinutes: Number(unbilled.get(String(project.id))?.minutes ?? 0),
       unbilledFrom: unbilled.get(String(project.id))?.firstDate ?? null,
       lastInvoicedThrough: invoicedThrough.get(String(project.id)) ?? null,
@@ -606,6 +659,7 @@ const RECORD_LEVEL_CODES = new Set([
   'missing_compensation_rule',
   'source_already_reserved',
   'source_not_billable',
+  'source_recharged_to_supplier',
   'missing_expense_currency_conversion',
   'missing_expense_finance_projection',
   'complete_client_billing_group_required',
@@ -661,7 +715,8 @@ function groupedWarnings(
 ): QuickInvoiceWarning[] {
   const byCode = new Map<string, Set<string>>();
   for (const reason of reasons) {
-    if (reason.code === 'source_not_billable') continue; // non-billable work is intentional.
+    // Non-billable work is intentional; supplier recharges are billed to the supplier.
+    if (reason.code === 'source_not_billable' || reason.code === 'source_recharged_to_supplier') continue;
     const ids = byCode.get(reason.code) ?? new Set<string>();
     if (reason.sourceId) ids.add(reason.sourceId);
     byCode.set(reason.code, ids);
@@ -709,7 +764,12 @@ function openSources(
   context: Context,
   scope: { projectId: string; billingRuleId: string; periodStart: string; periodEnd: string },
 ): InvoiceCompositionSource[] {
-  const hard = new Set(['source_not_billable', 'source_already_reserved', 'source_requires_remaining_period_billing']);
+  const hard = new Set([
+    'source_not_billable',
+    'source_recharged_to_supplier',
+    'source_already_reserved',
+    'source_requires_remaining_period_billing',
+  ]);
   return context.repository
     .invoiceCompositionSources(context.principal, scope)
     .sources.filter(
@@ -728,6 +788,19 @@ function parseSnapshot(value: unknown): Row {
   } catch {
     return {};
   }
+}
+
+/** The last day a live invoice of the project covers (null: never invoiced). */
+function lastInvoicedThrough(context: Context, projectId: string): string | null {
+  if (!projectId) return null;
+  const row = context.sqlite
+    .prepare(
+      `SELECT MAX(period_end) through FROM invoice
+        WHERE project_id=? AND state NOT IN ('void','cancelled','superseded','draft')
+          AND period_end IS NOT NULL`,
+    )
+    .get(projectId) as { through: string | null } | undefined;
+  return row?.through ?? null;
 }
 
 /** Display grouping of engine lines. Amounts are summed in bigint minor units. */
@@ -749,6 +822,12 @@ function groupLines(
     ),
   );
   const groups = new Map<string, QuickInvoiceGroup & { amount: bigint }>();
+  const invoicedThrough = new Map<string, string | null>();
+  const throughFor = (projectId: string): string | null => {
+    if (!invoicedThrough.has(projectId))
+      invoicedThrough.set(projectId, lastInvoicedThrough(context, projectId));
+    return invoicedThrough.get(projectId) ?? null;
+  };
   for (const line of lines) {
     const snapshot = parseSnapshot(line.snapshotJson);
     let key: string;
@@ -788,7 +867,12 @@ function groupLines(
       // Assignment extras: one group per person and extra (per diem / safety allowance).
       const worker = String(snapshot.workerId ?? '');
       const extraKind = snapshot.extraKind === 'allowance' ? 'allowance' : 'per_diem';
-      key = `extra:${worker}:${extraKind}:${line.unitPriceMinor}`;
+      const through = throughFor(String(snapshot.projectId ?? ''));
+      const units = Array.isArray(snapshot.extraUnits) ? snapshot.extraUnits.map(String) : [];
+      const notBilledYet = Boolean(
+        through && units.some((unit) => (unit.length === 7 ? `${unit}-01` : unit) <= through),
+      );
+      key = `extra:${worker}:${extraKind}:${line.unitPriceMinor}:${notBilledYet ? 'late' : ''}`;
       group = {
         kind: 'fee',
         label: personDisplayName(names.get(worker)) || '—',
@@ -801,6 +885,7 @@ function groupLines(
         extraKind,
         extraBasis: snapshot.extraBasis === 'month' ? 'month' : 'day',
         units: 0,
+        ...(notBilledYet ? { notBilledYet } : {}),
       };
     } else {
       key = `fee:${line.sourceType}:${line.description.replace(/^\d{4}-\d{2}-\d{2} · /u, '')}`;
@@ -1512,6 +1597,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
 
 const HARD_SOURCE_CODES = new Set([
   'source_not_billable',
+  'source_recharged_to_supplier',
   'source_already_reserved',
   'source_requires_remaining_period_billing',
 ]);
@@ -1599,6 +1685,7 @@ const APPROVAL_CODES = new Set([
   'pending_expense_submission',
   'complete_client_billing_group_required',
   'source_not_billable',
+  'source_recharged_to_supplier',
   'no_billable_sources',
   'no_new_client_unit_charges',
   'updates_existing_draft',
@@ -1817,7 +1904,15 @@ function buildAttention(
   );
   const perKind = new Map<string, Set<string>>();
   const otherCodes = new Map<string, Set<string>>();
+  // One leave-out rule for the selection and for what blocks it (owner review 2026-11-29):
+  // the records of a person left out of this invoice never ask for a rate or a cost here.
+  const leaveOut = leftOutSource(input);
+  const leftOutIds = new Set(
+    leaveOut ? inventory.filter((source) => leaveOut(source)).map((source) => source.id) : [],
+  );
+  const onThisInvoice = (reason: ReadinessReason) => !(reason.sourceId && leftOutIds.has(reason.sourceId));
   for (const reason of reasons) {
+    if (!onThisInvoice(reason)) continue;
     const kind = ATTENTION_CODES[reason.code];
     if (kind && ['clientRate', 'workerCost', 'expenseTreatment'].includes(kind)) {
       const ids = perKind.get(kind) ?? new Set<string>();
@@ -1856,7 +1951,10 @@ function buildAttention(
       // Missing only on records still waiting for approval: issuing what is approved now
       // stays possible; once approved (or for approved records) it must be fixed first.
       blocks:
-        base.reasons.some((reason) => codes.has(reason.code) && !(reason.sourceId && unsentIds.has(reason.sourceId))) ||
+        base.reasons.some(
+          (reason) =>
+            codes.has(reason.code) && onThisInvoice(reason) && !(reason.sourceId && unsentIds.has(reason.sourceId)),
+        ) ||
         base.preview.state !== 'ready'
           ? 'create'
           : 'none',
@@ -1869,7 +1967,11 @@ function buildAttention(
   // Other people's drafts and returned expenses are not on this invoice (listed under "Not
   // sent by the worker yet"): never offered for a client decision and never blocking.
   const unclassified = [...(perKind.get('expenseTreatment') ?? [])].filter(
-    (id) => !excluded.has(id) && !unsentIds.has(id) && byId.get(id)?.containingInvoice == null,
+    (id) =>
+      !excluded.has(id) &&
+      !unsentIds.has(id) &&
+      byId.get(id)?.containingInvoice == null &&
+      !byId.get(id)?.rechargedToSupplier,
   );
   const expenses = inventory.filter((source) => source.type === 'expense' && !unsentIds.has(source.id));
   const expenseRows: QuickInvoiceExpenseRow[] = [];
@@ -1911,13 +2013,14 @@ function buildAttention(
         clientTreatment: String(row.client_treatment ?? ''),
         billingTreatment: String(row.billing_treatment ?? ''),
         markupBps: Number(row.markup_bps ?? 0),
-        locked: source.containingInvoice !== null,
+        locked: source.containingInvoice !== null || Boolean(source.rechargedToSupplier),
         policyAvailable,
         foreign,
         conversion: confirmed
           ? { rate: confirmed.rate, amountMinor: confirmed.targetAmountMinor, rateSource: confirmed.rateSource }
           : null,
         excluded: excluded.has(source.id),
+        rechargedToSupplier: source.rechargedToSupplier ?? null,
       });
     }
   }
@@ -1926,7 +2029,10 @@ function buildAttention(
     if (
       source.classificationState === 'unclassified' &&
       source.containingInvoice === null &&
+      !source.rechargedToSupplier &&
       !excluded.has(source.id) &&
+      // A person's expenses left out of this invoice ask for no client decision here either.
+      !leftOutIds.has(source.id) &&
       !unclassified.includes(source.id)
     )
       unclassified.push(source.id);

@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { assertOperationalProject } from '../../core/project-access.ts';
 import { canManageAssignments, newId, roles, type Principal } from '@ja/domain';
 
 type ErrorFactory = (message: string) => never;
@@ -554,6 +555,7 @@ export class WorkforceRepository {
       if (principal.role !== 'owner_admin' && !managerMembership)
         throw this.deps.errors.accessDenied('Assignment administration required');
       if (!project) throw this.deps.errors.validation('Project not found');
+      assertOperationalProject(this.deps.sqlite, input.projectId);
       if (!['active', 'planned', 'paused'].includes(project.status)) {
         try {
           this.deps.errors.conflict(
@@ -669,6 +671,7 @@ export class WorkforceRepository {
         .prepare('SELECT status FROM project WHERE id=?')
         .get(input.projectId) as { status: string } | undefined;
       if (!project) throw this.deps.errors.validation('Project not found');
+      assertOperationalProject(this.deps.sqlite, input.projectId);
       if (!['active', 'planned', 'paused'].includes(project.status))
         throw this.deps.errors.conflict(
           'Assignments are only allowed on active, planned, or paused projects',

@@ -55,4 +55,21 @@ describe('inline invoice document', () => {
       description: 'new',
     });
   });
+
+  it('keeps each editable bank line on its own line with a space after the label', () => {
+    const rendered = renderInvoiceDocument(
+      {
+        ...(snapshot('draft') as object),
+        termsAndInstructions: { bankName: 'Bank of America', beneficiary: 'J&A Automation LLC' },
+      } as never,
+      { editable: true },
+    );
+    expect(rendered.bodyHtml).toMatch(
+      /<div class="terms-field" data-invoice-edit="bankName"[^>]*><strong>Bank Name:<\/strong> Bank of America<\/div>/u,
+    );
+    // Editable fields are inline-flex (touch targets); bank lines are block rows with a gap.
+    expect(rendered.css).toContain(
+      '.invoice-canonical#ja-invoice-document .terms-field[data-invoice-edit]{display:flex;flex-wrap:wrap;column-gap:.3em',
+    );
+  });
 });

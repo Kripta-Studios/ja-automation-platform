@@ -709,6 +709,145 @@ export function translateReportStatus(value: unknown, locale: ReportLocaleInput)
   return statuses[normalizeReportLocale(locale)][key] ?? String(value ?? '');
 }
 
+export type FinanceExportValueDomain =
+  | 'billingModel'
+  | 'projectionState'
+  | 'timeCategory'
+  | 'eligibility'
+  | 'billingStatus'
+  | 'expenseCategory'
+  | 'paidBy'
+  | 'reimbursementState'
+  | 'treatment'
+  | 'classification'
+  | 'financeApproval';
+
+/** [es, pt] words for the stored codes of the project finance export (review 2026-11-29). */
+const financeExportValues: Record<
+  FinanceExportValueDomain,
+  Record<string, readonly [string, string]>
+> = {
+  billingModel: {
+    tm: ['Tiempo y materiales', 'Tempo e materiais'],
+    time_materials: ['Tiempo y materiales', 'Tempo e materiais'],
+    all_in: [
+      'Por hora con gastos incluidos (todo incluido)',
+      'Por hora com despesas incluídas (tudo incluído)',
+    ],
+    fixed_price: ['Precio cerrado', 'Preço fechado'],
+    fixed: ['Precio cerrado', 'Preço fechado'],
+    hybrid: ['Mixto (fijo + horas)', 'Misto (fixo + horas)'],
+    milestone: ['Por hitos', 'Por marcos'],
+  },
+  projectionState: {
+    ready: ['Listo', 'Pronto'],
+    incomplete: ['Incompleto', 'Incompleto'],
+    missing: ['Sin calcular', 'Sem cálculo'],
+    stale: ['Desactualizado', 'Desatualizado'],
+    blocked: ['Bloqueado', 'Bloqueado'],
+    pending: ['Pendiente', 'Pendente'],
+  },
+  timeCategory: {
+    regular: ['Trabajo', 'Trabalho'],
+    regular_time: ['Trabajo', 'Trabalho'],
+    overtime: ['Horas extra', 'Horas extras'],
+    travel: ['Viaje', 'Viagem'],
+    travel_time: ['Tiempo de viaje', 'Tempo de viagem'],
+    standby: ['Guardia / espera', 'Plantão / espera'],
+    commissioning: ['Puesta en marcha', 'Comissionamento'],
+    weekend_holiday: ['Fin de semana / festivo', 'Fim de semana / feriado'],
+    remote_support: ['Asistencia remota', 'Suporte remoto'],
+    training: ['Formación', 'Treinamento'],
+    internal: ['Interno', 'Interno'],
+  },
+  eligibility: {
+    pending: ['Pendiente', 'Pendente'],
+    billable: ['Facturable', 'Faturável'],
+    non_billable: ['No facturable', 'Não faturável'],
+  },
+  billingStatus: {
+    unlocked: ['Sin facturar', 'Não faturado'],
+    locked: ['Reservado en factura', 'Reservado em fatura'],
+    invoiced: ['Facturado', 'Faturado'],
+    partially_billed: ['Facturado en parte', 'Faturado em parte'],
+    draft: ['En borrador', 'Em rascunho'],
+    approved: ['En factura aprobada', 'Em fatura aprovada'],
+    issued: ['Facturado', 'Faturado'],
+  },
+  expenseCategory: {
+    hotel: ['Alojamiento (hotel)', 'Hospedagem (hotel)'],
+    accommodation: ['Alojamiento', 'Hospedagem'],
+    rental_car: ['Coche de alquiler', 'Carro alugado'],
+    fuel: ['Combustible', 'Combustível'],
+    tolls: ['Peajes', 'Pedágios'],
+    parking: ['Aparcamiento', 'Estacionamento'],
+    airfare: ['Vuelos', 'Passagens aéreas'],
+    ground_transport: ['Tren / autobús / taxi / VTC', 'Trem / ônibus / táxi / app'],
+    meals: ['Comidas', 'Refeições'],
+    per_diem: ['Viáticos (per diem)', 'Diárias (per diem)'],
+    materials: ['Materiales del proyecto', 'Materiais do projeto'],
+    project_materials: ['Materiales del proyecto', 'Materiais do projeto'],
+    tools: ['Herramientas / consumibles', 'Ferramentas / consumíveis'],
+    shipping: ['Envíos', 'Frete'],
+    phone_data: ['Teléfono / datos', 'Telefone / dados'],
+    visa_permit: ['Visado / permiso', 'Visto / autorização'],
+    other: ['Otros', 'Outros'],
+  },
+  paidBy: {
+    worker: ['El trabajador', 'O trabalhador'],
+    company_card: ['Tarjeta de empresa', 'Cartão da empresa'],
+    company_direct: ['Empresa (pago directo)', 'Empresa (pagamento direto)'],
+    third_party: ['Un tercero', 'Um terceiro'],
+    supplier: ['El proveedor', 'O fornecedor'],
+  },
+  reimbursementState: {
+    pending: ['Pendiente', 'Pendente'],
+    scheduled: ['Programado', 'Agendado'],
+    reimbursed: ['Reembolsado', 'Reembolsado'],
+    not_applicable: ['No aplica', 'Não se aplica'],
+  },
+  treatment: {
+    reimbursable: ['Se cobra al cliente al coste', 'Cobrado do cliente pelo custo'],
+    reimbursable_at_cost: ['Se cobra al cliente al coste', 'Cobrado do cliente pelo custo'],
+    reimbursable_with_markup: ['Se cobra al cliente con margen', 'Cobrado do cliente com margem'],
+    reimbursable_plus_markup: ['Se cobra al cliente con margen', 'Cobrado do cliente com margem'],
+    all_in: ['Incluido en la tarifa', 'Incluído na tarifa'],
+    non_billable: ['No se cobra al cliente', 'Não cobrado do cliente'],
+    internal_non_billable: ['No se cobra al cliente', 'Não cobrado do cliente'],
+    client_direct: ['Lo paga el cliente directamente', 'Pago diretamente pelo cliente'],
+    informational: ['Solo informativo', 'Apenas informativo'],
+    allowance_per_diem: ['Viáticos (per diem)', 'Diárias (per diem)'],
+  },
+  classification: {
+    classified: ['Clasificado', 'Classificado'],
+    legacy_classified: ['Clasificado (histórico)', 'Classificado (histórico)'],
+    unclassified: ['Sin clasificar', 'Não classificado'],
+  },
+  financeApproval: {
+    pending: ['Pendiente', 'Pendente'],
+    approved: ['Aprobado', 'Aprovado'],
+    not_required: ['No requerido', 'Não necessário'],
+  },
+};
+
+/**
+ * Stored codes of the project finance export in Spanish or Portuguese ("all_in", "ready",
+ * "regular", "billable", "unlocked"…). English keeps the codes (machine-readable files);
+ * unknown values are source data and stay as they are.
+ */
+export function translateFinanceExportValue(
+  domain: FinanceExportValueDomain,
+  value: unknown,
+  locale: ReportLocaleInput,
+): string {
+  const text = String(value ?? '');
+  const normalized = normalizeReportLocale(locale);
+  if (normalized === 'en' || !text) return text;
+  const words =
+    financeExportValues[domain][text] ?? financeExportValues[domain][text.toLowerCase()];
+  return words ? words[normalized === 'es' ? 0 : 1] : text;
+}
+
 const workerStatementCategories: Record<ReportLocale, Record<string, string>> = {
   en: { regular: 'Regular', overtime: 'Overtime', travel: 'Travel', standby: 'Standby' },
   pt: { regular: 'Regular', overtime: 'Hora extra', travel: 'Viagem', standby: 'Espera' },

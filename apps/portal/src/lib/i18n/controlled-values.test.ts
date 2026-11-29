@@ -5,6 +5,10 @@ describe('portal controlled-value translations', () => {
   it.each([
     ['role', 'owner', 'Propietario', 'Proprietário'],
     ['status', 'approved', 'Aprobado', 'Aprovado'],
+    ['status', 'scheduled', 'Programado', 'Agendado'],
+    ['status', 'reviewed', 'Revisado', 'Revisado'],
+    ['timeCategory', 'regular', 'Trabajo', 'Trabalho'],
+    ['expenseCategory', 'meals', 'Comidas', 'Refeições'],
     ['status', 'published', 'Publicado', 'Publicado'],
     ['status', 'cancelled', 'Cancelado', 'Cancelado'],
     ['availability', 'unavailable', 'No disponible', 'Indisponível'],

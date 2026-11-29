@@ -8123,6 +8123,8 @@ const extraExact: Record<string, readonly [string, string]> = {
   Closing: ['En cierre', 'Em encerramento'],
   Restore: ['Restaurar', 'Restaurar'],
   'Partially paid': ['Parcialmente pagada', 'Parcialmente paga'],
+  Scheduled: ['Programado', 'Agendado'],
+  Reviewed: ['Revisado', 'Revisado'],
   Credited: ['Abonado', 'Creditado'],
   Quarantined: ['En cuarentena', 'Em quarentena'],
   Clean: ['Limpio', 'Limpo'],

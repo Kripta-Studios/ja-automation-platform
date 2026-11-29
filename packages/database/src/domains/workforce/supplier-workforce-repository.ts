@@ -4,6 +4,7 @@ import { newId, type Principal } from '@ja/domain';
 import { recordAuditEvent } from '../../core/audit.ts';
 import { assertActiveAccount, assertLiveSession } from '../../core/authorization.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
+import { assertOperationalProject } from '../../core/project-access.ts';
 import { AccessDeniedError, ConflictError, ValidationError } from '../../repository.ts';
 import {
   TimeEntryRepository,
@@ -860,6 +861,7 @@ export class SupplierWorkforceRepository {
       throw new ValidationError('End date must follow start date');
     return this.transaction(() => {
       this.assertSupplier(input.supplierId);
+      assertOperationalProject(this.sqlite, input.projectId);
       const coordinator = this.sqlite
         .prepare(
           `SELECT 1 FROM user u JOIN supplier_user_profile sup ON sup.user_id=u.id
@@ -1230,6 +1232,7 @@ export class SupplierWorkforceRepository {
       throw new ValidationError('Technician email is invalid');
     return this.transaction(() => {
       this.assertActive(principal);
+      assertOperationalProject(this.sqlite, input.projectId);
       let supplierId: string;
       let endsOn = requestedEndsOn;
       if (principal.role === 'owner_admin') {
@@ -1325,6 +1328,7 @@ export class SupplierWorkforceRepository {
         .get(input.workerId);
       if (!worker || profile?.profile !== 'external_technician')
         throw new AccessDeniedError('Supplier technician required');
+      assertOperationalProject(this.sqlite, input.projectId);
       let supplierId: string;
       let endsOn = requestedEndsOn;
       if (principal.role === 'owner_admin') {

@@ -25,6 +25,7 @@ const copy = {
   currentPeriod: ['Current period', 'Periodo actual', 'Período atual'],
   thisMonth: ['This month', 'Este mes', 'Este mês'],
   sinceLast: ['Since last invoice', 'Desde la última factura', 'Desde a última fatura'],
+  allOpenWork: ['All open work', 'Todo el trabajo pendiente', 'Todo o trabalho em aberto'],
   unbilled: ['approved, not invoiced', 'aprobadas sin facturar', 'aprovadas não faturadas'],
   lastMonth: ['Last month', 'Mes pasado', 'Mês passado'],
   thisWeek: ['This week', 'Esta semana', 'Esta semana'],
@@ -50,6 +51,11 @@ const copy = {
   hours: ['Hours', 'Horas', 'Horas'],
   expenses: ['Expenses to re-bill', 'Gastos a refacturar', 'Despesas a refaturar'],
   fees: ['Fees and adjustments', 'Tarifas y ajustes', 'Taxas e ajustes'],
+  extrasNotBilledYet: [
+    'Extras not billed yet (added after those days were invoiced)',
+    'Extras sin facturar (añadidos después de facturar esos días)',
+    'Extras ainda não faturados (adicionados depois de faturar esses dias)',
+  ],
   subtotal: ['Subtotal', 'Subtotal', 'Subtotal'],
   tax: ['Tax', 'Impuestos', 'Impostos'],
   noTax: ['No tax profile', 'Sin perfil de impuestos', 'Sem perfil de impostos'],
@@ -58,10 +64,12 @@ const copy = {
   days: ['days', 'días', 'dias'],
   po: ['PO', 'Pedido (PO)', 'Pedido (PO)'],
   numberOnIssue: ['Number on issue', 'Número al emitir', 'Número ao emitir'],
+  // Two unissued drafts share the next number until one is issued (owner/finance review
+  // 2026-11-29): the number is the one it gets if it is issued next.
   willBeNumber: [
-    'This invoice will be {number}',
-    'Esta factura será la {number}',
-    'Esta fatura será a {number}',
+    'If issued next: {number}',
+    'Si es la próxima en emitirse: {number}',
+    'Se for a próxima a ser emitida: {number}',
   ],
   amountHeading: ['Amount of this invoice', 'Importe de esta factura', 'Valor desta fatura'],
   selectionNote: [
@@ -523,6 +531,21 @@ const copy = {
   treatmentLabel: ['How the client pays', 'Cómo lo paga el cliente', 'Como o cliente paga'],
   markup: ['Markup %', 'Recargo %', 'Acréscimo %'],
   expenseLocked: ['On another draft', 'En otro borrador', 'Em outro rascunho'],
+  rechargedToSupplier: [
+    'Recharged to supplier ({number})',
+    'Cargado al proveedor ({number})',
+    'Cobrado do fornecedor ({number})',
+  ],
+  rechargedToSupplierDraft: [
+    'Recharged to supplier (draft invoice)',
+    'Cargado al proveedor (factura en borrador)',
+    'Cobrado do fornecedor (fatura em rascunho)',
+  ],
+  rechargedToSupplierDeducted: [
+    'Recharged to supplier (deducted from the settlement)',
+    'Cargado al proveedor (descontado de la liquidación)',
+    'Cobrado do fornecedor (descontado do acerto)',
+  ],
   expenseList: ['Expenses in this period', 'Gastos de este periodo', 'Despesas deste período'],
   clientDetails: ['Missing client details for {client}', 'Faltan datos del cliente {client}', 'Faltam dados do cliente {client}'],
   clientEdit: ['Client details', 'Datos del cliente', 'Dados do cliente'],

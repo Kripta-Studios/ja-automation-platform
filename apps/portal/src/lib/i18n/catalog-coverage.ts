@@ -4106,6 +4106,8 @@ export const PORTAL_CONTROLLED_KEYS = [
   'Closing',
   'Restore',
   'Partially paid',
+  'Scheduled',
+  'Reviewed',
   'Void',
   'Credited',
   'Quarantined',

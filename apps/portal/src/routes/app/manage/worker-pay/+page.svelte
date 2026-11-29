@@ -10,6 +10,7 @@
   import { ProblemNotice, TableRegion } from '$lib/portal/ui';
   import type { ProblemData } from '$lib/problem/contract';
   import { intervalCopy, payIntervalWithSource, periodRange } from '$lib/portal/interval-copy';
+  import { workerPayCopy, type WorkerPayCopyKey } from '$lib/portal/worker-pay-copy';
   let { data } = $props();
   const locale = $derived(normalizePortalLocale(data.locale));
   const t = (value: string) => portalText(locale, value);
@@ -62,6 +63,15 @@
     if (filterProblem && problemContainer) focusFilterProblem();
   });
   afterNavigate(() => setTimeout(focusFilterProblem, 0));
+  const wp = (key: WorkerPayCopyKey, params: Record<string, string | number> = {}) =>
+    workerPayCopy(locale, key, params);
+  // Review 2026-11-29 item 7: expenses finance has not classified yet are listed (and
+  // owed) at their receipt amount, the same rule as the reimbursement totals.
+  const awaitingClassification = (row: Record<string, unknown>) =>
+    Number(row.awaitingClassification ?? 0) === 1;
+  const hasEstimatedRefunds = $derived(
+    (data.expenses ?? []).some((row) => awaitingClassification(row as Record<string, unknown>)),
+  );
   const amount = (minor: unknown, currency: unknown) =>
     paymentMoney(
       minor,
@@ -246,6 +256,9 @@
           {t('No reviewed payments or approved reimbursements are outstanding in this period.')}
         </p>
       {/each}
+      {#if hasEstimatedRefunds}<p class="muted" data-outstanding-estimate>
+          {wp('outstandingEstimate')}
+        </p>{/if}
     </section>
 
     <section class="pay-card" aria-labelledby="owner-pay-activities-title">
@@ -329,7 +342,10 @@
                 ><td>{String(row.approvalState)}</td><td>{String(row.reimbursementState)}</td><td
                   >{String(row.expectedReimbursementOn ?? '—')}</td
                 ><td>{String(row.reimbursedAt ?? '—')}</td><td
-                  >{amount(row.reimbursementAmountMinor, row.currency)}</td
+                  >{amount(row.reimbursementAmountMinor, row.currency)}{#if awaitingClassification(row)}<br
+                    /><small class="estimate-tag" data-awaiting-classification
+                      >{wp('awaitingClassification')}</small
+                    >{/if}</td
                 ></tr
               >
             {:else}<tr><td colspan="8">{t('No reimbursements in this period.')}</td></tr>{/each}
@@ -460,6 +476,10 @@
   }
   .empty-note {
     padding: 1rem;
+  }
+  .estimate-tag {
+    color: var(--text-muted, #536173);
+    font-size: 0.8rem;
   }
   @media (max-width: 600px) {
     .pay-filters,

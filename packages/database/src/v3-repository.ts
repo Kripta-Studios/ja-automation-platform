@@ -55,6 +55,11 @@ import {
   supplierCarriesExpenseSql,
 } from './domains/expenses/supplier-expense-carrier.ts';
 import {
+  awaitingReimbursementClassificationSql,
+  ownReimbursementAmountSql,
+  ownReimbursementSql,
+} from './domains/expenses/own-reimbursement.ts';
+import {
   resolveAssignmentCommercialTerms,
   resolveClientLaborRule,
   resolveInternalCostRule,
@@ -3377,9 +3382,8 @@ export class V3Repository {
     const expenses = this.sqlite
       .prepare(
         `SELECT e.id,e.spent_on spentOn,e.vendor,e.category,
-              CAST(CASE WHEN e.expense_policy_required=1
-                THEN COALESCE(e.reimbursement_amount_minor,e.amount_minor)
-                ELSE e.amount_minor END AS TEXT) reimbursementAmountMinor,
+              ${ownReimbursementAmountSql('e')} reimbursementAmountMinor,
+              ${awaitingReimbursementClassificationSql('e')} awaitingClassification,
               e.currency,e.approval_state approvalState,
               COALESCE(e.reimbursement_state,'pending') reimbursementState,
               e.expected_reimbursement_on expectedReimbursementOn,
@@ -3389,9 +3393,9 @@ export class V3Repository {
           -- D4: an external technician's expense carried by his supplier is not owed by J&A.
           AND NOT ${supplierCarriesExpenseSql(this.sqlite, 'e')}
           AND e.approval_state NOT IN ('rejected','void')
-          AND (e.expense_policy_required=0 OR
-            (e.commercial_classification_state='classified' AND e.reimbursement_amount_minor>0))
-          AND COALESCE(e.reimbursement_state,'pending') NOT IN ('rejected','void')
+          -- Review 2026-11-29 item 7: the rule the totals use; an expense finance has not
+          -- classified yet is listed (flagged awaitingClassification) at its receipt amount.
+          AND ${ownReimbursementSql('e')}
           AND NOT EXISTS (
             SELECT 1 FROM record_correction_link rcl
             JOIN expense correction ON correction.id=rcl.correction_id
@@ -4350,16 +4354,14 @@ export class V3Repository {
         `SELECT e.approval_state,e.currency,
                 -- Until finance classifies an expense, the worker's own receipt amount is the
                 -- estimate (T13): a sent expense must never show as nothing to reimburse.
-                CAST(CASE WHEN e.expense_policy_required=1
-                               AND e.commercial_classification_state='classified'
-                          THEN e.reimbursement_amount_minor ELSE e.amount_minor END AS TEXT) amount
+                ${ownReimbursementAmountSql('e')} amount
          FROM expense e
          WHERE e.worker_id=? AND e.spent_on BETWEEN ? AND ? AND e.who_paid='worker'
            -- D4: an external technician's expense carried by his supplier is not owed by J&A.
            AND NOT ${supplierCarriesExpenseSql(this.sqlite, 'e')}
            AND e.approval_state NOT IN ('rejected','void')
-           AND (e.expense_policy_required=0 OR e.commercial_classification_state<>'classified'
-                OR e.reimbursement_amount_minor>0)
+           -- Review 2026-11-29 item 7: the same rule as the owner review table and statement.
+           AND ${ownReimbursementSql('e')}
            AND NOT EXISTS (
              SELECT 1
                FROM record_correction_link rcl

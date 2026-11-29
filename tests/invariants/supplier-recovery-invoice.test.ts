@@ -13,6 +13,7 @@ import {
   settlementOverview,
   settlementPeriod,
 } from '../../apps/portal/src/lib/server/subcontractor-settlement.ts';
+import { quickInvoicePreview } from '../../apps/portal/src/lib/server/billing-quick-invoice.ts';
 import {
   settlementCsv,
   settlementPeriodCode,
@@ -414,5 +415,73 @@ describe('invoice to the supplier for what is still to recover', () => {
     const weekly = settlementPeriod('2026-11-10', 'weekly');
     expect(settlementPeriodCode(weekly)).toBe('2026-W46');
     expect(settlementPeriodFilePart(weekly)).toBe('2026-CW46');
+  });
+
+  it('the client composer shows an expense recharged to the supplier locked, and never bills it', () => {
+    const { f, context, expense, finance } = setup();
+    const hotel = expense('2026-11-17', 90000);
+    // The client side would bill it at cost (classified reimbursable) on an expense stream.
+    f.sqlite
+      .prepare(
+        "UPDATE expense SET client_treatment='reimbursable',billing_treatment='reimbursable',commercial_classification_state='classified' WHERE id=?",
+      )
+      .run(hotel);
+    const entity = f.sqlite
+      .prepare('SELECT legal_entity_id FROM billing_rule WHERE project_id=? LIMIT 1')
+      .get(f.project.id) as { legal_entity_id: string };
+    const expenseStream = f.repository.createBillingRule(finance, {
+      projectId: f.project.id,
+      legalEntityId: entity.legal_entity_id,
+      streamType: 'expense',
+      cadenceType: 'monthly',
+      currency: 'EUR',
+      effectiveFrom: '2026-01-01',
+    });
+    const quick = { ...context, repository: f.repository } as unknown as Parameters<
+      typeof quickInvoicePreview
+    >[0];
+    const input = {
+      projectId: f.project.id,
+      periodStart: '2026-11-01',
+      periodEnd: '2026-11-30',
+      billingRuleId: expenseStream.id,
+    };
+    // Before: an ordinary expense the client side decides on.
+    const before = quickInvoicePreview(quick, input);
+    expect(before.expenseRows).toEqual([
+      expect.objectContaining({ locked: false, rechargedToSupplier: null }),
+    ]);
+    expect(before.attention?.some((item) => item.kind === 'expenseTreatment')).toBe(true);
+
+    approveSettlement(context, { payee, ...week });
+    const { invoices } = createSupplierRecoveryInvoice(context, { payee, ...week, billing });
+    const draft = quickInvoicePreview(quick, input);
+    expect(draft.expenseRows).toEqual([
+      expect.objectContaining({
+        ref: expect.objectContaining({ id: hotel }),
+        locked: true,
+        rechargedToSupplier: { invoiceNumber: null, deducted: false },
+      }),
+    ]);
+    // Nothing to decide for the client: it is not offered, and blocks nothing.
+    expect(draft.attention?.some((item) => item.kind === 'expenseTreatment')).toBe(false);
+    // The engine never offers it to the client invoice (only this reason, no readiness one).
+    expect(
+      f.repository
+        .invoiceCompositionSources(finance, {
+          projectId: f.project.id,
+          billingRuleId: expenseStream.id,
+          periodStart: '2026-11-01',
+          periodEnd: '2026-11-30',
+        })
+        .sources.find((source) => source.id === hotel)?.blockers,
+    ).toEqual([expect.objectContaining({ code: 'source_recharged_to_supplier' })]);
+
+    f.repository.approveInvoiceDraft(finance, invoices[0]!.id);
+    f.repository.issueInvoice(finance, invoices[0]!.id, 'en');
+    expect(quickInvoicePreview(quick, input).expenseRows?.[0]?.rechargedToSupplier).toEqual({
+      invoiceNumber: 'CP-D4S-001',
+      deducted: false,
+    });
   });
 });

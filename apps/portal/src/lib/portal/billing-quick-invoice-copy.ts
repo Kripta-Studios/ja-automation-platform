@@ -529,6 +529,21 @@ const copy = {
   treatmentLabel: ['How the client pays', 'Cómo lo paga el cliente', 'Como o cliente paga'],
   markup: ['Markup %', 'Recargo %', 'Acréscimo %'],
   expenseLocked: ['On another draft', 'En otro borrador', 'Em outro rascunho'],
+  rechargedToSupplier: [
+    'Recharged to supplier ({number})',
+    'Cargado al proveedor ({number})',
+    'Cobrado do fornecedor ({number})',
+  ],
+  rechargedToSupplierDraft: [
+    'Recharged to supplier (draft invoice)',
+    'Cargado al proveedor (factura en borrador)',
+    'Cobrado do fornecedor (fatura em rascunho)',
+  ],
+  rechargedToSupplierDeducted: [
+    'Recharged to supplier (deducted from the settlement)',
+    'Cargado al proveedor (descontado de la liquidación)',
+    'Cobrado do fornecedor (descontado do acerto)',
+  ],
   expenseList: ['Expenses in this period', 'Gastos de este periodo', 'Despesas deste período'],
   clientDetails: ['Missing client details for {client}', 'Faltan datos del cliente {client}', 'Faltam dados do cliente {client}'],
   clientEdit: ['Client details', 'Datos del cliente', 'Dados do cliente'],

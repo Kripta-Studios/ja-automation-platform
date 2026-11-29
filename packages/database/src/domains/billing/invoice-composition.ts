@@ -52,6 +52,12 @@ export type InvoiceCompositionSource = InvoiceCompositionSourceRef &
     groupKey: string;
     selectedDependencies: readonly string[];
     blockers: readonly ReadinessReason[];
+    /**
+     * Expense J&A recovers from a supplier (owner decision 2026-11-29): on a live invoice to
+     * the supplier (its number once issued) or deducted from a supplier settlement. Never
+     * billed to the client too.
+     */
+    rechargedToSupplier?: Readonly<{ invoiceNumber: string | null; deducted: boolean }>;
   }>;
 export type InvoiceCompositionLine = Readonly<{
   description: string;
@@ -305,6 +311,25 @@ export class InvoiceCompositionService {
       .get(row.id);
   }
 
+  /** On a live invoice to the supplier, or deducted from a supplier settlement (else null). */
+  private supplierRecovery(
+    expenseId: string,
+  ): { invoiceNumber: string | null; deducted: boolean } | null {
+    const invoice = this.sqlite
+      .prepare(
+        `SELECT i.invoice_number FROM supplier_expense_recovery r JOIN invoice i ON i.id=r.invoice_id
+          WHERE r.expense_id=? AND i.state NOT IN ('void','cancelled','superseded')
+          ORDER BY r.created_at DESC LIMIT 1`,
+      )
+      .get(expenseId) as { invoice_number: string | null } | undefined;
+    if (invoice) return { invoiceNumber: invoice.invoice_number ?? null, deducted: false };
+    return this.sqlite
+      .prepare('SELECT 1 FROM supplier_expense_recharge WHERE expense_id=? LIMIT 1')
+      .get(expenseId)
+      ? { invoiceNumber: null, deducted: true }
+      : null;
+  }
+
   private source(
     type: 'time' | 'expense',
     row: SourceRow,
@@ -340,7 +365,9 @@ export class InvoiceCompositionService {
       )
     )
       blockers.push({ code: 'source_not_billable', sourceId: row.id });
-    if (type === 'expense' && row.commercial_classification_state === 'unclassified')
+    const recharged = type === 'expense' ? this.supplierRecovery(row.id) : null;
+    if (recharged) blockers.push({ code: 'source_recharged_to_supplier', sourceId: row.id });
+    else if (type === 'expense' && row.commercial_classification_state === 'unclassified')
       blockers.push({ code: 'missing_expense_classification', sourceId: row.id });
     if (
       type === 'expense' &&
@@ -397,6 +424,7 @@ export class InvoiceCompositionService {
             classificationState: String(row.commercial_classification_state),
           }),
       blockers: distinctReasons(blockers),
+      ...(recharged ? { rechargedToSupplier: recharged } : {}),
     };
   }
 

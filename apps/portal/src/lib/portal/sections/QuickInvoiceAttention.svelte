@@ -83,6 +83,8 @@
     /** Confirmed conversion (Money → Currency conversions): used unless changed here. */
     conversion?: { rate: string; amountMinor: string; rateSource: string } | null;
     excluded?: boolean;
+    /** Recovered from the supplier: locked, never added to the client invoice. */
+    rechargedToSupplier?: { invoiceNumber: string | null; deducted: boolean } | null;
   };
   export type AttentionClient = {
     id: string;
@@ -991,11 +993,11 @@
       </ul>
     </section>
   {/if}
-  {#if expenseRows.some((row) => row.classificationState !== 'unclassified')}
+  {#if expenseRows.some((row) => row.classificationState !== 'unclassified' || row.rechargedToSupplier)}
     <details class="qa__expenses" data-attention-expense-list>
       <summary>{t('expenseList')} ({expenseRows.length})</summary>
       <ul class="qa__people">
-        {#each expenseRows.filter((row) => row.classificationState !== 'unclassified') as row (row.ref.id)}
+        {#each expenseRows.filter((row) => row.classificationState !== 'unclassified' || row.rechargedToSupplier) as row (row.ref.id)}
           {@render expenseRow(row)}
         {/each}
       </ul>
@@ -1011,7 +1013,16 @@
       <strong>{rowTitle(row)}</strong>
       <span>{dateText(row.date)} · {personDisplayName(row.workerName) || row.workerName} · {journeyMoney(row.amountMinor, row.currency, locale)}</span>
     </div>
-    {#if row.locked}
+    {#if row.rechargedToSupplier}
+      <!-- Owner decision 2026-11-29: already recovered from the supplier, never billed twice. -->
+      <small class="qa__tag" data-attention-expense-recharged
+        >{row.rechargedToSupplier.deducted
+          ? t('rechargedToSupplierDeducted')
+          : row.rechargedToSupplier.invoiceNumber
+            ? f('rechargedToSupplier', { number: row.rechargedToSupplier.invoiceNumber })
+            : t('rechargedToSupplierDraft')}</small
+      >
+    {:else if row.locked}
       <small class="qa__muted">{t('expenseLocked')}</small>
     {:else}
       {#if row.foreign && row.conversion && !changingConversion[row.ref.id]}
@@ -1214,6 +1225,14 @@
     color: var(--ja-text-muted, #6b6b62);
     font-size: 0.8rem;
     margin: 0;
+  }
+  .qa__tag {
+    align-self: flex-start;
+    border: 1px solid var(--ja-border, #d6d3c4);
+    border-radius: 999px;
+    color: var(--ja-text-muted, #6b6b62);
+    font-size: 0.78rem;
+    padding: 0.1rem 0.55rem;
   }
   .qa__amber {
     color: #92400e;

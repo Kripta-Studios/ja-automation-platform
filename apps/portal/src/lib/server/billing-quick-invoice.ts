@@ -312,6 +312,11 @@ export type QuickInvoiceExpenseRow = {
   conversion?: { rate: string; amountMinor: string; rateSource: string } | null;
   /** Left out of this invoice by the user (stays unclassified, no longer blocks). */
   excluded: boolean;
+  /**
+   * Recovered from the supplier (owner decision 2026-11-29): shown locked with
+   * "Recharged to supplier (<invoice number>)", never added to the client invoice.
+   */
+  rechargedToSupplier?: { invoiceNumber: string | null; deducted: boolean } | null;
 };
 
 export type QuickInvoiceClient = {
@@ -654,6 +659,7 @@ const RECORD_LEVEL_CODES = new Set([
   'missing_compensation_rule',
   'source_already_reserved',
   'source_not_billable',
+  'source_recharged_to_supplier',
   'missing_expense_currency_conversion',
   'missing_expense_finance_projection',
   'complete_client_billing_group_required',
@@ -709,7 +715,8 @@ function groupedWarnings(
 ): QuickInvoiceWarning[] {
   const byCode = new Map<string, Set<string>>();
   for (const reason of reasons) {
-    if (reason.code === 'source_not_billable') continue; // non-billable work is intentional.
+    // Non-billable work is intentional; supplier recharges are billed to the supplier.
+    if (reason.code === 'source_not_billable' || reason.code === 'source_recharged_to_supplier') continue;
     const ids = byCode.get(reason.code) ?? new Set<string>();
     if (reason.sourceId) ids.add(reason.sourceId);
     byCode.set(reason.code, ids);
@@ -757,7 +764,12 @@ function openSources(
   context: Context,
   scope: { projectId: string; billingRuleId: string; periodStart: string; periodEnd: string },
 ): InvoiceCompositionSource[] {
-  const hard = new Set(['source_not_billable', 'source_already_reserved', 'source_requires_remaining_period_billing']);
+  const hard = new Set([
+    'source_not_billable',
+    'source_recharged_to_supplier',
+    'source_already_reserved',
+    'source_requires_remaining_period_billing',
+  ]);
   return context.repository
     .invoiceCompositionSources(context.principal, scope)
     .sources.filter(
@@ -1585,6 +1597,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
 
 const HARD_SOURCE_CODES = new Set([
   'source_not_billable',
+  'source_recharged_to_supplier',
   'source_already_reserved',
   'source_requires_remaining_period_billing',
 ]);
@@ -1672,6 +1685,7 @@ const APPROVAL_CODES = new Set([
   'pending_expense_submission',
   'complete_client_billing_group_required',
   'source_not_billable',
+  'source_recharged_to_supplier',
   'no_billable_sources',
   'no_new_client_unit_charges',
   'updates_existing_draft',
@@ -1953,7 +1967,11 @@ function buildAttention(
   // Other people's drafts and returned expenses are not on this invoice (listed under "Not
   // sent by the worker yet"): never offered for a client decision and never blocking.
   const unclassified = [...(perKind.get('expenseTreatment') ?? [])].filter(
-    (id) => !excluded.has(id) && !unsentIds.has(id) && byId.get(id)?.containingInvoice == null,
+    (id) =>
+      !excluded.has(id) &&
+      !unsentIds.has(id) &&
+      byId.get(id)?.containingInvoice == null &&
+      !byId.get(id)?.rechargedToSupplier,
   );
   const expenses = inventory.filter((source) => source.type === 'expense' && !unsentIds.has(source.id));
   const expenseRows: QuickInvoiceExpenseRow[] = [];
@@ -1995,13 +2013,14 @@ function buildAttention(
         clientTreatment: String(row.client_treatment ?? ''),
         billingTreatment: String(row.billing_treatment ?? ''),
         markupBps: Number(row.markup_bps ?? 0),
-        locked: source.containingInvoice !== null,
+        locked: source.containingInvoice !== null || Boolean(source.rechargedToSupplier),
         policyAvailable,
         foreign,
         conversion: confirmed
           ? { rate: confirmed.rate, amountMinor: confirmed.targetAmountMinor, rateSource: confirmed.rateSource }
           : null,
         excluded: excluded.has(source.id),
+        rechargedToSupplier: source.rechargedToSupplier ?? null,
       });
     }
   }
@@ -2010,6 +2029,7 @@ function buildAttention(
     if (
       source.classificationState === 'unclassified' &&
       source.containingInvoice === null &&
+      !source.rechargedToSupplier &&
       !excluded.has(source.id) &&
       !unclassified.includes(source.id)
     )

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { durationMinutes, endsNextDay, intervalMinutes } from './time-entry-clock';
+  import { clockHoursText } from '../sections/time-hours';
+  import HoursInput from './HoursInput.svelte';
 
   let {
     translate,
@@ -8,39 +10,35 @@
     initialEnd = '',
     initialBreak = 0,
     legacyMinutes,
+    currentMinutes = $bindable(null),
   }: {
     translate: (value: string) => string;
     initialStart?: string;
     initialEnd?: string;
     initialBreak?: number;
     legacyMinutes?: number;
+    /** The minutes this form will save (null while incomplete or invalid), for day checks. */
+    currentMinutes?: number | null;
   } = $props();
   const isLegacy = $derived(legacyMinutes !== undefined && !initialStart && !initialEnd);
   let useInterval = $state(untrack(() => !!initialStart || !!initialEnd));
+  // A3: hours read as H:MM ("9:50"), never "9.8333"; the field still accepts 9.83 or 9,5.
   let hours = $state(
-    untrack(() =>
-      legacyMinutes === undefined ? '' : String(Number((legacyMinutes / 60).toFixed(4))),
-    ),
+    untrack(() => (legacyMinutes === undefined ? '' : clockHoursText(legacyMinutes))),
   );
   let start = $state(untrack(() => initialStart));
   let end = $state(untrack(() => initialEnd));
-  let pauseHours = $state(untrack(() => String(Number((initialBreak / 60).toFixed(4)))));
+  let pauseHours = $state(untrack(() => (initialBreak ? clockHoursText(initialBreak) : '')));
   let endInput = $state<HTMLInputElement>();
-  let hoursInput = $state<HTMLInputElement>();
-  let pauseHoursInput = $state<HTMLInputElement>();
   const pauseMinutes = $derived(pauseHours.trim() === '' ? 0 : durationMinutes(pauseHours));
   const minutes = $derived(intervalMinutes(start, end, pauseMinutes ?? NaN));
   const enteredMinutes = $derived.by(() => {
     const value = durationMinutes(hours);
     return value !== null && value > 0 ? value : null;
   });
-  const decimalHours = (value: number): string => String(Number((value / 60).toFixed(4)));
+  const clockHours = (value: number): string => `${clockHoursText(value)} h`;
   $effect(() => {
-    pauseHoursInput?.setCustomValidity(
-      pauseMinutes === null || pauseMinutes > 1439
-        ? translate('Enter a valid break in decimal hours, shorter than 24 hours.')
-        : '',
-    );
+    currentMinutes = useInterval ? minutes : enteredMinutes;
   });
   $effect(() => {
     endInput?.setCustomValidity(
@@ -48,13 +46,6 @@
         ? translate(
             'End time must differ from the start time, with a break shorter than the shift.',
           )
-        : '',
-    );
-  });
-  $effect(() => {
-    hoursInput?.setCustomValidity(
-      !useInterval && hours && enteredMinutes === null
-        ? translate('Enter a number of hours greater than 0 and no more than 24.')
         : '',
     );
   });
@@ -92,18 +83,18 @@
       /></label
     >
     <label
-      ><span>{translate('Break (decimal hours)')}</span><input
+      ><span>{translate('Break (for example 0:30)')}</span><HoursInput
         name="breakHours"
-        type="text"
-        inputmode="decimal"
+        placeholder="0:00"
+        maxMinutes={1439}
+        invalidMessage={translate('Enter a valid break, for example 0:30, shorter than 24 hours.')}
         bind:value={pauseHours}
-        bind:this={pauseHoursInput}
       /></label
     >
     <input name="breakMinutes" type="hidden" value={pauseMinutes ?? ''} />
     <div class="time-range-total">
       <span>{translate('Calculated duration')}</span><output aria-live="polite"
-        >{minutes === null ? '—' : `${decimalHours(minutes)} h`}{minutes !== null &&
+        >{minutes === null ? '—' : clockHours(minutes)}{minutes !== null &&
         endsNextDay(start, end)
           ? ` · ${translate('Ends the next day')}`
           : ''}</output
@@ -117,20 +108,18 @@
   </fieldset>
 {:else}
   <label
-    ><span>{translate('Actual hours')}</span><input
+    ><span>{translate('Actual hours')}</span><HoursInput
       name="durationHours"
-      type="text"
-      inputmode="decimal"
       required
+      placeholder="0:00"
+      minMinutes={1}
+      invalidMessage={translate('Enter a number of hours greater than 0 and no more than 24.')}
       bind:value={hours}
-      bind:this={hoursInput}
     /></label
   >
   <input name="minutes" type="hidden" value={enteredMinutes ?? ''} />
   <p class="time-range-help">
-    {translate('Actual duration')}: {enteredMinutes === null
-      ? '—'
-      : `${decimalHours(enteredMinutes)} h`}
+    {translate('Actual duration')}: {enteredMinutes === null ? '—' : clockHours(enteredMinutes)}
   </p>
   <p class="time-range-help">
     {translate('Enter hours, for example 7.5 or 7:30.')}

@@ -200,6 +200,47 @@ const crewTimeProblems: Record<string, CrewTimeProblem> = {
     field: 'durationHours',
     remedy: 'review_time',
   },
+  // B1: start/end/break on a draft edit use the canonical Time checks and wording.
+  'Start and end time must be provided together': {
+    status: 400,
+    code: 'CREW_TIME_INTERVAL_INCOMPLETE',
+    key: 'problem.time.intervalIncomplete',
+    message: 'Enter both start and end time, or leave both empty.',
+    field: 'startTime',
+    remedy: 'review_time',
+  },
+  'End time must be later on the same day': {
+    status: 400,
+    code: 'CREW_TIME_INTERVAL_ORDER_INVALID',
+    key: 'problem.time.intervalOrderInvalid',
+    message: 'End time must be later than start time on the same day.',
+    field: 'endTime',
+    remedy: 'review_time',
+  },
+  'Break minutes must be an integer within the shift': {
+    status: 400,
+    code: 'CREW_TIME_BREAK_INVALID',
+    key: 'problem.time.breakInvalid',
+    message: 'Enter a valid break within the shift.',
+    field: 'breakHours',
+    remedy: 'review_time',
+  },
+  'Break minutes are invalid': {
+    status: 400,
+    code: 'CREW_TIME_BREAK_INVALID',
+    key: 'problem.time.breakInvalid',
+    message: 'Enter a valid break within the shift.',
+    field: 'breakHours',
+    remedy: 'review_time',
+  },
+  'Minutes must equal elapsed time less break minutes': {
+    status: 400,
+    code: 'CREW_TIME_DURATION_MISMATCH',
+    key: 'problem.time.durationMismatch',
+    message: 'Recorded hours must equal the time between start and end, less the break.',
+    field: 'endTime',
+    remedy: 'review_time',
+  },
   'Time entry changed or cannot be submitted': {
     status: 409,
     code: 'CREW_TIME_SUBMISSION_CHANGED',
@@ -241,9 +282,13 @@ export const load: PageServerLoad = ({ locals, params }) => {
       context.repository.timeDetail(context.principal, params.id);
       redirect(303, `/j-aautomation/app/time/${encodeURIComponent(params.id)}`);
     }
+    const crew = new CrewLeaderRepository(context.sqlite);
+    // entryDetail is the access check: everything below is read only after it passed.
+    const record = crew.entryDetail(context.principal, params.id);
     return {
-      record: new CrewLeaderRepository(context.sqlite).entryDetail(context.principal, params.id),
+      record,
       correctionRequestId: randomUUID(),
+      ...crewEntryContext(context.sqlite, crew, context.principal, record),
     };
   } catch (caught) {
     if (caught instanceof AccessDeniedError || caught instanceof ValidationError)
@@ -253,6 +298,103 @@ export const load: PageServerLoad = ({ locals, params }) => {
     context.sqlite.close();
   }
 };
+
+type Sqlite = ReturnType<typeof openPortalRepository>['sqlite'];
+type CrewPrincipal = ReturnType<typeof openPortalRepository>['principal'];
+
+const shiftDate = (iso: string, days: number): string => {
+  const date = new Date(`${iso}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
+/**
+ * Consistency B1 (2026-11-30): what the own Time entry page shows and the crew page
+ * lacked: submitted/approved times, the state history, the corrected original, why
+ * the entry cannot change, and the person's hours on nearby days (this project,
+ * the chief's delegation) for the 12 h warning / 24 h block. Totals only.
+ */
+function crewEntryContext(
+  sqlite: Sqlite,
+  crew: CrewLeaderRepository,
+  principal: CrewPrincipal,
+  record: ReturnType<CrewLeaderRepository['entryDetail']>,
+) {
+  const facts = sqlite
+    .prepare(
+      `SELECT created_at createdAt,submitted_at submittedAt,approved_at approvedAt,
+              project_timezone projectTimezone,invoice_id IS NOT NULL invoiced,
+              (billing_status<>'unlocked' OR billing_lock_id IS NOT NULL OR locked_at IS NOT NULL) billingLocked
+         FROM time_entry WHERE id=?`,
+    )
+    .get(record.id) as
+    | {
+        createdAt: string | null;
+        submittedAt: string | null;
+        approvedAt: string | null;
+        projectTimezone: string | null;
+        invoiced: number;
+        billingLocked: number;
+      }
+    | undefined;
+  const history = (
+    sqlite
+      .prepare(
+        `SELECT to_state state,occurred_at at,
+                (reason LIKE 'Superseded by %') superseded
+           FROM approval_event
+          WHERE entity_type IN ('time','time_entry') AND entity_id=?
+          ORDER BY occurred_at,id LIMIT 50`,
+      )
+      .all(record.id) as Array<{ state: string; at: string; superseded: number }>
+  ).map((row) => ({ state: row.state, at: row.at, superseded: Boolean(row.superseded) }));
+  const link = sqlite
+    .prepare(
+      `SELECT l.original_id originalId,l.reason,
+              EXISTS(SELECT 1 FROM crew_time_entry_recorder r
+                      WHERE r.time_entry_id=l.original_id AND r.recorded_by_user_id=?) mine
+         FROM record_correction_link l
+        WHERE l.record_type='time_entry' AND l.correction_id=? LIMIT 1`,
+    )
+    .get(principal.userId, record.id) as
+    | { originalId: string; reason: string; mine: number }
+    | undefined;
+  // The original opens here only when this chief recorded it; otherwise only the reason shows.
+  const correctionOrigin = link
+    ? { id: link.mine ? link.originalId : null, reason: link.reason }
+    : null;
+  const from = shiftDate(record.workDate, -7);
+  const to = shiftDate(record.workDate, 7);
+  const dayMinutes: Record<string, number> = {};
+  const add = (date: string, minutes: number) => {
+    dayMinutes[date] = (dayMinutes[date] ?? 0) + Number(minutes || 0);
+  };
+  try {
+    for (const row of crew.entries(principal, record.projectId, from, to))
+      if (row.workerId === record.workerId && row.id !== record.id && !row.replaced)
+        add(row.workDate, row.minutes);
+    for (const row of crew.memberOwnMinutes(principal, record.projectId, from, to))
+      if (row.workerId === record.workerId) add(row.workDate, row.minutes);
+  } catch (caught) {
+    // The day check is guidance; the repository still enforces the 24 h limit on save.
+    if (!(caught instanceof AccessDeniedError || caught instanceof ValidationError)) throw caught;
+  }
+  return {
+    facts: facts
+      ? {
+          createdAt: facts.createdAt,
+          submittedAt: facts.submittedAt,
+          approvedAt: facts.approvedAt,
+          projectTimezone: facts.projectTimezone,
+          invoiced: Boolean(facts.invoiced),
+          billingLocked: Boolean(facts.billingLocked),
+        }
+      : null,
+    history,
+    correctionOrigin,
+    dayMinutes,
+  };
+}
 
 /** Browser review 2026-11-30: confirm the save on the page the chief lands on. */
 function detailWithNotice(id: string, notice: string, request: Request): string {
@@ -299,6 +441,16 @@ function action(operation: 'update' | 'discard' | 'correct' | 'submit'): Actions
           category: value('category'),
           minutes: Number(value('minutes')),
           summary: value('summary'),
+          // B1: the draft edit saves start/end/break like the own Time path; without
+          // them ("Add start and end times" off) the entry keeps a duration only.
+          startTime: value('startTime') || null,
+          endTime: value('endTime') || null,
+          breakMinutes:
+            value('startTime') || value('endTime')
+              ? value('breakMinutes')
+                ? Number(value('breakMinutes'))
+                : 0
+              : null,
         });
         redirect(303, detailWithNotice(params.id, 'saved', request));
       }

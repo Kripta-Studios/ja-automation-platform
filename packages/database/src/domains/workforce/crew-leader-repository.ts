@@ -1010,6 +1010,15 @@ export class CrewLeaderRepository {
       category: string;
       minutes: number;
       summary: string;
+      /**
+       * Optional clock interval (consistency B1, 2026-11-30). Omitted keeps the
+       * stored times; null clears them. Validated by the canonical
+       * TimeEntryRepository checks (pairing, minutes = end - start - break,
+       * overlap and the 24 h day limit), the same as the own path.
+       */
+      startTime?: string | null;
+      endTime?: string | null;
+      breakMinutes?: number | null;
     },
   ): { id: string; version: number } {
     return this.transaction(() => {
@@ -1038,6 +1047,9 @@ export class CrewLeaderRepository {
         category: input.category,
         minutes: input.minutes,
         summary,
+        ...(input.startTime !== undefined ? { startTime: input.startTime } : {}),
+        ...(input.endTime !== undefined ? { endTime: input.endTime } : {}),
+        ...(input.breakMinutes !== undefined ? { breakMinutes: input.breakMinutes } : {}),
       });
     });
   }

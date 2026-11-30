@@ -5211,8 +5211,8 @@ const exact: Record<string, readonly [string, string]> = {
     'O horário de fim deve ser posterior ao de início no mesmo dia.',
   ],
   'problem.time.breakInvalid': [
-    'Introduce una pausa válida en horas decimales dentro del turno.',
-    'Informe um intervalo válido em horas decimais dentro do turno.',
+    'Introduce una pausa válida dentro del turno.',
+    'Informe um intervalo válido dentro do turno.',
   ],
   'problem.time.durationMismatch': [
     'Las horas registradas deben coincidir con el tiempo entre el inicio y el fin, descontando el descanso.',
@@ -11791,7 +11791,7 @@ const problemEnglish: Record<string, string> = {
     'This worker already has time on the selected day. Total time cannot exceed 24 hours.',
   'problem.time.intervalIncomplete': 'Enter both start and end time, or leave both empty.',
   'problem.time.intervalOrderInvalid': 'End time must be later than start time on the same day.',
-  'problem.time.breakInvalid': 'Enter a valid break in decimal hours within the shift.',
+  'problem.time.breakInvalid': 'Enter a valid break within the shift.',
   'problem.time.durationMismatch':
     'Recorded hours must equal the time between start and end, less the break.',
   'problem.time.correctionDurationInvalid':

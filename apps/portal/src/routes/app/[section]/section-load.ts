@@ -486,6 +486,45 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           timeView === 'capture'
             ? rejectedTimeInRange(context.sqlite, timeWorkerId, timeProjectIds, weekStart, weekEnd)
             : [];
+        // B2 (2026-11-30): "Copy last week" in the week grid. Hours only (per project,
+        // type and weekday), same scope and filters as this week's entries.
+        const lastWeekHours =
+          timeView === 'capture' &&
+          url.searchParams.get('mode') === 'week' &&
+          context.principal.role !== 'auditor_read_only'
+            ? (() => {
+                const start = new Date(`${weekStart}T00:00:00.000Z`);
+                start.setUTCDate(start.getUTCDate() - 7);
+                const from = start.toISOString().slice(0, 10);
+                const end = new Date(`${weekStart}T00:00:00.000Z`);
+                end.setUTCDate(end.getUTCDate() - 1);
+                const rows = context.repository.listTimeForScope(context.principal, {
+                  from,
+                  to: end.toISOString().slice(0, 10),
+                });
+                return (
+                  context.principal.role === 'worker'
+                    ? rows
+                    : visibleProjectRecords(rows, timeScope.projectIds)
+                )
+                  .filter(
+                    (row) =>
+                      String(row.worker_id) === timeWorkerId &&
+                      !['void', 'rejected'].includes(String(row.approval_state)) &&
+                      !row.active_correction_id &&
+                      Number(row.minutes) > 0,
+                  )
+                  .map((row) => ({
+                    projectId: String(row.project_id),
+                    category: String(row.category),
+                    dayIndex: Math.round(
+                      (Date.parse(`${String(row.work_date)}T00:00:00.000Z`) - start.valueOf()) /
+                        86_400_000,
+                    ),
+                    minutes: Number(row.minutes),
+                  }));
+              })()
+            : [];
         const recorders = timeRecorders(
           context.sqlite,
           weekEntries.map((row) => String(row.id)),
@@ -507,6 +546,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
               : row,
           ),
           weekSheets,
+          lastWeekHours,
           timeReturns,
           timeReviewers,
           weekRejected,

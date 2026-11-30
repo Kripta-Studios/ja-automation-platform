@@ -95,6 +95,19 @@ export type CrewWeekEntry = Readonly<{
   editable: boolean;
   /** A draft "Send week for approval" sends. */
   sendable: boolean;
+  /** Sent back: the reviewer's note (null when none was written). */
+  reviewReason?: string | null;
+}>;
+/** Hours sent back to this chief (his crew entries or his own), any week. */
+export type CrewReturnedEntry = Readonly<{
+  id: string;
+  workerId: string;
+  workerName: string;
+  own: boolean;
+  workDate: string;
+  category: string;
+  minutes: number;
+  reviewReason: string | null;
 }>;
 export type CrewWeekView = Readonly<{
   weekStart: string;
@@ -1231,6 +1244,9 @@ export class CrewLeaderRepository {
         version: row.version,
         editable: row.editable,
         sendable: row.approvalState === 'draft',
+        ...(row.approvalState === 'needs_changes'
+          ? { reviewReason: this.reviewReason(row.id) }
+          : {}),
       }));
     return {
       weekStart,
@@ -1286,7 +1302,71 @@ export class CrewLeaderRepository {
       version: Number(row.version),
       editable: Boolean(row.editable),
       sendable: Boolean(row.sendable),
+      ...(row.approvalState === 'needs_changes'
+        ? { reviewReason: this.reviewReason(String(row.id)) }
+        : {}),
     }));
+  }
+
+  /** The reviewer's latest send-back note (never the automatic "superseded" ones). */
+  private reviewReason(id: string): string | null {
+    const row = this.sqlite
+      .prepare(
+        "SELECT reason FROM approval_event WHERE entity_type IN ('time','time_entry') AND entity_id=? AND to_state IN ('needs_changes','rejected') AND (reason IS NULL OR (reason NOT LIKE 'Superseded by append-only correction retry %' AND reason NOT LIKE 'Superseded by correction %')) ORDER BY occurred_at DESC,id DESC LIMIT 1",
+      )
+      .get(id) as { reason: string | null } | undefined;
+    return row?.reason?.trim() || null;
+  }
+
+  /**
+   * Every entry on the project sent back to this chief and not yet corrected,
+   * whatever the week: the crew entries he recorded (still under a live
+   * delegation) and his own. Hours, category, date and the reviewer's note.
+   */
+  returnedEntries(principal: Principal, projectId: string): CrewReturnedEntry[] {
+    this.assertChief(principal);
+    const rows = this.sqlite
+      .prepare(
+        `SELECT t.id,t.worker_id workerId,u.name workerName,t.work_date workDate,t.category,t.minutes,
+                rec.grant_id grantId
+           FROM time_entry t JOIN user u ON u.id=t.worker_id
+           LEFT JOIN crew_time_entry_recorder rec ON rec.time_entry_id=t.id AND rec.recorded_by_user_id=?
+          WHERE t.project_id=? AND t.approval_state='needs_changes'
+            AND (t.worker_id=? OR rec.time_entry_id IS NOT NULL)
+            AND NOT ${HAS_LIVE_CORRECTION}
+          ORDER BY t.work_date DESC,t.id LIMIT 200`,
+      )
+      .all(principal.userId, projectId, principal.userId) as Array<{
+      id: string;
+      workerId: string;
+      workerName: string;
+      workDate: string;
+      category: string;
+      minutes: number;
+      grantId: string | null;
+    }>;
+    return rows
+      .filter((row) => {
+        if (row.workerId === principal.userId) return true;
+        try {
+          return (
+            this.assertScope(principal, row.workerId, projectId, row.workDate).id === row.grantId
+          );
+        } catch (caught) {
+          if (caught instanceof AccessDeniedError) return false;
+          throw caught;
+        }
+      })
+      .map((row) => ({
+        id: String(row.id),
+        workerId: String(row.workerId),
+        workerName: String(row.workerName ?? ''),
+        own: row.workerId === principal.userId,
+        workDate: String(row.workDate),
+        category: String(row.category),
+        minutes: Number(row.minutes),
+        reviewReason: this.reviewReason(String(row.id)),
+      }));
   }
 
   /**

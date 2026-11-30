@@ -243,6 +243,20 @@ describe('crew week grid (saveWeek)', () => {
     fixture.repository.operationalApproveTime(owner, member.id, 'needs_changes', 'Check hours');
     fixture.repository.operationalApproveTime(owner, own.id, 'needs_changes', 'Check hours');
     const returned = crew.weekView(chief, projectId, weekStart);
+    // The reviewer's note reaches the chief, in the grid and in the any-week list.
+    expect(entryFor(returned, first, monday)).toMatchObject({
+      approvalState: 'needs_changes',
+      reviewReason: 'Check hours',
+    });
+    expect(
+      crew
+        .returnedEntries(chief, projectId)
+        .map((entry) => entry.id)
+        .sort(),
+    ).toEqual([member.id, own.id].sort());
+    expect(crew.returnedEntries(chief, projectId)).toContainEqual(
+      expect.objectContaining({ id: own.id, own: true, reviewReason: 'Check hours', minutes: 240 }),
+    );
     const result = crew.saveWeek(chief, {
       projectId,
       weekStart,
@@ -252,6 +266,7 @@ describe('crew week grid (saveWeek)', () => {
       ],
     });
     expect(result.corrected).toBe(2);
+    expect(crew.returnedEntries(chief, projectId)).toEqual([]);
     expect(state(member.id)).toBe('needs_changes');
     const corrected = crew.weekView(chief, projectId, weekStart);
     // The returned originals are replaced by their correction drafts (counted once).

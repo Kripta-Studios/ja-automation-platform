@@ -324,11 +324,18 @@
     <!-- B1: say why the entry cannot be changed, like the own Time entry page. -->
     <p class="notice" data-crew-lock-reason>{lockReason}</p>
   {/if}
-  {#if data.history?.length}
+  {#if data.history?.length || facts?.createdAt}
     <SectionCard title={t('History')}>
       <ol class="history" data-crew-history>
         {#if facts?.createdAt}
           <li><span>{t('Created')}</span><time datetime={facts.createdAt}>{moment(facts.createdAt)}</time></li>
+        {/if}
+        {#if facts?.submittedAt && !data.history?.some((event) => event.state === 'submitted')}
+          <li>
+            <span>{approvalLabel('submitted')}</span><time datetime={facts.submittedAt}
+              >{moment(facts.submittedAt)}</time
+            >
+          </li>
         {/if}
         {#each data.history as event, index (index)}
           <li>

@@ -111,7 +111,7 @@
       create: 'Create server drafts',
       back: 'Edit facts',
       receipt:
-        'After creating an expense draft, add its receipt on the expense detail page before submission. No file is uploaded here.',
+        'After creating an expense draft, open it and add its receipt with Edit before submission. No file is uploaded here.',
       supplier:
         'Use the existing supplier time and report workflow for supplier coordinated entries.',
       supplierLink: 'Supplier workflow',
@@ -168,7 +168,7 @@
       create: 'Crear borradores en el servidor',
       back: 'Editar hechos',
       receipt:
-        'Tras crear el borrador de gasto, añade el justificante en la página del gasto antes de enviarlo. Aquí no se sube ningún archivo.',
+        'Tras crear el borrador de gasto, ábrelo y añade el justificante con Editar antes de enviarlo. Aquí no se sube ningún archivo.',
       supplier:
         'Usa el flujo existente de tiempo e informes de proveedores para registros coordinados.',
       supplierLink: 'Flujo de proveedores',
@@ -225,7 +225,7 @@
       create: 'Criar rascunhos no servidor',
       back: 'Editar factos',
       receipt:
-        'Depois de criar o rascunho da despesa, adicione o recibo na página da despesa antes de enviar. Nenhum arquivo é enviado aqui.',
+        'Depois de criar o rascunho da despesa, abra-o e adicione o recibo em Editar antes de enviar. Nenhum arquivo é enviado aqui.',
       supplier:
         'Use o fluxo existente de tempo e relatórios de fornecedores para entradas coordenadas.',
       supplierLink: 'Fluxo de fornecedores',
@@ -440,8 +440,11 @@
     });
   });
   $: if (projectId && workDate) void recoverScope();
+  // B5: the new expense draft opens straight in the Expenses edit sheet (receipt there).
   const link = (type: string, id: string) =>
-    `${base}/app/${type === 'time' ? 'time' : type === 'report' ? 'reports' : 'expenses'}/${encodeURIComponent(id)}`;
+    type === 'time' || type === 'report'
+      ? `${base}/app/${type === 'time' ? 'time' : 'reports'}/${encodeURIComponent(id)}`
+      : `${base}/app/expenses?edit=${encodeURIComponent(id)}`;
 </script>
 
 <svelte:head><title>{t.title} · J&A Automation</title></svelte:head>

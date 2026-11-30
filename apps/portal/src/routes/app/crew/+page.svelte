@@ -7,6 +7,8 @@
   import { untrack } from 'svelte';
   import type { SubmitFunction } from '@sveltejs/kit';
   import { SectionCard } from '$lib/portal/ui';
+  import CrewWeekGrid from '$lib/portal/crew-week/CrewWeekGrid.svelte';
+  import { timeWeekText } from '$lib/portal/sections/time-week-copy';
   import ProblemNotice from '$lib/portal/ui/ProblemNotice.svelte';
   import formValidation, { reportFormFieldErrors } from '$lib/portal/ui/form-validation';
   import type { ProblemData } from '$lib/problem/contract';
@@ -151,9 +153,72 @@
       return Boolean(control.value.trim());
     });
   }
+  // Whole week: typed hours in the grid count as unsaved work too.
+  let weekDirty = $state(false);
   function hasUnsavedCrewChanges(): boolean {
-    return hasUnsavedCrewEntries() || hasUnsavedReceiptAllocation();
+    return weekDirty || hasUnsavedCrewEntries() || hasUnsavedReceiptAllocation();
   }
+  const weekMode = $derived(data.mode === 'week' && Boolean(data.weekView));
+  const modeHref = (mode: 'day' | 'week') => {
+    const query = new URLSearchParams({ project: data.projectId });
+    if (mode === 'week') {
+      query.set('mode', 'week');
+      if (data.gridWeekStart) query.set('week', data.gridWeekStart);
+    } else {
+      // One day opens today when it is in the shown week, else that week's Monday.
+      const start = data.weekView?.weekStart ?? '';
+      const today = data.weekView?.today ?? data.workDate;
+      query.set(
+        'date',
+        start && (today < start || today > (data.weekView?.weekEnd ?? '')) ? start : today,
+      );
+    }
+    query.set('lang', locale);
+    return `/j-aautomation/app/crew?${query}`;
+  };
+  const returnedHref = (date: string) => {
+    const day = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, not state
+    const monday = new Date(`${date}T00:00:00.000Z`);
+    monday.setUTCDate(monday.getUTCDate() - ((day + 6) % 7));
+    return `/j-aautomation/app/crew?${new URLSearchParams({
+      project: data.projectId,
+      mode: 'week',
+      week: monday.toISOString().slice(0, 10),
+      lang: locale,
+    })}#crew-week-grid`;
+  };
+  /** Open crew drafts outside the week the grid shows (that week is sent from the grid). */
+  const otherWeekDrafts = $derived(
+    weekMode
+      ? (data.openDrafts ?? []).filter(
+          (draft: { workDate: string }) =>
+            draft.workDate < (data.weekView?.weekStart ?? '') ||
+            draft.workDate > (data.weekView?.weekEnd ?? ''),
+        )
+      : (data.openDrafts ?? []),
+  );
+  // B3: every listed draft starts selected; sending needs the "I checked" tick.
+  const draftTokens = $derived(
+    otherWeekDrafts.map((draft: { id: string; version: number }) => `${draft.id}:${draft.version}`),
+  );
+  let draftSelection = $state<string[]>([]);
+  let draftsReviewed = $state(false);
+  let draftTokenKey = '';
+  $effect(() => {
+    const key = draftTokens.join(',');
+    if (key === draftTokenKey) return;
+    draftTokenKey = key;
+    draftSelection = [...draftTokens];
+    draftsReviewed = false;
+  });
+  const selectedDraftMinutes = $derived(
+    otherWeekDrafts
+      .filter((draft: { id: string; version: number }) =>
+        draftSelection.includes(`${draft.id}:${draft.version}`),
+      )
+      .reduce((sum: number, draft: { minutes: number }) => sum + Number(draft.minutes), 0),
+  );
   function clearReceiptAllocation(): void {
     allocationSelected = [];
     for (const control of Array.from(receiptAllocationForm?.elements ?? [])) {
@@ -486,7 +551,12 @@
       : [],
   );
   const actionContext = $derived(
-    new URLSearchParams({ project: data.projectId, date: data.workDate, lang: locale }).toString(),
+    new URLSearchParams({
+      project: data.projectId,
+      date: data.workDate,
+      lang: locale,
+      ...(data.mode === 'week' && data.weekView ? { mode: 'week', week: data.gridWeekStart } : {}),
+    }).toString(),
   );
   const scrollKey = $derived(`crew-form-scroll:${data.projectId}:${data.workDate}`);
   function rememberScroll(): void {
@@ -949,11 +1019,62 @@
     <p class="eyebrow">{t('Crew hours')}</p>
     <h1>{t('Log hours for your team')}</h1>
     <p>
-      {t('Pick the day, enter the hours and send. Your own hours go in Time as usual.')}
+      {weekMode
+        ? t(
+            'Enter the hours for each person and day. Your own row is at the top. Save anytime; send the week when it is complete.',
+          )
+        : t('Pick the day, enter the hours and send. Your own hours go in Time as usual.')}
     </p>
   </header>
 
-  {#if displayedProblem && !allocationProblem && !hoursProblem}
+  {#if !data.owner && data.projects.length && !filterProblem}
+    <div class="mode-tabs" role="group" aria-label={t('Crew hours')} data-crew-mode-tabs>
+      <a
+        href={modeHref('day')}
+        aria-current={data.mode === 'day' ? 'page' : undefined}
+        data-sveltekit-noscroll
+        data-testid="crew-mode-day">{timeWeekText(locale, 'modeDay')}</a
+      >
+      <a
+        href={modeHref('week')}
+        aria-current={data.mode === 'week' ? 'page' : undefined}
+        data-sveltekit-noscroll
+        data-testid="crew-mode-week">{timeWeekText(locale, 'modeWeek')}</a
+      >
+    </div>
+  {/if}
+
+  {#if !data.owner && !filterProblem && data.returned?.length}
+    <!-- Sent-back hours (any week) with the reviewer's note, like Log time. -->
+    <div class="returned" role="status" data-crew-returned>
+      <p>
+        <strong
+          >{data.returned.length === 1
+            ? timeWeekText(locale, 'returnedCountOne')
+            : timeWeekText(locale, 'returnedCount', { n: data.returned.length })}</strong
+        >
+        {t('Open the week, type the corrected hours and send the week again.')}
+      </p>
+      <ul>
+        {#each data.returned as entry (entry.id)}
+          <li>
+            <a href={returnedHref(entry.workDate)} data-sveltekit-noscroll data-crew-returned-link
+              >{longDate(entry.workDate)} · {entry.own
+                ? t('You')
+                : personDisplayName(entry.workerName)} · {timeCategory(entry.category)}
+              {hm(entry.minutes)} h</a
+            >
+            <span class="note"
+              >{timeWeekText(locale, 'reviewerNote')}: {entry.reviewReason ??
+                timeWeekText(locale, 'noNote')}</span
+            >
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+
+  {#if displayedProblem && !allocationProblem && !hoursProblem && form?.operation !== 'saveWeek'}
     <div tabindex="-1" data-crew-problem>
       <ProblemNotice
         problem={displayedProblem}
@@ -1029,6 +1150,10 @@
       <input type="hidden" name="lang" value={locale} />
       <input type="hidden" name="filterTarget" value={data.owner ? 'crew-assign' : 'crew-hours'} />
       <input type="hidden" name="viewportScrollY" value="" />
+      {#if weekMode}
+        <input type="hidden" name="mode" value="week" />
+        <input type="hidden" name="week" value={data.gridWeekStart} />
+      {/if}
       <div class="filter-field">
         <label for="crew-project">{t('Project')}</label>
         <select
@@ -1056,7 +1181,7 @@
           >
         {/if}
       </div>
-      <div class="filter-field">
+      {#if !weekMode}<div class="filter-field">
         <label for="crew-date">{t('Work date')}</label>
         <input
           id="crew-date"
@@ -1072,8 +1197,10 @@
         {#if filterProblem?.fieldErrors.date}
           <small id="crew-date-error" class="filter-field-error">{filterErrorText('date')}</small>
         {/if}
-      </div>
-      <button type="submit" disabled={Boolean(pendingOperation)}>{t('Open day')}</button>
+      </div>{/if}
+      <button type="submit" disabled={Boolean(pendingOperation)}
+        >{weekMode ? t('Open week') : t('Open day')}</button
+      >
     </form>
   {/if}
 
@@ -1270,12 +1397,22 @@
     {#if notice && !noticeInEntries}
       <p class="crew-notice" role="status" data-crew-notice>{notice}</p>
     {/if}
-    {#if data.openDrafts?.length}
+    {#if weekMode && data.weekView}
+      <CrewWeekGrid
+        view={data.weekView}
+        projectId={data.projectId}
+        {locale}
+        form={form?.operation === 'saveWeek' ? form : null}
+        bind:dirty={weekDirty}
+      />
+    {/if}
+    {#if otherWeekDrafts.length}
       <SectionCard
-        title={t('Open crew drafts ({n})', { n: data.openDrafts.length })}
+        title={t('Open crew drafts ({n})', { n: otherWeekDrafts.length })}
         id="crew-open-drafts"
       >
         <p>{t('These hours are saved but not sent for approval yet.')}</p>
+        <!-- B3: drafts are reviewed in a table (person, day, hours, type) before they are sent. -->
         <form
           method="POST"
           action={`?/submitDrafts&${actionContext}`}
@@ -1284,37 +1421,76 @@
         >
           <input type="hidden" name="projectId" value={data.projectId} />
           <input type="hidden" name="workDate" value={data.workDate} />
-          <ul class="draft-list">
-            {#each data.openDrafts as draft (draft.id)}
-              <li>
-                <label
-                  ><input
-                    type="checkbox"
-                    name="draft"
-                    value={`${draft.id}:${draft.version}`}
-                    checked
-                  />
-                  <span
-                    ><strong>{personDisplayName(draft.workerName)}</strong> · {longDate(
-                      draft.workDate,
-                    )} ·
-                    {hm(Number(draft.minutes))} h · {timeCategory(draft.category)}</span
-                  ></label
-                >
-                <a
-                  class="secondary-link"
-                  href={`/j-aautomation/app/crew/time/${draft.id}?lang=${locale}`}
-                  >{t('Edit draft')}</a
-                >
-              </li>
-            {/each}
-          </ul>
-          <button type="submit" disabled={Boolean(pendingOperation)} data-crew-submit-drafts
-            >{t('Send selected for approval')}</button
+          <div class="drafts-table-wrap">
+            <table class="drafts-table" data-crew-drafts-table>
+              <thead>
+                <tr>
+                  <th scope="col"><span class="visually-hidden">{t('Send')}</span></th>
+                  <th scope="col">{t('Crew member')}</th>
+                  <th scope="col">{t('Work date')}</th>
+                  <th scope="col">{t('Time category')}</th>
+                  <th scope="col" class="num">{t('Hours')}</th>
+                  <th scope="col"><span class="visually-hidden">{t('Edit draft')}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each otherWeekDrafts as draft (draft.id)}
+                  {@const token = `${draft.id}:${draft.version}`}
+                  <tr class:is-unselected={!draftSelection.includes(token)}>
+                    <td
+                      ><input
+                        type="checkbox"
+                        name="draft"
+                        value={token}
+                        bind:group={draftSelection}
+                        aria-label={`${personDisplayName(draft.workerName)} · ${dayLabel(draft.workDate)} · ${hm(Number(draft.minutes))} h`}
+                      /></td
+                    >
+                    <td><strong>{personDisplayName(draft.workerName)}</strong></td>
+                    <td>{dayLabel(draft.workDate)}</td>
+                    <td>{timeCategory(draft.category)}</td>
+                    <td class="num">{hm(Number(draft.minutes))}</td>
+                    <td
+                      ><a
+                        class="table-link"
+                        href={`/j-aautomation/app/crew/time/${draft.id}?lang=${locale}`}
+                        >{t('Edit draft')}</a
+                      ></td
+                    >
+                  </tr>
+                {/each}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row" colspan="4">{t('Selected total')}</th>
+                  <td class="num" data-crew-drafts-total>{hm(selectedDraftMinutes)}</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <label class="check"
+            ><input
+              type="checkbox"
+              name="reviewed"
+              value="yes"
+              required
+              bind:checked={draftsReviewed}
+              data-crew-drafts-reviewed
+            />{t('I checked these hours.')}</label
+          >
+          <button
+            type="submit"
+            disabled={Boolean(pendingOperation) || !draftsReviewed || draftSelection.length === 0}
+            data-crew-submit-drafts
+            >{draftSelection.length === 1
+              ? t('Send 1 draft for approval')
+              : t('Send {count} drafts for approval', { count: draftSelection.length })}</button
           >
         </form>
       </SectionCard>
     {/if}
+    {#if !weekMode}
     {#if weekPeople.length}
       <SectionCard title={t('Crew week')} id="crew-week">
         <div class="crew-week-scroll" bind:this={crewWeekScroller}>
@@ -1631,23 +1807,6 @@
                   >{t('Add expense for')} {personDisplayName(entry.workerName)}</a
                 >
               {/if}
-              {#if entry.approvalState === 'draft'}
-                <form
-                  method="POST"
-                  action={`?/submit&${actionContext}`}
-                  data-crew-operation="submit"
-                  use:enhance={preserveCrewForm}
-                  use:formValidation
-                >
-                  <input type="hidden" name="id" value={entry.id} />
-                  <input type="hidden" name="version" value={entry.version} />
-                  <input type="hidden" name="projectId" value={data.projectId} />
-                  <input type="hidden" name="workDate" value={data.workDate} />
-                  <button type="submit" class="secondary" disabled={Boolean(pendingOperation)}
-                    >{t('Submit')}</button
-                  >
-                </form>
-              {/if}
             </li>
           {/each}
         </ul>
@@ -1901,6 +2060,7 @@
         </ul>
       {/if}
     </SectionCard>
+    {/if}
   {/if}
   {#if leaveConfirm}
     <div
@@ -1922,6 +2082,59 @@
 </main>
 
 <style>
+  .returned {
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+    background: #fff7e6;
+    border: 1px solid #f0c36d;
+    overflow-wrap: anywhere;
+  }
+  .returned p {
+    margin: 0;
+  }
+  .returned ul {
+    margin: 0.5rem 0 0;
+    padding-left: 1.1rem;
+  }
+  .returned li {
+    display: grid;
+  }
+  .returned .note {
+    font-style: italic;
+  }
+  .returned a {
+    font-weight: 600;
+    min-height: 2.75rem;
+    display: inline-flex;
+    align-items: center;
+  }
+  /* Same "One day | Whole week" switch as Log time. */
+  .mode-tabs {
+    display: inline-flex;
+    padding: 0.25rem;
+    gap: 0.25rem;
+    border-radius: 999px;
+    background: var(--ja-surface, #eef1f4);
+    border: 1px solid var(--ja-line, #d5dbe3);
+    justify-self: start;
+  }
+  .mode-tabs a {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 1.1rem;
+    border-radius: 999px;
+    text-decoration: none;
+    color: var(--ja-ink, #1c2430);
+    font-weight: 700;
+  }
+  .mode-tabs a[aria-current='page'] {
+    background: var(--ja-white, #fff);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+  }
+  .crew-page > :global(*) {
+    min-width: 0;
+  }
   .revoke-confirm {
     display: flex;
     flex-wrap: wrap;
@@ -1940,29 +2153,47 @@
     color: #14532d;
     font-weight: 600;
   }
-  .draft-list {
-    list-style: none;
-    margin: 0 0 0.75rem;
-    padding: 0;
-    display: grid;
-    gap: 0.5rem;
+  .drafts-table-wrap {
+    overflow-x: auto;
+    max-width: 100%;
+    margin-bottom: 0.75rem;
+    border: 1px solid #e3e0da;
+    border-radius: 0.5rem;
   }
-  .draft-list li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.25rem 0.75rem;
+  .drafts-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
   }
-  .draft-list label {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 44px;
+  .drafts-table th,
+  .drafts-table td {
+    padding: 0.35rem 0.6rem;
+    border-bottom: 1px solid #e3e0da;
+    text-align: left;
+    white-space: nowrap;
   }
-  .draft-list input[type='checkbox'] {
+  .drafts-table .num {
+    text-align: right;
+  }
+  .drafts-table tfoot th,
+  .drafts-table tfoot td {
+    font-weight: 700;
+    border-bottom: 0;
+    background: #f6f8fa;
+  }
+  .drafts-table input[type='checkbox'] {
     width: 1.25rem;
     height: 1.25rem;
+  }
+  .drafts-table tr.is-unselected td {
+    color: #6b7a86;
+  }
+  .table-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    color: #164c68;
+    font-weight: 700;
   }
   .crew-week-scroll {
     /* Browser review 2026-11-30: keeps the screen-reader-only text inside the scroller

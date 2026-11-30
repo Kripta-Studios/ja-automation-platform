@@ -8,6 +8,8 @@ import {
   CrewReceiptAmountError,
   CrewSharedExpenseAllocationRepository,
   ConflictError,
+  type CrewWeekCellInput,
+  type CrewWeekView,
   ValidationError,
 } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
@@ -37,7 +39,8 @@ type CrewOperation =
   | 'createBatch'
   | 'submit'
   | 'allocateReceipt'
-  | 'submitDrafts';
+  | 'submitDrafts'
+  | 'saveWeek';
 type CrewProblem = {
   code: string;
   key: ActionMessageKey;
@@ -743,6 +746,17 @@ export const load: PageServerLoad = ({ locals, url }) => {
     const projects = crew.projects(context.principal);
     const resolved = resolveCrewDayFilter(url, projects, owner, locals.correlationId);
     const { projectId, workDate } = resolved;
+    // Whole week is the default; an explicit date (existing links) opens One day.
+    const mode: 'day' | 'week' =
+      url.searchParams.get('mode') === 'week' ||
+      (!url.searchParams.has('date') && !url.searchParams.has('mode'))
+        ? 'week'
+        : 'day';
+    const weekParam = url.searchParams.get('week') ?? '';
+    const gridWeekStart =
+      validDate(weekParam) && crewWeekStart(weekParam) === weekParam
+        ? weekParam
+        : crewWeekStart(validDate(workDate) ? workDate : new Date().toISOString().slice(0, 10));
     // Delegations that start after today: hours can be entered from that day
     // (the domain requires an active delegation), so explain it instead of
     // showing an access error.
@@ -785,6 +799,10 @@ export const load: PageServerLoad = ({ locals, url }) => {
       projects: currentProjects,
       projectId,
       workDate,
+      mode,
+      gridWeekStart,
+      weekView: null as CrewWeekView | null,
+      returned: [] as ReturnType<CrewLeaderRepository['returnedEntries']>,
       filterProblem: currentProblem,
       requestId: randomUUID(),
       allocationRequestId: randomUUID(),
@@ -861,6 +879,15 @@ export const load: PageServerLoad = ({ locals, url }) => {
       projects,
       projectId,
       workDate,
+      mode,
+      gridWeekStart,
+      // Whole week: one row per person (the chief, then his crew), Mon-Sun.
+      weekView:
+        !owner && projectId && mode === 'week'
+          ? crew.weekView(context.principal, projectId, gridWeekStart)
+          : null,
+      // Hours sent back to the chief (crew entries he recorded, or his own), any week.
+      returned: !owner && projectId ? crew.returnedEntries(context.principal, projectId) : [],
       filterProblem: null,
       requestId: randomUUID(),
       allocationRequestId: randomUUID(),
@@ -950,7 +977,12 @@ function action(
     );
     const context = openPortalRepository(locals);
     let notice:
-      | { kind: 'saved' | 'savedSent' | 'sent' | 'allocated'; n: number; minutes?: number; worker?: string }
+      | {
+          kind: 'saved' | 'savedSent' | 'sent' | 'allocated';
+          n: number;
+          minutes?: number;
+          worker?: string;
+        }
       | undefined;
     try {
       const crew = new CrewLeaderRepository(context.sqlite);
@@ -1052,7 +1084,12 @@ function action(
       }
       const actionUrl = new URL(request.url);
       const selectedDate = workDate || actionUrl.searchParams.get('date') || '';
-      if (/^\d{4}-\d{2}-\d{2}$/u.test(selectedDate)) query.set('date', selectedDate);
+      const weekParam = actionUrl.searchParams.get('week') ?? '';
+      // Whole week stays on the week it was used from (no date = One day link).
+      if (actionUrl.searchParams.get('mode') === 'week' && operation !== 'createBatch') {
+        query.set('mode', 'week');
+        if (validDate(weekParam)) query.set('week', weekParam);
+      } else if (/^\d{4}-\d{2}-\d{2}$/u.test(selectedDate)) query.set('date', selectedDate);
       const selectedLocale = actionUrl.searchParams.get('lang');
       if (selectedLocale && ['en', 'es', 'pt'].includes(selectedLocale))
         query.set('lang', selectedLocale);
@@ -1124,6 +1161,170 @@ function action(
   };
 }
 
+type CrewWeekCellProblem = {
+  workerId: string;
+  workerName: string;
+  workDate: string;
+  category: string;
+};
+
+/**
+ * Whole week: refusals are named with the person and day (like Log time's
+ * `weekCell`) and reuse the crew problem catalog. Nothing of the week is saved.
+ */
+export function _crewWeekFailure(error: unknown, values: Record<string, string>) {
+  const cell = (error as { crewWeekCell?: CrewWeekCellProblem } | null)?.crewWeekCell;
+  const extras = {
+    operation: 'saveWeek',
+    actionName: 'saveWeek',
+    values,
+    ...(cell ? { cell } : {}),
+  };
+  const message = error instanceof Error ? error.message : '';
+  const known = (
+    status: number,
+    key: ActionMessageKey,
+    code: string,
+    english: string,
+    params: Record<string, string> = {},
+  ) =>
+    actionFail(status, key, params, english, {
+      ...extras,
+      code,
+      remedies: [{ id: 'review_crew_day' }],
+      fieldErrors: {},
+    });
+  if (error instanceof ConflictError && message === 'Crew week changed. Reload it before saving.')
+    return known(
+      409,
+      'problem.crew.weekChanged',
+      'CREW_WEEK_CHANGED',
+      'This week changed after you opened it. Nothing was saved. Reload the week and enter the hours again.',
+    );
+  if (error instanceof ValidationError && message === 'There are no draft hours to send this week')
+    return known(
+      400,
+      'problem.crew.weekNothingToSend',
+      'CREW_WEEK_NOTHING_TO_SEND',
+      'There are no draft hours to send this week.',
+    );
+  if (cell && error instanceof ConflictError && message === 'Identical time entry already exists')
+    return known(
+      409,
+      'problem.crew.weekDuplicate',
+      'CREW_WEEK_DUPLICATE',
+      `Nothing was saved: ${cell.workerName} already has the same hours on ${cell.workDate}. Check the hours already logged that day.`,
+      { worker: cell.workerName, date: cell.workDate },
+    );
+  // Unknown per-cell refusals (24 h cap, locked or changed entry) name the person.
+  if (
+    cell &&
+    (error instanceof ValidationError || error instanceof ConflictError) &&
+    !crewProblems[message]
+  )
+    return withCell(
+      _crewPageActionFailure(
+        new ValidationError(`No crew time was saved. ${cell.workerName}: ${message}`),
+        'saveWeek',
+        { ...values, workDate: cell.workDate },
+      ),
+      cell,
+    );
+  return withCell(_crewPageActionFailure(error, 'saveWeek', values), cell);
+}
+
+function withCell<T>(failure: T, cell: CrewWeekCellProblem | undefined): T {
+  if (cell && failure && typeof failure === 'object' && 'data' in failure && failure.data)
+    Object.assign(failure.data as object, { cell });
+  return failure;
+}
+
+const saveWeekAction: Actions[string] = async ({ locals, request }) => {
+  if (!locals.user) redirect(303, '/j-aautomation/app/login');
+  const formData = await request.formData();
+  const value = (name: string) => {
+    const field = formData.get(name);
+    return typeof field === 'string' ? field : '';
+  };
+  const values = {
+    projectId: value('projectId'),
+    weekStart: value('weekStart'),
+    intent: value('intent'),
+  };
+  const invalid = () =>
+    actionFail(
+      400,
+      'problem.crew.individualHoursInvalid',
+      {},
+      'Enter valid hours for every selected worker.',
+      {
+        operation: 'saveWeek',
+        actionName: 'saveWeek',
+        values,
+        code: 'CREW_INDIVIDUAL_HOURS_INVALID',
+        remedies: [{ id: 'review_crew_day' }],
+        fieldErrors: {},
+      },
+    );
+  let rawCells: unknown;
+  let rawExpected: unknown;
+  try {
+    rawCells = JSON.parse(value('cells') || '[]');
+    rawExpected = JSON.parse(value('expected') || '[]');
+  } catch {
+    return invalid();
+  }
+  if (!Array.isArray(rawCells) || rawCells.length > 300 || !Array.isArray(rawExpected))
+    return invalid();
+  const cells: CrewWeekCellInput[] = [];
+  for (const raw of rawCells as unknown[]) {
+    if (!raw || typeof raw !== 'object') return invalid();
+    const cell = raw as Record<string, unknown>;
+    const workerId = String(cell.workerId ?? '');
+    const category = String(cell.category ?? '');
+    const workDate = String(cell.workDate ?? '');
+    // Same any-minute parser as the Time screen ("7.5", "7,5", "8:15").
+    const minutes = parseHoursText(cell.hours);
+    if (!workerId || workerId.length > 100 || !validDate(workDate) || minutes === undefined) {
+      const failure = invalid();
+      return withCell(failure, {
+        workerId,
+        workerName: '',
+        workDate,
+        category,
+      });
+    }
+    const id = typeof cell.id === 'string' && cell.id ? cell.id : undefined;
+    const version = Number(cell.version);
+    if (id && (!Number.isInteger(version) || version < 1)) return invalid();
+    cells.push({ workerId, category, workDate, minutes, ...(id ? { id, version } : {}) });
+  }
+  const expected = (rawExpected as unknown[]).flatMap((row) =>
+    row &&
+    typeof row === 'object' &&
+    typeof (row as { id?: unknown }).id === 'string' &&
+    Number.isInteger((row as { version?: unknown }).version)
+      ? [{ id: (row as { id: string }).id, version: (row as { version: number }).version }]
+      : [],
+  );
+  const context = openPortalRepository(locals);
+  try {
+    const result = new CrewLeaderRepository(context.sqlite).saveWeek(context.principal, {
+      projectId: values.projectId,
+      weekStart: values.weekStart,
+      cells,
+      expected,
+      submit: values.intent === 'submit',
+      correctionReason: value('reason') || undefined,
+    });
+    return { operation: 'saveWeek', actionName: 'saveWeek', success: true, ...result };
+  } catch (caught) {
+    return _crewWeekFailure(caught, values);
+  } finally {
+    context.sqlite.close();
+  }
+};
+
 export const actions: Actions = {
   refreshFilter: async ({ locals, request }) => {
     if (!locals.user || !locals.session) redirect(303, '/j-aautomation/app/login');
@@ -1142,6 +1343,13 @@ export const actions: Actions = {
     const scroll = value('viewportScrollY');
     if (/^\d{1,7}$/u.test(scroll)) query.set('viewportScrollY', scroll);
     const target = value('filterTarget') === 'crew-assign' ? 'crew-assign' : 'crew-hours';
+    // Whole week keeps its mode and week when the project changes.
+    if (value('mode') === 'week') {
+      query.delete('date');
+      query.set('mode', 'week');
+      if (validDate(value('week'))) query.set('week', value('week'));
+      redirect(303, `/j-aautomation/app/crew?${query}#crew-week-grid`);
+    }
     redirect(303, `/j-aautomation/app/crew?${query}#${target}`);
   },
   grant: action('grant'),
@@ -1150,4 +1358,5 @@ export const actions: Actions = {
   submit: action('submit'),
   submitDrafts: action('submitDrafts'),
   allocateReceipt: action('allocateReceipt'),
+  saveWeek: saveWeekAction,
 };

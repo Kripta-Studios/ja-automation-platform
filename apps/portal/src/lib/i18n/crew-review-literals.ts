@@ -69,6 +69,67 @@ export const crewReviewLiteralOverrides: Record<string, readonly [string, string
     'No se guardaron horas del equipo porque {worker} tiene un conflicto de fecha, asignación u horas existentes. Revisa ese trabajador y los registros actuales.',
     'Nenhuma hora da equipe foi salva porque {worker} tem conflito de data, atribuição ou horas existentes. Revise esse trabalhador e os registros atuais.',
   ],
+  // Crew hours "Whole week" grid (2026-11-30).
+  'Enter the hours for each person and day. Your own row is at the top. Save anytime; send the week when it is complete.':
+    [
+      'Escribe las horas de cada persona y día. Tu propia fila está arriba. Guarda cuando quieras; envía la semana cuando esté completa.',
+      'Digite as horas de cada pessoa e dia. Sua própria linha fica em cima. Salve quando quiser; envie a semana quando estiver completa.',
+    ],
+  'Open week': ['Abrir semana', 'Abrir semana'],
+  'Open the week, type the corrected hours and send the week again.': [
+    'Abre la semana, escribe las horas corregidas y vuelve a enviar la semana.',
+    'Abra a semana, digite as horas corrigidas e envie a semana novamente.',
+  ],
+  'Person total: {hours} h': ['Total de la persona: {hours} h', 'Total da pessoa: {hours} h'],
+  You: ['Tú', 'Você'],
+  'Not in your crew on this day': [
+    'No está en tu equipo este día',
+    'Não está na sua equipe neste dia',
+  ],
+  'Several entries: open the day to see them': [
+    'Varios registros: abre el día para verlos',
+    'Vários registros: abra o dia para vê-los',
+  ],
+  'Hours for {name} ({type}) on {day}': [
+    'Horas de {name} ({type}) el {day}',
+    'Horas de {name} ({type}) em {day}',
+  ],
+  'Check {name} on {day}.': ['Revisa a {name} el {day}.', 'Confira {name} em {day}.'],
+  'Week sent for approval (1 entry).': [
+    'Semana enviada para aprobación (1 registro).',
+    'Semana enviada para aprovação (1 registro).',
+  ],
+  'Week sent for approval ({n} entries).': [
+    'Semana enviada para aprobación ({n} registros).',
+    'Semana enviada para aprovação ({n} registros).',
+  ],
+  'Week saved. The hours stay drafts until you send the week.': [
+    'Semana guardada. Las horas siguen como borrador hasta que envíes la semana.',
+    'Semana salva. As horas ficam como rascunho até você enviar a semana.',
+  ],
+  'Send week for approval': ['Enviar semana para aprobación', 'Enviar semana para aprovação'],
+  'Send this week for approval?': [
+    '¿Enviar esta semana para aprobación?',
+    'Enviar esta semana para aprovação?',
+  ],
+  'The hours go to the project manager for approval. After sending you cannot change them unless they are sent back.':
+    [
+      'Las horas van al jefe de proyecto para su aprobación. Después de enviarlas no puedes cambiarlas, salvo que te las devuelvan.',
+      'As horas vão para o gerente de projeto para aprovação. Depois de enviá-las você não pode alterá-las, a menos que sejam devolvidas.',
+    ],
+  'Yes, send week': ['Sí, enviar semana', 'Sim, enviar semana'],
+  'problem.crew.weekChanged': [
+    'Esta semana cambió después de abrirla. No se guardó nada. Vuelve a cargar la semana y escribe las horas otra vez.',
+    'Esta semana mudou depois que você a abriu. Nada foi salvo. Recarregue a semana e digite as horas novamente.',
+  ],
+  'problem.crew.weekNothingToSend': [
+    'No hay horas en borrador para enviar esta semana.',
+    'Não há horas em rascunho para enviar nesta semana.',
+  ],
+  'problem.crew.weekDuplicate': [
+    'No se guardó nada: {worker} ya tiene las mismas horas el {date}. Revisa las horas ya registradas ese día.',
+    'Nada foi salvo: {worker} já tem as mesmas horas em {date}. Confira as horas já registradas nesse dia.',
+  ],
 };
 
 /** English for the problem keys above (the literal keys are their own English). */
@@ -80,4 +141,9 @@ export const crewReviewProblemEnglish: Record<string, string> = {
     'No crew time was saved: {worker} would have more than 24 hours on {date}. Check the hours already logged that day.',
   'problem.crew.batchWorkerBlockedNamed':
     'No crew time was saved because {worker} has a date, assignment, or existing time conflict. Review that worker and the current entries.',
+  'problem.crew.weekChanged':
+    'This week changed after you opened it. Nothing was saved. Reload the week and enter the hours again.',
+  'problem.crew.weekNothingToSend': 'There are no draft hours to send this week.',
+  'problem.crew.weekDuplicate':
+    'Nothing was saved: {worker} already has the same hours on {date}. Check the hours already logged that day.',
 };

@@ -7,6 +7,8 @@
   import { untrack } from 'svelte';
   import type { SubmitFunction } from '@sveltejs/kit';
   import { SectionCard } from '$lib/portal/ui';
+  import CrewWeekGrid from '$lib/portal/crew-week/CrewWeekGrid.svelte';
+  import { timeWeekText } from '$lib/portal/sections/time-week-copy';
   import ProblemNotice from '$lib/portal/ui/ProblemNotice.svelte';
   import formValidation, { reportFormFieldErrors } from '$lib/portal/ui/form-validation';
   import type { ProblemData } from '$lib/problem/contract';
@@ -151,9 +153,51 @@
       return Boolean(control.value.trim());
     });
   }
+  // Whole week: typed hours in the grid count as unsaved work too.
+  let weekDirty = $state(false);
   function hasUnsavedCrewChanges(): boolean {
-    return hasUnsavedCrewEntries() || hasUnsavedReceiptAllocation();
+    return weekDirty || hasUnsavedCrewEntries() || hasUnsavedReceiptAllocation();
   }
+  const weekMode = $derived(data.mode === 'week' && Boolean(data.weekView));
+  const modeHref = (mode: 'day' | 'week') => {
+    const query = new URLSearchParams({ project: data.projectId });
+    if (mode === 'week') {
+      query.set('mode', 'week');
+      if (data.gridWeekStart) query.set('week', data.gridWeekStart);
+    } else {
+      // One day opens today when it is in the shown week, else that week's Monday.
+      const start = data.weekView?.weekStart ?? '';
+      const today = data.weekView?.today ?? data.workDate;
+      query.set(
+        'date',
+        start && (today < start || today > (data.weekView?.weekEnd ?? '')) ? start : today,
+      );
+    }
+    query.set('lang', locale);
+    return `/j-aautomation/app/crew?${query}`;
+  };
+  const returnedHref = (date: string) => {
+    const day = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, not state
+    const monday = new Date(`${date}T00:00:00.000Z`);
+    monday.setUTCDate(monday.getUTCDate() - ((day + 6) % 7));
+    return `/j-aautomation/app/crew?${new URLSearchParams({
+      project: data.projectId,
+      mode: 'week',
+      week: monday.toISOString().slice(0, 10),
+      lang: locale,
+    })}#crew-week-grid`;
+  };
+  /** Open crew drafts outside the week the grid shows (that week is sent from the grid). */
+  const otherWeekDrafts = $derived(
+    weekMode
+      ? (data.openDrafts ?? []).filter(
+          (draft: { workDate: string }) =>
+            draft.workDate < (data.weekView?.weekStart ?? '') ||
+            draft.workDate > (data.weekView?.weekEnd ?? ''),
+        )
+      : (data.openDrafts ?? []),
+  );
   function clearReceiptAllocation(): void {
     allocationSelected = [];
     for (const control of Array.from(receiptAllocationForm?.elements ?? [])) {
@@ -486,7 +530,12 @@
       : [],
   );
   const actionContext = $derived(
-    new URLSearchParams({ project: data.projectId, date: data.workDate, lang: locale }).toString(),
+    new URLSearchParams({
+      project: data.projectId,
+      date: data.workDate,
+      lang: locale,
+      ...(data.mode === 'week' && data.weekView ? { mode: 'week', week: data.gridWeekStart } : {}),
+    }).toString(),
   );
   const scrollKey = $derived(`crew-form-scroll:${data.projectId}:${data.workDate}`);
   function rememberScroll(): void {
@@ -949,11 +998,62 @@
     <p class="eyebrow">{t('Crew hours')}</p>
     <h1>{t('Log hours for your team')}</h1>
     <p>
-      {t('Pick the day, enter the hours and send. Your own hours go in Time as usual.')}
+      {weekMode
+        ? t(
+            'Enter the hours for each person and day. Your own row is at the top. Save anytime; send the week when it is complete.',
+          )
+        : t('Pick the day, enter the hours and send. Your own hours go in Time as usual.')}
     </p>
   </header>
 
-  {#if displayedProblem && !allocationProblem && !hoursProblem}
+  {#if !data.owner && data.projects.length && !filterProblem}
+    <div class="mode-tabs" role="group" aria-label={t('Crew hours')} data-crew-mode-tabs>
+      <a
+        href={modeHref('day')}
+        aria-current={data.mode === 'day' ? 'page' : undefined}
+        data-sveltekit-noscroll
+        data-testid="crew-mode-day">{timeWeekText(locale, 'modeDay')}</a
+      >
+      <a
+        href={modeHref('week')}
+        aria-current={data.mode === 'week' ? 'page' : undefined}
+        data-sveltekit-noscroll
+        data-testid="crew-mode-week">{timeWeekText(locale, 'modeWeek')}</a
+      >
+    </div>
+  {/if}
+
+  {#if !data.owner && !filterProblem && data.returned?.length}
+    <!-- Sent-back hours (any week) with the reviewer's note, like Log time. -->
+    <div class="returned" role="status" data-crew-returned>
+      <p>
+        <strong
+          >{data.returned.length === 1
+            ? timeWeekText(locale, 'returnedCountOne')
+            : timeWeekText(locale, 'returnedCount', { n: data.returned.length })}</strong
+        >
+        {t('Open the week, type the corrected hours and send the week again.')}
+      </p>
+      <ul>
+        {#each data.returned as entry (entry.id)}
+          <li>
+            <a href={returnedHref(entry.workDate)} data-sveltekit-noscroll data-crew-returned-link
+              >{longDate(entry.workDate)} · {entry.own
+                ? t('You')
+                : personDisplayName(entry.workerName)} · {timeCategory(entry.category)}
+              {hm(entry.minutes)} h</a
+            >
+            <span class="note"
+              >{timeWeekText(locale, 'reviewerNote')}: {entry.reviewReason ??
+                timeWeekText(locale, 'noNote')}</span
+            >
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+
+  {#if displayedProblem && !allocationProblem && !hoursProblem && form?.operation !== 'saveWeek'}
     <div tabindex="-1" data-crew-problem>
       <ProblemNotice
         problem={displayedProblem}
@@ -1029,6 +1129,10 @@
       <input type="hidden" name="lang" value={locale} />
       <input type="hidden" name="filterTarget" value={data.owner ? 'crew-assign' : 'crew-hours'} />
       <input type="hidden" name="viewportScrollY" value="" />
+      {#if weekMode}
+        <input type="hidden" name="mode" value="week" />
+        <input type="hidden" name="week" value={data.gridWeekStart} />
+      {/if}
       <div class="filter-field">
         <label for="crew-project">{t('Project')}</label>
         <select
@@ -1056,7 +1160,7 @@
           >
         {/if}
       </div>
-      <div class="filter-field">
+      {#if !weekMode}<div class="filter-field">
         <label for="crew-date">{t('Work date')}</label>
         <input
           id="crew-date"
@@ -1072,8 +1176,10 @@
         {#if filterProblem?.fieldErrors.date}
           <small id="crew-date-error" class="filter-field-error">{filterErrorText('date')}</small>
         {/if}
-      </div>
-      <button type="submit" disabled={Boolean(pendingOperation)}>{t('Open day')}</button>
+      </div>{/if}
+      <button type="submit" disabled={Boolean(pendingOperation)}
+        >{weekMode ? t('Open week') : t('Open day')}</button
+      >
     </form>
   {/if}
 
@@ -1270,9 +1376,18 @@
     {#if notice && !noticeInEntries}
       <p class="crew-notice" role="status" data-crew-notice>{notice}</p>
     {/if}
-    {#if data.openDrafts?.length}
+    {#if weekMode && data.weekView}
+      <CrewWeekGrid
+        view={data.weekView}
+        projectId={data.projectId}
+        {locale}
+        form={form?.operation === 'saveWeek' ? form : null}
+        bind:dirty={weekDirty}
+      />
+    {/if}
+    {#if otherWeekDrafts.length}
       <SectionCard
-        title={t('Open crew drafts ({n})', { n: data.openDrafts.length })}
+        title={t('Open crew drafts ({n})', { n: otherWeekDrafts.length })}
         id="crew-open-drafts"
       >
         <p>{t('These hours are saved but not sent for approval yet.')}</p>
@@ -1285,7 +1400,7 @@
           <input type="hidden" name="projectId" value={data.projectId} />
           <input type="hidden" name="workDate" value={data.workDate} />
           <ul class="draft-list">
-            {#each data.openDrafts as draft (draft.id)}
+            {#each otherWeekDrafts as draft (draft.id)}
               <li>
                 <label
                   ><input
@@ -1315,6 +1430,7 @@
         </form>
       </SectionCard>
     {/if}
+    {#if !weekMode}
     {#if weekPeople.length}
       <SectionCard title={t('Crew week')} id="crew-week">
         <div class="crew-week-scroll" bind:this={crewWeekScroller}>
@@ -1901,6 +2017,7 @@
         </ul>
       {/if}
     </SectionCard>
+    {/if}
   {/if}
   {#if leaveConfirm}
     <div
@@ -1922,6 +2039,59 @@
 </main>
 
 <style>
+  .returned {
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+    background: #fff7e6;
+    border: 1px solid #f0c36d;
+    overflow-wrap: anywhere;
+  }
+  .returned p {
+    margin: 0;
+  }
+  .returned ul {
+    margin: 0.5rem 0 0;
+    padding-left: 1.1rem;
+  }
+  .returned li {
+    display: grid;
+  }
+  .returned .note {
+    font-style: italic;
+  }
+  .returned a {
+    font-weight: 600;
+    min-height: 2.75rem;
+    display: inline-flex;
+    align-items: center;
+  }
+  /* Same "One day | Whole week" switch as Log time. */
+  .mode-tabs {
+    display: inline-flex;
+    padding: 0.25rem;
+    gap: 0.25rem;
+    border-radius: 999px;
+    background: var(--ja-surface, #eef1f4);
+    border: 1px solid var(--ja-line, #d5dbe3);
+    justify-self: start;
+  }
+  .mode-tabs a {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 1.1rem;
+    border-radius: 999px;
+    text-decoration: none;
+    color: var(--ja-ink, #1c2430);
+    font-weight: 700;
+  }
+  .mode-tabs a[aria-current='page'] {
+    background: var(--ja-white, #fff);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+  }
+  .crew-page > :global(*) {
+    min-width: 0;
+  }
   .revoke-confirm {
     display: flex;
     flex-wrap: wrap;

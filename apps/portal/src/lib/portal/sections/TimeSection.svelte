@@ -70,9 +70,8 @@
   const workerId = $derived(String(data.timeWorkerId ?? data.user.id));
   const delegating = $derived(['owner_admin', 'project_manager'].includes(String(data.user.role)));
   const workers = $derived(data.timeWorkers ?? []);
-  const canSubmit = $derived(
-    !isAuditor && !(data.user.role === 'project_manager' && workerId !== data.user.id),
-  );
+  // Owner decision 2026-11-30: the PM also sends the hours he logs for someone else.
+  const canSubmit = $derived(!isAuditor);
   const entries = $derived((data.weekEntries ?? []) as Row[]);
   /** Sent-back entries in any week (T07): the landing banner links to each day. */
   const timeReturns = $derived((data.timeReturns ?? []) as Row[]);
@@ -135,6 +134,8 @@
   let reason = $state('');
   type Intent = 'save' | 'submit' | 'submit_day' | 'submit_approve' | 'submit_day_approve';
   let busy = $state<'' | Intent>('');
+  /** The person being loaded after a pick in "Logging hours for" ('' when settled). */
+  let switchingWorker = $state('');
   let intent = $state<Intent>('save');
   /** Inline "done" line for One day mode (kept until the next edit). */
   type DoneKind = 'saved' | 'sent' | 'approved' | 'deleted';
@@ -514,7 +515,13 @@
     detailEdits = {};
     extraRows = [];
     extraRowDays = {};
-    void goto(sheetHref({ worker: value }), { noScroll: true, keepFocus: true });
+    // Browser review 2026-11-30: until the chosen person's page has loaded, the form
+    // still carries the previous person's id, so hours typed and sent in that moment
+    // were saved for the wrong person. Lock the sheet until the switch is done.
+    switchingWorker = value;
+    void goto(sheetHref({ worker: value }), { noScroll: true, keepFocus: true }).finally(() => {
+      switchingWorker = '';
+    });
   };
 
   $effect(() => {
@@ -628,7 +635,11 @@
     return text && text !== problem.messageKey ? text : (problem.message ?? '');
   });
 
-  const submitSheet: SubmitFunction = () => {
+  const submitSheet: SubmitFunction = ({ cancel }) => {
+    if (switchingWorker && switchingWorker !== workerId) {
+      cancel();
+      return;
+    }
     busy = intent;
     const sentIntent = intent;
     const deleting = deletingDay;
@@ -1372,6 +1383,8 @@
       bind:this={sheetForm}
       use:enhance={submitSheet}
       class="sheet-form"
+      inert={Boolean(switchingWorker) && switchingWorker !== workerId}
+      aria-busy={Boolean(switchingWorker) && switchingWorker !== workerId}
     >
       <input type="hidden" name="weekStart" value={weekStart} />
       <input type="hidden" name="workerId" value={workerId} />
@@ -2370,6 +2383,9 @@
     padding: 1rem;
     border: 1px dashed var(--ja-line, #d5dbe3);
     border-radius: var(--ja-radius, 10px);
+  }
+  .sheet-form[aria-busy='true'] {
+    opacity: 0.55;
   }
   .sheet-form {
     display: grid;

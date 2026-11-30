@@ -1,7 +1,7 @@
 {
   "persona": "manager",
   "locale": "en",
-  "revision": "2026-11-29",
+  "revision": "2026-11-30",
   "title": "Project manager manual",
   "subtitle": "Approve your team's work and run your projects in the J&A portal",
   "intro": [
@@ -30,7 +30,7 @@
     "You do not see pay rates or pay amounts, neither yours nor your team's. J&A sends you your pay statement.",
     "You do not see client prices, invoices or payments. Finance and the owner handle billing.",
     "You cannot approve your own hours or expenses. The owner approves them.",
-    "You cannot send hours for approval for someone else. You save them as a draft; the person, their crew chief or the owner sends them.",
+    "You cannot send hours or expenses for people outside your projects.",
     "You cannot undo an approval. You can only create a correction.",
     "You only see projects where you are the project manager, and only people already on those projects.",
     "You cannot create projects or clients, change project settings, or name a crew chief. Ask the owner.",
@@ -161,11 +161,11 @@
         "Click `Time`, then `Log hours for someone else`.",
         "In `Logging hours for`, choose the person.",
         "Pick the day with ‹ and ›. Choose the `Type` and type the `Hours`.",
-        "Click `Save`.",
-        "You see **Work: 8:00 h saved on Saturday, November 28. Not sent yet.** The day shows `Draft`."
+        "Click `Save & send` to send them for approval now, or `Save draft` to send them later.",
+        "After `Save & send` the day shows `Submitted`. After `Save draft` it shows `Draft` until you or the person sends it."
       ],
       "notes": [
-        "These hours stay a draft. Only the person, their crew chief or the owner can send them for approval. If the person cannot sign in, ask the owner.",
+        "You can send the hours (and expenses) you record for someone on your own projects. You cannot approve hours you logged for someone else in the same step; review them in `Approve` like any other.",
         "To delete a draft you made by mistake, open the day and click `Delete these hours`."
       ],
       "image": "docs/manuals/assets/role-2026-11/manager/en/log-for-someone.png",
@@ -354,7 +354,7 @@
       "where": "Any page",
       "steps": [
         "**A project or a worker is missing:** the owner must make you project manager of that project, or add the worker. Ask the owner.",
-        "**`Approve` shows nothing but a worker says he sent hours:** check `Time` → `Hours overview` with `Status` = `Draft`. Drafts are not sent yet; ask the worker or crew chief to send them.",
+        "**`Approve` shows nothing but a worker says he sent hours:** check `Time` → `Hours overview` with `Status` = `Draft`. Drafts are not sent yet; ask the worker or crew chief to send them. Or open the day yourself and click `Save & send`.",
         "**You approved something by mistake:** approvals cannot be undone. Use `Correct` (section 9), or ask the owner.",
         "**You cannot change your own sent hours:** ask the owner to send them back to you.",
         "**You cannot extend an assignment:** the pay terms do not cover the new dates. Ask the owner.",

@@ -324,6 +324,9 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
         (context.principal.role === 'owner_admin' ||
           String(record.worker_id) === context.principal.userId ||
           context.principal.role === 'worker' ||
+          // Owner decision 2026-11-30: the PM sends drafts on his own projects.
+          (context.principal.role === 'project_manager' &&
+            context.principal.projectIds.has(String(record.project_id))) ||
           (context.principal.role === 'finance_admin' &&
             status.correction_actor === context.principal.userId)),
     };

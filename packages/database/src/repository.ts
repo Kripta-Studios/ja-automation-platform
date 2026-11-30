@@ -2303,8 +2303,12 @@ export class PortalRepository {
     const date = new Date(`${weekStart}T00:00:00.000Z`);
     if (!Number.isFinite(date.getTime()) || date.getUTCDay() !== 1)
       throw new ValidationError('Week start must be a Monday');
+    // Owner decision 2026-11-30: the project manager also sends the hours he logs for
+    // someone else, but only on his own projects (each entry is still checked by
+    // submitTime: PM project scope and an active assignment on that day).
+    const managerOnBehalf = workerId !== principal.userId && principal.role === 'project_manager';
     if (workerId !== principal.userId) {
-      if (principal.role !== 'owner_admin')
+      if (principal.role !== 'owner_admin' && !managerOnBehalf)
         throw new AccessDeniedError('Only the owner can submit another worker’s week');
       this.assertLiveSession(principal);
     }
@@ -2312,7 +2316,7 @@ export class PortalRepository {
       throw new ValidationError('Select a week with 1 to 200 draft entries');
     const weekEnd = shiftIsoDate(weekStart, 6);
     return this.transaction(() => {
-      const rows = this.sqlite
+      const allRows = this.sqlite
         .prepare(
           `SELECT t.id,t.project_id,t.worker_id,t.work_date,t.version
              FROM time_entry t
@@ -2333,6 +2337,10 @@ export class PortalRepository {
         work_date: string;
         version: number;
       }>;
+      // The PM sends only the drafts of his own projects (the ones his week view shows).
+      const rows = managerOnBehalf
+        ? allRows.filter((row) => principal.projectIds.has(row.project_id))
+        : allRows;
       const versions = new Map(expected.map((row) => [row.id, row.version]));
       if (
         versions.size !== expected.length ||
@@ -2656,14 +2664,17 @@ export class PortalRepository {
       if (input.submitDay && !input.submit) {
         if (input.submitDay < input.weekStart || input.submitDay > weekEnd)
           throw new ValidationError('A daily entry is outside the selected week');
+        // Owner decision 2026-11-30: the PM sends the day he logged for someone on his
+        // own projects; submitTime checks each entry's project scope and assignment.
+        const managerDay = workerId !== principal.userId && principal.role === 'project_manager';
         if (workerId !== principal.userId) {
-          if (principal.role !== 'owner_admin')
+          if (principal.role !== 'owner_admin' && !managerDay)
             throw new AccessDeniedError('Only the owner can submit another worker’s week');
           this.assertLiveSession(principal);
         }
-        const dayDrafts = this.sqlite
+        const allDayDrafts = this.sqlite
           .prepare(
-            `SELECT t.id,t.version,
+            `SELECT t.id,t.version,t.project_id,
                     EXISTS(SELECT 1 FROM operational_time_expense_request r WHERE r.time_entry_id=t.id) linked_pair
                FROM time_entry t
               WHERE t.worker_id=? AND t.work_date=? AND t.approval_state='draft'
@@ -2676,7 +2687,11 @@ export class PortalRepository {
                        WHERE link.record_type='time_entry' AND link.correction_id=t.id AND link.actor_user_id<>t.worker_id)))
               ORDER BY t.id`,
           )
-          .all(workerId, input.submitDay, principal.userId) as Array<{ id: string; version: number; linked_pair: number }>;
+          .all(workerId, input.submitDay, principal.userId) as Array<{ id: string; version: number; project_id: string; linked_pair: number }>;
+        // The PM sends only what his week view shows: the drafts of his own projects.
+        const dayDrafts = managerDay
+          ? allDayDrafts.filter((row) => principal.projectIds.has(row.project_id))
+          : allDayDrafts;
         // Same stale-page rule as the week: every draft of the day must be one
         // the person saw (or one this call just wrote).
         if (dayDrafts.some((row) => versions.get(row.id) !== row.version))
@@ -2688,9 +2703,10 @@ export class PortalRepository {
         return { created, updated, removed, corrected, submitted: sendable.length };
       }
       if (!input.submit) return { created, updated, removed, corrected, submitted: 0 };
-      const remaining = this.sqlite
+      const managerWeek = workerId !== principal.userId && principal.role === 'project_manager';
+      const allRemaining = this.sqlite
         .prepare(
-          `SELECT t.id,t.version FROM time_entry t
+          `SELECT t.id,t.version,t.project_id FROM time_entry t
             WHERE t.worker_id=? AND t.work_date BETWEEN ? AND ? AND t.approval_state='draft'
               AND EXISTS (SELECT 1 FROM project p WHERE p.id=t.project_id AND p.status<>'archived')
                 -- Round 2: a draft the supplier coordinator recorded stays his to send.
@@ -2700,7 +2716,11 @@ export class PortalRepository {
                        JOIN supplier_user_profile sp ON sp.user_id=link.actor_user_id AND sp.profile='supplier_coordinator'
                        WHERE link.record_type='time_entry' AND link.correction_id=t.id AND link.actor_user_id<>t.worker_id)))`,
         )
-        .all(workerId, input.weekStart, weekEnd, principal.userId) as Array<{ id: string; version: number }>;
+        .all(workerId, input.weekStart, weekEnd, principal.userId) as Array<{ id: string; version: number; project_id: string }>;
+      // Same project filter submitTimeWeek applies for a PM sending someone's week.
+      const remaining = managerWeek
+        ? allRemaining.filter((row) => principal.projectIds.has(row.project_id))
+        : allRemaining;
       // Fresh versions for rows this call changed; every other draft must be
       // one the user saw, so submitTimeWeek detects a stale page.
       const expected = remaining.map((row) => ({
@@ -5761,10 +5781,23 @@ export class PortalRepository {
             )
             .get(id, principal.userId),
         );
+      // Owner decision 2026-11-30: a project manager sends the expenses he records for
+      // someone on his own project (same scope as recording them: PM project + active
+      // assignment on that day).
+      const managerOnBehalf =
+        principal.role === 'project_manager' && scope.worker_id !== principal.userId;
+      if (managerOnBehalf)
+        this.assertDelegatedWorkerAccess(
+          principal,
+          scope.worker_id,
+          scope.project_id,
+          scope.spent_on,
+        );
       if (
         scope.worker_id !== principal.userId &&
         principal.role !== 'owner_admin' &&
         !delegated &&
+        !managerOnBehalf &&
         !financeCorrection &&
         !financeOnBehalf
       )
@@ -5819,7 +5852,7 @@ export class PortalRepository {
           id,
           principal.userId,
           principal.role,
-          delegated || financeCorrection || financeOnBehalf ? 1 : 0,
+          delegated || managerOnBehalf || financeCorrection || financeOnBehalf ? 1 : 0,
           baseVersion,
         );
       if (result.changes !== 1) throw new ConflictError('Expense changed before submission');

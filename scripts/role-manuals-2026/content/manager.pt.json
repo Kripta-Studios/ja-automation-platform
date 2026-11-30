@@ -1,7 +1,7 @@
 {
   "persona": "manager",
   "locale": "pt",
-  "revision": "2026-11-29",
+  "revision": "2026-11-30",
   "title": "Manual do gerente de projeto",
   "subtitle": "Aprove o trabalho da sua equipe e conduza seus projetos no portal da J&A",
   "intro": [
@@ -30,7 +30,7 @@
     "Você não vê taxas nem valores de pagamento, nem os seus nem os da sua equipe. A J&A envia o seu extrato de pagamento.",
     "Você não vê preços ao cliente, faturas nem recebimentos. Isso fica com o Financeiro e o proprietário.",
     "Você não pode aprovar suas próprias horas ou despesas. O proprietário as aprova.",
-    "Você não pode enviar para aprovação as horas de outra pessoa. Você as salva como rascunho; quem envia é a pessoa, o chefe de equipe dela ou o proprietário.",
+    "Você não pode enviar horas nem despesas de pessoas fora dos seus projetos.",
     "Você não pode desfazer uma aprovação. Só pode criar uma correção.",
     "Você só vê os projetos dos quais é gerente e as pessoas que já estão neles.",
     "Você não pode criar projetos ou clientes, mudar as configurações do projeto nem nomear um chefe de equipe. Peça ao proprietário.",
@@ -161,11 +161,11 @@
         "Clique em `Horas` e depois em `Registrar horas para outra pessoa`.",
         "Em `Registrando horas para`, escolha a pessoa.",
         "Escolha o dia com ‹ e ›. Escolha o `Tipo` e digite as `Horas`.",
-        "Clique em `Salvar`.",
-        "Você vê **Trabalho: 8:00 h salvas em sábado, 28 de novembro. Ainda não enviadas.** O dia mostra `Rascunho`."
+        "Clique em `Salvar e enviar` para enviá-las já para aprovação, ou em `Salvar rascunho` para enviar depois.",
+        "Com `Salvar e enviar` o dia mostra `Enviado`. Com `Salvar rascunho` mostra `Rascunho` até você ou a pessoa enviar."
       ],
       "notes": [
-        "Essas horas ficam como rascunho. Só a pessoa, o chefe de equipe dela ou o proprietário podem enviá-las para aprovação. Se a pessoa não consegue entrar, peça ao proprietário.",
+        "Você pode enviar as horas (e despesas) que registra por alguém dos seus projetos. Não as aprova no mesmo passo: revise-as em `Aprovar` como qualquer outra.",
         "Para apagar um rascunho feito por engano, abra o dia e clique em `Excluir estas horas`."
       ],
       "image": "docs/manuals/assets/role-2026-11/manager/pt/log-for-someone.png",
@@ -354,7 +354,7 @@
       "where": "Qualquer página",
       "steps": [
         "**Falta um projeto ou um trabalhador:** o proprietário precisa nomeá-lo gerente desse projeto ou adicionar o trabalhador. Peça a ele.",
-        "**`Aprovar` está vazio, mas um trabalhador diz que enviou horas:** veja `Horas` → `Resumo de horas` com `Status` = `Rascunho`. Rascunhos ainda não foram enviados; peça ao trabalhador ou ao chefe de equipe que os envie.",
+        "**`Aprovar` está vazio, mas um trabalhador diz que enviou horas:** veja `Horas` → `Resumo de horas` com `Status` = `Rascunho`. Rascunhos ainda não foram enviados; peça ao trabalhador ou ao chefe de equipe que os envie. Ou abra você mesmo o dia e clique em `Salvar e enviar`.",
         "**Você aprovou algo por engano:** aprovações não podem ser desfeitas. Use `Corrigir` (seção 9) ou peça ao proprietário.",
         "**Você não consegue mudar suas horas já enviadas:** peça ao proprietário que as devolva.",
         "**Você não consegue estender uma atribuição:** as condições de pagamento não cobrem as novas datas. Peça ao proprietário.",

@@ -1,7 +1,7 @@
 {
   "persona": "manager",
   "locale": "es",
-  "revision": "2026-11-29",
+  "revision": "2026-11-30",
   "title": "Manual del responsable de proyecto",
   "subtitle": "Aprueba el trabajo de tu equipo y lleva tus proyectos en el portal de J&A",
   "intro": [
@@ -30,7 +30,7 @@
     "No ves tarifas ni importes de pago, ni los tuyos ni los de tu equipo. J&A te envía tu extracto de pago.",
     "No ves precios al cliente, facturas ni cobros. Eso lo llevan Finanzas y el propietario.",
     "No puedes aprobar tus propias horas ni gastos. Los aprueba el propietario.",
-    "No puedes enviar a aprobación las horas de otra persona. Las guardas como borrador; las envía la persona, su jefe de equipo o el propietario.",
+    "No puedes enviar horas ni gastos de personas fuera de tus proyectos.",
     "No puedes deshacer una aprobación. Solo puedes crear una corrección.",
     "Solo ves los proyectos de los que eres responsable y las personas que ya están en ellos.",
     "No puedes crear proyectos ni clientes, cambiar los ajustes del proyecto ni nombrar un jefe de equipo. Pídeselo al propietario.",
@@ -161,11 +161,11 @@
         "Haz clic en `Horas` y luego en `Registrar horas para otra persona`.",
         "En `Registrando horas para`, elige la persona.",
         "Elige el día con ‹ y ›. Elige el `Tipo` y escribe las `Horas`.",
-        "Haz clic en `Guardar`.",
-        "Ves **Trabajo: 8:00 h guardadas el sábado, 28 de noviembre. Aún sin enviar.** El día muestra `Borrador`."
+        "Pulsa `Guardar y enviar` para enviarlas ya a aprobación, o `Guardar borrador` para enviarlas más tarde.",
+        "Con `Guardar y enviar` el día muestra `Enviado`. Con `Guardar borrador` muestra `Borrador` hasta que tú o la persona lo envíe."
       ],
       "notes": [
-        "Estas horas quedan como borrador. Solo la persona, su jefe de equipo o el propietario pueden enviarlas a aprobación. Si la persona no puede iniciar sesión, pídeselo al propietario.",
+        "Puedes enviar las horas (y los gastos) que registras por alguien de tus proyectos. No las apruebas en el mismo paso: revísalas en `Aprobar` como cualquier otra.",
         "Para borrar un borrador hecho por error, abre el día y haz clic en `Eliminar estas horas`."
       ],
       "image": "docs/manuals/assets/role-2026-11/manager/es/log-for-someone.png",
@@ -354,7 +354,7 @@
       "where": "Cualquier página",
       "steps": [
         "**Falta un proyecto o un trabajador:** el propietario tiene que nombrarte responsable de ese proyecto o añadir al trabajador. Pídeselo.",
-        "**`Aprobar` está vacío pero un trabajador dice que envió horas:** mira `Horas` → `Resumen de horas` con `Estado` = `Borrador`. Los borradores aún no se han enviado; pide al trabajador o al jefe de equipo que los envíe.",
+        "**`Aprobar` está vacío pero un trabajador dice que envió horas:** mira `Horas` → `Resumen de horas` con `Estado` = `Borrador`. Los borradores aún no se han enviado; pide al trabajador o al jefe de equipo que los envíe. O abre tú el día y pulsa `Guardar y enviar`.",
         "**Aprobaste algo por error:** las aprobaciones no se pueden deshacer. Usa `Corregir` (sección 9) o pídeselo al propietario.",
         "**No puedes cambiar tus horas ya enviadas:** pide al propietario que te las devuelva.",
         "**No puedes alargar una asignación:** las condiciones de pago no cubren las nuevas fechas. Pídeselo al propietario.",

@@ -1071,7 +1071,15 @@ export const expenseActions = withOperationalActionNames({
       if (context.principal.role === 'auditor_read_only')
         throw new AccessDeniedError('Read-only role');
       const workerId = String(object.workerId || context.principal.userId);
-      if (context.principal.role !== 'owner_admin' && workerId !== context.principal.userId)
+      // Owner decision 2026-11-30: the project manager also sends someone's expense week,
+      // for his own projects only (submitExpense checks each one).
+      const managerOnBehalf =
+        context.principal.role === 'project_manager' && workerId !== context.principal.userId;
+      if (
+        context.principal.role !== 'owner_admin' &&
+        !managerOnBehalf &&
+        workerId !== context.principal.userId
+      )
         return expenseWeekFailure(
           403,
           'workerForbidden',
@@ -1081,9 +1089,9 @@ export const expenseActions = withOperationalActionNames({
         );
       const dates = weekDates(weekStart);
       const submitted = expenseWeekTransaction(context, () => {
-        const rows = context.sqlite
+        const allRows = context.sqlite
           .prepare(
-            `SELECT e.id,e.version,r.time_entry_id linkedTimeId,t.approval_state linkedTimeState
+            `SELECT e.id,e.project_id projectId,e.version,r.time_entry_id linkedTimeId,t.approval_state linkedTimeState
                FROM expense e
                LEFT JOIN operational_time_expense_request r ON r.expense_id=e.id
                LEFT JOIN time_entry t ON t.id=r.time_entry_id
@@ -1093,10 +1101,14 @@ export const expenseActions = withOperationalActionNames({
           )
           .all(workerId, weekStart, dates[6]!) as Array<{
           id: string;
+          projectId: string;
           version: number;
           linkedTimeId: string | null;
           linkedTimeState: string | null;
         }>;
+        const rows = managerOnBehalf
+          ? allRows.filter((row) => context.principal.projectIds.has(row.projectId))
+          : allRows;
         const versions = new Map(parsed.data.map((row) => [row.id, row.version]));
         if (
           rows.length !== parsed.data.length ||

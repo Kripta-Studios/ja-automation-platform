@@ -147,6 +147,8 @@ export type PortalData = {
   timeWorkers?: Array<{ id: string; name: string }>;
   timeWorkerId?: string;
   weekEntries?: PortalRow[];
+  /** B2: last week's hours per project/type/weekday for "Copy last week". */
+  lastWeekHours?: import('./sections/time-copy-week').LastWeekHours[];
   weekSheets?: Array<{
     id: string;
     projectId: string;

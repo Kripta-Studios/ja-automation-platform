@@ -34,6 +34,7 @@
     shiftMinutes,
   } from './time-hours';
   import TimeOverview from './TimeOverview.svelte';
+  import { weekCopyPlan } from './time-copy-week';
 
   let {
     locale = 'en',
@@ -544,6 +545,7 @@
       extraRowDays = {};
     extraRowDays = {};
       reason = '';
+      copyNote = '';
     }
     sheetIdentity = identity;
   });
@@ -668,6 +670,7 @@
       extraRowDays = {};
     extraRowDays = {};
         reason = '';
+        copyNote = '';
         rememberDayChoice();
       }
       await update({ reset: false, invalidateAll: true });
@@ -706,6 +709,40 @@
     addingRow = false;
   };
 
+  // ---- B2: "Copy last week" fills only empty, editable cells (never saves or sends) ----
+  const lastWeekHours = $derived(data.lastWeekHours ?? []);
+  let copyNote = $state<'' | 'copied' | 'nothing'>('');
+  let copyCount = $state(0);
+  const copyLastWeek = () => {
+    const fills = weekCopyPlan(lastWeekHours, (projectId, category, dayIndex) => {
+      const date = days[dayIndex];
+      if (!date) return false;
+      const key = `${projectId}|${category}|${date}`;
+      const cell = cellFor({ key: `${projectId}|${category}`, projectId, category }, date);
+      return (
+        (cell.kind === 'new' || (cell.kind === 'draft' && cell.originalMinutes === 0)) &&
+        // The Owner may type outside an assignment; a copy never extends one.
+        !cell.outside &&
+        !(key in detailEdits) &&
+        !String(edits[key] ?? '').trim()
+      );
+    });
+    copyCount = fills.length;
+    copyNote = fills.length ? 'copied' : 'nothing';
+    if (!fills.length) return;
+    dayDone = null;
+    const known = new Set(rows.map((row) => row.key));
+    const added = fills.filter((fill) => !known.has(fill.rowKey));
+    for (const fill of added) {
+      if (!extraRows.some((row) => row.key === fill.rowKey))
+        extraRows = [...extraRows, { key: fill.rowKey, projectId: fill.projectId, category: fill.category }];
+      extraRowDays = { ...extraRowDays, [fill.rowKey]: [...(extraRowDays[fill.rowKey] ?? []), days[fill.dayIndex]!] };
+    }
+    edits = {
+      ...edits,
+      ...Object.fromEntries(fills.map((fill) => [`${fill.rowKey}|${days[fill.dayIndex]}`, hoursText(fill.minutes)])),
+    };
+  };
   const workerName = (id: string) => personName(workers.find((worker) => worker.id === id)?.name ?? '');
   // ---- Optional signed activity sheet for the week ----
   const weekSheets = $derived(data.weekSheets ?? []);
@@ -1694,6 +1731,14 @@
       </ol>
 
       <div class="sheet-tools">
+        {#if !isAuditor && lastWeekHours.length}
+          <p class="copy-week">
+            <button type="button" class="link" onclick={copyLastWeek} data-testid="time-copy-last-week">{t('copyLastWeek')}</button>
+            <small class="muted" role="status" data-testid="time-copy-last-week-note"
+              >{copyNote === 'copied' ? t('copyLastWeekDone', { n: copyCount }) : copyNote === 'nothing' ? t('copyLastWeekNothing') : t('copyLastWeekHint')}</small
+            >
+          </p>
+        {/if}
         {#if !isAuditor && addRowProjects.length}
           {#if addingRow}
             <fieldset class="add-row">
@@ -2553,6 +2598,14 @@
     gap: 0.4rem 0.75rem;
     padding: 0.3rem 0;
     border-top: 1px solid var(--ja-line, #eef1f4);
+  }
+  .copy-week {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.6rem;
+    margin: 0;
+    flex-basis: 100%;
   }
   .day-line-label {
     min-width: 0;

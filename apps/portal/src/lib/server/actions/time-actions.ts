@@ -150,7 +150,7 @@ const timeFieldProblems: Record<string, TimeFieldProblem> = {
   breakMinutes: {
     code: 'TIME_BREAK_INVALID',
     key: 'problem.time.breakInvalid',
-    message: 'Enter a valid break in decimal hours within the shift.',
+    message: 'Enter a valid break within the shift.',
   },
   id: {
     code: 'TIME_RECORD_INVALID',
@@ -585,7 +585,7 @@ const timeProblems: Record<string, TimeProblem> = {
     status: 400,
     code: 'TIME_BREAK_INVALID',
     key: 'problem.time.breakInvalid',
-    message: 'Enter a valid break in decimal hours within the shift.',
+    message: 'Enter a valid break within the shift.',
     field: 'breakMinutes',
     remedy: 'review_time',
   },
@@ -593,7 +593,7 @@ const timeProblems: Record<string, TimeProblem> = {
     status: 400,
     code: 'TIME_BREAK_INVALID',
     key: 'problem.time.breakInvalid',
-    message: 'Enter a valid break in decimal hours within the shift.',
+    message: 'Enter a valid break within the shift.',
     field: 'breakMinutes',
     remedy: 'review_time',
   },

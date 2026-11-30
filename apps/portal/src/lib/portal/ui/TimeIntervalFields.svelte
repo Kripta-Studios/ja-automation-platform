@@ -10,12 +10,15 @@
     initialEnd = '',
     initialBreak = 0,
     legacyMinutes,
+    currentMinutes = $bindable(null),
   }: {
     translate: (value: string) => string;
     initialStart?: string;
     initialEnd?: string;
     initialBreak?: number;
     legacyMinutes?: number;
+    /** The minutes this form will save (null while incomplete or invalid), for day checks. */
+    currentMinutes?: number | null;
   } = $props();
   const isLegacy = $derived(legacyMinutes !== undefined && !initialStart && !initialEnd);
   let useInterval = $state(untrack(() => !!initialStart || !!initialEnd));
@@ -34,6 +37,9 @@
     return value !== null && value > 0 ? value : null;
   });
   const clockHours = (value: number): string => `${clockHoursText(value)} h`;
+  $effect(() => {
+    currentMinutes = useInterval ? minutes : enteredMinutes;
+  });
   $effect(() => {
     endInput?.setCustomValidity(
       useInterval && start && end && minutes === null

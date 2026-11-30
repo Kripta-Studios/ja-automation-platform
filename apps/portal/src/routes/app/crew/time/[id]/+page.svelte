@@ -4,11 +4,13 @@
   import ProblemNotice from '$lib/portal/ui/ProblemNotice.svelte';
   import formValidation, { reportFormFieldErrors } from '$lib/portal/ui/form-validation';
   import type { ProblemData } from '$lib/problem/contract';
-  import { durationMinutes } from '$lib/portal/ui/time-entry-clock';
+  import TimeIntervalFields from '$lib/portal/ui/TimeIntervalFields.svelte';
+  import { DAY_MAX_MINUTES, DAY_WARN_MINUTES } from '$lib/portal/sections/time-hours';
+  import { timeWeekText } from '$lib/portal/sections/time-week-copy';
   import { page } from '$app/stores';
   import { enhance } from '$app/forms';
   import type { SubmitFunction } from '@sveltejs/kit';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import type { PortalLocale } from '$lib/portal-i18n';
   import { translateControlledValue } from '$lib/i18n/controlled-values';
   import { formatPortalDate } from '$lib/i18n/format';
@@ -99,27 +101,98 @@
     form && ['update', 'correct', 'submit', 'discard'].includes(form.operation)
       ? String(form.values?.[name] ?? fallback)
       : fallback;
-  const decimalHours = (minutes: number): string => String(Number((minutes / 60).toFixed(4)));
   /** A calendar date (YYYY-MM-DD) as the person reads it, never ISO. */
   const dayLabel = (value: string): string =>
     /^\d{4}-\d{2}-\d{2}$/u.test(value)
       ? formatPortalDate(`${value}T12:00:00.000Z`, locale, { timeZone: 'UTC' })
       : value;
-  function syncMinutes(event: Event, breakField = false): void {
-    const input = event.currentTarget as HTMLInputElement;
-    const hidden = input.nextElementSibling as HTMLInputElement;
-    const minutes = durationMinutes(input.value);
-    const valid =
-      minutes !== null && minutes >= (breakField ? 0 : 1) && minutes <= (breakField ? 1439 : 1440);
-    input.setCustomValidity(
-      valid
-        ? ''
-        : breakField
-          ? t('Enter a valid break in decimal hours, shorter than 24 hours.')
-          : t('Enter decimal hours greater than zero and at most 24.'),
-    );
-    hidden.value = valid ? String(minutes) : '';
-  }
+  // ---- B1 (consistency 2026-11-30): same facts, history and day checks as Time ----
+  const facts = $derived(data.facts);
+  /** A stored moment (submitted, approved…) in the project's time zone. */
+  const moment = (value: string | null | undefined): string => {
+    if (!value) return '—';
+    const date = new Date(value);
+    if (!Number.isFinite(date.valueOf())) return value;
+    try {
+      return new Intl.DateTimeFormat(
+        locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-GB',
+        {
+          timeZone: facts?.projectTimezone || 'UTC',
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          timeZoneName: 'short',
+        },
+      ).format(date);
+    } catch {
+      return value;
+    }
+  };
+  /** Why the chief cannot change this entry here, in plain words ('' when he can). */
+  const lockReason = $derived.by((): string => {
+    const name = personDisplayName(record.workerName);
+    if (facts?.invoiced || facts?.billingLocked)
+      return t(
+        'These hours are billed or locked for billing and cannot be changed here. Ask the project owner for an audited correction.',
+      );
+    switch (record.approvalState) {
+      case 'submitted':
+        return t(
+          'Waiting for approval: hours cannot be changed while they are being reviewed. If something is wrong, ask the reviewer to send them back.',
+        );
+      case 'approved':
+      case 'locked':
+        return t(
+          'Approved hours cannot be changed from crew hours. {name} can ask for a correction from their own Time page, or ask the project owner.',
+          { name },
+        );
+      case 'rejected':
+        return t(
+          'This record was rejected. Ask the reviewer or the project owner before recording replacement work.',
+        );
+      case 'void':
+        return t('This entry was withdrawn and no longer counts.');
+      default:
+        return '';
+    }
+  });
+  const shortDay = (iso: string): string =>
+    /^\d{4}-\d{2}-\d{2}$/u.test(iso)
+      ? formatPortalDate(`${iso}T12:00:00.000Z`, locale, {
+          dateStyle: undefined,
+          timeZone: 'UTC',
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+        })
+      : iso;
+  /**
+   * The person's whole day on this project with these hours: over 12 h asks
+   * "Are you sure?", over 24 h blocks saving (the server refuses it too).
+   */
+  const dayCheck = (date: string, minutes: number | null) => {
+    if (!minutes || !/^\d{4}-\d{2}-\d{2}$/u.test(date)) return { level: 'ok' as const, text: '' };
+    const total = Number(data.dayMinutes?.[date] ?? 0) + minutes;
+    if (total > DAY_MAX_MINUTES)
+      return { level: 'block' as const, text: timeWeekText(locale, 'dayOver24') };
+    if (total > DAY_WARN_MINUTES)
+      return {
+        level: 'warn' as const,
+        text: timeWeekText(locale, 'dayOver12', {
+          hours: clockHoursFromMinutes(total),
+          day: shortDay(date),
+        }),
+      };
+    return { level: 'ok' as const, text: '' };
+  };
+  let correctDate = $state(untrack(() => submittedValue('workDate', record.workDate)));
+  let correctMinutes = $state<number | null>(null);
+  let editDate = $state(untrack(() => submittedValue('workDate', record.workDate)));
+  let editMinutes = $state<number | null>(null);
+  const correctDay = $derived(dayCheck(correctDate, correctMinutes));
+  const editDay = $derived(dayCheck(editDate, editMinutes));
   const crewHref = $derived(
     `/j-aautomation/app/crew?${new URLSearchParams({ project: record.projectId, date: record.workDate, lang: locale })}#crew-entries`,
   );
@@ -196,18 +269,77 @@
       {#if record.startTime && record.endTime}
         <div>
           <dt>{t('Interval')}</dt>
-          <dd>{record.startTime}–{record.endTime}</dd>
+          <dd>
+            {record.startTime}–{record.endTime}{#if String(record.endTime) < String(record.startTime)}&nbsp;·
+              {t('Ends the next day')}{/if}
+          </dd>
+        </div>
+        <div>
+          <dt>{t('Break')}</dt>
+          <dd>{clockHoursFromMinutes(record.breakMinutes ?? 0)} h</dd>
         </div>
       {/if}
       <div>
         <dt>{t('Approval')}</dt>
         <dd>{approvalLabel(record.approvalState)}</dd>
       </div>
+      <!-- B1: the same submitted/approved moments as the own Time entry page. -->
+      <div>
+        <dt>{t('Submitted')}</dt>
+        <dd data-crew-submitted-at>
+          {facts?.submittedAt ? moment(facts.submittedAt) : t('Not submitted')}
+        </dd>
+      </div>
+      <div>
+        <dt>{t('Approved')}</dt>
+        <dd data-crew-approved-at>
+          {facts?.approvedAt
+            ? moment(facts.approvedAt)
+            : record.approvalState === 'submitted'
+              ? t('Pending approval')
+              : record.approvalState === 'rejected'
+                ? approvalLabel('rejected')
+                : '—'}
+        </dd>
+      </div>
     </dl>
     {#if !['needs_changes', 'rejected', 'void'].includes(record.approvalState)}
       <a class="expense-link" href={expenseHref}>{t('Add expense for')} {personDisplayName(record.workerName)}</a>
     {/if}
   </SectionCard>
+  {#if data.correctionOrigin}
+    <SectionCard title={t('Corrected time entry')}>
+      <p data-crew-correction-origin>
+        <strong>{t('Correction reason')}:</strong>
+        {data.correctionOrigin.reason}
+      </p>
+      {#if data.correctionOrigin.id}
+        <a href={`/j-aautomation/app/crew/time/${encodeURIComponent(data.correctionOrigin.id)}?lang=${locale}`}
+          >{t('Open original time entry')} <DirectionIcon /></a
+        >
+      {/if}
+    </SectionCard>
+  {/if}
+  {#if lockReason}
+    <!-- B1: say why the entry cannot be changed, like the own Time entry page. -->
+    <p class="notice" data-crew-lock-reason>{lockReason}</p>
+  {/if}
+  {#if data.history?.length}
+    <SectionCard title={t('History')}>
+      <ol class="history" data-crew-history>
+        {#if facts?.createdAt}
+          <li><span>{t('Created')}</span><time datetime={facts.createdAt}>{moment(facts.createdAt)}</time></li>
+        {/if}
+        {#each data.history as event, index (index)}
+          <li>
+            <span
+              >{event.superseded ? t('Replaced by a correction') : approvalLabel(event.state)}</span
+            ><time datetime={event.at}>{moment(event.at)}</time>
+          </li>
+        {/each}
+      </ol>
+    </SectionCard>
+  {/if}
   {#if ['needs_changes', 'rejected'].includes(record.approvalState)}
     <SectionCard title={t('Review outcome')}>
       <p>
@@ -263,12 +395,7 @@
         </label>
         <label
           >{t('Work date')}
-          <input
-            type="date"
-            name="workDate"
-            value={submittedValue('workDate', record.workDate)}
-            required
-          />
+          <input type="date" name="workDate" bind:value={correctDate} required />
         </label>
         <label
           >{t('Time category')}
@@ -278,57 +405,23 @@
             {/each}
           </select>
         </label>
-        <label
-          >{t('Actual hours')}
-          <input
-            type="text"
-            inputmode="decimal"
-            name="durationHours"
-            value={submittedValue('durationHours', decimalHours(record.minutes))}
-            oninput={(event) => syncMinutes(event)}
-            required
-          />
-          <input
-            type="hidden"
-            name="minutes"
-            value={submittedValue('minutes', String(record.minutes))}
-          />
-        </label>
-        {#if record.startTime && record.endTime}
-          <label
-            >{t('Start time')}
-            <input
-              type="time"
-              name="startTime"
-              value={submittedValue('startTime', record.startTime)}
-              required
-            />
-          </label>
-          <label
-            >{t('End time')}
-            <input
-              type="time"
-              name="endTime"
-              value={submittedValue('endTime', record.endTime)}
-              required
-            />
-          </label>
-          <label
-            >{t('Break (decimal hours)')}
-            <input
-              type="text"
-              inputmode="decimal"
-              name="breakHours"
-              value={submittedValue('breakHours', decimalHours(record.breakMinutes ?? 0))}
-              oninput={(event) => syncMinutes(event, true)}
-              required
-            />
-            <input
-              type="hidden"
-              name="breakMinutes"
-              value={submittedValue('breakMinutes', String(record.breakMinutes ?? 0))}
-            />
-          </label>
+        <!-- B1: the same hours / start-end fields as the own correction (H:MM, live hint). -->
+        <TimeIntervalFields
+          translate={t}
+          initialStart={submittedValue('startTime', record.startTime ?? '')}
+          initialEnd={submittedValue('endTime', record.endTime ?? '')}
+          initialBreak={Number(submittedValue('breakMinutes', String(record.breakMinutes ?? 0))) || 0}
+          legacyMinutes={Number(submittedValue('minutes', String(record.minutes))) || record.minutes}
+          bind:currentMinutes={correctMinutes}
+        />
+        {#if correctDay.text}
+          <p
+            class={correctDay.level === 'block' ? 'day-check error' : 'day-check'}
+            role={correctDay.level === 'block' ? 'alert' : 'status'}
+            data-crew-day-check={correctDay.level}
+          >
+            {correctDay.text}
+          </p>
         {/if}
         <label
           >{t('Work performed (optional)')}
@@ -336,7 +429,9 @@
             >{submittedValue('summary', record.summary)}</textarea
           >
         </label>
-        <button type="submit">{t('Create corrected draft')}</button>
+        <button type="submit" disabled={correctDay.level === 'block'}
+          >{t('Create corrected draft')}</button
+        >
       </form>
     </SectionCard>
   {/if}
@@ -373,12 +468,7 @@
         />
         <label
           >{t('Work date')}
-          <input
-            type="date"
-            name="workDate"
-            value={submittedValue('workDate', record.workDate)}
-            required
-          />
+          <input type="date" name="workDate" bind:value={editDate} required />
         </label>
         <label
           >{t('Time category')}
@@ -388,29 +478,31 @@
             {/each}
           </select>
         </label>
-        <label
-          >{t('Actual hours')}
-          <input
-            type="text"
-            inputmode="decimal"
-            name="durationHours"
-            value={submittedValue('durationHours', decimalHours(record.minutes))}
-            oninput={(event) => syncMinutes(event)}
-            required
-          />
-          <input
-            type="hidden"
-            name="minutes"
-            value={submittedValue('minutes', String(record.minutes))}
-          />
-        </label>
+        <!-- B1: start/end toggle with the calculated duration; the times are saved too. -->
+        <TimeIntervalFields
+          translate={t}
+          initialStart={submittedValue('startTime', record.startTime ?? '')}
+          initialEnd={submittedValue('endTime', record.endTime ?? '')}
+          initialBreak={Number(submittedValue('breakMinutes', String(record.breakMinutes ?? 0))) || 0}
+          legacyMinutes={Number(submittedValue('minutes', String(record.minutes))) || record.minutes}
+          bind:currentMinutes={editMinutes}
+        />
+        {#if editDay.text}
+          <p
+            class={editDay.level === 'block' ? 'day-check error' : 'day-check'}
+            role={editDay.level === 'block' ? 'alert' : 'status'}
+            data-crew-day-check={editDay.level}
+          >
+            {editDay.text}
+          </p>
+        {/if}
         <label
           >{t('Work performed (optional)')}
           <textarea name="summary" rows="3" maxlength="5000"
             >{submittedValue('summary', record.summary)}</textarea
           >
         </label>
-        <button type="submit">{t('Save changes')}</button>
+        <button type="submit" disabled={editDay.level === 'block'}>{t('Save changes')}</button>
       </form>
     </SectionCard>
   {/if}
@@ -562,6 +654,34 @@
     font: inherit;
     font-weight: 700;
     cursor: pointer;
+  }
+  .history {
+    display: grid;
+    gap: 0.4rem;
+    margin: 0;
+    padding-left: 1.2rem;
+  }
+  .history li span {
+    font-weight: 700;
+    margin-right: 0.5rem;
+  }
+  .history time {
+    overflow-wrap: anywhere;
+  }
+  .day-check {
+    margin: 0;
+    padding: 0.55rem 0.7rem;
+    border-radius: 0.45rem;
+    background: #fff4d9;
+    font-weight: 600;
+  }
+  .day-check.error {
+    background: #fce8e8;
+    color: #8a1c1c;
+  }
+  .draft-form button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
   .notice {
     padding: 0.8rem;

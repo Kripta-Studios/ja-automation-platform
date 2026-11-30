@@ -251,3 +251,41 @@ export type ApprovalQueuePage = {
   approved: null | { count: number; rows: Array<Record<string, unknown>> };
   finance: { count: number; rows: Array<Record<string, unknown>> };
 };
+
+export type ApprovalQueueLinkInput = {
+  type: 'time' | 'expense' | 'daily' | 'technical';
+  projectId: unknown;
+  workerId?: unknown;
+  /** Work date / spent on / report date (YYYY-MM-DD). */
+  date?: unknown;
+  /** The record's approval state. */
+  state?: unknown;
+  /** Finance acts in the pending view (Finance review), never in the approved list. */
+  financeReview?: boolean;
+  lang?: string;
+};
+
+/**
+ * B11: a link into the Approvals queue that uses only the params the queue reads
+ * (tab, project, worker, week, view — see parseApprovalQueueQuery), so "Back to
+ * approvals" / "Review in approvals" land on the list that holds the record.
+ */
+export function approvalQueueHref(base: string, input: ApprovalQueueLinkInput): string {
+  const params = new URLSearchParams();
+  const tab: ApprovalTab =
+    input.type === 'time' ? 'time' : input.type === 'expense' ? 'expenses' : 'reports';
+  params.set('tab', tab);
+  const project = text(input.projectId).trim();
+  if (project) params.set('project', project);
+  const state = text(input.state);
+  if (state === 'submitted') {
+    const worker = text(input.workerId).trim();
+    if (worker) params.set('worker', worker);
+    const week = weekStartForDate(text(input.date));
+    if (week) params.set('week', week);
+  } else if (state === 'approved' && tab !== 'reports' && !input.financeReview) {
+    params.set('view', 'approved');
+  }
+  if (input.lang) params.set('lang', input.lang);
+  return `${base}/app/approvals?${params.toString()}`;
+}

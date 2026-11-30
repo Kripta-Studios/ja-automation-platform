@@ -1,5 +1,6 @@
 <script lang="ts">
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
+  import { approvalQueueHref } from '$lib/portal/approval-queue-page';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
   import { personDisplayName } from '$lib/portal/display-name';
   import { base } from '$app/paths';
@@ -51,10 +52,7 @@
   import LocalizedPdfPanel from '$lib/portal/ui/localized-pdf/LocalizedPdfPanel.svelte';
   import CorrectionDraftForm from '$lib/portal/ui/CorrectionDraftForm.svelte';
   import DecimalHoursInput from '$lib/portal/ui/DecimalHoursInput.svelte';
-  import {
-    decimalHoursFromMinutes,
-    localeDecimalHoursFromMinutes,
-  } from '$lib/portal/minute-hours';
+  import { decimalHoursFromMinutes, localeDecimalHoursFromMinutes } from '$lib/portal/minute-hours';
   import { dailyCorrectionFields, technicalCorrectionFields } from '$lib/portal/correction-fields';
   import {
     readSessionItem,
@@ -1258,6 +1256,17 @@
     };
   });
   $effect(() => applyStandaloneDocumentLocale(locale));
+  // B11: open the queue on this report's tab, project, author and week.
+  const reportQueueHref = $derived(
+    approvalQueueHref(base, {
+      type: isDaily ? 'daily' : 'technical',
+      projectId: report.project_id,
+      workerId: isDaily ? report.worker_id : report.author_id,
+      date: isDaily ? report.work_date : String(report.report_date ?? '').slice(0, 10),
+      state: report.approval_state,
+      lang: locale,
+    }),
+  );
 </script>
 
 <svelte:head
@@ -1269,8 +1278,8 @@
     <a href={reportReturnHref}
       ><DirectionIcon direction="left" /> {workRound2Text(locale, 'reportReturnToList')}</a
     >
-    {#if data.canOpenProject !== false}<a href={base + '/app/projects/' + display(report.project_id)}
-        >{t('Open project')}</a
+    {#if data.canOpenProject !== false}<a
+        href={base + '/app/projects/' + display(report.project_id)}>{t('Open project')}</a
       >{/if}
     {#if data.detail.canEdit}
       <a class="report-detail-shortcut" href="#modify-report-title"
@@ -1284,11 +1293,7 @@
       >{workRound2Text(locale, 'reportHistoryShortcut')}</a
     >
     {#if report.approval_state === 'submitted' && ['owner_admin', 'project_manager'].includes(data.user?.role ?? '')}
-      <a
-        class="no-print"
-        href={`${base}/app/approvals?project=${encodeURIComponent(String(report.project_id))}&tab=reports&status=submitted&q=&lang=${encodeURIComponent(locale)}`}
-        >{t('Review in approvals')}</a
-      >
+      <a class="no-print" href={reportQueueHref}>{t('Review in approvals')}</a>
     {/if}
     <button type="button" class="no-print print-trigger" onclick={printReport}>
       <PrintIcon />
@@ -2067,7 +2072,9 @@
               )}
         </p>
       </div>
-      <span class="state-tag">{attachments.length} {t(attachments.length === 1 ? 'file' : 'files')}</span>
+      <span class="state-tag"
+        >{attachments.length} {t(attachments.length === 1 ? 'file' : 'files')}</span
+      >
     </div>
 
     {#if attachmentMessage}
@@ -2157,22 +2164,23 @@
               </div>
               <!-- Browser review 2026-11-30: storage and integrity details are for the office,
                    not for the crew member reading his own report. -->
-              {#if !fieldPerson}              <div>
-                <dt>{t('Attachment version')}</dt>
-                <dd>v{display(attachment.version) || '—'}</dd>
-              </div>
-              <div>
-                <dt>{t('Storage state')}</dt>
-                <dd>{attachmentState(attachment.state)}</dd>
-              </div>
-              <div>
-                <dt>{t('Scan status')}</dt>
-                <dd>{attachmentState(attachment.scan_status)}</dd>
-              </div>
-              <div class="report-attachment-hash">
-                <dt>{t('SHA-256')}</dt>
-                <dd><code>{display(attachment.sha256) || t('Pending')}</code></dd>
-              </div>
+              {#if !fieldPerson}
+                <div>
+                  <dt>{t('Attachment version')}</dt>
+                  <dd>v{display(attachment.version) || '—'}</dd>
+                </div>
+                <div>
+                  <dt>{t('Storage state')}</dt>
+                  <dd>{attachmentState(attachment.state)}</dd>
+                </div>
+                <div>
+                  <dt>{t('Scan status')}</dt>
+                  <dd>{attachmentState(attachment.scan_status)}</dd>
+                </div>
+                <div class="report-attachment-hash">
+                  <dt>{t('SHA-256')}</dt>
+                  <dd><code>{display(attachment.sha256) || t('Pending')}</code></dd>
+                </div>
               {/if}
               {#if attachment.notes}
                 <div>
@@ -2297,10 +2305,7 @@
     {:else if report.approval_state === 'submitted' && ['owner_admin', 'project_manager'].includes(data.user?.role ?? '')}
       <p class="change-alert" role="note" data-report-review-note>
         {t('This report is waiting for review. Approve it or send it back in Approvals.')}
-        <a
-          href={`${base}/app/approvals?project=${encodeURIComponent(String(report.project_id))}&tab=reports&status=submitted&q=&lang=${encodeURIComponent(locale)}`}
-          >{t('Review in approvals')}</a
-        >
+        <a href={reportQueueHref}>{t('Review in approvals')}</a>
       </p>
     {:else}
       <p class="change-alert" role="note">
@@ -2362,16 +2367,18 @@
     <details class="report-history-fold" open={!fieldPerson}>
       <summary class="report-history-intro">
         <p class="form-help">{t('Immutable audit trail for this source record.')}</p>
-        <span class="history-count">{history.length} {t(history.length === 1 ? 'event' : 'events')}</span>
+        <span class="history-count"
+          >{history.length} {t(history.length === 1 ? 'event' : 'events')}</span
+        >
       </summary>
       {#each history as event}
         <article class="history-event">
           <div>
             <strong>{eventAction(event.action)}</strong>
             <small
-              >{personDisplayName(display(event.actor_name)) || display(event.actor_name) || t('System / machine')} · {reportWhen(
-                event.occurred_at,
-              )}</small
+              >{personDisplayName(display(event.actor_name)) ||
+                display(event.actor_name) ||
+                t('System / machine')} · {reportWhen(event.occurred_at)}</small
             >
           </div>
           {#if changedFields(event.details_json).length > 0}

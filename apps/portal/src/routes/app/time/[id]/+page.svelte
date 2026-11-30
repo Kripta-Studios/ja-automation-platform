@@ -1,5 +1,6 @@
 <script lang="ts">
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
+  import { approvalQueueHref } from '$lib/portal/approval-queue-page';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
   import { base } from '$app/paths';
   import { page } from '$app/stores';
@@ -313,16 +314,36 @@
     return () => window.removeEventListener('storage', onStorage);
   });
   $effect(() => applyStandaloneDocumentLocale(locale));
+  // B11: queue links use the params Approvals reads (tab, project, worker, week, view).
+  const financeReviewer = $derived(data.user?.role === 'finance_admin');
+  const timeQueueHref = $derived(
+    approvalQueueHref(base, {
+      type: 'time',
+      projectId: record.project_id,
+      workerId: record.worker_id,
+      date: record.work_date,
+      state: record.approval_state,
+      financeReview: financeReviewer,
+      lang: locale,
+    }),
+  );
+  // Owner / PM decide submitted hours; Finance acts on approved hours still waiting for
+  // its billable / non-billable review.
+  const canReviewInApprovals = $derived(
+    (record.approval_state === 'submitted' &&
+      ['owner_admin', 'project_manager'].includes(data.user?.role ?? '')) ||
+      (financeReviewer &&
+        record.approval_state === 'approved' &&
+        'billability_state' in record &&
+        (record.billability_state ?? 'pending') === 'pending'),
+  );
 </script>
 
 <svelte:head><title>{t('Time entry')} | {record.project_number}</title></svelte:head>
 {#if data.reviewOnly}
   <main class="record-detail-page" data-review-only="time">
     <nav class="detail-nav" data-review-navigation aria-label={t('Back to approvals')}>
-      <a
-        href={`${base}/app/approvals?project=${encodeURIComponent(String(record.project_id))}&tab=time&status=${encodeURIComponent(String(record.approval_state))}&q=&lang=${encodeURIComponent(locale)}`}
-        ><DirectionIcon direction="left" /> {t('Back to approvals')}</a
-      >
+      <a href={timeQueueHref}><DirectionIcon direction="left" /> {t('Back to approvals')}</a>
     </nav>
     <header class="record-detail-header">
       <div>
@@ -385,12 +406,8 @@
       {#if !data.user?.workforceProfile && data.canOpenProject !== false}<a
           href={base + '/app/projects/' + String(record.project_id)}>{t('Open project')}</a
         >{/if}
-      {#if record.approval_state === 'submitted' && ['owner_admin', 'project_manager'].includes(data.user?.role ?? '')}
-        <a
-          class="no-print"
-          href={`${base}/app/approvals?project=${encodeURIComponent(String(record.project_id))}&tab=time&status=submitted&q=&lang=${encodeURIComponent(locale)}`}
-          >{t('Review in approvals')}</a
-        >
+      {#if canReviewInApprovals}
+        <a class="no-print" href={timeQueueHref}>{t('Review in approvals')}</a>
       {/if}
       {#if canAddRelatedExpense}
         <a href={relatedExpenseHref}>{t('Add related expense')}</a>
@@ -437,7 +454,10 @@
         <h2 id="time-correction-origin-title">
           <span class="state-tag">{t('Corrected time entry')}</span>
         </h2>
-        <p><strong>{t('Correction reason')}:</strong> {correctionReasonText(data.correctionOrigin.reason)}</p>
+        <p>
+          <strong>{t('Correction reason')}:</strong>
+          {correctionReasonText(data.correctionOrigin.reason)}
+        </p>
         <a
           href={`${base}/app/time/${encodeURIComponent(data.correctionOrigin.id)}?lang=${encodeURIComponent(locale)}`}
           >{t('Open original time entry')} <DirectionIcon /></a
@@ -476,7 +496,8 @@
         <div>
           <dt>{t('Shift window')}</dt>
           <dd>
-            {record.start_time ?? '—'} → {record.end_time ?? '—'}{#if record.start_time && record.end_time && String(record.end_time) < String(record.start_time)}&nbsp;·
+            {record.start_time ?? '—'} → {record.end_time ??
+              '—'}{#if record.start_time && record.end_time && String(record.end_time) < String(record.start_time)}&nbsp;·
               {t('Ends the next day')}{/if}
           </dd>
         </div>
@@ -538,8 +559,7 @@
               project: String(record.project_id),
               category: String(record.category),
               lang: locale,
-            })}`}
-            >{t('Edit draft')} <DirectionIcon /></a
+            })}`}>{t('Edit draft')} <DirectionIcon /></a
           >
         {/if}
         {#if !submissionBlocked && !data.linkedPair}

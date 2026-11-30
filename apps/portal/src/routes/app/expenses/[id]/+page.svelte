@@ -1,6 +1,7 @@
 <script lang="ts">
   import { shownExpenseDescription } from '$lib/portal/expense-description';
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
+  import { approvalQueueHref } from '$lib/portal/approval-queue-page';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
   import { base } from '$app/paths';
   import { personDisplayName } from '$lib/portal/display-name';
@@ -652,8 +653,15 @@
   <main class="record-detail-page" data-review-only="expense">
     <nav class="detail-nav" data-review-navigation aria-label={t('Back to approvals')}>
       <a
-        href={`${base}/app/approvals?project=${encodeURIComponent(String(record.project_id))}&tab=expenses&status=${encodeURIComponent(String(record.approval_state))}&q=&lang=${encodeURIComponent(locale)}`}
-        ><DirectionIcon direction="left" /> {t('Back to approvals')}</a
+        href={approvalQueueHref(base, {
+          type: 'expense',
+          projectId: record.project_id,
+          workerId: record.worker_id,
+          date: record.spent_on,
+          state: record.approval_state,
+          financeReview: data.user?.role === 'finance_admin',
+          lang: locale,
+        })}><DirectionIcon direction="left" /> {t('Back to approvals')}</a
       >
     </nav>
     <header class="record-detail-header">
@@ -704,14 +712,21 @@
       <a href={base + '/app/expenses'} data-origin-back
         ><DirectionIcon direction="left" /> {t('Expenses')}</a
       >
-      {#if data.canOpenProject !== false}<a href={base + '/app/projects/' + String(record.project_id)}
-          >{t('Open project')}</a
+      {#if data.canOpenProject !== false}<a
+          href={base + '/app/projects/' + String(record.project_id)}>{t('Open project')}</a
         >{/if}
-      {#if record.approval_state === 'submitted' && ['owner_admin', 'project_manager'].includes(data.user?.role ?? '')}
+      {#if (record.approval_state === 'submitted' && ['owner_admin', 'project_manager'].includes(data.user?.role ?? '')) || (data.user?.role === 'finance_admin' && record.approval_state === 'approved' && (record.finance_approved_at == null || record.commercial_classification_state === 'unclassified'))}
         <a
           class="no-print"
-          href={`${base}/app/approvals?project=${encodeURIComponent(String(record.project_id))}&tab=expenses&status=submitted&q=&lang=${encodeURIComponent(locale)}`}
-          >{t('Review in approvals')}</a
+          href={approvalQueueHref(base, {
+            type: 'expense',
+            projectId: record.project_id,
+            workerId: record.worker_id,
+            date: record.spent_on,
+            state: record.approval_state,
+            financeReview: data.user?.role === 'finance_admin',
+            lang: locale,
+          })}>{t('Review in approvals')}</a
         >
       {/if}
       <button type="button" class="no-print print-trigger" onclick={printReport}>
@@ -1211,7 +1226,9 @@
                   >{record.approval_state === 'draft'
                     ? t('Add the receipt with Edit before sending.')
                     : record.approval_state === 'submitted'
-                      ? t('Sent without a receipt. It can be added when the reviewer sends it back, or with a correction after approval.')
+                      ? t(
+                          'Sent without a receipt. It can be added when the reviewer sends it back, or with a correction after approval.',
+                        )
                       : data.canCreateCorrection
                         ? t('To add the receipt, create a corrected draft below.')
                         : ''}</small

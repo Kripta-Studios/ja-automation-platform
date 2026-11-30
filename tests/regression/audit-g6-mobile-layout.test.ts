@@ -20,11 +20,12 @@ describe('audit G6 mobile layout regressions', () => {
     expect(page).toContain('{#if form?.success && !batchNoticeInCard && !reportNoticeInCard}');
     // Phone drafts are compact two-line rows, never a 6-column table wider than the screen (round 3).
     expect(page).toContain('<td data-label={c.worker}>');
-    expect(page).toMatch(/\.drafts-table tr \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) auto;/);
+    // B3 (2026-11-30): a tick column comes first, then the same two-line row.
+    expect(page).toMatch(/\.drafts-table tr \{\s*display: grid;\s*grid-template-columns: auto minmax\(0, 1fr\) auto;/);
     // Round 3: after a post the browser lands on the card with the result, not the page heading.
     expect(page).toContain("return 'supplier-time-card';");
-    // Send stays disabled until the review box is ticked.
-    expect(page).toContain('disabled={!draftsReviewed}');
+    // Send stays disabled until the review box is ticked (and at least one draft is selected, B3).
+    expect(page).toContain('disabled={!draftsReviewed || !selectedDrafts.length}');
     expect(page).toMatch(/\.crew-drafts-submit\s*\{\s*grid-template-columns: minmax\(0, 1fr\)/);
   });
 

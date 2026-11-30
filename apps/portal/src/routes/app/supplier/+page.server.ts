@@ -16,6 +16,7 @@ import {
 } from '@ja/database';
 import { durationMinutes } from '$lib/portal/ui/time-entry-clock';
 import { isSystemAccount } from '$lib/portal/system-accounts';
+import { supplierDayMinutes } from '$lib/portal/supplier-person-hours';
 
 type SupplierRule = {
   code: string;
@@ -590,6 +591,19 @@ const supplierRules: Record<string, SupplierRule> = {
     key: 'problem.supplier.existingIntervalInvalid',
     remedy: 'review_time_drafts',
   },
+  // B10: the coordinator's send-back note, 3 to 2000 characters (same limits as the field).
+  'Say what needs to change (at least 3 characters)': {
+    code: 'SUPPLIER_SEND_BACK_REASON_REQUIRED',
+    key: 'problem.approval.reasonRequired',
+    field: 'reason',
+    remedy: 'correct_supplier_field',
+  },
+  'The note is limited to 2000 characters': {
+    code: 'SUPPLIER_SEND_BACK_REASON_TOO_LONG',
+    key: 'problem.approval.reviewReasonInvalid',
+    field: 'reason',
+    remedy: 'correct_supplier_field',
+  },
   'Live authenticated session required': {
     code: 'SUPPLIER_SESSION_EXPIRED',
     key: 'problem.supplier.sessionExpired',
@@ -990,6 +1004,10 @@ export const load: PageServerLoad = ({ locals, url, cookies }) => {
           entry.state === 'draft' &&
           (owner || String(entry.recordedBy ?? '') === ctx.principal.userId),
       ),
+      // B1/B2: minutes already recorded per technician and day on this project (all
+      // states that count), for the 12 h / 24 h day check and "Copy last week". The
+      // repository re-checks the 24 h limit across every project when saving.
+      dayMinutes: supplierDayMinutes(allTeamRows),
       // T07: records J&A sent back that still wait for a correction.
       returned: (() => {
         const rows = allTeamRows.filter(

@@ -14,7 +14,10 @@ export function supplierRouteAllowed(path: string, profile: RestrictedWorkforceP
   // read per person every 10 s) and reads or stores no records. The capture page shows a
   // coordinator only the pointer to the supplier workspace, and the field-capture
   // repository refuses coordinator captures.
-  if (profile === 'supplier_coordinator' && ['/workflow/capture', '/api/workflow/extract'].includes(route))
+  if (
+    profile === 'supplier_coordinator' &&
+    ['/workflow/capture', '/api/workflow/extract'].includes(route)
+  )
     return true;
   if (
     [

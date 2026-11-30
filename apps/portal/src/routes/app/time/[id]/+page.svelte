@@ -296,6 +296,7 @@
       return String(value);
     }
   };
+  let confirmingDelete = $state(false);
   function printReport(): void {
     if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
@@ -552,17 +553,24 @@
           <p>{t('Submit this pair with the weekly time entries.')}</p>
         {/if}
         {#if data.ownDraft.can_delete === 1}
-          <form
-            method="POST"
-            action={`${base}/app/time?/deleteDraft`}
-            onsubmit={(event) => {
-              if (!window.confirm(t('Delete this draft?'))) event.preventDefault();
-            }}
-          >
+          <form method="POST" action={`${base}/app/time?/deleteDraft`}>
             <input type="hidden" name="recordType" value="time_entry" />
             <input type="hidden" name="recordId" value={String(record.id)} />
             <input type="hidden" name="version" value={data.ownDraft.version} />
-            <button type="submit" class="destructive-button">{t('Delete draft')}</button>
+            <!-- B1: asks inline (Yes / Cancel) like the crew page, not with the browser's confirm(). -->
+            {#if confirmingDelete}
+              <div class="delete-confirm" role="alert" data-time-delete-confirm>
+                <p>{t('Delete this draft?')}</p>
+                <button type="submit" class="destructive-button">{timeWeekText(locale, 'deleteYes')}</button>
+                <button type="button" class="secondary-button" onclick={() => (confirmingDelete = false)}
+                  >{t('Cancel')}</button
+                >
+              </div>
+            {:else}
+              <button type="button" class="destructive-button" onclick={() => (confirmingDelete = true)}
+                >{t('Delete draft')}</button
+              >
+            {/if}
           </form>
         {/if}
         {#if data.linkedPair && record.approval_state === 'draft' && data.linkedPair.expenseState === 'draft'}
@@ -748,6 +756,17 @@
     display: block;
     margin-top: 0.2rem;
     color: #164c68;
+    font-weight: 600;
+  }
+  .delete-confirm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .delete-confirm p {
+    flex-basis: 100%;
+    margin: 0;
     font-weight: 600;
   }
   /* A class, not a style attribute: the CSP allows no inline styles. */

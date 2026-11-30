@@ -18,7 +18,7 @@ describe('manual PDF GET recovery', () => {
       for (const language of manual.locales)
         expect(manualDownloadLanguage(language, manual.locales)).toBe(language);
       expect(manualDownloadLanguage('es', manual.locales)).toBe(
-        manual.id === 'employee-field-guide' ? 'es' : 'en',
+        manual.locales.includes('es') ? 'es' : 'en',
       );
     }
   });

@@ -1,0 +1,512 @@
+{
+  "persona": "owner",
+  "locale": "en",
+  "revision": "2026-11-29",
+  "title": "Owner manual",
+  "subtitle": "Run J&A in the portal: people, projects, approvals, invoices and pay, step by step",
+  "intro": [
+    "This manual is for the owner. You can see and change everything in the portal. Each section is one task: where it is, the steps, and what you see when it worked.",
+    "Use the portal on a computer. The menu on the left has `Home`, `Approve`, `Time`, `Expenses`, `Projects` and `Invoices`. Open `More` for two groups: `Management` and `Finance & control`. On a phone the bottom bar has `Home`, `Approve`, `Time`, `Invoices` and `More`.",
+    "Labels in `this style` are the exact words on the screen. Names and amounts in the pictures come from a test copy, not from the real books."
+  ],
+  "canDo": [
+    "Approve or send back hours, expenses and reports of everyone, in one click per week or all at once.",
+    "Log hours for anyone, including future days, and approve them at the same time.",
+    "Create clients and projects, add people, change their dates and end assignments.",
+    "Set client rates and pay rates, extras (per diem, allowance, overtime), PO numbers and how often each person is paid.",
+    "Decide how each person's expenses are paid and billed, and who pays the expenses of supplier technicians.",
+    "Choose crew chiefs who log hours for their team.",
+    "Create, approve, issue, email and correct invoices, with expenses on the same or on a separate invoice.",
+    "Record client payments and follow what is still owed.",
+    "Review and print the pay report of any worker, finalize pay, plan the pay date and record the payment.",
+    "Set up suppliers, give them access to projects, settle with them and invoice them for recharged expenses.",
+    "Create user accounts, change roles, reset passwords and stop access.",
+    "Set invoicing companies, invoice numbering, tax profiles and billing streams.",
+    "Close, archive or delete projects, and check the audit log.",
+    "Watch the Owner tutorial video and open the guides of every role in `Help`."
+  ],
+  "cannotDo": [
+    "An approval cannot be undone. To fix approved work, correct the record or the invoice; the change is kept in the history.",
+    "An issued invoice keeps its number. You correct it with a new version or an adjustment, you do not delete it.",
+    "Planning never creates hours. People still log the hours they really worked.",
+    "A finalized pay is not a payment. Only `Register actual payment` records money sent.",
+    "Workers, crew chiefs and project managers do not see pay rates or pay amounts. They see hours, pay status and their own expense refunds in `My Pay`.",
+    "Deleting a project permanently removes its hours, expenses, invoices, payments and files. It cannot be undone."
+  ],
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Sign in",
+      "goal": "Open the portal with your company account.",
+      "where": "Portal login page → `Employee portal`",
+      "steps": [
+        "Open the portal link and bookmark it.",
+        "Choose the language under `Language` (English, Español or Português (Brasil)).",
+        "Type your email in `Email or username` and your password in `Password`.",
+        "Click `Continue to workspace`. You see `Home` with the title `Today`."
+      ],
+      "notes": [
+        "The same password works for the portal and for Company Webmail.",
+        "You can add a passkey in `Profile` and then use `Sign in with a passkey`."
+      ]
+    },
+    {
+      "id": "home",
+      "title": "Find your way: Home and the menu",
+      "goal": "See what needs you today and reach every page.",
+      "where": "Menu → `Home`",
+      "steps": [
+        "Click `Home`. `Needs your attention` shows `Ready to invoice`, `Invoice drafts to issue`, `Hours to approve`, `Expenses to approve` and `Overdue invoices`, each with its button.",
+        "`Company finances` shows money in, to collect and to pay per currency. `Active projects` lists the running projects with `Open project`.",
+        "Click `More` in the menu. `Management` has `Clients`, `Team`, `Suppliers`, `Planning`, `Crew hours`, `Documents` and `Reports`.",
+        "`Finance & control` has `Money`, `Payments`, `Cash calendar`, `Subcontractor settlement`, `Currency conversions`, `Rates`, `Accounting`, `Data management` and `Audit`.",
+        "Top bar: `Search` (Ctrl K) finds pages, projects, clients and people. The bell opens notifications. `EN` / `ES` / `PT-BR` changes the language.",
+        "Your initials open `Documents`, `Profile`, `Notifications`, `Help`, `Company Webmail` and `Sign out`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/en/home.png",
+      "imageCaption": "Home with More and Management opened."
+    },
+    {
+      "id": "approve",
+      "title": "Approve hours and expenses",
+      "goal": "Check each week and approve it, so it can be invoiced and paid.",
+      "where": "Menu → `Approve` (or `Home` → `Review hours`)",
+      "steps": [
+        "Click `Approve`. The tabs `Time`, `Expenses` and `Reports` show how many are waiting.",
+        "Filter with `Week`, `Project` and `Worker` if you want. Each card is one person and one week.",
+        "Click `Show days` to see each day. Hours a crew chief logged show `Entered by <name>`.",
+        "Click `Approve week` and then `Yes, approve`. Or click `Approve` on one day.",
+        "To approve everything at once: click `Approve all hours and expenses`, check the totals per worker and click `Yes, approve all …`.",
+        "You see `Approved: …` at the top. The work now counts for invoices and pay."
+      ],
+      "notes": [
+        "Approvals cannot be undone. Check the totals first.",
+        "`Show approved, not invoiced yet` lists approved work that is still waiting for an invoice."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/en/approve.png",
+      "imageCaption": "Approve: one week opened with Show days."
+    },
+    {
+      "id": "send-back",
+      "title": "Send an entry back to fix",
+      "goal": "Return a wrong day to the person with a short note.",
+      "where": "`Approve` → card → `Show days` → `Send back with note`",
+      "steps": [
+        "Open the week with `Show days`.",
+        "On the wrong day, click `Send back with note`.",
+        "Type the note in `What needs fixing?`, for example \"Please add what you worked on\".",
+        "Click `Send back`. You see `Sent back: …`.",
+        "The entry waits under `Sent back, waiting for the worker (…)` until the person fixes and sends it again."
+      ],
+      "notes": [
+        "`Reject instead` is final: the person cannot fix and resend it. Use it only for a duplicate."
+      ]
+    },
+    {
+      "id": "expense-rule",
+      "title": "Decide how an expense is paid and billed",
+      "goal": "Clear an approved expense that waits under `Finance review`.",
+      "where": "`Approve` → `Finance review (…)`",
+      "steps": [
+        "Under `Finance review`, read the line of the expense.",
+        "If it says `Set up how <name>’s expenses are paid`: open the project → `Team` → the person → `Extras` → `Change`. In `Expenses` choose, for example, `Reimbursed to the worker and recharged to the client`. Set `Applies from` and click `Save extras`.",
+        "If it says `Classify this expense in Finance first.`: click `Classify`.",
+        "Check the policy shown and click `Save Finance classification`. The expense shows `Classified`.",
+        "The expense is now ready for the invoice and for the worker refund."
+      ],
+      "notes": [
+        "Paying back the worker and billing the client are two separate decisions. J&A can refund $100 to the worker and bill the client $0."
+      ]
+    },
+    {
+      "id": "hours",
+      "title": "See everyone's hours and log hours for someone",
+      "goal": "Check the hours of a period, or enter hours for a person.",
+      "where": "Menu → `Time` → `Hours overview` / `Log hours`",
+      "steps": [
+        "Click `Time` → `Hours overview`. Choose `This week`, `Last week`, `This month`, `Last month` or `Custom`.",
+        "Filter by `Project`, `Worker` or `Status` and click `Apply`. Switch between `By worker`, `By project` and `By day`.",
+        "To enter hours: click `Log hours` → `Log hours for someone else` and choose the person in `Logging hours for`.",
+        "Pick the day with ‹ › (or `Whole week`), the `Project`, the type (`Work`, `Travel`, `Overtime`, `Standby`) and the `Hours`.",
+        "Click `Save & approve` to approve at once, or `Save & send` to approve later. You see `✓ …` with the hours and the day."
+      ],
+      "notes": [
+        "Future days are allowed, for example a planned shift you already know.",
+        "Expenses work the same way: `Expenses` → `Add & submit` → `Add expense`, then choose the `Person`."
+      ]
+    },
+    {
+      "id": "crew-chief",
+      "title": "Choose a crew chief",
+      "goal": "Let one worker log the hours of his team on a project.",
+      "where": "`More` → `Management` → `Crew hours` → `Assign a crew chief`",
+      "steps": [
+        "Choose the `Project` at the top. Both people must already be on that project.",
+        "In `Chief`, choose the crew chief.",
+        "Tick the people under `Team members`.",
+        "Set `Effective from` and, if known, `Effective until (optional)`.",
+        "Click `Assign chief`. Each pair appears under `Crew delegations` as `Active`.",
+        "To stop it, click `Revoke` on the pair."
+      ],
+      "notes": [
+        "The chief sees everyone preselected, with `Send for approval now` ticked. He sees the hours members logged themselves but cannot change them.",
+        "If someone already has hours that day, the chief sees a yellow warning, for example `Jose Raul already has 9:00 h on Nov 26, 2026.`",
+        "Hours logged by the chief come to you in `Approve` as `Entered by <chief>`."
+      ]
+    },
+    {
+      "id": "new-project",
+      "title": "Create a client and a project",
+      "goal": "Add a new client or project so people can log work on it.",
+      "where": "Menu → `Projects` → `New client` / `New project`",
+      "steps": [
+        "Click `New client`. Fill `Legal name`, `Display name`, `Client code`, `Currency`, the billing contact and `Billing address`. Click `Create client`.",
+        "Click `New project`. Choose the `Client *` and type the `Project name *`.",
+        "Check `Site time zone *`, `Currency`, `PO number (this project)` and `Client hourly rate`.",
+        "Choose the `Project manager` and the `Start date` (blank = today).",
+        "Click `Create project`. The project appears in the list with `Open`."
+      ],
+      "notes": [
+        "Add the client's tax ID and billing email early. A new invoice asks for them if they are missing."
+      ]
+    },
+    {
+      "id": "add-people",
+      "title": "Add people to a project",
+      "goal": "Let people log hours and expenses on a project from a date.",
+      "where": "`Projects` → project → `Team` → `Add people`",
+      "steps": [
+        "Open the project and click the `Team` tab, then `Add people`.",
+        "Search and tick the people. Set `Starts on` and, if known, `Last day (optional)`.",
+        "Under `Pay and cost`, keep `Use the rules already saved for each person`, or choose `Enter cost and pay now` and type `Internal cost per hour` and `Worker pay per hour`.",
+        "Click `Add 1 person` (the number follows your choice). The person appears in the team list.",
+        "Later, use `Change dates` or `End assignment` on the person."
+      ],
+      "notes": [
+        "If you see `No saved pay and cost for: <name>`, choose `Enter cost and pay now` and fill the two rates.",
+        "You can also add a person from `Team` → the person → `Projects` → `Add to a project`."
+      ]
+    },
+    {
+      "id": "rates",
+      "title": "Set client rates and pay rates",
+      "goal": "Keep what J&A charges and what J&A pays per person correct.",
+      "where": "`More` → `Finance & control` → `Rates`",
+      "steps": [
+        "Click `Rates`. Tick `Only missing rates` to see only people without a rate.",
+        "Open a project. The table shows `We charge`, `We pay` and `Our cost` per person.",
+        "Click `Set rate` (or `Change`) in the column you need.",
+        "Type the `Rate`, choose `Per` (`Hour` or `Day`) and `Starts on`. Click `Save rate`.",
+        "You see `Rate saved. It applies to work from …`.",
+        "`Set project rate` gives the whole project one client rate. `Rate history` shows the earlier rates."
+      ],
+      "notes": [
+        "A personal rate wins over the project rate. Work before the start date keeps its old rate."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/en/rates.png",
+      "imageCaption": "Rates of one project, with Set rate opened for a technician."
+    },
+    {
+      "id": "extras",
+      "title": "Extras, expenses, PO and pay interval for one person",
+      "goal": "Set per diem, allowance, overtime, expense rule, PO and how often a person is paid on a project.",
+      "where": "`Projects` → project → `Team` → person",
+      "steps": [
+        "Open the project and click `Team`.",
+        "`Extras` → `Change`: set `Applies from`. In `Expenses` choose how this person's expenses are paid and billed.",
+        "Fill `Per diem (per day worked)`, `Overtime` and `Safety / hazard allowance` with `Client pays` and `Worker gets`. Click `Save extras`. You see `<name>: extras saved`.",
+        "`How often paid` → `Change`: choose `Same as the person`, `Weekly`, `Every 2 weeks`, `Twice a month (1–15 and 16–end)` or `Monthly`. Click `Save`.",
+        "`PO` → `Set PO`: give this person a PO different from the project PO."
+      ],
+      "notes": [
+        "Extras change only days that are not invoiced or paid yet.",
+        "The pay interval decides the period of My Pay, the pay review and settlements. It does not change any amount.",
+        "The person's default interval is in `Team` → the person → `Pay` → `How often paid`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/en/extras.png",
+      "imageCaption": "Extras for one person: expenses, per diem, overtime and allowance."
+    },
+    {
+      "id": "technician-expenses",
+      "title": "Who pays the expenses of supplier technicians",
+      "goal": "Decide if J&A or the supplier company pays back what its technicians spend.",
+      "where": "`Projects` → project → `Team` → `External technicians’ expenses` → `Change`",
+      "steps": [
+        "Open the project and click `Team`. The line `External technicians’ expenses` shows the current rule.",
+        "Click `Change`.",
+        "Choose `J&A reimburses the technician` or `Recharged to the supplier`.",
+        "Set `Applies from`. Expenses before that day keep the old rule.",
+        "Click `Save`. You see `Saved.` and the line shows the new rule with `since …`."
+      ],
+      "notes": [
+        "With `Recharged to the supplier`, what J&A paid for the technician is deducted from the supplier settlement, or invoiced to the supplier (section 21).",
+        "A choice on one person (`Extras`) wins over the project rule. Billing the client does not change."
+      ]
+    },
+    {
+      "id": "create-invoice",
+      "title": "Create an invoice",
+      "goal": "Turn approved hours, extras and expenses of a project into an invoice.",
+      "where": "Menu → `Invoices` → `New invoice` (or `Home` → `Create invoice`)",
+      "steps": [
+        "Click `New invoice`. Under `1. Project` check the project (`Change` picks another one).",
+        "Under `2. Dates` choose `All open work`, `Last month`, `This month` or `Custom dates`.",
+        "Check `3. Amount`. Fix anything in orange there, for example `Missing client details`: fill the field and click `Save`.",
+        "Under `What to bill for each person`, untick what you want to leave out. It stays open for a later invoice.",
+        "Check the lines, `Due`, `PO` and `Number on issue`.",
+        "Click `Save draft` to check it later, or `Issue invoice ▸` to issue it now."
+      ],
+      "notes": [
+        "`Not sent by the worker yet` shows hours that are not on this invoice. They come in once sent and approved.",
+        "The number is given only when you issue the invoice."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/en/create-invoice.png",
+      "imageCaption": "New invoice: project, dates and amount."
+    },
+    {
+      "id": "expense-invoice",
+      "title": "Expenses on the same or a separate invoice",
+      "goal": "Bill a project's expenses with the hours, or on their own invoice.",
+      "where": "`New invoice` → `Expenses` / project → `Settings` → `Rates, pay and invoicing`",
+      "steps": [
+        "In `New invoice`, tick `Put expenses on a separate invoice`.",
+        "You see `1 · Hours and extras` and `2 · Second invoice: expenses`, and the buttons `Save 2 drafts` and `Issue 2 invoices ▸`.",
+        "Click `Save 2 drafts`. You see `2 draft invoices saved: hours and extras, and expenses.`",
+        "The choice is saved for the project for the next invoices too.",
+        "To change it later: project → `Settings` → `Rates, pay and invoicing` → `Expenses` → `Change` → `On the same invoice` or `On a separate invoice`."
+      ],
+      "notes": [
+        "A client can have a default for all its projects. The project's own choice wins.",
+        "For dates that already have an invoice the choice cannot change. The portal tells you from which date it can."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/en/expense-invoice.png",
+      "imageCaption": "Expenses on a separate invoice: two drafts."
+    },
+    {
+      "id": "issue-invoice",
+      "title": "Approve, issue and send an invoice",
+      "goal": "Finish a draft and send the PDF to the client.",
+      "where": "`Invoices` → invoice row → `Manage`",
+      "steps": [
+        "In `Invoices`, click `Manage` on the draft. Check it with `Preview`.",
+        "Click `Approve`. The steps at the top move to `Approved`.",
+        "Click `Manage` again, choose the `Report language` and click `Issue invoice`. The invoice gets its number and shows `Issued`.",
+        "Open the invoice page with `Preview`: `Download PDF` or `Open PDF`. `PDF in another language` makes the PDF in Spanish or Portuguese.",
+        "In `Manage`, `Send by email` sends the PDF to the client. If you sent it yourself, click `Mark as sent`."
+      ],
+      "notes": [
+        "`Discard draft` (with a `Correction reason`) removes a draft and frees its hours and expenses."
+      ]
+    },
+    {
+      "id": "correct-invoice",
+      "title": "Correct an issued invoice",
+      "goal": "Fix a value of an issued invoice and keep the old version.",
+      "where": "`Invoices` → `Manage` → `Preview` → `Correct this issued invoice`",
+      "steps": [
+        "Open the invoice page and click `Correct this issued invoice`.",
+        "Click the underlined value or the line to fix, for example `Purchase No.`.",
+        "Type the new value and, if you want, a `Reason (optional)`. Tick `Send the corrected invoice to the client` to email it.",
+        "Click `Save`. You see `Corrected version saved with the same invoice number.` The invoice keeps its number.",
+        "`Versions of this invoice` lists every version with its PDF. The new one is `Version 2`, marked `current`."
+      ],
+      "notes": [
+        "For a credit or extra charge use `Manage` → `Create adjustment` (`Credit`, `Debit` or `Correction`). The issued invoice stays as it is.",
+        "`More actions` → `Void` cancels an issued invoice. Give a `Void reason`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/en/invoice-versions.png",
+      "imageCaption": "Invoice page after a correction: version 2 is current."
+    },
+    {
+      "id": "record-payment",
+      "title": "Record a client payment",
+      "goal": "Mark money received from a client against its invoice.",
+      "where": "`More` → `Finance & control` → `Payments`",
+      "steps": [
+        "Click `Payments`. `Still owed` shows the total, `Open invoices` the balance of each invoice.",
+        "Click `Record payment` on the invoice.",
+        "Check `Amount received`, `Received on` and `Method`. Type the bank reference in `Reference`.",
+        "Click `Save payment` and confirm `Record this payment of …?`.",
+        "You see `<number> · Payment saved. New balance: …`. A partial amount leaves the rest open."
+      ],
+      "notes": [
+        "Only payments you record count as collected.",
+        "`Full ledger and exports` shows every invoice, cost, credit and correction, with CSV and XLSX export."
+      ]
+    },
+    {
+      "id": "worker-pay-report",
+      "title": "Review and print a worker's pay",
+      "goal": "See what a worker earned and is owed in a period, and print it.",
+      "where": "`More` → `Finance & control` → `Data management` → `Worker pay review`",
+      "steps": [
+        "Click `Data management`, then `Worker pay review`.",
+        "Choose the `Worker`, `From` and `Through`. Click `Apply period`.",
+        "Read `Approved compensation`, `Pending compensation`, `Approved reimbursements` and `Pending reimbursements`, and the approved hours.",
+        "Below you see `Activity detail`, `Settlement status` and `Reimbursements`.",
+        "Click `Print report`. Print it or save it as PDF from the print window."
+      ],
+      "notes": [
+        "The same report opens from `Team` → the person → `Pay` → `Open pay statement`.",
+        "Estimates are not proof of payment. Paid is only what you recorded as paid."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/en/worker-pay.png",
+      "imageCaption": "Worker pay review for one month, with Print report."
+    },
+    {
+      "id": "pay-workers",
+      "title": "Pay J&A workers for a period",
+      "goal": "Fix the pay of a period, plan the pay date and record the payment.",
+      "where": "`Money` → `Detailed analysis →` → project → `Source records` → `Settlements`",
+      "steps": [
+        "Open `Money`, click `Detailed analysis →`, choose the `Project` and click the `Settlements` tab.",
+        "Under `Compensation settlements` choose the `Worker`, `Period start` and `Period end`. Click `Finalize compensation` and confirm. The row shows `Finalized, not paid yet`.",
+        "Under `Expected worker payment`, choose the date and click `Save expected date`. The row shows `Payment scheduled`.",
+        "After the bank transfer, under `Actual worker or supplier payments`, check the amount and date, type the `Payment reference` and click `Register actual payment`. Confirm. The row shows `Paid`.",
+        "For expense refunds: in `Worker reimbursement queue` type the `Payment reference` and click `Mark reimbursed`."
+      ],
+      "notes": [
+        "The worker gets a notification when the pay of a period is scheduled and when it is paid, for example `Your pay for … was paid on …`. It shows dates only, never amounts.",
+        "In `My Pay` workers see hours, pay status and their own expense refunds, without pay amounts."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/en/pay-workers.png",
+      "imageCaption": "Compensation settlements: finalized, expected date and actual payment."
+    },
+    {
+      "id": "suppliers",
+      "title": "Set up a supplier and its technicians",
+      "goal": "Let a supplier company and its people work on a project.",
+      "where": "`More` → `Management` → `Suppliers`",
+      "steps": [
+        "Tab `Setup and access`: fill `Name` under `Add supplier` and click `Add supplier`.",
+        "Same tab: choose the `Account` and the `Access profile` (`Supplier coordinator` or `External technician`). Click `Save account access`.",
+        "Tab `Authorize installation`: choose the `Supplier`, the `Installation / project`, the `Supplier coordinator` and `Starts on`. Click `Authorize installation`.",
+        "Tab `Personnel`: under `Assign existing technician` choose the `Technician`, the project and `Starts on`. Click `Assign existing technician`. You see `Technician assigned to the project.`",
+        "Then set the technician's rates in `Rates` (section 10)."
+      ],
+      "notes": [
+        "`Add technician` creates a technician without a login, for example for someone the coordinator logs hours for.",
+        "Create the login account first in `Team` → `Add person` with the role `External technician` or `Supplier coordinator`."
+      ]
+    },
+    {
+      "id": "supplier-settlement",
+      "title": "Settle with a supplier and invoice recharged expenses",
+      "goal": "Pay a supplier for its technicians' approved hours and recover what J&A paid for them.",
+      "where": "`More` → `Finance & control` → `Subcontractor settlement`",
+      "steps": [
+        "Pick the week with ‹ › or `Day in the period`, and the `Period`. Click the supplier.",
+        "Check hours, rates and `Expenses of the technicians`. If you see `Set pay rate`, set the rate first.",
+        "Click `Approve settlement`. You see `Settlement approved.` and the cards `Recharged expenses to deduct` and `Net to pay`.",
+        "If `Still to recover from the supplier (invoice it)` appears, fill the supplier billing details once and click `Create invoice to the supplier (draft)`. Approve and issue it in `Invoices`.",
+        "After paying, check `Paid on` and `Transfer reference` and click `Mark as paid`. You see `Payment recorded.`"
+      ],
+      "notes": [
+        "J&A workers show `Internal – paid via compensation`. Pay them in `Compensation settlements` (section 19).",
+        "`Download PDF` and `Download CSV` give the settlement to send to the supplier."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/en/supplier-invoice.png",
+      "imageCaption": "Technicians' expenses and the invoice to the supplier."
+    },
+    {
+      "id": "people-access",
+      "title": "Create accounts, reset passwords and stop access",
+      "goal": "Give a person access to the portal, or take it away.",
+      "where": "`More` → `Management` → `Team`",
+      "steps": [
+        "Click `Add person`. Type the `Full name` and the `Email or username` (`juan.perez` becomes juan.perez@j-aautomation.com).",
+        "Choose the role under `What will this person do?`. Click `Generate`, then `Copy password`, and click `Create user`. Give the password to the person.",
+        "To reset a password: open the person → `Access` → `Reset password` → `Generate` → `Save new password`.",
+        "To change name or role: `Access` → `Edit profile` → `Save profile`.",
+        "To stop access: `Access` → `Suspend access…` (can be restored) or `Remove access (offboard)…` for people who left. Their history stays."
+      ],
+      "notes": [
+        "The password is not shown again after you create the account. `Send an invitation link instead` lets the person choose it.",
+        "The webmail uses the same password as the portal."
+      ]
+    },
+    {
+      "id": "company-settings",
+      "title": "Invoicing companies, numbering and tax",
+      "goal": "Set who issues the invoices, how they are numbered and which tax applies.",
+      "where": "`Invoices` → `Company and numbering` / `Per-project settings`",
+      "steps": [
+        "Click `Company and numbering`. Choose one action at the top.",
+        "`New invoice issuer`: code, legal name, currency and address. Click `Save legal entity`. `Edit issuer` changes bank and contact details.",
+        "`Invoice numbering policy`: choose the `Legal entity` and the `Number format` (for example `CP-<client code>-001`), set `Effective from` and click `Save numbering policy`.",
+        "`New tax profile` adds a tax rule.",
+        "`Per-project settings` → `New billing stream` or `Edit stream settings`: cadence, issuer, `Tax profile`, `Invoice template` and `Payment terms (days)`. Click `Save billing stream`."
+      ],
+      "notes": [
+        "Without a tax profile, invoices add no tax.",
+        "Only the owner can change issuers and numbering."
+      ]
+    },
+    {
+      "id": "close-project",
+      "title": "Close, archive or delete a project",
+      "goal": "End a finished project, or remove a project created by mistake.",
+      "where": "`Projects` → `Close, archive or delete`",
+      "steps": [
+        "In `Projects`, click `Close, archive or delete` on the project.",
+        "To close: type a `Reason` and click `Begin close`. No new assignments can be added after that.",
+        "To delete for good: click `Delete project permanently` and confirm.",
+        "The same options are in the project → `Settings` → `Close the project` and `Danger zone`."
+      ],
+      "notes": [
+        "Deleting removes hours, expenses, reports, invoices, payments and files. Close or archive instead if you may need the history."
+      ]
+    },
+    {
+      "id": "money",
+      "title": "Check money, cash and records",
+      "goal": "See how the company is doing and find any change.",
+      "where": "`More` → `Finance & control`",
+      "steps": [
+        "`Money`: choose the period and read `Invoiced`, `Collected`, `Still owed`, `Costs` and `Margin`, and the list `By project`. `Print report` prints it.",
+        "`Cash calendar`: expected money in and out by week or month.",
+        "`Currency conversions`: give a foreign-currency expense its amount in the project currency.",
+        "`Accounting`: `Generate pack` makes the monthly files for the accountant.",
+        "`Audit`: every change, with who and when. Search by record or person."
+      ],
+      "notes": [
+        "Amounts are shown per currency. Currencies are never added together."
+      ]
+    },
+    {
+      "id": "help-video",
+      "title": "Help, the tutorial video and your account",
+      "goal": "Find the guides, watch the owner video and keep your account safe.",
+      "where": "Your initials (top right) → `Help` / `Profile`",
+      "steps": [
+        "Click your initials → `Help`. Choose the `Guide language`.",
+        "Click `Watch Owner tutorial` to play the video. `Chapters` jumps to a topic.",
+        "Below are the guides of every role, with `Download PDF`. Use them to answer your team's questions.",
+        "To change your password: `Profile` → `Change your password` → `Current password`, `New password`, `Type the new password again` → `Change password`.",
+        "Notifications: click the bell. Click `Mark all as read` when done."
+      ]
+    },
+    {
+      "id": "trouble",
+      "title": "If something goes wrong",
+      "goal": "Quick fixes for common problems.",
+      "where": "Any page",
+      "steps": [
+        "Hours missing from an invoice: they are `Not sent by the worker yet` or still waiting in `Approve`. Ask the person to send them, then approve.",
+        "An approved expense does not reach the invoice: look at `Approve` → `Finance review` and follow section 5.",
+        "`No saved pay and cost for: <name>` when adding people: choose `Enter cost and pay now`.",
+        "`Pay rate missing` or `Set pay rate` in a settlement: set the rate in `Rates`, then approve.",
+        "`The payment was not saved: The payment date must be between …`: choose a date that is not in the future.",
+        "A payment was recorded wrongly: invoice → `Manage` → `Collections` → `Collections and reversals`, reverse it and record it again.",
+        "A button does nothing or the page looks old: reload the page, or sign out and in again."
+      ],
+      "notes": [
+        "Every change is kept in `Audit`, so you can always see who did what."
+      ]
+    }
+  ],
+  "help": [
+    "Guides for every role and the Owner tutorial: your initials (top right) → `Help`.",
+    "Portal problems or access: admin@j-aautomation.com."
+  ]
+}

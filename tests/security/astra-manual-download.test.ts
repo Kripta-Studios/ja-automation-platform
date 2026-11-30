@@ -136,7 +136,7 @@ describe('Help PDF authorization boundary', () => {
       ) as never,
     );
     expect(coordinator.status).toBe(200);
-    expect(coordinator.headers.get('x-help-manual-language')).toBe('en');
+    expect(coordinator.headers.get('x-help-manual-language')).toBe('pt');
 
     supplierProfile(worker.userId, 'external_technician');
     expect((await GET(event(worker, 'supplier-coordinator-reference') as never)).status).toBe(404);
@@ -176,7 +176,7 @@ describe('Help PDF authorization boundary', () => {
     }
     const spanishReference = await GET(event(worker, 'bbs-worker-manual', '?lang=es') as never);
     expect(spanishReference.status).toBe(200);
-    expect(spanishReference.headers.get('x-help-manual-language')).toBe('en');
+    expect(spanishReference.headers.get('x-help-manual-language')).toBe('es');
     const spanishQuickStart = await GET(event(worker, 'employee-field-guide', '?lang=es') as never);
     expect(spanishQuickStart.status).toBe(404);
     expect(spanishQuickStart.headers.get('x-help-manual-language')).toBeNull();
@@ -229,7 +229,7 @@ describe('Help PDF authorization boundary', () => {
     ] as const) {
       const response = await GET(event(principal, id, '?lang=es') as never);
       expect(response.status).toBe(200);
-      expect(response.headers.get('x-help-manual-language')).toBe('en');
+      expect(response.headers.get('x-help-manual-language')).toBe('es');
       expect(response.headers.get('cache-control')).toBe('private, no-store');
       expect(
         Buffer.from(await response.arrayBuffer())

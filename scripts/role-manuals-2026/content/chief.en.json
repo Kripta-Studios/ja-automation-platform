@@ -1,0 +1,280 @@
+{
+  "persona": "chief",
+  "locale": "en",
+  "revision": "2026-11-29",
+  "title": "Crew chief manual",
+  "subtitle": "Log and send hours and expenses for your crew",
+  "intro": [
+    "You are a crew chief when the owner assigns you a crew on a project. Then you log hours for your crew, add their expenses and send them for approval. The owner or the project manager reviews them.",
+    "This manual covers only the crew tasks. For your own hours, expenses, reports and My Pay, use the **Worker manual**.",
+    "The screens are shown on a phone. On a computer the same pages are in the side menu."
+  ],
+  "canDo": [
+    "Log hours for your whole crew in one save.",
+    "Give everyone the same hours, or different hours per person.",
+    "Choose who worked: everyone is selected, you untick who did not work.",
+    "Send the hours for approval at once (ticked by default) or keep them as a draft.",
+    "See the crew week, including hours your crew members logged themselves.",
+    "Get a warning when someone already has hours on that day.",
+    "Copy the hours from the last day you logged.",
+    "Log hours for past days and for future days.",
+    "Change or discard a crew draft before you send it.",
+    "Send several drafts for approval at once.",
+    "Add an expense with a receipt photo for a crew member.",
+    "Split one shared receipt (for example a crew dinner) across the crew.",
+    "Fix hours that come back with `Needs changes`.",
+    "Do your own work (hours, expenses, reports, My Pay) like any worker."
+  ],
+  "cannotDo": [
+    "You do not see pay rates or pay amounts, neither yours nor your crew's. J&A sends you your pay statement.",
+    "You cannot approve, reject or send back hours or expenses. The owner or the project manager does that.",
+    "You cannot change hours your crew members logged themselves. You only see them.",
+    "You only see the crew members the owner assigned to you, on that project, during the dates of the assignment.",
+    "You cannot add or remove crew members or name a crew chief. Ask the owner.",
+    "Hours that were already sent cannot be changed. If they are wrong, ask the reviewer to send them back.",
+    "You cannot choose who pays an expense or how it is refunded. That comes from the project settings."
+  ],
+  "sections": [
+    {
+      "id": "open-crew-hours",
+      "title": "Sign in and open Crew hours",
+      "goal": "Find the crew page in a few seconds.",
+      "where": "Bottom bar → `Crew` (on a computer: side menu → `Crew hours`)",
+      "steps": [
+        "Open the J&A portal and sign in with your **email or username** and your password. Tap `Continue to workspace`.",
+        "You land on `Today`. Pick your language at the top (`EN`, `ES`, `PT-BR`).",
+        "Tap the `Crew hours` card, or tap `Crew` in the bottom bar.",
+        "You see **Log hours for your team**. Check `Project` and `Work date` at the top.",
+        "To change the day or project, choose them and tap `Open day`."
+      ],
+      "notes": [
+        "You only see `Crew` while the owner has assigned you a crew. If it is missing, ask the owner.",
+        "Your own hours are not logged here. They go in `Time`, as usual."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/en/open-crew-hours.png",
+      "imageCaption": "Today: the Crew hours card and Crew in the bottom bar."
+    },
+    {
+      "id": "log-crew-same",
+      "title": "Log the same hours for the whole crew",
+      "goal": "Record one day for everyone in a single save.",
+      "where": "`Crew` → `Log team hours`",
+      "steps": [
+        "Open the day (see section 1).",
+        "Under `Team members` everyone is ticked. Untick whoever did not work.",
+        "Leave `Same hours for each selected member` chosen.",
+        "Type the hours in `Hours per member`, for example `7.5` or `7:30`.",
+        "Choose the `Time category` (`Work`, `Overtime`, `Travel` or `Standby / waiting`). Add a short `Work performed (optional)` note if useful.",
+        "Leave `Send for approval now` ticked and tap `Save 4 people` (the number changes with the people ticked).",
+        "You see **Saved and sent 32:00 h for 4 crew members.**"
+      ],
+      "notes": [
+        "On a phone, `Send for approval now` and the Save button stay at the bottom of the screen while you scroll."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/en/log-crew-same.png",
+      "imageCaption": "Everyone is ticked. One number for all, then Save."
+    },
+    {
+      "id": "log-crew-different",
+      "title": "Log different hours per person",
+      "goal": "Record a day when people worked different hours.",
+      "where": "`Crew` → `Log team hours` → `How to enter hours`",
+      "steps": [
+        "Open the day and untick whoever did not work.",
+        "Under `How to enter hours`, choose `Different hours for each member`.",
+        "A box `Hours for …` appears under each name. Type each person's hours.",
+        "Choose the `Time category`.",
+        "To keep the hours as a draft, untick `Send for approval now`.",
+        "Tap `Save 4 people`. You see **Saved 30:00 h for 4 crew members (draft, not sent yet).**"
+      ],
+      "notes": [
+        "Overtime or travel on the same day: save the normal hours first, then save again with the other `Time category`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/en/log-crew-different.png",
+      "imageCaption": "One hours box per person. Here the hours stay as a draft."
+    },
+    {
+      "id": "day-entries",
+      "title": "Check what you saved for a day",
+      "goal": "See each person's hours and status for the day.",
+      "where": "`Crew` → `Entries recorded on <date>`",
+      "steps": [
+        "After saving, the page jumps to `Entries recorded on <date>`. The green message confirms the save.",
+        "Each line shows the person, the hours, the category and the status: `Draft`, `Submitted`, `Approved` or `Needs changes`.",
+        "`View time` opens the record. `Edit draft` appears while it is a draft.",
+        "A draft also has `Submit`: tap it to send just that person's hours.",
+        "`Add expense for <name>` adds an expense for that person (section 10)."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/en/saved-sent.png",
+      "imageCaption": "The day's list after Save: status and buttons per person."
+    },
+    {
+      "id": "crew-week",
+      "title": "Read the crew week",
+      "goal": "See at a glance who has hours on which day.",
+      "where": "`Crew` → `Crew week`",
+      "steps": [
+        "`Crew week` shows Monday to Sunday of the chosen day, one row per crew member.",
+        "A number is hours you logged. A `*` means a draft, not sent yet.",
+        "A number in a **blue box** means the crew member logged those hours himself. You see the hours only and cannot change them.",
+        "`–` means nobody logged hours that day.",
+        "Tap a day at the top to open it. Swipe the table sideways to see the other days."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/en/crew-week.png",
+      "imageCaption": "Jose logged 9:00 himself on Monday (blue box)."
+    },
+    {
+      "id": "duplicate-warning",
+      "title": "When someone already has hours that day",
+      "goal": "Avoid logging the same day twice.",
+      "where": "`Crew` → `Log team hours` (yellow box above the Save button)",
+      "steps": [
+        "If a ticked person already has hours on that day, a yellow box says, for example, **Jose Raul already has 9:00 h on Nov 23, 2026.**",
+        "The Save button stays grey.",
+        "If those hours are the same work: untick that person, or go back and leave the day as it is.",
+        "If they are really separate hours (for example extra work in the evening): tick `These are separate hours. Save them anyway.` Then tap Save.",
+        "If you try to save an entry that is exactly the same as one already saved, the page asks you to tick `This is separate work. Save another identical time entry.` Only tick it if it is true."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/en/duplicate-warning.png",
+      "imageCaption": "The warning blocks Save until you decide."
+    },
+    {
+      "id": "drafts",
+      "title": "Send saved drafts later",
+      "goal": "Send hours you kept as a draft, all at once.",
+      "where": "`Crew` → `Open crew drafts (n)`",
+      "steps": [
+        "Open `Crew`. The card `Open crew drafts (4)` lists drafts from the last 90 days, for any day.",
+        "Check the hours. All drafts are ticked.",
+        "Untick any draft you do not want to send yet.",
+        "Tap `Send selected for approval`.",
+        "You see **3 crew drafts sent for approval.** The sent ones leave the list."
+      ],
+      "notes": [
+        "Drafts are not seen by the reviewer. Send them before the end of the week."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/en/drafts.png",
+      "imageCaption": "Open drafts: untick what should wait, then send."
+    },
+    {
+      "id": "edit-draft",
+      "title": "Change or delete a crew draft",
+      "goal": "Fix a draft before you send it.",
+      "where": "`Crew` → `Edit draft` (in the drafts card or the day's list)",
+      "steps": [
+        "Tap `Edit draft` next to the person.",
+        "In the `Edit draft` box, change `Work date`, `Time category`, `Actual hours` or `Work performed (optional)`.",
+        "Tap `Save changes`.",
+        "To send it now, tap `Submit for approval now`.",
+        "To delete it, tap `Discard draft`, then `Yes, discard`. You see **Crew draft discarded.**",
+        "Tap `Back to crew hours` to return."
+      ]
+    },
+    {
+      "id": "other-days",
+      "title": "Log another day, copy a day, or a future day",
+      "goal": "Catch up on missed days or prepare days ahead.",
+      "where": "`Crew` → `Work date` → `Open day`",
+      "steps": [
+        "Choose the date in `Work date` and tap `Open day`. Or tap a day in `Crew week`.",
+        "To repeat the last day you logged, tap `Copy hours from <day>`. You see **Copied from <day>. Check the hours, then save.**",
+        "Check who is ticked and the hours, then tap Save.",
+        "Future days are allowed, for example a planned shift. Log them as a draft and send them once the work is done."
+      ],
+      "notes": [
+        "You can only log days inside the dates of your crew assignment. Before it starts you see **Your crew delegation for … starts on …**."
+      ]
+    },
+    {
+      "id": "crew-expense",
+      "title": "Add an expense for a crew member",
+      "goal": "Record a meal, fuel or other cost a crew member had, with the receipt.",
+      "where": "`Crew` → day list → `Add expense for <name>` (or bottom bar → `Expenses` → `Add expense` → `Person`)",
+      "steps": [
+        "Save the person's hours for that day first.",
+        "In the day's list, tap `Add expense for <name>`. The form opens with **Linked to a time entry**, the `Person` and the `Project` already filled in.",
+        "Tap `Take photo` or `Choose photo or PDF` to add the receipt.",
+        "Check `Date`, type the `Amount`, pick the `Currency` and a `Category`. Add a `Note (optional)`.",
+        "Tap `Save expense`. You see **Expense draft saved.**",
+        "Open `Expenses` and tap `Submit` on the expense. You see **Expense submitted.**"
+      ],
+      "notes": [
+        "Who paid and how it is refunded come from the project settings. You do not choose it.",
+        "No receipt? Fill in the details and explain in the note."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/en/crew-expense.png",
+      "imageCaption": "The person and project are filled in from the crew entry."
+    },
+    {
+      "id": "shared-receipt",
+      "title": "Split one receipt across the crew",
+      "goal": "One receipt paid for several people (for example a crew dinner): record which people and shifts it covered.",
+      "where": "`Crew` → `Allocate one crew receipt`",
+      "steps": [
+        "Save the crew's hours for that day.",
+        "Save the receipt once, as an expense for the person who paid, with the photo (section 10). Do not send it yet.",
+        "On the same day in `Crew`, open `Allocate one crew receipt`.",
+        "In `Receipt expense`, choose the receipt.",
+        "Tick at least two people and type each `Amount for <name>`. Include the person who paid.",
+        "Check `Receipt split preview`: it must say **Amounts match the receipt.**",
+        "Tap `Save receipt allocation`. The split appears under `Saved receipt allocations`. Then submit the expense in `Expenses`."
+      ],
+      "notes": [
+        "The receipt stays **one expense**. The split does not create new expenses."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/en/shared-receipt.png",
+      "imageCaption": "480.00 split 120.00 per person; the totals match."
+    },
+    {
+      "id": "returned",
+      "title": "Hours sent back with Needs changes",
+      "goal": "Correct crew hours the reviewer sent back.",
+      "where": "`Crew` → day list → `Review outcome`",
+      "steps": [
+        "Open the day. The person's line shows `Needs changes`.",
+        "Tap `Review outcome`. Read the `Review reason`.",
+        "Under `Create corrected draft`, write a `Correction reason` and fix the fields (for example `Actual hours`).",
+        "Tap `Create corrected draft`.",
+        "Check it and tap `Submit for approval now`. The status changes to `Submitted`."
+      ],
+      "notes": [
+        "Do not log the day again from `Log team hours`. Use the corrected draft so the history stays linked."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/en/returned.png",
+      "imageCaption": "The reviewer's reason and the correction form."
+    },
+    {
+      "id": "own-work",
+      "title": "Your own hours, expenses and pay",
+      "goal": "Know where your own work goes.",
+      "where": "Bottom bar → `Time`, `Expenses`; `More` → `Reports`, `My Pay`, `Profile`",
+      "steps": [
+        "Log your own hours in `Time`, not in `Crew`.",
+        "Your own expenses go in `Expenses` with `Person` = `Me (your name)`.",
+        "`My Pay` shows your approved hours, hours waiting for approval, your expense refunds and when you are paid. Pay amounts are not shown.",
+        "When J&A pays or schedules your pay for a period, you get a notification (bell icon) that opens `My Pay`.",
+        "For details, see the **Worker manual**."
+      ]
+    },
+    {
+      "id": "problems",
+      "title": "If something goes wrong",
+      "goal": "Quick fixes for the usual problems.",
+      "where": "`Crew` page messages",
+      "steps": [
+        "**No `Crew` in the menu, or \"No active delegated workers are available for this project and date\"**: you have no crew on that project or date. Ask the owner to assign your crew.",
+        "**A person is missing from the list**: he is not in your crew for that date. Ask the owner.",
+        "**Save stays grey**: tick at least one person, or answer the yellow warning (section 6).",
+        "**Red message on hours**: type hours above 0 and up to 24, like `8`, `7.5` or `7:30`.",
+        "**Wrong hours already sent**: you cannot change them. Ask the owner or project manager to send them back, then fix them (section 12).",
+        "**Your session ended**: sign in again, then check `Entries recorded on <date>` before saving again, so nothing is saved twice.",
+        "**The receipt is not in `Receipt expense`**: it must have a photo, be on the same day and still be a draft you saved."
+      ]
+    }
+  ],
+  "help": [
+    "Field guides: your initials (top right) → `Help`.",
+    "Questions about your crew, dates or hours: ask the owner or your project manager.",
+    "Access or password problems: write to admin@j-aautomation.com."
+  ]
+}

@@ -97,28 +97,28 @@ const guide = (
   },
 });
 
-/** Only reviewed current courses are shared with non-Owner personas.
- * Historical grouped/quick-start references remain in the Owner archive. */
-const bbsRoleGuide = (
+/** Current role manuals (2026-11-29): task-first, illustrated from the live portal, in
+ * English, Spanish and Portuguese. Each persona sees only its own; the Owner sees them all.
+ * The ids stay `bbs-<persona>-manual` so saved links keep working. */
+const roleManual = (
   persona: ManualPersona,
-  title: string,
   stem: string,
   audience: Exclude<ManualAudience, 'quick-start'>,
-  description: string,
-  revision = '2026-10-17',
+  title: [string, string, string],
+  description: [string, string, string],
 ): ManualDefinition => ({
   id: `bbs-${persona}-manual`,
-  title: { en: title, es: `${title} (en inglés)`, pt: `${title} (em inglês)` },
-  description: {
-    en: description,
-    es: 'Manual ilustrado en inglés para este perfil: procedimientos BBS, capturas, verificaciones y resolución de problemas.',
-    pt: 'Manual ilustrado em inglês para este perfil: procedimentos BBS, capturas, verificações e resolução de problemas.',
-  },
+  title: { en: title[0], es: title[1], pt: title[2] },
+  description: { en: description[0], es: description[1], pt: description[2] },
   audience,
-  locales: ['en'],
-  revision,
+  locales: manualLocales,
+  revision: '2026-11-29',
   allowedPersonas: [persona],
-  assets: { en: { sourceName: `BBS_${stem}_Manual_EN.pdf` } },
+  assets: {
+    en: { sourceName: `JA_${stem}_Manual_EN.pdf` },
+    es: { sourceName: `JA_${stem}_Manual_ES.pdf` },
+    pt: { sourceName: `JA_${stem}_Manual_PT.pdf` },
+  },
 });
 
 export const manualCatalog: readonly ManualDefinition[] = [
@@ -206,66 +206,104 @@ export const manualCatalog: readonly ManualDefinition[] = [
     allowedPersonas: ['owner'],
     assets: { en: { sourceName: 'BBS_Project_to_Client_Invoices_Guide_EN.pdf' } },
   },
-  bbsRoleGuide(
+  roleManual(
     'worker',
-    'Worker: BBS field operations',
     'Worker',
     'work-projects',
-    'Updated 17 October: current navigation and form recovery; illustrated English course for own work, expenses, reports, corrections and My Pay.',
+    ['Worker manual', 'Manual del trabajador', 'Manual do colaborador'],
+    [
+      'What you can do in the J&A portal and how.',
+      'Qué puedes hacer en el portal de J&A y cómo.',
+      'O que você pode fazer no portal da J&A e como.',
+    ],
   ),
   {
-    ...bbsRoleGuide(
+    ...roleManual(
       'worker',
-      'Crew chief: BBS team operations',
       'Crew_Chief',
       'work-projects',
-      'Updated 17 October: current navigation and form recovery; illustrated English course for team entry under a dated delegation, review boundaries and handoffs.',
+      ['Crew chief manual', 'Manual del jefe de equipo', 'Manual do chefe de equipe'],
+      [
+        'Log and send hours and expenses for your crew.',
+        'Registra y envía las horas y los gastos de tu equipo.',
+        'Registre e envie as horas e as despesas da sua equipe.',
+      ],
     ),
     id: 'bbs-chief-manual',
   },
-  bbsRoleGuide(
+  roleManual(
     'manager',
-    'Project manager: BBS operations',
     'Project_Manager',
     'work-projects',
-    'Updated 17 October: current navigation and form recovery; illustrated English course for assigned project oversight, operational review, reporting and role handoffs.',
+    [
+      'Project manager manual',
+      'Manual del responsable de proyecto',
+      'Manual do gerente de projeto',
+    ],
+    [
+      "Approve your team's work and run your projects in the J&A portal.",
+      'Aprueba el trabajo de tu equipo y lleva tus proyectos en el portal de J&A.',
+      'Aprove o trabalho da sua equipe e conduza seus projetos no portal da J&A.',
+    ],
   ),
-  bbsRoleGuide(
+  roleManual(
     'finance',
-    'Finance: BBS financial operations',
     'Finance',
     'administration-finance',
-    'Updated 17 October: current navigation, form recovery and selected-record/whole-period invoice procedures; illustrated English course for authorized commercial review, collections, compensation and reconciliation.',
+    ['Finance manual', 'Manual de finanzas', 'Manual de finanças'],
+    [
+      'Invoices, payments, pay and rates in the J&A portal, step by step.',
+      'Facturas, cobros, pagos y tarifas en el portal de J&A, paso a paso.',
+      'Faturas, recebimentos, pagamentos e tarifas no portal da J&A, passo a passo.',
+    ],
   ),
-  bbsRoleGuide(
+  roleManual(
     'owner',
-    'Owner: BBS operating manual',
     'Owner',
     'administration-finance',
-    'Updated 17 October: current navigation, form recovery and Owner invoice procedures; full illustrated BBS course, including preserved issued training invoices and landscape exports.',
+    ['Owner manual', 'Manual del propietario', 'Manual do proprietário'],
+    [
+      'Run J&A in the portal: people, projects, approvals, invoices and pay, step by step.',
+      'Dirige J&A en el portal: personas, proyectos, aprobaciones, facturas y pagos, paso a paso.',
+      'Administre a J&A no portal: pessoas, projetos, aprovações, faturas e pagamentos, passo a passo.',
+    ],
   ),
-  bbsRoleGuide(
+  roleManual(
     'auditor',
-    'Auditor: BBS read-only review',
     'Auditor',
     'administration-finance',
-    'Updated 17 October: current navigation and form recovery; illustrated English course for read-only financial evidence, audit review and access boundaries.',
+    ['Auditor manual', 'Manual del auditor', 'Manual do auditor'],
+    [
+      'How to review J&A money, hours, invoices and the audit log, read only.',
+      'Cómo revisar dinero, horas, facturas y el registro de auditoría de J&A, solo lectura.',
+      'Como revisar dinheiro, horas, faturas e o registro de auditoria da J&A, somente leitura.',
+    ],
   ),
-  bbsRoleGuide(
+  roleManual(
     'supplier-coordinator',
-    'Supplier coordinator: BBS operations',
     'Supplier_Coordinator',
     'supplier-operations',
-    'Updated 21 November: current navigation and form recovery; illustrated English course for authorized supplier project scope, team work and operational reporting.',
-    '2026-11-21',
+    [
+      'Supplier coordinator manual',
+      'Manual del coordinador del proveedor',
+      'Manual do coordenador do fornecedor',
+    ],
+    [
+      "Record and send your team's hours on J&A projects.",
+      'Registra y envía las horas de tu equipo en los proyectos de J&A.',
+      'Registre e envie as horas da sua equipe nos projetos da J&A.',
+    ],
   ),
-  bbsRoleGuide(
+  roleManual(
     'external-technician',
-    'External technician: BBS field work',
     'External_Technician',
     'supplier-operations',
-    'Updated 21 November: current navigation and form recovery; illustrated English course for assigned supplier work, own actual time, expenses, reports and corrections.',
-    '2026-11-21',
+    ['External technician manual', 'Manual del técnico externo', 'Manual do técnico externo'],
+    [
+      'What you can do in the J&A portal and how.',
+      'Qué puedes hacer en el portal de J&A y cómo.',
+      'O que você pode fazer no portal da J&A e como.',
+    ],
   ),
 ];
 

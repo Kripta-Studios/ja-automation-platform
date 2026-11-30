@@ -1,0 +1,370 @@
+{
+  "persona": "manager",
+  "locale": "en",
+  "revision": "2026-11-29",
+  "title": "Project manager manual",
+  "subtitle": "Approve your team's work and run your projects in the J&A portal",
+  "intro": [
+    "You are the project manager of the projects the owner gives you. You check and approve the hours, expenses and reports of the people on those projects. You also plan the work and keep the project team up to date.",
+    "You only see the projects where you are the project manager. A project appears on `Home` when the owner makes you its project manager and it is active.",
+    "The screens are shown on a computer. On a phone the same pages are in the bottom bar (`Home`, `Approve`, `Time`, `Projects`) and under `More`.",
+    "Labels in `this style` are the exact words you see on the screen. The pictures come from a test copy."
+  ],
+  "canDo": [
+    "See on `Home` everything that waits for you: hours, expenses and reports.",
+    "Approve hours week by week, day by day, or all at once.",
+    "Send back hours, expenses or reports with a note so the worker can fix them.",
+    "Check receipts and approve expenses.",
+    "Read and approve daily and technical reports.",
+    "See which hours a crew chief entered and which days were logged twice.",
+    "Fix an approved entry with a correction, before it is invoiced.",
+    "Log your own hours and expenses, also for future days.",
+    "Log hours for a person on your project (saved as a draft).",
+    "See hours and expenses per worker, project and day, and download them (CSV, Excel, PDF).",
+    "Add people to your project, change their dates or end their assignment.",
+    "Plan work for your team in `Planning`.",
+    "Write daily and technical reports and keep project documents.",
+    "See your own hours, pay status and expense refunds in `My Pay`."
+  ],
+  "cannotDo": [
+    "You do not see pay rates or pay amounts, neither yours nor your team's. J&A sends you your pay statement.",
+    "You do not see client prices, invoices or payments. Finance and the owner handle billing.",
+    "You cannot approve your own hours or expenses. The owner approves them.",
+    "You cannot send hours for approval for someone else. You save them as a draft; the person, their crew chief or the owner sends them.",
+    "You cannot undo an approval. You can only create a correction.",
+    "You only see projects where you are the project manager, and only people already on those projects.",
+    "You cannot create projects or clients, change project settings, or name a crew chief. Ask the owner.",
+    "You cannot set pay, per diem, allowances, overtime extras or who pays expenses. These come from the project settings the owner sets.",
+    "You can read client sign-offs, but Finance or the owner prepares and records them."
+  ],
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Sign in and find your way",
+      "goal": "Open the portal and see at once what needs you today.",
+      "where": "Sign-in page → `Home`",
+      "steps": [
+        "Open the J&A portal. Type your `Email or username` and your `Password`, then click `Continue to workspace`.",
+        "You land on **Today**. Under **Needs your attention** you see `Hours to approve`, `Expenses to approve` and `Reports to review`.",
+        "Click `Review hours`, `Review expenses` or `Review reports` to go straight to that list.",
+        "Use the side menu: `Home`, `Approve`, `Time`, `Expenses`, `Projects`. Open `More` for `Team`, `Planning`, `Reports` and `Documents`.",
+        "Click your name (top right) for `My Pay`, `Profile`, `Notifications`, `Help` and `Sign out`.",
+        "Pick your language at the top (`EN`, `ES`, `PT-BR`). To find any page, use `Search` (Ctrl K)."
+      ],
+      "notes": [
+        "The red number next to `Approve` shows how many items wait for you.",
+        "If **Active projects** shows 0, the owner has not made you project manager of an active project yet."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/en/sign-in.png",
+      "imageCaption": "Today: what waits for you, and your active projects."
+    },
+    {
+      "id": "approve-hours",
+      "title": "Approve hours",
+      "goal": "Approve your team's hours, one week per worker.",
+      "where": "Side menu → `Approve` → `Time`",
+      "steps": [
+        "Click `Approve`. The `Time` tab opens. Each card is one worker's week.",
+        "Use `Week`, `Project` or `Worker` to filter, then click `Search`.",
+        "Click `Show days` to see each day, its hours and its type.",
+        "If all days are right, click `Approve week`, then `Yes, approve`.",
+        "To approve one day only, click `Approve` on that day.",
+        "You see **Approved: Jose Raul · Week Nov 23 – 29 · …** at the top. The card leaves the list."
+      ],
+      "notes": [
+        "`Entered by Gabriel Lamoglia` means the crew chief logged these hours for the worker.",
+        "`Check this day: logged by two people…` or `…more than 12 h` means the day may be logged twice. Open it, check it and approve it on its own.",
+        "`Approve all hours and expenses` (on `Home` and `Approve`) approves everything that waits, after one check of the totals.",
+        "Approvals cannot be undone. Your own entries are listed apart: the owner approves them."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/en/approve-hours.png",
+      "imageCaption": "A worker's week with its days. A crew chief entry and a day logged twice are marked."
+    },
+    {
+      "id": "send-back",
+      "title": "Send back something that needs fixing",
+      "goal": "Return hours, an expense or a report to the worker with a short note.",
+      "where": "`Approve` → `Time`, `Expenses` or `Reports` → `Send back with note`",
+      "steps": [
+        "Open the item (for hours and expenses, click `Show days` first).",
+        "Click `Send back with note`.",
+        "Under `What needs fixing?` write a short note, for example \"Thursday: 8:00 h or 7:30 h? Please check.\".",
+        "Click `Send back`.",
+        "You see **Sent back: …**. The item moves to `Sent back, waiting for the worker`.",
+        "When the worker fixes and resends it, it comes back to your list marked `Resubmitted after it was sent back`."
+      ],
+      "notes": [
+        "`Reject instead` is final: the worker cannot fix and resend it. Use it only for duplicates."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/en/send-back.png",
+      "imageCaption": "Write what needs fixing, then Send back."
+    },
+    {
+      "id": "approve-expenses",
+      "title": "Check receipts and approve expenses",
+      "goal": "Approve the expenses of your team after checking the receipt.",
+      "where": "`Approve` → `Expenses`",
+      "steps": [
+        "Click `Approve`, then the `Expenses` tab.",
+        "Click `Show days` on a worker's week.",
+        "Click `Receipt` to see the photo or PDF. Check date, amount and category.",
+        "Click `Approve` on the expense, or `Approve week` → `Yes, approve` for all of them.",
+        "You see **Approved: … · 1 expense · …**."
+      ],
+      "notes": [
+        "An amount in another currency also shows an estimate, for example `≈ $21.53 (ECB …)`.",
+        "`No receipt` means the worker added a note instead. Send it back if you need the receipt.",
+        "Approved does not mean refunded. Finance pays the refund. Who pays and how it is refunded comes from the project settings."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/en/approve-expenses.png",
+      "imageCaption": "An expense with its receipt, ready to approve."
+    },
+    {
+      "id": "review-reports",
+      "title": "Read and approve reports",
+      "goal": "Approve the daily and technical reports of your team.",
+      "where": "`Approve` → `Reports`",
+      "steps": [
+        "Click `Approve`, then the `Reports` tab.",
+        "Click `Read` to see `Work done`, `Problems or open items` and `Next day`.",
+        "Click `Full report` if you need every detail.",
+        "Click `Approve`. You see **Report approved: …**.",
+        "If something is missing, click `Send back with note` (see section 3)."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/en/review-reports.png",
+      "imageCaption": "Read a report without leaving the list."
+    },
+    {
+      "id": "log-own-hours",
+      "title": "Log your own hours",
+      "goal": "Record the hours you worked and send them for approval.",
+      "where": "Side menu → `Time` → `Log hours`",
+      "steps": [
+        "Click `Time`. Choose `One day` or `Whole week`.",
+        "Use ‹ and › to pick the day. Future days are allowed too.",
+        "Check the `Project` and choose the `Type`: `Work`, `Travel`, `Overtime` or `Standby`.",
+        "Type the `Hours`, for example `8` or `7:30`. Click `+ detail` to add a note or times.",
+        "Click `Save & send`. You see **Sent for approval: 6:00 h on Sunday, November 29.**",
+        "Or click `Save draft` and send it later."
+      ],
+      "notes": [
+        "The owner approves your own hours.",
+        "After sending, the entry is `Locked: Submitted`. If it is wrong, ask the owner to send it back."
+      ]
+    },
+    {
+      "id": "log-for-someone",
+      "title": "Log hours for a team member",
+      "goal": "Enter hours for someone on your project who could not do it.",
+      "where": "`Time` → `Log hours` → `Log hours for someone else`",
+      "steps": [
+        "Click `Time`, then `Log hours for someone else`.",
+        "In `Logging hours for`, choose the person.",
+        "Pick the day with ‹ and ›. Choose the `Type` and type the `Hours`.",
+        "Click `Save`.",
+        "You see **Work: 8:00 h saved on Saturday, November 28. Not sent yet.** The day shows `Draft`."
+      ],
+      "notes": [
+        "These hours stay a draft. Only the person, their crew chief or the owner can send them for approval. If the person cannot sign in, ask the owner.",
+        "To delete a draft you made by mistake, open the day and click `Delete these hours`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/en/log-for-someone.png",
+      "imageCaption": "Choose the person, the day and the hours, then Save."
+    },
+    {
+      "id": "hours-overview",
+      "title": "See the hours of your projects",
+      "goal": "Check who worked how much, and find missing or unsent hours.",
+      "where": "`Time` → `Hours overview`",
+      "steps": [
+        "Click `Time`, then the `Hours overview` tab.",
+        "Pick the period: `This week`, `Last week`, `This month`, `Last month` or `Custom`.",
+        "Filter by `Project`, `Worker` or `Status` and click `Apply`.",
+        "Switch the table: `By worker`, `By project` or `By day`. Click a number to see its entries.",
+        "Look at the `Check:` line, for example `9 weekdays without hours`.",
+        "Click `Download CSV` to save the table."
+      ],
+      "notes": [
+        "The project page has the same summary: `Projects` → project → `Hours` (columns `Waiting` and `Not sent`)."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/en/hours-overview.png",
+      "imageCaption": "Hours by worker for this week, with totals per status."
+    },
+    {
+      "id": "correct-approved",
+      "title": "Fix an approved entry",
+      "goal": "Correct hours you already approved, before they are invoiced.",
+      "where": "`Approve` → `Show approved, not invoiced yet` → `Correct`",
+      "steps": [
+        "Click `Approve`. At the bottom, click `Show approved, not invoiced yet`.",
+        "Find the entry and click `Correct`.",
+        "On the entry page, under `Create corrected draft`, change the date, category or hours.",
+        "Write the `Correction reason`.",
+        "Click `Create corrected draft`. The correction goes through approval like any entry."
+      ],
+      "notes": [
+        "A correction cannot be edited after you create it. Check every value first."
+      ]
+    },
+    {
+      "id": "own-expenses",
+      "title": "Add your own expense",
+      "goal": "Record something you paid, with its receipt.",
+      "where": "Side menu → `Expenses` → `Add & submit`",
+      "steps": [
+        "Click `Expenses`, then `Add expense`.",
+        "Check the `Project`. Click `Take photo` or `Choose photo or PDF` for the receipt.",
+        "Fill in `Date`, `Amount`, `Currency` and `Category`. Add a `Note (optional)`.",
+        "Click `Save & send`. The expense shows `Submitted`.",
+        "Or click `Save draft`, or `Save and add another` for several receipts."
+      ],
+      "notes": [
+        "Who paid and how it is refunded come from the project settings.",
+        "The `Overview` tab shows the expenses of your projects by worker, project and category. Download them as `CSV`, `Excel` or `PDF`."
+      ]
+    },
+    {
+      "id": "project-page",
+      "title": "Open a project",
+      "goal": "See the status of one project in one place.",
+      "where": "Side menu → `Projects` → project",
+      "steps": [
+        "Click `Projects`. You see your projects under **Authorized projects**.",
+        "Click the project name. At the top you see `Hours this month`, `Expenses this month` and `Waiting for approval`.",
+        "Use the tabs: `Overview`, `Team`, `Hours`, `Expenses`, `Reports`, `Settings`.",
+        "`Overview` → **What needs you** lists open tasks. Use `Log hours`, `Add expense` or `Work report` for quick entries.",
+        "Click `Print report` to print the project page."
+      ],
+      "notes": [
+        "`Settings` is read-only for you. Ask the owner for changes (site, contact, dates)."
+      ]
+    },
+    {
+      "id": "project-team",
+      "title": "Manage the project team",
+      "goal": "Add people to the project, change their dates or end their work there.",
+      "where": "`Projects` → project → `Team`",
+      "steps": [
+        "Open the project and click the `Team` tab.",
+        "To add someone, click `Add people`. Choose the `Worker`, the `Starts on` date and, if known, `Ends on (optional)`. Click `Assign`.",
+        "To change dates, click `Change dates`, set `First day` and `Last day (empty = open)`, then `Save dates`. The new dates show in the list.",
+        "To end someone's work, click `End assignment`, set the `Last day` and, if you want, a `Reason (optional)`, then `End assignment` again.",
+        "To see everyone on your projects and their hours this week, open `More` → `Team`."
+      ],
+      "notes": [
+        "You can only add people who are already on a project you manage. For someone new, ask the owner.",
+        "If you see **The updated assignment dates need internal cost and compensation covering every date…**, ask the owner to set the pay terms first.",
+        "Per diem, allowances and overtime extras are set by the owner on the assignment."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/en/project-team.png",
+      "imageCaption": "The project team with its dates."
+    },
+    {
+      "id": "plan-work",
+      "title": "Plan work for your team",
+      "goal": "Tell workers where and when they work next.",
+      "where": "`More` → `Planning` → `Publish field assignment`",
+      "steps": [
+        "Open `More` → `Planning`.",
+        "Under `Publish field assignment`, choose the `Project`.",
+        "Tick one or more `Workers`.",
+        "Set `Start`, `End (optional)`, `Planned hours (optional)` and `Site (optional)`.",
+        "Click `Publish assignment`. You see **Assignment published.** It shows under `Published schedule`.",
+        "To change it, click `Edit` next to the assignment."
+      ],
+      "notes": [
+        "Planning never creates hours. Each worker still logs the hours they really worked."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/en/plan-work.png",
+      "imageCaption": "Choose the workers, the times and the site."
+    },
+    {
+      "id": "write-report",
+      "title": "Write a daily or technical report",
+      "goal": "Record what was done on site or a technical change.",
+      "where": "`More` → `Reports` → `New daily report` or `New technical report`",
+      "steps": [
+        "Open `More` → `Reports`. Click `New daily report` (or `New technical report` for PLC work).",
+        "Choose the `Project`, the `Work date` and the `Worker` who did the work.",
+        "Fill in `Shift summary` and `Tasks completed`. Add problems, open items and the next-day plan if useful.",
+        "Click `Save daily report` (or `Save PLC report`). You see **Daily report draft saved**.",
+        "Click `Submit` on the report to send it for review."
+      ],
+      "notes": [
+        "Use the filters (`Project`, `Worker`, `Status`, period) to find any report of your projects.",
+        "`Client sign-off` is read-only for you. Finance or the owner prepares and records it."
+      ]
+    },
+    {
+      "id": "documents",
+      "title": "Find and add project documents",
+      "goal": "Keep receipts, PLC backups and reports with the project.",
+      "where": "`More` → `Documents`",
+      "steps": [
+        "Open `More` → `Documents`.",
+        "Use `Find a document` and `Search` to find a file. Click `View` or `Download`.",
+        "To add a file, click `Register a private artifact` to open the form.",
+        "Choose the `Project`. In `Artifact type` write what it is, for example \"PLC backup\". Add a `Description`.",
+        "Choose the `File` and click `Upload and register hash`. The file appears in the list."
+      ],
+      "notes": [
+        "You cannot replace a file. Upload the corrected file as a new document; the old one stays in the history."
+      ]
+    },
+    {
+      "id": "my-pay",
+      "title": "Check your hours and pay status",
+      "goal": "See your approved hours, when you are paid and your expense refunds.",
+      "where": "Your name (top right) → `My Pay`",
+      "steps": [
+        "Click your name at the top right, then `My Pay`.",
+        "Set `From` and `Through`, then click `Apply period`.",
+        "Read **Your pay at a glance**: `Approved hours`, `Waiting for approval` and `Expense refunds owed to you`.",
+        "Under **When you are paid**, see each pay period and its status.",
+        "Under **My hours** and **My expense refunds**, see each entry.",
+        "Click `Download hours and refunds` for a PDF and a CSV."
+      ],
+      "notes": [
+        "Pay amounts are not shown. For questions about your pay, contact J&A.",
+        "When J&A pays or schedules your pay, you get the notification **Your pay was paid or scheduled**."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/en/my-pay.png",
+      "imageCaption": "My Pay shows hours and refunds, never pay amounts."
+    },
+    {
+      "id": "notifications-profile",
+      "title": "Notifications, password and availability",
+      "goal": "Keep up with news and keep your account safe.",
+      "where": "Bell icon (top) → `Notifications`; your name → `Profile`",
+      "steps": [
+        "Click the bell at the top to open `Notifications`. Click a notification to open its record.",
+        "Click `Mark all as read` when you are done.",
+        "Click your name → `Profile`. Under `Change your password`, type the current and the new password (at least 12 characters), then `Change password`.",
+        "Optional, on the same page: click `Register passkey` to sign in without a password, or `Enable MFA` to add a code from an authenticator app.",
+        "Under `Availability calendar`, click `Add availability` to tell the office when you are away."
+      ],
+      "notes": [
+        "Changing your password signs you out on your other devices."
+      ]
+    },
+    {
+      "id": "problems",
+      "title": "If something goes wrong",
+      "goal": "Solve the most common problems quickly.",
+      "where": "Any page",
+      "steps": [
+        "**A project or a worker is missing:** the owner must make you project manager of that project, or add the worker. Ask the owner.",
+        "**`Approve` shows nothing but a worker says he sent hours:** check `Time` → `Hours overview` with `Status` = `Draft`. Drafts are not sent yet; ask the worker or crew chief to send them.",
+        "**You approved something by mistake:** approvals cannot be undone. Use `Correct` (section 9), or ask the owner.",
+        "**You cannot change your own sent hours:** ask the owner to send them back to you.",
+        "**You cannot extend an assignment:** the pay terms do not cover the new dates. Ask the owner.",
+        "**Forgot your password:** click `Forgot your password?` on the sign-in page."
+      ]
+    }
+  ],
+  "help": [
+    "In the portal: your name (top right) → `Help` for the guides.",
+    "For projects, team or pay questions: ask the owner (Antonny).",
+    "For an invitation, access or password problem: admin@j-aautomation.com."
+  ]
+}

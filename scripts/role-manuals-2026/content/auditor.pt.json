@@ -1,0 +1,328 @@
+{
+  "persona": "auditor",
+  "locale": "pt",
+  "revision": "2026-11-29",
+  "title": "Manual do auditor",
+  "subtitle": "Como revisar dinheiro, horas, faturas e o registro de auditoria da J&A, somente leitura",
+  "intro": [
+    "Este manual é para o auditor da J&A. Sua conta é somente leitura: você pode abrir, filtrar, imprimir e baixar registros, mas não pode criar, alterar, aprovar nem apagar nada.",
+    "Use o portal em um computador. O menu à esquerda tem `Dinheiro`, `Projetos`, `Horas`, `Despesas`, `Faturas` e `Recebimentos`. Abra `Mais` para `Análise detalhada`, `Contabilidade`, `Perfil` e `Auditoria`. A barra superior sempre mostra `Somente leitura`.",
+    "Os rótulos com `este estilo` são as palavras exatas que você vê na tela. As imagens vêm de uma cópia de teste, não da contabilidade real."
+  ],
+  "canDo": [
+    "Ver o que a J&A faturou, recebeu e ainda tem a receber em um mês ou um ano (`Dinheiro`).",
+    "Abrir cada projeto que você tem permissão para ver, com equipe, horas, despesas, faturas, relatórios e configurações.",
+    "Revisar todas as horas por trabalhador, projeto ou dia, e baixá-las em CSV.",
+    "Revisar todas as despesas e recibos, e baixá-los em CSV, Excel ou PDF.",
+    "Abrir cada fatura, acompanhar o status e os recebimentos, e abrir ou baixar o PDF.",
+    "Ver o que os clientes ainda devem e o livro completo de faturas e recebimentos, e exportá-lo em CSV ou XLSX.",
+    "Revisar as tarifas que a J&A cobra e paga por projeto, com o histórico.",
+    "Abrir a análise detalhada por projeto e imprimi-la.",
+    "Ler relatórios diários e técnicos e os aceites do cliente.",
+    "Baixar os pacotes contábeis quando o Financeiro os gerou.",
+    "Pesquisar no registro de auditoria: quem alterou o quê e quando, com o valor anterior e o novo.",
+    "Imprimir a maioria das páginas com `Imprimir relatório`.",
+    "Alterar sua própria senha, adicionar uma chave de acesso ou ativar um aplicativo autenticador."
+  ],
+  "cannotDo": [
+    "Você não pode criar, editar, aprovar, emitir, pagar nem apagar nada. Os botões que alteram dados ficam ocultos ou desativados para você.",
+    "Você não aprova horas, despesas nem relatórios, e não tem a página de aprovações.",
+    "Você não registra horas nem despesas próprias, e não tem a página `Meu pagamento`.",
+    "Você não vê a revisão de pagamento dos trabalhadores nem o relatório de pagamento impresso. Isso fica com o proprietário.",
+    "Você não pode registrar recebimentos de clientes, emitir faturas nem gerar um pacote contábil. Quem faz isso é o Financeiro ou o proprietário.",
+    "Você não pode alterar tarifas, configurações de faturamento, regras de despesas nem equipes de projeto.",
+    "Você não vê a gestão de dados nem as configurações de chefe de equipe.",
+    "Você não pode redefinir a senha de outras pessoas."
+  ],
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Entre no portal",
+      "goal": "Abrir o portal com sua conta da empresa.",
+      "where": "Página de login do portal → `Entrar com segurança`",
+      "steps": [
+        "Abra o link do portal que a J&A enviou e salve nos favoritos.",
+        "Escolha seu idioma em `Idioma` (English, Español ou Português (Brasil)).",
+        "Digite seu e-mail da empresa em `E-mail ou usuário` e sua senha em `senha`.",
+        "Clique em `Continuar para o espaço de trabalho`. Você chega em `Dinheiro`."
+      ],
+      "notes": [
+        "A mesma senha vale para o portal e para o Webmail corporativo.",
+        "Esqueceu? Clique em `Esqueceu sua senha?`: o proprietário define uma senha nova para você."
+      ]
+    },
+    {
+      "id": "find-your-way",
+      "title": "Oriente-se no portal",
+      "goal": "Saber onde está cada registro e como navegar.",
+      "where": "Menu à esquerda e barra superior",
+      "steps": [
+        "Use o menu à esquerda: `Dinheiro`, `Projetos`, `Horas`, `Despesas`, `Faturas`, `Recebimentos`.",
+        "Clique em `Mais` para abrir `Análise detalhada`, `Contabilidade`, `Perfil` e `Auditoria`.",
+        "Use `Buscar` (Ctrl K) no topo para encontrar uma página, projeto, cliente ou pessoa pelo nome.",
+        "Clique no sino para ver suas notificações.",
+        "Mude o idioma com `EN`, `ES` ou `PT-BR` no topo.",
+        "Clique no seu nome para abrir `Perfil`, `Notificações`, `Ajuda`, `Webmail corporativo` e `Sair`."
+      ],
+      "notes": [
+        "No celular, a barra inferior mostra `Dinheiro`, `Faturas`, `Recebimentos`, `Projetos` e `Mais`.",
+        "`Somente leitura` na barra superior lembra que nada do que você faz altera os registros."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/pt/find-your-way.png",
+      "imageCaption": "O menu com Mais aberto e a barra superior com Somente leitura."
+    },
+    {
+      "id": "money",
+      "title": "Veja o dinheiro de um período",
+      "goal": "Ver o que foi faturado, recebido, o que ainda devem e quanto custou o trabalho.",
+      "where": "Menu → `Dinheiro`",
+      "steps": [
+        "Clique em `Dinheiro`.",
+        "Escolha `Este mês`, `Mês passado`, `Este ano` ou `Ano passado`. As datas aparecem ao lado dos botões.",
+        "Leia os quadros: `Faturado`, `Recebido`, `A receber`, `Custos` e `Pronto para faturar`.",
+        "Em `Por projeto`, digite um projeto, número ou cliente em `Pesquisar` e clique em `Pesquisar`.",
+        "Clique em `Abrir` em um projeto para ver os detalhes.",
+        "Clique em `Imprimir relatório` para imprimir a página ou salvá-la em PDF."
+      ],
+      "notes": [
+        "Os valores aparecem por moeda. As moedas nunca são somadas entre si.",
+        "`Recebimentos` e `Tarifas`, no topo da página, são atalhos para essas páginas."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/pt/money.png",
+      "imageCaption": "Dinheiro: escolha o período e leia os totais."
+    },
+    {
+      "id": "project",
+      "title": "Revise um projeto",
+      "goal": "Ver tudo sobre um projeto em um só lugar.",
+      "where": "Menu → `Projetos` → `Abrir`",
+      "steps": [
+        "Clique em `Projetos`. Você vê `Projetos autorizados`.",
+        "Use `Buscar`, `Status` ou `Ordenar por` para achar o projeto e clique em `Abrir`.",
+        "Os quadros no topo mostram `Horas neste mês`, `Aprovado sem faturar`, `Despesas neste mês`, `Faturas em aberto` e `Aguardando aprovação`.",
+        "Clique nas abas: `Resumo`, `Equipe`, `Horas`, `Despesas`, `Faturas`, `Relatórios`, `Configurações`.",
+        "Em `Horas`, clique em `Abrir resumo de horas` para ver cada registro do projeto.",
+        "Em `Configurações`, abra `Tarifas, pagamentos e faturamento` para ver como o projeto é faturado, por exemplo `Despesas:` na mesma fatura das horas ou em uma fatura separada.",
+        "Clique em `Imprimir relatório` para imprimir o projeto."
+      ],
+      "notes": [
+        "`Equipe` mostra as pessoas do projeto com as datas e quanto a J&A cobra por cada uma.",
+        "Você só vê os projetos que sua conta tem permissão para ver."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/pt/project.png",
+      "imageCaption": "Um projeto com suas abas, aqui a aba Horas."
+    },
+    {
+      "id": "hours",
+      "title": "Revise as horas",
+      "goal": "Conferir quem trabalhou quantas horas, em qual projeto e dia, e em qual status.",
+      "where": "Menu → `Horas`",
+      "steps": [
+        "Clique em `Horas`. Você vê `Registros de horas`.",
+        "Escolha `Esta semana`, `Semana passada`, `Este mês`, `Mês passado` ou `Personalizado`.",
+        "Filtre por `Projeto`, `Trabalhador` ou `Status` (`Aprovado`, `Enviado`, `Precisa de ajustes`, `Rascunho`) e clique em `Aplicar`.",
+        "Mude a tabela com `Por trabalhador`, `Por projeto` ou `Por dia`.",
+        "Clique em um número da tabela para ver os registros por trás dele.",
+        "Clique em `Baixar CSV` para salvar as horas."
+      ],
+      "notes": [
+        "A linha `Verificar:` aponta dias de fim de semana e dias úteis sem horas.",
+        "Um chefe de equipe pode lançar horas pela equipe dele. É possível lançar horas para dias futuros, então um período já pode ter dias previstos.",
+        "Só horas `Aprovado` podem entrar em uma fatura."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/pt/hours.png",
+      "imageCaption": "Registros de horas deste mês, por trabalhador."
+    },
+    {
+      "id": "expenses",
+      "title": "Revise despesas e recibos",
+      "goal": "Conferir as despesas por pessoa, projeto e categoria, e se cada uma tem recibo.",
+      "where": "Menu → `Despesas`",
+      "steps": [
+        "Clique em `Despesas`. Você vê `Despesas e recibos`.",
+        "Escolha o período: `Esta semana`, `Semana passada`, `Este mês`, `Mês passado` ou `Personalizado`.",
+        "Filtre por `Projeto`, `Pessoa`, `Status` ou `Categoria` e clique em `Aplicar`.",
+        "Clique em `Sem recibo`, `Precisa de ajustes` ou `Enviada` para ver só essas despesas.",
+        "Abra um grupo para ver cada despesa e o recibo.",
+        "Em `Baixar:` clique em `CSV`, `Excel` ou `PDF`."
+      ],
+      "notes": [
+        "`Reembolsada` quer dizer que a J&A já devolveu o dinheiro à pessoa.",
+        "Quem paga as despesas de um técnico externo (a J&A ou o fornecedor) é definido por projeto. Você vê a regra em `Tarifas` → `Configurações avançadas` e as alterações em `Auditoria`."
+      ]
+    },
+    {
+      "id": "invoices",
+      "title": "Revise uma fatura",
+      "goal": "Ver uma fatura, o status, os recebimentos e o PDF.",
+      "where": "Menu → `Faturas` → `Ver`",
+      "steps": [
+        "Clique em `Faturas`.",
+        "Digite em `Buscar faturas` ou escolha um `Status` (por exemplo `Em aberto`, `Vencida`, `Paga`).",
+        "Clique em `Ver` na fatura. Abre um painel com `Visão geral`, `Recebimentos` e `Ciclo de vida`.",
+        "`Recebimentos` mostra o que foi recebido e o que ainda está em aberto.",
+        "Clique em `Abrir PDF` ou `Baixar PDF` para obter o arquivo da fatura.",
+        "Feche o painel e clique no número da fatura para ver a página completa. Lá você pode escolher `PDF em outro idioma`."
+      ],
+      "notes": [
+        "Faturas emitidas nunca são alteradas. Um erro é corrigido com uma nota de crédito, que você também vê aqui.",
+        "As despesas podem ir na mesma fatura das horas ou em uma fatura separada. A coluna `TIPO` do livro mostra qual.",
+        "`Ajustes por projeto` mostra como cada projeto é faturado (periodicidade, moeda, impostos)."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/pt/invoices.png",
+      "imageCaption": "O registro de faturas."
+    },
+    {
+      "id": "invoice-detail",
+      "title": "Acompanhe uma fatura do rascunho ao recebimento",
+      "goal": "Conferir as datas e os recebimentos de uma fatura.",
+      "where": "Menu → `Faturas` → `Ver` → `Ciclo de vida`",
+      "steps": [
+        "Clique em `Ver` na fatura.",
+        "Leia as etapas: `Rascunho de fatura`, `Aprovado`, `Emitir fatura`, `Recebido`. A etapa escura é onde a fatura está agora.",
+        "Compare `Emissão planejada` com `Emissão real`, e `Recebimento esperado` com `Recebimento real`.",
+        "Abra `Recebimentos e estornos` para ver cada recebimento e cada estorno.",
+        "Clique em `Pré-visualização` para conferir o PDF sem baixar."
+      ],
+      "notes": [
+        "Só contam como recebidos os pagamentos que o Financeiro registra."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/pt/invoice-detail.png",
+      "imageCaption": "O painel da fatura com o status e o PDF."
+    },
+    {
+      "id": "payments",
+      "title": "Veja o que falta receber e exporte o livro",
+      "goal": "Ver as faturas em aberto e baixar o livro completo de faturas e recebimentos.",
+      "where": "Menu → `Recebimentos` → `Livro completo e exportações`",
+      "steps": [
+        "Clique em `Recebimentos`. `A receber` mostra o total e `Faturas em aberto` lista cada fatura com o vencimento.",
+        "Clique em `Abrir fatura` para ver uma fatura.",
+        "Clique em `Livro completo e exportações` para abrir o livro completo.",
+        "Filtre com `Buscar no livro` e `Status do recebimento` e clique em `Aplicar filtros`.",
+        "Use `Saldos por cliente`, `Prioridades de recebimento` e `Previsão de recebimentos` para ver quanto cada cliente deve.",
+        "Clique em `Exportar CSV` ou `Exportar XLSX` para salvar o livro. `Exportar visão CSV` salva só a tabela que você vê.",
+        "Clique em `Ver linha do tempo` em uma linha para ver cada etapa daquela fatura."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/pt/payments.png",
+      "imageCaption": "Recebimentos: o que ainda devem."
+    },
+    {
+      "id": "rates",
+      "title": "Revise as tarifas",
+      "goal": "Ver quanto a J&A cobra dos clientes e paga às pessoas, e desde quando.",
+      "where": "Menu → `Dinheiro` → `Tarifas`",
+      "steps": [
+        "Clique em `Dinheiro` e depois em `Tarifas`.",
+        "Clique em um projeto para abri-lo. Você vê cada pessoa com `Cobramos`, `Pagamos` e `Nosso custo`.",
+        "Abra `Histórico de tarifas` para ver tarifas anteriores e as datas de início.",
+        "Marque `Só tarifas em falta` para achar pessoas que ainda não têm tarifa.",
+        "Abra `Configurações avançadas` para ver a empresa emissora, a numeração de faturas, os métodos de hora extra e as regras de despesas.",
+        "Clique em `Imprimir relatório` para imprimir as tarifas."
+      ],
+      "notes": [
+        "Uma tarifa pessoal de alguém em um projeto vale mais que a tarifa do projeto. Entre tarifas do mesmo tipo, vale a de data de início mais recente."
+      ]
+    },
+    {
+      "id": "analysis",
+      "title": "Abra a análise detalhada",
+      "goal": "Conferir o faturado, os custos e os registros de origem de um projeto.",
+      "where": "Menu → `Mais` → `Análise detalhada`",
+      "steps": [
+        "Clique em `Mais` e depois em `Análise detalhada`.",
+        "Escolha o projeto em `Projeto`.",
+        "Leia os quadros de faturado, recebido, custo direto e horas.",
+        "Em `Registros de origem`, alterne entre `Portfólio`, `Economia por especialista`, `Registros de horas`, `Livro de despesas` e `Liquidações`.",
+        "Clique em `Abrir fonte` para abrir o registro de uma linha.",
+        "Clique em `Imprimir relatório` para imprimir, ou em `← Voltar para Dinheiro` para voltar."
+      ],
+      "notes": [
+        "Os valores previstos são só uma referência. Nunca contam como horas reais, dinheiro pago ou dinheiro recebido."
+      ]
+    },
+    {
+      "id": "reports",
+      "title": "Leia relatórios diários e técnicos",
+      "goal": "Conferir o que foi feito em campo e o que o cliente assinou.",
+      "where": "Menu → `Projetos` → `Abrir` → `Relatórios` → `Abrir relatórios`",
+      "steps": [
+        "Abra o projeto e clique na aba `Relatórios`.",
+        "Clique em um relatório para ler, ou em `Abrir relatórios` para ver o registro completo.",
+        "Filtre por `Projeto`, `Status` e período, e clique em `Aplicar filtros`.",
+        "Alterne entre `Relatórios diários`, `Relatórios técnicos` e `Aceite do cliente`.",
+        "Clique em `Imprimir relatório` para imprimir a lista."
+      ],
+      "notes": [
+        "Os relatórios para o cliente não têm valores em dinheiro."
+      ]
+    },
+    {
+      "id": "accounting",
+      "title": "Baixe um pacote contábil",
+      "goal": "Obter os arquivos contábeis mensais que o Financeiro gerou.",
+      "where": "Menu → `Mais` → `Contabilidade`",
+      "steps": [
+        "Clique em `Mais` e depois em `Contabilidade`.",
+        "Clique em `Ver registro de pacotes`.",
+        "Encontre o mês. O status é `Pronto`, `Na fila` ou `Falhou`.",
+        "Quando estiver `Pronto`, baixe os arquivos de que precisa."
+      ],
+      "notes": [
+        "Se ainda não há pacote, você vê `Nenhum pacote contábil foi gerado.` Peça ao Financeiro para gerá-lo."
+      ]
+    },
+    {
+      "id": "audit",
+      "title": "Pesquise no registro de auditoria",
+      "goal": "Descobrir quem alterou um registro, quando e como era antes.",
+      "where": "Menu → `Mais` → `Auditoria`",
+      "steps": [
+        "Clique em `Mais` e depois em `Auditoria`. Você vê `Registro de auditoria`.",
+        "Digite um número de fatura, código de projeto ou ID de registro em `Encontrar registro ou referência`.",
+        "Escolha o `Período` e a `Pessoa` e clique em `Pesquisar`.",
+        "Clique em `Mais filtros` para escolher `Eventos`, `Tipo de registro`, `De` e `Até`.",
+        "Clique em uma linha para abri-la. Você vê os campos alterados, com `Before` (antes) e `After` (depois) quando um valor mudou.",
+        "Clique em `Próxima →` para ver eventos mais antigos."
+      ],
+      "notes": [
+        "O registro de auditoria nunca pode ser alterado nem apagado. Toda mudança de tarifas, pagamentos, faturas, regras de despesas e acessos está lá.",
+        "`Detalhes técnicos` mostra o nome interno da ação, se a equipe de TI pedir."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/pt/audit.png",
+      "imageCaption": "O registro de auditoria com um evento aberto."
+    },
+    {
+      "id": "profile",
+      "title": "Altere sua senha e proteja sua conta",
+      "goal": "Manter sua conta segura.",
+      "where": "Seu nome (no canto superior direito) → `Perfil`",
+      "steps": [
+        "Clique no seu nome e depois em `Perfil`.",
+        "Em `Altere sua senha`, digite `Senha atual`, `Nova senha` e `Digite a nova senha novamente` (pelo menos 12 caracteres).",
+        "Clique em `Alterar senha`. Sua sessão é encerrada nos outros dispositivos.",
+        "Para entrar sem senha, digite um `Nome do dispositivo` e clique em `Registrar chave de acesso`.",
+        "Para adicionar um código de aplicativo, clique em `Ativar MFA` e guarde os códigos de recuperação em lugar seguro."
+      ]
+    },
+    {
+      "id": "trouble",
+      "title": "Se algo der errado",
+      "goal": "Resolver você mesmo os problemas mais comuns.",
+      "where": "Em qualquer lugar do portal",
+      "steps": [
+        "Você vê `Acesso restrito`: essa página não é para a sua função. Clique em `Abrir meu espaço de trabalho` para voltar.",
+        "Falta um projeto, uma fatura ou uma pessoa: você só vê o que sua conta tem permissão para ver. Pergunte ao proprietário.",
+        "Uma lista aparece vazia: confira os botões de período e os filtros, e clique em `Limpar filtros`.",
+        "Um PDF não está pronto: espere um minuto e abra a página de novo.",
+        "Você encontrou um erro em um registro: você não pode corrigi-lo. Envie o número do registro ao Financeiro ou ao proprietário.",
+        "Você não consegue entrar: clique em `Esqueceu sua senha?` ou fale com o proprietário."
+      ]
+    }
+  ],
+  "help": [
+    "Seu nome (no canto superior direito) → `Ajuda` abre os guias da sua função.",
+    "Dúvidas sobre registros: Financeiro da J&A ou o proprietário, Antonny.",
+    "Problemas de acesso, convite ou senha: admin@j-aautomation.com."
+  ]
+}

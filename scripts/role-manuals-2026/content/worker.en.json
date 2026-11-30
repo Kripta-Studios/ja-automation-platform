@@ -1,0 +1,308 @@
+{
+  "persona": "worker",
+  "locale": "en",
+  "revision": "2026-11-29",
+  "title": "Worker manual",
+  "subtitle": "What you can do in the J&A portal and how",
+  "intro": [
+    "This manual is for J&A field workers. It shows how to log your hours, add your expenses, write your daily report and check My Pay, step by step.",
+    "The portal works on your phone and on a computer. The steps below use the phone: the bar at the bottom of the screen has `Today`, `Time`, `Expenses`, `Reports` and `More`. On a computer the same entries are in the menu on the left.",
+    "Labels in `this style` are the exact words you see on the screen."
+  ],
+  "canDo": [
+    "Sign in on your phone or computer and use the portal in English, Spanish or Portuguese.",
+    "See your assigned project and your upcoming assignments on `Today`.",
+    "Log your hours for one day or for a whole week, also for days that have not happened yet.",
+    "Record work, travel, overtime and standby hours, with start, end, break and a note if you want.",
+    "Save hours as a draft and send them for approval later.",
+    "Fix hours or expenses that were sent back to you and send them again.",
+    "Add expenses with a photo of the receipt, one by one or several at once.",
+    "Send your expenses for approval.",
+    "Write your daily report and technical / PLC reports, with photos.",
+    "Check My Pay: approved hours, hours waiting for approval, your expense refunds and when you are paid.",
+    "Download a PDF and CSV of your hours and expense refunds.",
+    "Get notifications about missing hours, records sent back to you and your pay dates.",
+    "Keep your availability up to date and change your password."
+  ],
+  "cannotDo": [
+    "You do not see pay rates or pay amounts. For questions about your pay, contact J&A.",
+    "You cannot approve hours, expenses or reports. The owner or your project manager does that.",
+    "You cannot change or delete hours or expenses after you send them. Ask the reviewer to send them back to you.",
+    "You only see the projects you are assigned to. You cannot create projects or assign yourself.",
+    "You do not see other people's hours, expenses, reports or pay.",
+    "You do not choose who pays an expense. That comes from the project settings.",
+    "You do not see clients' invoices or company finances.",
+    "You cannot reset a forgotten password yourself. The owner sets a new one for you.",
+    "You cannot log hours for other people. Only a crew chief can, and then `Crew hours` appears in his menu."
+  ],
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Sign in",
+      "goal": "Open the portal with your company account.",
+      "where": "Portal login page → `Employee portal`",
+      "steps": [
+        "Open the portal link J&A gave you. Save it on your phone's home screen to find it fast.",
+        "Choose your language under `Language` (English, Español or Português (Brasil)).",
+        "Type your company email in `Email or username`.",
+        "Type your password in `Password`. Tap `Show password` to check what you typed.",
+        "Tap `Continue to workspace`. You see the `Today` page."
+      ],
+      "notes": [
+        "The same password works for the portal and for Company Webmail.",
+        "Forgot it? Tap `Forgot your password?`: the owner sets a new password for you."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/en/sign-in.png",
+      "imageCaption": "The sign-in form."
+    },
+    {
+      "id": "today",
+      "title": "Find your way: the Today page",
+      "goal": "See what is pending this week and reach every task in one tap.",
+      "where": "Bottom bar → `Today`",
+      "steps": [
+        "Tap `Today` in the bottom bar.",
+        "The `Log hours` card shows your hours this week: how many are not sent, waiting for approval or need changes.",
+        "The `Add expense` card shows your expenses this week. `Write field report` opens today's report.",
+        "Under `Today` you see your assignment for today. Tap `Your assigned projects` to see your projects.",
+        "`Upcoming assignments` lists the work J&A has planned for you after today.",
+        "A yellow box such as `Sent back for changes: 1` means something needs fixing. Tap `Open`."
+      ],
+      "notes": [
+        "Top bar: the bell opens your notifications, `EN` / `ES` / `PT-BR` changes the language, and your initials open `My Pay`, `Profile`, `Notifications`, `Help`, `Company Webmail` and `Sign out`.",
+        "`More` in the bottom bar opens `My Pay`, `Profile`, `Company Webmail` and `Sign out`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/en/today.png",
+      "imageCaption": "Today page on a phone, with the bottom bar."
+    },
+    {
+      "id": "log-day",
+      "title": "Log your hours for one day",
+      "goal": "Record the hours you worked today (or any other day) and send them for approval.",
+      "where": "Bottom bar → `Time` → `One day`",
+      "steps": [
+        "Tap `Time`. The page opens on today. Use `‹` and `›` to change the day.",
+        "Check the `Project`. If you have more than one, choose the right one.",
+        "Choose the `Type`: `Work`, `Travel`, `Overtime` or `Standby`.",
+        "Type the hours in `Hours`, for example 8 or 7:30.",
+        "Optional: tap `+ detail` to add `Start`, `End`, `Break (min)` and a `Note`. With start and end the hours are calculated for you. Tap `Done`.",
+        "Tap `Save & send`. You see 'Sent for approval: 8:00 h on …' and the day shows `Submitted`.",
+        "Not sure yet? Tap `Save draft` instead. You see '… saved on … Not sent yet.' You can send it later."
+      ],
+      "notes": [
+        "Travel, overtime or standby on the same day: after saving, tap `+ Log other hours this day (travel, overtime…)` and repeat.",
+        "You can also log hours for future days, for example a planned trip.",
+        "If your crew chief logs your hours, you see them with 'Recorded by <name>'. Do not log the same hours again."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/en/log-day.png",
+      "imageCaption": "One day: type, hours and the two save buttons."
+    },
+    {
+      "id": "log-week",
+      "title": "Log a whole week at once",
+      "goal": "Fill in all days of the week and send them together.",
+      "where": "Bottom bar → `Time` → `Whole week`",
+      "steps": [
+        "Tap `Time`, then `Whole week`. Use `‹` and `›` to change the week; `Go to this week` brings you back.",
+        "Type the hours for each day in the box next to the project.",
+        "For travel, overtime or standby tap `+ Add travel, overtime or standby row`.",
+        "Tap `Save`. You see 'Hours saved. Not sent for approval yet.'",
+        "Tap `Submit week for approval`. Check the days and the total in the window.",
+        "Tap `Yes, submit week`. You see 'Week sent: 5 days, 40:00 h.'"
+      ],
+      "notes": [
+        "Colours show each day's status: `Draft`, `Submitted`, `Approved`, `Needs changes`.",
+        "If the client signed an activity sheet, open `Signed activity sheet (optional)` and tap `Attach signed sheet`. Only J&A sees it.",
+        "Near the end of the week you see 'Week ends soon: … not sent yet.' Tap `Review and submit week →`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/en/log-week.png",
+      "imageCaption": "Whole week: hours per day, week total and the submit button."
+    },
+    {
+      "id": "fix-hours",
+      "title": "Correct or delete hours you have not sent",
+      "goal": "Change a draft before you send it.",
+      "where": "Bottom bar → `Time` → the day",
+      "steps": [
+        "Open the day with `‹` and `›`. A draft shows `Draft`.",
+        "Change the number in `Hours`.",
+        "Tap `Save draft` to keep it, or `Save & send` to send it now.",
+        "To remove it, tap `Delete these hours`, then `Yes, delete`."
+      ],
+      "notes": [
+        "After you send hours they show `Locked: Submitted` and cannot be changed here. If they are wrong, ask the reviewer to send them back to you."
+      ]
+    },
+    {
+      "id": "fix-returned",
+      "title": "Fix hours that were sent back to you",
+      "goal": "Correct what the reviewer asked for and send the hours again.",
+      "where": "Bottom bar → `Today` → `Open`, or `Time` → the day marked `Needs changes`",
+      "steps": [
+        "You get a notification and `Today` shows 'Sent back for changes'. Tap `Open`.",
+        "Read the yellow box: it shows the day, the hours and the `Reviewer note`.",
+        "Change the `Hours`, the `Type` or the detail as asked.",
+        "If part of the time was travel, change the work hours first, then tap `+ Log other hours this day (travel, overtime…)` and add the travel hours.",
+        "Tap `Save & send`. You see 'Sent for approval: …' and the day shows `Submitted` again."
+      ],
+      "notes": [
+        "Hours with `Rejected` do not count and cannot be sent again. If they were correct, log them again with an explanation in the note."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/en/fix-returned.png",
+      "imageCaption": "A day sent back with the reviewer's note."
+    },
+    {
+      "id": "add-expense",
+      "title": "Add an expense with the receipt",
+      "goal": "Record something you paid for the job (meal, hotel, fuel…) with a photo of the receipt.",
+      "where": "Bottom bar → `Expenses` → `Add expense`",
+      "steps": [
+        "Tap `Expenses`, then `+ Add expense`.",
+        "Tap `Take photo` to photograph the receipt, or `Choose photo or PDF`.",
+        "The portal tries to read the amount and date from the receipt. Check `Date` and `Amount`, and the `Currency`.",
+        "Choose the `Category`: `Meals`, `Hotel`, `Fuel`, `Transport`, `Materials`, `Other` or `More…`.",
+        "Optional: write a `Note (optional)`, for example 'dinner with the crew'.",
+        "Tap `Save draft`. You see 'Expense draft saved.' Or tap `Save & send` to send it right away."
+      ],
+      "notes": [
+        "No receipt? Fill in the details and explain in the note.",
+        "Tick `Save and add another` to enter the next expense straight away.",
+        "Who paid and how you are refunded come from your project settings. You do not need to choose it."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/en/add-expense.png",
+      "imageCaption": "Add expense with a receipt photo."
+    },
+    {
+      "id": "send-expenses",
+      "title": "Send your expenses for approval",
+      "goal": "Send the week's draft expenses to the reviewer.",
+      "where": "Bottom bar → `Expenses` → `My expenses`",
+      "steps": [
+        "Tap `Expenses`. Your expenses are grouped by week, each with its status.",
+        "To change a draft, tap `Edit`, correct it and tap `Save changes`. `Delete draft` removes it.",
+        "At the bottom of the week, tap `Submit for approval`.",
+        "Check the list and the total, then tap `Submit 1 expense` (or the number you have).",
+        "The expense now shows `Submitted`. When it is accepted it shows `Approved`."
+      ],
+      "notes": [
+        "Many receipts? Tap `Add several`, add one row per expense (or `Choose several receipt photos — one row each`) and tap `Save as drafts`.",
+        "`Approved` means accepted, not yet paid back. Your refund appears in My Pay under `My expense refunds`.",
+        "A returned expense shows `Needs changes`: tap `Edit`, fix it and tap `Save & send`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/en/send-expenses.png",
+      "imageCaption": "My expenses: a draft, an approved expense and the submit button."
+    },
+    {
+      "id": "daily-report",
+      "title": "Write your daily report",
+      "goal": "Tell the office in a minute what you did today.",
+      "where": "Bottom bar → `Reports` → `Write today's report` (or `Today` → `Write field report`)",
+      "steps": [
+        "Tap `Reports`, then `Write today's report`.",
+        "Check the project and date. Tap `Change date` for another day.",
+        "Write a few words in `What did you do today?`. You can also tap `Dictate on this device`.",
+        "Optional: fill in `Problems or open items`, `Plan for tomorrow` and tap `Add photos`.",
+        "Tap `Submit report`. You see 'Report sent for review.' and the report appears under `My reports`."
+      ],
+      "notes": [
+        "Only 'What did you do' is required. `More details` has site/shift, downtime and safety fields.",
+        "Your text is kept on this device while you type, so a lost signal does not erase it. `Save draft` keeps it to finish later.",
+        "If you have not logged hours for that day, the form shows a `Log hours` link."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/en/daily-report.png",
+      "imageCaption": "Today's report: only the first box is required."
+    },
+    {
+      "id": "technical-report",
+      "title": "Write a technical / PLC report",
+      "goal": "Record a technical problem, what you changed and how you checked it.",
+      "where": "Bottom bar → `Reports` → `Technical / PLC report`",
+      "steps": [
+        "Tap `Reports`, then `Technical / PLC report`.",
+        "Check `Project` and `Work date`. Fill in `System / machine` and `Plant / site`.",
+        "Under `Problem and response`, fill in `Problem / symptom`, `Diagnosis / root cause`, `Change performed` and `Production impact`.",
+        "If the change affects safety, tick the safety box and fill in `Validation and rollback`.",
+        "Tap `Submit report`, or `Save draft` to finish later."
+      ],
+      "notes": [
+        "Use `Search all my reports` on the Reports page to find an older report."
+      ]
+    },
+    {
+      "id": "my-pay",
+      "title": "Check My Pay",
+      "goal": "See your approved hours, hours waiting for approval, your expense refunds and when you are paid.",
+      "where": "Bottom bar → `More` → `My Pay` (or your initials → `My Pay`)",
+      "steps": [
+        "Open `My Pay`. Change `From` and `Through` and tap `Apply period` to see other dates.",
+        "`Your pay at a glance` shows `Approved hours`, `Waiting for approval` and `Expense refunds owed to you`.",
+        "`When you are paid` shows each pay period J&A reviewed: 'Scheduled for …' or 'Paid on …'.",
+        "`My hours` lists every entry in the period and whether it is approved.",
+        "`My expense refunds` shows the expenses you paid yourself and when J&A pays them back.",
+        "Tap `Download hours and refunds` for a PDF and a CSV of the period."
+      ],
+      "notes": [
+        "Pay amounts are not shown here. For questions about your pay, contact J&A.",
+        "`Paid: Weekly` (or another interval) shows how often you are paid.",
+        "If your assignment includes per diem or a safety allowance, `Extras in this period` shows the number of days.",
+        "You get a notification when your pay for a period is scheduled or paid."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/en/my-pay.png",
+      "imageCaption": "My Pay: hours and refunds, without pay amounts."
+    },
+    {
+      "id": "notifications",
+      "title": "Read your notifications",
+      "goal": "See what needs your attention: missing hours, records sent back, pay dates.",
+      "where": "Top bar → bell icon (or your initials → `Notifications`)",
+      "steps": [
+        "Tap the bell. The red number is how many you have not read.",
+        "Choose `All` or `Unread`.",
+        "Tap the button on a notification, for example `Log hours` or `Open`, to go straight to the task.",
+        "Tap `Mark as read`, or `Mark all as read` for everything."
+      ],
+      "notes": [
+        "'Hours not sent for <day>' disappears by itself once you send that day's hours.",
+        "'Your pay for <dates> was paid on <date>' opens My Pay on that period."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/en/notifications.png",
+      "imageCaption": "Notifications with a direct Log hours button."
+    },
+    {
+      "id": "profile",
+      "title": "Availability and password",
+      "goal": "Tell J&A when you are available and keep your account safe.",
+      "where": "Bottom bar → `More` → `Profile`",
+      "steps": [
+        "Open `Profile`.",
+        "To mark when you are free or away, tap `Add availability`, choose the start, end and status, then tap `Save availability`.",
+        "To change your password, go to `Change your password`. Type `Current password`, `New password` (at least 12 characters) and type it again.",
+        "Tap `Change password`. The new password also works for Webmail.",
+        "Optional: register a passkey (`Register passkey`) or turn on an authenticator app (`Enable MFA`)."
+      ]
+    },
+    {
+      "id": "trouble",
+      "title": "If something goes wrong",
+      "goal": "Quick fixes for common problems.",
+      "where": "Any page",
+      "steps": [
+        "`Save & send` is grey: type the hours first. On a returned day, change something first.",
+        "Hours are wrong but show `Submitted` or `Approved`: you cannot change them. Ask the owner or your project manager to send them back to you.",
+        "'This receipt is already attached to your expense of …': that photo was already used. Open that expense or choose another photo.",
+        "Your project is not in the list: you are not assigned to it yet. Ask the owner or your project manager.",
+        "The page looks old or a button does nothing: pull down to reload, or sign out and in again.",
+        "Your initials → `Help` opens the field guides for your role."
+      ],
+      "notes": [
+        "For access or password problems, contact the owner or admin@j-aautomation.com."
+      ]
+    }
+  ],
+  "help": [
+    "Field guides: your initials (top right) → `Help`.",
+    "Hours, expenses or reports: ask the owner or your project manager.",
+    "Pay questions: contact J&A.",
+    "Access or password: admin@j-aautomation.com."
+  ]
+}

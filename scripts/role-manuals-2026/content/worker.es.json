@@ -1,0 +1,308 @@
+{
+  "persona": "worker",
+  "locale": "es",
+  "revision": "2026-11-29",
+  "title": "Manual del trabajador",
+  "subtitle": "Qué puedes hacer en el portal de J&A y cómo",
+  "intro": [
+    "Este manual es para los trabajadores de campo de J&A. Explica paso a paso cómo registrar tus horas, añadir tus gastos, escribir tu informe diario y consultar Mi pago.",
+    "El portal funciona en el teléfono y en el ordenador. Los pasos usan el teléfono: la barra inferior tiene `Hoy`, `Horas`, `Gastos`, `Informes` y `Más`. En el ordenador las mismas entradas están en el menú de la izquierda.",
+    "Los textos con `este estilo` son las palabras exactas que ves en la pantalla."
+  ],
+  "canDo": [
+    "Iniciar sesión en el teléfono o el ordenador y usar el portal en español, inglés o portugués.",
+    "Ver tu proyecto asignado y tus próximas asignaciones en `Hoy`.",
+    "Registrar tus horas de un día o de toda la semana, también de días que aún no han llegado.",
+    "Registrar horas de trabajo, viaje, horas extra y guardia, con inicio, fin, pausa y nota si quieres.",
+    "Guardar horas como borrador y enviarlas a aprobación más tarde.",
+    "Corregir horas o gastos que te devolvieron y enviarlos otra vez.",
+    "Añadir gastos con la foto del ticket, uno a uno o varios a la vez.",
+    "Enviar tus gastos a aprobación.",
+    "Escribir tu informe diario e informes técnicos / PLC, con fotos.",
+    "Consultar Mi pago: horas aprobadas, horas pendientes, tus reembolsos de gastos y cuándo se te paga.",
+    "Descargar un PDF y un CSV con tus horas y reembolsos.",
+    "Recibir avisos de horas sin enviar, registros devueltos y fechas de pago.",
+    "Mantener al día tu disponibilidad y cambiar tu contraseña."
+  ],
+  "cannotDo": [
+    "No ves tarifas ni importes de pago. Para dudas sobre tu pago, contacta con J&A.",
+    "No puedes aprobar horas, gastos ni informes. Lo hace el propietario o el responsable del proyecto.",
+    "No puedes cambiar ni eliminar horas o gastos después de enviarlos. Pide al revisor que te los devuelva.",
+    "Solo ves los proyectos a los que estás asignado. No puedes crear proyectos ni asignarte tú mismo.",
+    "No ves las horas, gastos, informes ni pagos de otras personas.",
+    "No eliges quién paga un gasto. Eso viene de la configuración del proyecto.",
+    "No ves las facturas de los clientes ni las finanzas de la empresa.",
+    "No puedes restablecer tú mismo una contraseña olvidada. El propietario te pone una nueva.",
+    "No puedes registrar horas de otras personas. Solo un jefe de equipo puede, y entonces ve `Horas del equipo` en su menú."
+  ],
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Iniciar sesión",
+      "goal": "Entrar en el portal con tu cuenta de empresa.",
+      "where": "Página de acceso del portal → `Portal del empleado`",
+      "steps": [
+        "Abre el enlace del portal que te dio J&A. Guárdalo en la pantalla de inicio del teléfono para encontrarlo rápido.",
+        "Elige el idioma en `Idioma` (English, Español o Português (Brasil)).",
+        "Escribe tu correo de empresa en `Correo electrónico o usuario`.",
+        "Escribe tu contraseña en `contraseña`. Toca `Mostrar contraseña` para revisar lo que escribiste.",
+        "Toca `Continuar al espacio de trabajo`. Ves la página `Hoy`."
+      ],
+      "notes": [
+        "La misma contraseña sirve para el portal y para el Correo corporativo.",
+        "¿La olvidaste? Toca `¿Olvidaste tu contraseña?`: el propietario te pone una contraseña nueva."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/es/sign-in.png",
+      "imageCaption": "El formulario de acceso."
+    },
+    {
+      "id": "today",
+      "title": "Orientarte: la página Hoy",
+      "goal": "Ver qué tienes pendiente esta semana y llegar a cada tarea con un toque.",
+      "where": "Barra inferior → `Hoy`",
+      "steps": [
+        "Toca `Hoy` en la barra inferior.",
+        "La tarjeta `Registrar horas` muestra tus horas de la semana: cuántas están sin enviar, esperando aprobación o necesitan cambios.",
+        "La tarjeta `Añadir gasto` muestra tus gastos de la semana. `Escribir informe de campo` abre el informe de hoy.",
+        "En `Hoy` ves tu asignación del día. Toca `Tus proyectos asignados` para ver tus proyectos.",
+        "`Próximas asignaciones` muestra el trabajo que J&A te ha planificado después de hoy.",
+        "Un recuadro amarillo como `Devueltos para cambios: 1` indica que hay algo que corregir. Toca `Abrir`."
+      ],
+      "notes": [
+        "Barra superior: la campana abre tus notificaciones, `EN` / `ES` / `PT-BR` cambia el idioma y tus iniciales abren `Mi pago`, `Perfil`, `Notificaciones`, `Ayuda`, `Correo corporativo` y `Cerrar sesión`.",
+        "`Más` en la barra inferior abre `Mi pago`, `Perfil`, `Correo corporativo` y `Cerrar sesión`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/es/today.png",
+      "imageCaption": "La página Hoy en el teléfono, con la barra inferior."
+    },
+    {
+      "id": "log-day",
+      "title": "Registrar las horas de un día",
+      "goal": "Anotar las horas que trabajaste hoy (u otro día) y enviarlas a aprobación.",
+      "where": "Barra inferior → `Horas` → `Un día`",
+      "steps": [
+        "Toca `Horas`. La página se abre en el día de hoy. Usa `‹` y `›` para cambiar de día.",
+        "Revisa el `Proyecto`. Si tienes más de uno, elige el correcto.",
+        "Elige el `Tipo`: `Trabajo`, `Viaje`, `Horas extra` o `Guardia / espera`.",
+        "Escribe las horas en `Horas`, por ejemplo 8 o 7:30.",
+        "Opcional: toca `+ detalle` para añadir `Inicio`, `Fin`, `Pausa (min)` y una `Nota`. Con inicio y fin las horas se calculan solas. Toca `Listo`.",
+        "Toca `Guardar y enviar`. Ves 'Enviado para aprobación: 8:00 h el …' y el día muestra `Enviado`.",
+        "¿Aún no estás seguro? Toca `Guardar borrador`. Ves '… guardadas el … Aún sin enviar.' Puedes enviarlo más tarde."
+      ],
+      "notes": [
+        "Viaje, horas extra o guardia el mismo día: después de guardar, toca `+ Registrar otras horas este día (viaje, horas extra…)` y repite.",
+        "También puedes registrar horas de días futuros, por ejemplo un viaje planificado.",
+        "Si tu jefe de equipo registra tus horas, las ves con 'Registrado por <nombre>'. No registres las mismas horas otra vez."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/es/log-day.png",
+      "imageCaption": "Un día: tipo, horas y los dos botones de guardar."
+    },
+    {
+      "id": "log-week",
+      "title": "Registrar toda la semana de una vez",
+      "goal": "Rellenar todos los días de la semana y enviarlos juntos.",
+      "where": "Barra inferior → `Horas` → `Semana completa`",
+      "steps": [
+        "Toca `Horas` y luego `Semana completa`. Usa `‹` y `›` para cambiar de semana; `Ir a esta semana` te devuelve a la actual.",
+        "Escribe las horas de cada día en la casilla junto al proyecto.",
+        "Para viaje, horas extra o guardia toca `+ Añadir fila de viaje, horas extra o espera`.",
+        "Toca `Guardar`. Ves 'Horas guardadas. Aún no se enviaron a aprobación.'",
+        "Toca `Enviar semana para aprobación`. Revisa los días y el total en la ventana.",
+        "Toca `Sí, enviar semana`. Ves 'Semana enviada: 5 días, 40:00 h.'"
+      ],
+      "notes": [
+        "Los colores muestran el estado de cada día: `Borrador`, `Enviado`, `Aprobado`, `Requiere cambios`.",
+        "Si el cliente firmó una hoja de actividad, abre `Hoja de actividad firmada (opcional)` y toca `Adjuntar hoja firmada`. Solo la ve J&A.",
+        "Al final de la semana ves 'La semana termina pronto: … sin enviar.' Toca `Revisar y enviar la semana →`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/es/log-week.png",
+      "imageCaption": "Semana completa: horas por día, total y botón de enviar."
+    },
+    {
+      "id": "fix-hours",
+      "title": "Corregir o eliminar horas que no enviaste",
+      "goal": "Cambiar un borrador antes de enviarlo.",
+      "where": "Barra inferior → `Horas` → el día",
+      "steps": [
+        "Abre el día con `‹` y `›`. Un borrador muestra `Borrador`.",
+        "Cambia el número en `Horas`.",
+        "Toca `Guardar borrador` para conservarlo o `Guardar y enviar` para enviarlo ya.",
+        "Para quitarlo, toca `Eliminar estas horas` y luego `Sí, eliminar`."
+      ],
+      "notes": [
+        "Una vez enviadas, las horas muestran `Bloqueado: Enviado` y no se pueden cambiar aquí. Si están mal, pide al revisor que te las devuelva."
+      ]
+    },
+    {
+      "id": "fix-returned",
+      "title": "Corregir horas que te devolvieron",
+      "goal": "Corregir lo que pidió el revisor y enviar las horas otra vez.",
+      "where": "Barra inferior → `Hoy` → `Abrir`, o `Horas` → el día con `Requiere cambios`",
+      "steps": [
+        "Recibes una notificación y `Hoy` muestra 'Devueltos para cambios'. Toca `Abrir`.",
+        "Lee el recuadro amarillo: muestra el día, las horas y la `Nota del revisor`.",
+        "Cambia las `Horas`, el `Tipo` o el detalle según lo pedido.",
+        "Si parte del tiempo fue viaje, cambia primero las horas de trabajo y luego toca `+ Registrar otras horas este día (viaje, horas extra…)` para añadir el viaje.",
+        "Toca `Guardar y enviar`. Ves 'Enviado para aprobación: …' y el día vuelve a mostrar `Enviado`."
+      ],
+      "notes": [
+        "Las horas `Rechazado` no cuentan y no se pueden reenviar. Si eran correctas, regístralas de nuevo con una explicación en la nota."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/es/fix-returned.png",
+      "imageCaption": "Un día devuelto con la nota del revisor."
+    },
+    {
+      "id": "add-expense",
+      "title": "Añadir un gasto con el ticket",
+      "goal": "Registrar algo que pagaste para el trabajo (comida, hotel, combustible…) con la foto del ticket.",
+      "where": "Barra inferior → `Gastos` → `Añadir gasto`",
+      "steps": [
+        "Toca `Gastos` y luego `+ Añadir gasto`.",
+        "Toca `Hacer foto` para fotografiar el ticket, o `Elegir foto o PDF`.",
+        "El portal intenta leer el importe y la fecha del ticket. Revisa `Fecha`, `Importe` y la `Moneda`.",
+        "Elige la `Categoría`: `Comidas`, `Hotel`, `Combustible`, `Transporte`, `Materiales`, `Otro` o `Más…`.",
+        "Opcional: escribe una `Nota (opcional)`, por ejemplo 'cena con el equipo'.",
+        "Toca `Guardar borrador`. Ves 'Borrador de gasto guardado.' O toca `Guardar y enviar` para enviarlo ya."
+      ],
+      "notes": [
+        "¿Sin ticket? Rellena los datos y explícalo en la nota.",
+        "Marca `Guardar y añadir otro` para meter el siguiente gasto enseguida.",
+        "Quién pagó y cómo se te reembolsa viene de la configuración del proyecto. No tienes que elegirlo."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/es/add-expense.png",
+      "imageCaption": "Añadir gasto con la foto del ticket."
+    },
+    {
+      "id": "send-expenses",
+      "title": "Enviar tus gastos a aprobación",
+      "goal": "Enviar al revisor los gastos en borrador de la semana.",
+      "where": "Barra inferior → `Gastos` → `Mis gastos`",
+      "steps": [
+        "Toca `Gastos`. Tus gastos aparecen agrupados por semana, cada uno con su estado.",
+        "Para cambiar un borrador, toca `Editar`, corrígelo y toca `Guardar cambios`. `Eliminar borrador` lo borra.",
+        "Al final de la semana, toca `Enviar a aprobación`.",
+        "Revisa la lista y el total, y toca `Enviar 1 gasto` (o el número que tengas).",
+        "El gasto muestra ahora `Enviado`. Cuando lo aceptan, muestra `Aprobado`."
+      ],
+      "notes": [
+        "¿Muchos tickets? Toca `Añadir varios`, pon una fila por gasto (o `Elige varias fotos de tickets: una fila por cada una`) y toca `Guardar como borradores`.",
+        "`Aprobado` significa aceptado, aún no reembolsado. Tu reembolso aparece en Mi pago, en `Mis reembolsos de gastos`.",
+        "Un gasto devuelto muestra `Requiere cambios`: toca `Editar`, corrígelo y toca `Guardar y enviar`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/es/send-expenses.png",
+      "imageCaption": "Mis gastos: un borrador, un gasto aprobado y el botón de enviar."
+    },
+    {
+      "id": "daily-report",
+      "title": "Escribir tu informe diario",
+      "goal": "Contar a la oficina en un minuto lo que hiciste hoy.",
+      "where": "Barra inferior → `Informes` → `Escribir el informe de hoy` (o `Hoy` → `Escribir informe de campo`)",
+      "steps": [
+        "Toca `Informes` y luego `Escribir el informe de hoy`.",
+        "Revisa el proyecto y la fecha. Toca `Cambiar fecha` para otro día.",
+        "Escribe unas palabras en `¿Qué hiciste hoy?`. También puedes tocar `Dictar en este dispositivo`.",
+        "Opcional: rellena `Problemas o pendientes`, `Plan para mañana` y toca `Añadir fotos`.",
+        "Toca `Enviar informe`. Ves 'Informe enviado para revisión.' y el informe aparece en `Mis informes`."
+      ],
+      "notes": [
+        "Solo «Qué hiciste» es obligatorio. `Más detalles` tiene sitio/turno, tiempo de parada y seguridad.",
+        "El texto se guarda en este dispositivo mientras escribes, así que no se pierde si se va la cobertura. `Guardar borrador` lo guarda para terminarlo luego.",
+        "Si no registraste horas ese día, el formulario muestra un enlace `Registrar horas`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/es/daily-report.png",
+      "imageCaption": "Informe de hoy: solo la primera casilla es obligatoria."
+    },
+    {
+      "id": "technical-report",
+      "title": "Escribir un informe técnico / PLC",
+      "goal": "Registrar un problema técnico, qué cambiaste y cómo lo comprobaste.",
+      "where": "Barra inferior → `Informes` → `Informe técnico / PLC`",
+      "steps": [
+        "Toca `Informes` y luego `Informe técnico / PLC`.",
+        "Revisa `Proyecto` y `Fecha de trabajo`. Rellena `Sistema / máquina` y `Planta / sitio`.",
+        "En `Problema y respuesta`, rellena `Problema / síntoma`, `Diagnóstico / causa raíz`, `Cambio realizado` e `Impacto en la producción`.",
+        "Si el cambio afecta a la seguridad, marca la casilla de seguridad y rellena `Validación y reversión`.",
+        "Toca `Enviar informe`, o `Guardar borrador` para terminarlo luego."
+      ],
+      "notes": [
+        "Usa `Buscar en todos mis informes` en la página Informes para encontrar un informe antiguo."
+      ]
+    },
+    {
+      "id": "my-pay",
+      "title": "Consultar Mi pago",
+      "goal": "Ver tus horas aprobadas, las pendientes, tus reembolsos de gastos y cuándo se te paga.",
+      "where": "Barra inferior → `Más` → `Mi pago` (o tus iniciales → `Mi pago`)",
+      "steps": [
+        "Abre `Mi pago`. Cambia `Desde` y `Hasta` y toca `Aplicar período` para ver otras fechas.",
+        "`Tu pago de un vistazo` muestra `Horas aprobadas`, `Pendiente de aprobación` y `Reembolsos de gastos pendientes`.",
+        "`Cuándo se te paga` muestra cada período de pago que J&A revisó: 'Programado para el …' o 'Pagado el …'.",
+        "`Mis horas` lista cada registro del período y si está aprobado.",
+        "`Mis reembolsos de gastos` muestra los gastos que pagaste tú y cuándo te los devuelve J&A.",
+        "Toca `Descargar horas y reembolsos` para obtener un PDF y un CSV del período."
+      ],
+      "notes": [
+        "Aquí no se muestran importes de pago. Para dudas sobre tu pago, contacta con J&A.",
+        "`Pago: Semanal` (u otro intervalo) indica cada cuánto se te paga.",
+        "Si tu asignación incluye viáticos o plus de seguridad, `Extras de este período` muestra el número de días.",
+        "Recibes una notificación cuando tu pago de un período está programado o pagado."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/es/my-pay.png",
+      "imageCaption": "Mi pago: horas y reembolsos, sin importes de pago."
+    },
+    {
+      "id": "notifications",
+      "title": "Leer tus notificaciones",
+      "goal": "Ver lo que necesita tu atención: horas sin enviar, registros devueltos, fechas de pago.",
+      "where": "Barra superior → campana (o tus iniciales → `Notificaciones`)",
+      "steps": [
+        "Toca la campana. El número rojo indica cuántas no has leído.",
+        "Elige `Todas` o `Sin leer`.",
+        "Toca el botón de una notificación, por ejemplo `Registrar horas` o `Abrir`, para ir directo a la tarea.",
+        "Toca `Marcar como leído`, o `Marcar todo como leído` para todas."
+      ],
+      "notes": [
+        "'Horas sin enviar del <día>' desaparece sola cuando envías las horas de ese día.",
+        "'Tu pago del <fechas> se pagó el <fecha>' abre Mi pago en ese período."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/worker/es/notifications.png",
+      "imageCaption": "Notificaciones con un botón directo para registrar horas."
+    },
+    {
+      "id": "profile",
+      "title": "Disponibilidad y contraseña",
+      "goal": "Decir a J&A cuándo estás disponible y mantener segura tu cuenta.",
+      "where": "Barra inferior → `Más` → `Perfil`",
+      "steps": [
+        "Abre `Perfil`.",
+        "Para indicar cuándo estás libre o ausente, toca `Añadir disponibilidad`, elige inicio, fin y estado, y toca `Guardar disponibilidad`.",
+        "Para cambiar la contraseña, ve a `Cambia tu contraseña`. Escribe `Contraseña actual`, `Contraseña nueva` (al menos 12 caracteres) y repítela.",
+        "Toca `Cambiar contraseña`. La nueva contraseña también sirve para el Webmail.",
+        "Opcional: registra una clave de acceso (`Registrar clave de acceso`) o activa una aplicación de autenticación (`Activar MFA`)."
+      ]
+    },
+    {
+      "id": "trouble",
+      "title": "Si algo sale mal",
+      "goal": "Soluciones rápidas a problemas frecuentes.",
+      "where": "Cualquier página",
+      "steps": [
+        "`Guardar y enviar` está gris: escribe primero las horas. En un día devuelto, cambia algo primero.",
+        "Las horas están mal pero muestran `Enviado` o `Aprobado`: no puedes cambiarlas. Pide al propietario o al responsable del proyecto que te las devuelva.",
+        "'Este recibo ya está adjunto a tu gasto del …': esa foto ya se usó. Abre ese gasto o elige otra foto.",
+        "Tu proyecto no aparece en la lista: aún no estás asignado. Pregunta al propietario o al responsable del proyecto.",
+        "La página parece antigua o un botón no responde: recarga la página, o cierra sesión y vuelve a entrar.",
+        "Tus iniciales → `Ayuda` abre las guías de campo de tu perfil."
+      ],
+      "notes": [
+        "Para problemas de acceso o contraseña, contacta con el propietario o con admin@j-aautomation.com."
+      ]
+    }
+  ],
+  "help": [
+    "Guías de campo: tus iniciales (arriba a la derecha) → `Ayuda`.",
+    "Horas, gastos o informes: pregunta al propietario o al responsable del proyecto.",
+    "Dudas sobre el pago: contacta con J&A.",
+    "Acceso o contraseña: admin@j-aautomation.com."
+  ]
+}

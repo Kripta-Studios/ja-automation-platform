@@ -1,0 +1,328 @@
+{
+  "persona": "auditor",
+  "locale": "en",
+  "revision": "2026-11-29",
+  "title": "Auditor manual",
+  "subtitle": "How to review J&A money, hours, invoices and the audit log, read only",
+  "intro": [
+    "This manual is for the J&A auditor. Your account is read only: you can open, filter, print and download records, but you cannot create, change, approve or delete anything.",
+    "Use the portal on a computer. The menu on the left has `Money`, `Projects`, `Time`, `Expenses`, `Invoices` and `Payments`. Open `More` for `Detailed analysis`, `Accounting`, `Profile` and `Audit`. The top bar always shows `Read-only`.",
+    "Labels in `this style` are the exact words you see on the screen. The pictures come from a test copy, not from real books."
+  ],
+  "canDo": [
+    "See what J&A invoiced, collected and is still owed for a month or a year (`Money`).",
+    "Open every project you are allowed to see, with its team, hours, expenses, invoices, reports and settings.",
+    "Review all hours by worker, project or day, and download them as CSV.",
+    "Review all expenses and receipts, and download them as CSV, Excel or PDF.",
+    "Open every invoice, follow its status and payments, and open or download its PDF.",
+    "See what clients still owe, the full invoice and payment ledger, and export it as CSV or XLSX.",
+    "Review the rates J&A charges and pays per project, with their history.",
+    "Open the detailed analysis per project and print it.",
+    "Read daily and technical reports and client sign-offs.",
+    "Download Accounting Packs when finance has generated them.",
+    "Search the audit log: who changed what and when, with the values before and after.",
+    "Print most pages with `Print report`.",
+    "Change your own password, add a passkey or turn on an authenticator app."
+  ],
+  "cannotDo": [
+    "You cannot create, edit, approve, issue, pay or delete anything. Buttons that change data are hidden or disabled for you.",
+    "You do not approve hours, expenses or reports, and you have no `Approve` page.",
+    "You do not log your own hours or expenses, and you have no `My Pay` page.",
+    "You do not see the worker pay review or the printed worker pay report. Those stay with the owner.",
+    "You cannot record client payments, issue invoices or generate an Accounting Pack. Finance or the owner does that.",
+    "You cannot change rates, billing settings, expense rules or project teams.",
+    "You do not see `Manage`, data management or crew chief settings.",
+    "You cannot reset other people's passwords."
+  ],
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Sign in",
+      "goal": "Open the portal with your company account.",
+      "where": "Portal login page → `Sign in securely`",
+      "steps": [
+        "Open the portal link J&A gave you and bookmark it.",
+        "Choose your language under `Language` (English, Español or Português (Brasil)).",
+        "Type your company email in `Email or username` and your password in `Password`.",
+        "Click `Continue to workspace`. You land on `Money`."
+      ],
+      "notes": [
+        "The same password works for the portal and for Company Webmail.",
+        "Forgot it? Click `Forgot your password?`: the owner sets a new password for you."
+      ]
+    },
+    {
+      "id": "find-your-way",
+      "title": "Find your way",
+      "goal": "Know where each record is and how to move around.",
+      "where": "Menu on the left and top bar",
+      "steps": [
+        "Use the menu on the left: `Money`, `Projects`, `Time`, `Expenses`, `Invoices`, `Payments`.",
+        "Click `More` to open `Detailed analysis`, `Accounting`, `Profile` and `Audit`.",
+        "Use `Search` (Ctrl K) at the top to find a page, project, client or person by name.",
+        "Click the bell to see your notifications.",
+        "Change the language with `EN`, `ES` or `PT-BR` at the top.",
+        "Click your name to open `Profile`, `Notifications`, `Help`, `Company Webmail` and `Sign out`."
+      ],
+      "notes": [
+        "On a phone the bottom bar shows `Money`, `Invoices`, `Payments`, `Projects` and `More`.",
+        "`Read-only` in the top bar reminds you that nothing you do changes the records."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/en/find-your-way.png",
+      "imageCaption": "The menu with More opened, and the top bar with Read-only."
+    },
+    {
+      "id": "money",
+      "title": "Check the money for a period",
+      "goal": "See what was invoiced, collected, still owed and what the work cost.",
+      "where": "Menu → `Money`",
+      "steps": [
+        "Click `Money`.",
+        "Choose `This month`, `Last month`, `This year` or `Last year`. The dates show next to the buttons.",
+        "Read the boxes: `Invoiced`, `Collected`, `Still owed`, `Costs` and `Ready to invoice`.",
+        "Under `By project`, type a project, number or client in `Search` and click `Search`.",
+        "Click `Open` on a project to see its details.",
+        "Click `Print report` to print the page or save it as PDF."
+      ],
+      "notes": [
+        "Amounts are shown per currency. Currencies are never added together.",
+        "`Payments` and `Rates` at the top of the page are shortcuts to those pages."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/en/money.png",
+      "imageCaption": "Money: choose the period and read the totals."
+    },
+    {
+      "id": "project",
+      "title": "Review a project",
+      "goal": "See everything about one project in one place.",
+      "where": "Menu → `Projects` → `Open`",
+      "steps": [
+        "Click `Projects`. You see `Authorized projects`.",
+        "Use `Search`, `Status` or `Sort by` to find the project, then click `Open`.",
+        "The boxes at the top show `Hours this month`, `Approved, not invoiced`, `Expenses this month`, `Open invoices` and `Waiting for approval`.",
+        "Click the tabs: `Overview`, `Team`, `Hours`, `Expenses`, `Invoices`, `Reports`, `Settings`.",
+        "In `Hours`, click `Open Hours overview` to see every entry of the project.",
+        "In `Settings`, open `Rates, pay and invoicing` to see how the project is invoiced, for example `Expenses:` on the same invoice as the hours or on a separate invoice.",
+        "Click `Print report` to print the project."
+      ],
+      "notes": [
+        "`Team` lists the people on the project with their dates and the rate J&A charges for them.",
+        "You only see the projects your account is allowed to see."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/en/project.png",
+      "imageCaption": "A project with its tabs, here the Hours tab."
+    },
+    {
+      "id": "hours",
+      "title": "Review hours",
+      "goal": "Check who worked how many hours, on which project and day, and in which status.",
+      "where": "Menu → `Time`",
+      "steps": [
+        "Click `Time`. You see `Time entries`.",
+        "Choose `This week`, `Last week`, `This month`, `Last month` or `Custom`.",
+        "Filter by `Project`, `Worker` or `Status` (`Approved`, `Submitted`, `Needs changes`, `Draft`) and click `Apply`.",
+        "Switch the table with `By worker`, `By project` or `By day`.",
+        "Click a number in the table to see the entries behind it.",
+        "Click `Download CSV` to save the hours."
+      ],
+      "notes": [
+        "The `Check:` line points to weekend days and weekdays without hours.",
+        "A crew chief can log hours for his crew. Hours can be logged for future days, so a period can already contain planned days.",
+        "Only `Approved` hours can go on an invoice."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/en/hours.png",
+      "imageCaption": "Time entries for this month, by worker."
+    },
+    {
+      "id": "expenses",
+      "title": "Review expenses and receipts",
+      "goal": "Check expenses by person, project and category, and whether each has a receipt.",
+      "where": "Menu → `Expenses`",
+      "steps": [
+        "Click `Expenses`. You see `Expenses and receipts`.",
+        "Choose the period: `This week`, `Last week`, `This month`, `Last month` or `Custom`.",
+        "Filter by `Project`, `Person`, `Status` or `Category` and click `Apply`.",
+        "Click `No receipt`, `Needs changes` or `Submitted` to see only those expenses.",
+        "Open a group to see each expense and its receipt.",
+        "Under `Download:` click `CSV`, `Excel` or `PDF`."
+      ],
+      "notes": [
+        "`Reimbursed` means J&A has paid the money back to the person.",
+        "Who pays an external technician's expenses (J&A or the supplier) is set per project. You can see the rule in `Rates` → `Advanced settings` and its changes in `Audit`."
+      ]
+    },
+    {
+      "id": "invoices",
+      "title": "Review an invoice",
+      "goal": "See an invoice, its status, payments and PDF.",
+      "where": "Menu → `Invoices` → `View`",
+      "steps": [
+        "Click `Invoices`.",
+        "Type in `Search invoices` or choose a `Status` (for example `Outstanding`, `Overdue`, `Paid`).",
+        "Click `View` on the invoice. A panel opens with `Overview`, `Collections` and `Lifecycle`.",
+        "`Collections` shows what was collected and what is still outstanding.",
+        "Click `Open PDF` or `Download PDF` to get the invoice file.",
+        "Close the panel and click the invoice number to see the full invoice page. There you can choose `PDF in another language`."
+      ],
+      "notes": [
+        "Issued invoices are never changed. A mistake is fixed with a credit note, which you also see here.",
+        "Expenses can be on the same invoice as the hours or on a separate invoice. The `TYPE` column in the ledger shows which.",
+        "`Per-project settings` shows how each project is invoiced (cadence, currency, tax)."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/en/invoices.png",
+      "imageCaption": "The invoice register."
+    },
+    {
+      "id": "invoice-detail",
+      "title": "Follow an invoice from draft to paid",
+      "goal": "Check the dates and the payments of one invoice.",
+      "where": "Menu → `Invoices` → `View` → `Lifecycle`",
+      "steps": [
+        "Click `View` on the invoice.",
+        "Read the steps: `Draft invoice`, `Approved`, `Issue invoice`, `Collected`. The dark step is where the invoice is now.",
+        "Compare `Planned issue` with `Actual issue`, and `Expected collection` with `Actual collection`.",
+        "Open `Collections and reversals` to see each payment and each reversal.",
+        "Click `Preview` to check the PDF without downloading it."
+      ],
+      "notes": [
+        "Only payments recorded by finance count as collected."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/en/invoice-detail.png",
+      "imageCaption": "The invoice panel with its status and PDF."
+    },
+    {
+      "id": "payments",
+      "title": "Check what is still owed and export the ledger",
+      "goal": "See open invoices and download the full invoice and payment ledger.",
+      "where": "Menu → `Payments` → `Full ledger and exports`",
+      "steps": [
+        "Click `Payments`. `Still owed` shows the total and `Open invoices` lists each invoice with its due date.",
+        "Click `Open invoice` to see one invoice.",
+        "Click `Full ledger and exports` to open the full ledger.",
+        "Filter with `Search ledger` and `Collection status`, then click `Apply filters`.",
+        "Use `Customer balances`, `Collection priorities` and `Collection forecast` to see what each client owes.",
+        "Click `Export CSV` or `Export XLSX` to save the ledger. `Export view CSV` saves only the table you see.",
+        "Click `View timeline` on a row to see every step of that invoice."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/en/payments.png",
+      "imageCaption": "Payments: what is still owed."
+    },
+    {
+      "id": "rates",
+      "title": "Review rates",
+      "goal": "See what J&A charges clients and pays people, and since when.",
+      "where": "Menu → `Money` → `Rates`",
+      "steps": [
+        "Click `Money`, then `Rates`.",
+        "Click a project to open it. You see each person with `We charge`, `We pay` and `Our cost`.",
+        "Open `Rate history` to see older rates and their start dates.",
+        "Tick `Only missing rates` to find people with no rate yet.",
+        "Open `Advanced settings` to see the issuing company, invoice numbering, overtime methods and expense rules.",
+        "Click `Print report` to print the rates."
+      ],
+      "notes": [
+        "A personal rate for someone on a project wins over the project rate. Among rates of the same kind, the latest start date wins."
+      ]
+    },
+    {
+      "id": "analysis",
+      "title": "Open the detailed analysis",
+      "goal": "Check one project's invoiced amount, costs and source records.",
+      "where": "Menu → `More` → `Detailed analysis`",
+      "steps": [
+        "Click `More`, then `Detailed analysis`.",
+        "Choose the project in `Project`.",
+        "Read the boxes for invoiced, collected, direct cost and hours.",
+        "Under `Source records`, switch between `Portfolio`, `Worker economics`, `Time entries`, `Expense ledger` and `Settlements`.",
+        "Click `Open source` to open the record behind a row.",
+        "Click `Print report` to print it, or `← Back to Money` to go back."
+      ],
+      "notes": [
+        "Planned values are only a guide. They never count as actual hours, paid cash or collected money."
+      ]
+    },
+    {
+      "id": "reports",
+      "title": "Read daily and technical reports",
+      "goal": "Check what was done on site and what the client signed.",
+      "where": "Menu → `Projects` → `Open` → `Reports` → `Open Reports`",
+      "steps": [
+        "Open the project and click the `Reports` tab.",
+        "Click a report to read it, or click `Open Reports` to see the whole register.",
+        "Filter by `Project`, `Status` and period, then click `Apply filters`.",
+        "Switch between `Daily reports`, `Technical reports` and `Client sign-off`.",
+        "Click `Print report` to print the list."
+      ],
+      "notes": [
+        "Client reports contain no money."
+      ]
+    },
+    {
+      "id": "accounting",
+      "title": "Download an Accounting Pack",
+      "goal": "Get the monthly accounting files that finance generated.",
+      "where": "Menu → `More` → `Accounting`",
+      "steps": [
+        "Click `More`, then `Accounting`.",
+        "Click `View pack register`.",
+        "Find the month. Its status is `Ready`, `Queued` or `Failed`.",
+        "When it is `Ready`, download the files you need."
+      ],
+      "notes": [
+        "If there is no pack yet, you see `No Accounting Packs have been generated.` Ask finance to generate it."
+      ]
+    },
+    {
+      "id": "audit",
+      "title": "Search the audit log",
+      "goal": "Find who changed a record, when, and what it was before.",
+      "where": "Menu → `More` → `Audit`",
+      "steps": [
+        "Click `More`, then `Audit`. You see `Audit log`.",
+        "Type an invoice number, project code or record ID in `Find record or reference`.",
+        "Choose the `Period` and the `Person`, then click `Search`.",
+        "Click `More filters` to choose `Events`, `Record type`, `From` and `To`.",
+        "Click a line to open it. You see the changed fields, with `Before` and `After` when a value changed.",
+        "Click `Next →` for older events."
+      ],
+      "notes": [
+        "The audit log can never be changed or deleted. Every change of rates, pay, invoices, expense rules and access is there.",
+        "`Technical details` shows the internal action name, if IT asks for it."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/auditor/en/audit.png",
+      "imageCaption": "The audit log with one event opened."
+    },
+    {
+      "id": "profile",
+      "title": "Change your password and secure your account",
+      "goal": "Keep your account safe.",
+      "where": "Your name (top right) → `Profile`",
+      "steps": [
+        "Click your name, then `Profile`.",
+        "Under `Change your password`, type `Current password`, `New password` and `Type the new password again` (at least 12 characters).",
+        "Click `Change password`. You are signed out on your other devices.",
+        "To sign in without a password, type a `Device name` and click `Register passkey`.",
+        "To add a code from an app, click `Enable MFA` and keep the recovery codes in a safe place."
+      ]
+    },
+    {
+      "id": "trouble",
+      "title": "If something goes wrong",
+      "goal": "Solve the most common problems yourself.",
+      "where": "Anywhere in the portal",
+      "steps": [
+        "You see `Access restricted`: that page is not for your role. Click `Open my workspace` to go back.",
+        "A project, invoice or person is missing: you only see what your account is allowed to see. Ask the owner.",
+        "A list is empty: check the period buttons and filters, then click `Clear filters`.",
+        "A PDF is not ready: wait a minute and open the page again.",
+        "You find a mistake in a record: you cannot fix it. Send the record number to finance or the owner.",
+        "You cannot sign in: click `Forgot your password?` or contact the owner."
+      ]
+    }
+  ],
+  "help": [
+    "Your name (top right) → `Help` opens the guides for your role.",
+    "Questions about records: J&A finance or the owner, Antonny.",
+    "Access, invitation or password problems: admin@j-aautomation.com."
+  ]
+}

@@ -1,0 +1,280 @@
+{
+  "persona": "chief",
+  "locale": "pt",
+  "revision": "2026-11-29",
+  "title": "Manual do chefe de equipe",
+  "subtitle": "Registre e envie as horas e as despesas da sua equipe",
+  "intro": [
+    "Você é chefe de equipe quando o proprietário atribui uma equipe a você em um projeto. Aí você registra as horas da equipe, adiciona as despesas dela e envia tudo para aprovação. Quem revisa é o proprietário ou o gerente do projeto.",
+    "Este manual trata só das tarefas da equipe. Para as suas próprias horas, despesas, relatórios e Meu pagamento, use o **Manual do colaborador**.",
+    "As telas aparecem no celular. No computador, as mesmas páginas ficam no menu lateral."
+  ],
+  "canDo": [
+    "Registrar as horas de toda a equipe de uma só vez.",
+    "Dar as mesmas horas para todos ou horas diferentes para cada pessoa.",
+    "Escolher quem trabalhou: todos vêm marcados e você desmarca quem não trabalhou.",
+    "Enviar as horas para aprovação na hora (marcado por padrão) ou deixá-las como rascunho.",
+    "Ver a semana da equipe, inclusive as horas que os integrantes registraram sozinhos.",
+    "Receber um aviso quando alguém já tem horas naquele dia.",
+    "Copiar as horas do último dia que você registrou.",
+    "Registrar horas de dias passados e também de dias futuros.",
+    "Alterar ou descartar um rascunho da equipe antes de enviar.",
+    "Enviar vários rascunhos para aprovação de uma vez.",
+    "Adicionar uma despesa com foto do recibo para um integrante da equipe.",
+    "Dividir um recibo compartilhado (por exemplo, um jantar da equipe) entre a equipe.",
+    "Corrigir horas que voltam com `Precisa de alterações`.",
+    "Fazer o seu próprio trabalho (horas, despesas, relatórios, Meu pagamento) como qualquer colaborador."
+  ],
+  "cannotDo": [
+    "Você não vê taxas nem valores de pagamento, nem os seus nem os da equipe. A J&A envia o seu demonstrativo de pagamento.",
+    "Você não pode aprovar, rejeitar nem devolver horas ou despesas. Isso é feito pelo proprietário ou pelo gerente do projeto.",
+    "Você não pode alterar as horas que os integrantes registraram sozinhos. Você só as vê.",
+    "Você só vê os integrantes que o proprietário atribuiu a você, naquele projeto e nas datas da atribuição.",
+    "Você não pode incluir nem tirar integrantes da equipe nem nomear um chefe de equipe. Peça ao proprietário.",
+    "Horas já enviadas não podem ser alteradas. Se estiverem erradas, peça ao revisor para devolvê-las.",
+    "Você não escolhe quem paga uma despesa nem como ela é reembolsada. Isso vem da configuração do projeto."
+  ],
+  "sections": [
+    {
+      "id": "open-crew-hours",
+      "title": "Entre e abra Horas da equipe",
+      "goal": "Chegar à página da equipe em poucos segundos.",
+      "where": "Barra inferior → `Equipe` (no computador: menu lateral → `Horas da equipe`)",
+      "steps": [
+        "Abra o portal da J&A e entre com seu **e-mail ou usuário** e sua senha. Toque em `Continuar para o espaço de trabalho`.",
+        "Você chega em `Hoje`. Escolha o idioma no topo (`EN`, `ES`, `PT-BR`).",
+        "Toque no cartão `Horas da equipe` ou em `Equipe` na barra inferior.",
+        "Você vê **Registre as horas da sua equipe**. Confira `Projeto` e `Data de trabalho` no topo.",
+        "Para mudar o dia ou o projeto, escolha-os e toque em `Abrir dia`."
+      ],
+      "notes": [
+        "`Equipe` só aparece enquanto o proprietário tiver uma equipe atribuída a você. Se não aparecer, fale com o proprietário.",
+        "Suas próprias horas não são registradas aqui. Elas vão em `Horas`, como sempre."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/pt/open-crew-hours.png",
+      "imageCaption": "Hoje: o cartão Horas da equipe e Equipe na barra inferior."
+    },
+    {
+      "id": "log-crew-same",
+      "title": "Registre as mesmas horas para toda a equipe",
+      "goal": "Registrar um dia para todos com um só salvamento.",
+      "where": "`Equipe` → `Registrar horas da equipe`",
+      "steps": [
+        "Abra o dia (veja a seção 1).",
+        "Em `Integrantes da equipe`, todos estão marcados. Desmarque quem não trabalhou.",
+        "Deixe escolhido `Mesmas horas para cada integrante selecionado`.",
+        "Digite as horas em `Horas por integrante`, por exemplo `7,5` ou `7:30`.",
+        "Escolha a `Categoria de tempo` (`Trabalho`, `Hora extra`, `Viagem` ou `Plantão / espera`). Se ajudar, escreva uma nota curta em `Trabalho realizado (opcional)`.",
+        "Deixe marcado `Enviar agora para aprovação` e toque em `Salvar 4 pessoas` (o número muda conforme as pessoas marcadas).",
+        "Você vê **Salvas e enviadas 32:00 h de 4 pessoas da equipe.**"
+      ],
+      "notes": [
+        "No celular, `Enviar agora para aprovação` e o botão Salvar ficam fixos embaixo da tela enquanto você rola."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/pt/log-crew-same.png",
+      "imageCaption": "Todos marcados. Um número para todos e depois Salvar."
+    },
+    {
+      "id": "log-crew-different",
+      "title": "Registre horas diferentes para cada pessoa",
+      "goal": "Registrar um dia em que cada um trabalhou horas diferentes.",
+      "where": "`Equipe` → `Registrar horas da equipe` → `Como registrar as horas`",
+      "steps": [
+        "Abra o dia e desmarque quem não trabalhou.",
+        "Em `Como registrar as horas`, escolha `Horas diferentes para cada integrante`.",
+        "Aparece um campo `Horas de …` embaixo de cada nome. Digite as horas de cada pessoa.",
+        "Escolha a `Categoria de tempo`.",
+        "Para deixar as horas como rascunho, desmarque `Enviar agora para aprovação`.",
+        "Toque em `Salvar 4 pessoas`. Você vê **Salvas 30:00 h de 4 pessoas da equipe (rascunho, ainda não enviado).**"
+      ],
+      "notes": [
+        "Hora extra ou viagem no mesmo dia? Salve primeiro as horas normais e depois salve de novo com a outra `Categoria de tempo`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/pt/log-crew-different.png",
+      "imageCaption": "Um campo de horas por pessoa. Aqui as horas ficam como rascunho."
+    },
+    {
+      "id": "day-entries",
+      "title": "Confira o que você salvou em um dia",
+      "goal": "Ver as horas e a situação de cada pessoa naquele dia.",
+      "where": "`Equipe` → `Registros de <data>`",
+      "steps": [
+        "Depois de salvar, a página desce até `Registros de <data>`. A mensagem verde confirma o salvamento.",
+        "Cada linha mostra a pessoa, as horas, a categoria e a situação: `Rascunho`, `Enviado`, `Aprovado` ou `Precisa de alterações`.",
+        "`Ver horas` abre o registro. Enquanto for rascunho, aparece `Editar rascunho`.",
+        "Um rascunho também tem `Enviar`: toque para enviar só as horas daquela pessoa.",
+        "`Adicionar despesa de <nome>` adiciona uma despesa para aquela pessoa (seção 10)."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/pt/saved-sent.png",
+      "imageCaption": "A lista do dia depois de salvar: situação e botões por pessoa."
+    },
+    {
+      "id": "crew-week",
+      "title": "Leia a semana da equipe",
+      "goal": "Ver rapidamente quem tem horas em qual dia.",
+      "where": "`Equipe` → `Semana da equipe`",
+      "steps": [
+        "`Semana da equipe` mostra de segunda a domingo a semana do dia escolhido, uma linha por integrante.",
+        "Um número são horas que você registrou. Um `*` é um rascunho, ainda não enviado.",
+        "Um número em um **quadro azul** são horas que o próprio integrante registrou. Você só vê as horas e não pode alterá-las.",
+        "`–` quer dizer que ninguém registrou horas naquele dia.",
+        "Toque em um dia no topo para abri-lo. Arraste a tabela para o lado para ver os outros dias."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/pt/crew-week.png",
+      "imageCaption": "O Jose registrou sozinho 9:00 na segunda (quadro azul)."
+    },
+    {
+      "id": "duplicate-warning",
+      "title": "Quando alguém já tem horas naquele dia",
+      "goal": "Evitar registrar o mesmo dia duas vezes.",
+      "where": "`Equipe` → `Registrar horas da equipe` (quadro amarelo acima do botão Salvar)",
+      "steps": [
+        "Se uma pessoa marcada já tem horas naquele dia, um quadro amarelo diz, por exemplo, **Jose Raul já tem 9:00 h em 23 de nov. de 2026.**",
+        "O botão Salvar fica cinza.",
+        "Se essas horas são o mesmo trabalho: desmarque a pessoa ou deixe o dia como está.",
+        "Se são mesmo horas à parte (por exemplo, um trabalho extra à noite): marque `São horas diferentes. Salvar mesmo assim.` e toque em Salvar.",
+        "Se você tentar salvar um registro idêntico a um já salvo, a página pede para marcar `É outro trabalho. Salvar outro registro de horas idêntico.` Marque só se for verdade."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/pt/duplicate-warning.png",
+      "imageCaption": "O aviso bloqueia Salvar até você decidir."
+    },
+    {
+      "id": "drafts",
+      "title": "Envie depois os rascunhos salvos",
+      "goal": "Enviar de uma vez as horas que você deixou como rascunho.",
+      "where": "`Equipe` → `Rascunhos da equipe não enviados (n)`",
+      "steps": [
+        "Abra `Equipe`. O cartão `Rascunhos da equipe não enviados (4)` mostra os rascunhos dos últimos 90 dias, de qualquer dia.",
+        "Confira as horas. Todos os rascunhos vêm marcados.",
+        "Desmarque os que você ainda não quer enviar.",
+        "Toque em `Enviar selecionadas para aprovação`.",
+        "Você vê **3 rascunhos da equipe enviados para aprovação.** Os enviados saem da lista."
+      ],
+      "notes": [
+        "O revisor não vê os rascunhos. Envie antes do fim da semana."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/pt/drafts.png",
+      "imageCaption": "Rascunhos não enviados: desmarque o que deve esperar e envie."
+    },
+    {
+      "id": "edit-draft",
+      "title": "Altere ou exclua um rascunho da equipe",
+      "goal": "Corrigir um rascunho antes de enviar.",
+      "where": "`Equipe` → `Editar rascunho` (no cartão de rascunhos ou na lista do dia)",
+      "steps": [
+        "Toque em `Editar rascunho` ao lado da pessoa.",
+        "No quadro `Editar rascunho`, altere `Data de trabalho`, `Categoria de tempo`, `Horas reais` ou `Trabalho realizado (opcional)`.",
+        "Toque em `Salvar alterações`.",
+        "Para enviar agora, toque em `Enviar agora para aprovação`.",
+        "Para excluir, toque em `Descartar rascunho` e depois em `Sim, descartar`. Você vê **Rascunho da equipe descartado.**",
+        "Toque em `Voltar às horas da equipe` para voltar."
+      ]
+    },
+    {
+      "id": "other-days",
+      "title": "Registre outro dia, copie um dia ou um dia futuro",
+      "goal": "Pôr em dia os dias pendentes ou preparar dias à frente.",
+      "where": "`Equipe` → `Data de trabalho` → `Abrir dia`",
+      "steps": [
+        "Escolha a data em `Data de trabalho` e toque em `Abrir dia`. Ou toque em um dia em `Semana da equipe`.",
+        "Para repetir o último dia que você registrou, toque em `Copiar horas de <dia>`. Você vê **Copiado de <dia>. Confira as horas e salve.**",
+        "Confira quem está marcado e as horas e toque em Salvar.",
+        "Dias futuros são permitidos, por exemplo um turno planejado. Registre como rascunho e envie quando o trabalho estiver feito."
+      ],
+      "notes": [
+        "Você só pode registrar dias dentro das datas da sua atribuição de equipe. Antes de começar, você vê **A sua delegação de equipe em … começa em …**."
+      ]
+    },
+    {
+      "id": "crew-expense",
+      "title": "Adicione uma despesa para um integrante",
+      "goal": "Registrar uma refeição, combustível ou outro gasto de um integrante da equipe, com o recibo.",
+      "where": "`Equipe` → lista do dia → `Adicionar despesa de <nome>` (ou barra inferior → `Despesas` → `Adicionar despesa` → `Pessoa`)",
+      "steps": [
+        "Primeiro salve as horas da pessoa naquele dia.",
+        "Na lista do dia, toque em `Adicionar despesa de <nome>`. O formulário abre com **Vinculada a um lançamento de horas** e com `Pessoa` e `Projeto` já preenchidos.",
+        "Toque em `Tirar foto` ou `Escolher foto ou PDF` para adicionar o recibo.",
+        "Confira a `Data`, digite o `Valor`, escolha a `Moeda` e uma `Categoria`. Escreva uma `Observação (opcional)`.",
+        "Toque em `Salvar despesa`. Você vê **Rascunho de despesa salvo.**",
+        "Abra `Despesas` e toque em `Enviar` nessa despesa. Você vê **Despesa enviada.**"
+      ],
+      "notes": [
+        "Quem pagou e como é reembolsado vêm da configuração do projeto. Você não escolhe.",
+        "Sem recibo? Preencha os dados e explique na observação."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/pt/crew-expense.png",
+      "imageCaption": "A pessoa e o projeto vêm do registro da equipe."
+    },
+    {
+      "id": "shared-receipt",
+      "title": "Divida um recibo entre a equipe",
+      "goal": "Um recibo pagou várias pessoas (por exemplo, um jantar da equipe): registre quais pessoas e turnos ele cobriu.",
+      "where": "`Equipe` → `Distribuir um comprovante da equipe`",
+      "steps": [
+        "Salve as horas da equipe naquele dia.",
+        "Salve o recibo uma única vez, como despesa da pessoa que pagou, com a foto (seção 10). Ainda não envie.",
+        "No mesmo dia em `Equipe`, abra `Distribuir um comprovante da equipe`.",
+        "Em `Despesa com comprovante`, escolha o recibo.",
+        "Marque pelo menos duas pessoas e digite cada `Valor de <nome>`. Inclua a pessoa que pagou.",
+        "Confira `Prévia da divisão do recibo`: deve aparecer **Os valores correspondem ao recibo.**",
+        "Toque em `Salvar distribuição do comprovante`. A divisão aparece em `Distribuições de comprovantes salvas`. Depois envie a despesa em `Despesas`."
+      ],
+      "notes": [
+        "O recibo continua sendo **uma única despesa**. A divisão não cria despesas novas."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/pt/shared-receipt.png",
+      "imageCaption": "480,00 divididos em 120,00 por pessoa; os totais batem."
+    },
+    {
+      "id": "returned",
+      "title": "Horas devolvidas com Precisa de alterações",
+      "goal": "Corrigir horas da equipe que o revisor devolveu.",
+      "where": "`Equipe` → lista do dia → `Resultado da revisão`",
+      "steps": [
+        "Abra o dia. A linha da pessoa mostra `Precisa de alterações`.",
+        "Toque em `Resultado da revisão`. Leia o `Motivo de revisão`.",
+        "Em `Criar rascunho corrigido`, escreva um `Motivo da correção` e corrija os campos (por exemplo `Horas reais`).",
+        "Toque em `Criar rascunho corrigido`.",
+        "Confira e toque em `Enviar agora para aprovação`. A situação muda para `Enviado`."
+      ],
+      "notes": [
+        "Não registre o dia de novo em `Registrar horas da equipe`. Use o rascunho corrigido para o histórico ficar vinculado."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/pt/returned.png",
+      "imageCaption": "O motivo do revisor e o formulário de correção."
+    },
+    {
+      "id": "own-work",
+      "title": "Suas próprias horas, despesas e pagamento",
+      "goal": "Saber onde vai o seu próprio trabalho.",
+      "where": "Barra inferior → `Horas`, `Despesas`; `Mais` → `Relatórios`, `Meu pagamento`, `Perfil`",
+      "steps": [
+        "Registre suas próprias horas em `Horas`, não em `Equipe`.",
+        "Suas próprias despesas vão em `Despesas` com `Pessoa` = `Eu (seu nome)`.",
+        "`Meu pagamento` mostra suas horas aprovadas, as horas aguardando aprovação, seus reembolsos de despesas e quando você recebe. Os valores de pagamento não aparecem.",
+        "Quando a J&A paga ou agenda o seu pagamento de um período, você recebe uma notificação (ícone do sino) que abre `Meu pagamento`.",
+        "Para mais detalhes, veja o **Manual do colaborador**."
+      ]
+    },
+    {
+      "id": "problems",
+      "title": "Se algo der errado",
+      "goal": "Soluções rápidas para os problemas mais comuns.",
+      "where": "Mensagens da página `Equipe`",
+      "steps": [
+        "**`Equipe` não aparece no menu, ou aparece \"Não há trabalhadores delegados ativos para este projeto e esta data\"**: você não tem equipe nesse projeto ou data. Peça ao proprietário para atribuir sua equipe.",
+        "**Falta uma pessoa na lista**: ela não está na sua equipe nessa data. Fale com o proprietário.",
+        "**Salvar continua cinza**: marque pelo menos uma pessoa ou responda ao aviso amarelo (seção 6).",
+        "**Mensagem vermelha nas horas**: digite horas acima de 0 e até 24, como `8`, `7,5` ou `7:30`.",
+        "**Você enviou horas erradas**: não dá para alterar. Peça ao proprietário ou ao gerente do projeto para devolvê-las e corrija (seção 12).",
+        "**Sua sessão terminou**: entre de novo e confira `Registros de <data>` antes de salvar outra vez, para nada ser salvo duas vezes.",
+        "**O recibo não aparece em `Despesa com comprovante`**: ele precisa ter foto, ser do mesmo dia e continuar como rascunho salvo por você."
+      ]
+    }
+  ],
+  "help": [
+    "Guias de campo: suas iniciais (canto superior direito) → `Ajuda`.",
+    "Dúvidas sobre a sua equipe, as datas ou as horas: fale com o proprietário ou com o gerente do projeto.",
+    "Problemas de acesso ou senha: escreva para admin@j-aautomation.com."
+  ]
+}

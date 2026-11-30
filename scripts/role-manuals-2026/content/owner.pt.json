@@ -1,0 +1,512 @@
+{
+  "persona": "owner",
+  "locale": "pt",
+  "revision": "2026-11-29",
+  "title": "Manual do proprietário",
+  "subtitle": "Administre a J&A no portal: pessoas, projetos, aprovações, faturas e pagamentos, passo a passo",
+  "intro": [
+    "Este manual é para o proprietário. Você pode ver e alterar tudo no portal. Cada seção é uma tarefa: onde fica, os passos e o que você vê quando deu certo.",
+    "Use o portal no computador. O menu à esquerda tem `Início`, `Aprovar`, `Horas`, `Despesas`, `Projetos` e `Faturas`. Abra `Mais` para ver dois grupos: `Gestão` e `Finanças e controle`. No celular, a barra inferior tem `Início`, `Aprovar`, `Horas`, `Faturas` e `Mais`.",
+    "Os rótulos com `este estilo` são as palavras exatas da tela. Nomes e valores das imagens vêm de uma cópia de teste, não da contabilidade real."
+  ],
+  "canDo": [
+    "Aprovar ou devolver horas, despesas e relatórios de todos, com um clique por semana ou tudo de uma vez.",
+    "Registrar horas para qualquer pessoa, inclusive em dias futuros, e aprová-las na mesma hora.",
+    "Criar clientes e projetos, adicionar pessoas, alterar as datas delas e encerrar atribuições.",
+    "Definir tarifas do cliente e de pagamento, extras (diária, adicional, hora extra), números de PO e a frequência de pagamento de cada pessoa.",
+    "Decidir como as despesas de cada pessoa são pagas e faturadas, e quem paga as despesas dos técnicos de fornecedores.",
+    "Designar chefes de equipe que registram as horas da equipe.",
+    "Criar, aprovar, emitir, enviar e corrigir faturas, com as despesas na mesma fatura ou em uma separada.",
+    "Registrar os pagamentos dos clientes e acompanhar o que falta receber.",
+    "Revisar e imprimir o relatório de pagamento de qualquer trabalhador, finalizar o pagamento, prever a data e registrar o pagamento.",
+    "Cadastrar fornecedores, dar acesso a projetos, fazer o acerto com eles e faturar para eles as despesas repassadas.",
+    "Criar contas de usuário, mudar funções, redefinir senhas e remover o acesso.",
+    "Configurar os emitentes de faturas, a numeração, os perfis fiscais e os fluxos de faturamento.",
+    "Encerrar, arquivar ou excluir projetos, e consultar o registro de auditoria.",
+    "Assistir ao vídeo tutorial do proprietário e abrir os guias de todas as funções em `Ajuda`."
+  ],
+  "cannotDo": [
+    "Uma aprovação não pode ser desfeita. Para corrigir trabalho aprovado, corrija o registro ou a fatura; a alteração fica no histórico.",
+    "Uma fatura emitida mantém o número. Ela é corrigida com uma nova versão ou um ajuste, não é apagada.",
+    "O planejamento nunca cria horas. Cada pessoa continua registrando as horas que trabalhou de verdade.",
+    "Finalizar um pagamento não é pagar. Só `Registrar pagamento real` registra o dinheiro enviado.",
+    "Trabalhadores, chefes de equipe e gerentes de projeto não veem tarifas nem valores de pagamento. Em `Meu pagamento` eles veem as horas, a situação do pagamento e os reembolsos das próprias despesas.",
+    "Excluir um projeto apaga para sempre as horas, despesas, faturas, recebimentos e arquivos dele. Não pode ser desfeito."
+  ],
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Entre no portal",
+      "goal": "Abrir o portal com sua conta da empresa.",
+      "where": "Página de acesso → `Portal do colaborador`",
+      "steps": [
+        "Abra o link do portal e salve nos favoritos.",
+        "Escolha o idioma em `Idioma` (English, Español ou Português (Brasil)).",
+        "Digite seu e-mail em `E-mail ou usuário` e sua senha.",
+        "Clique em `Continuar para o espaço de trabalho`. Você vê `Início` com o título `Hoje`."
+      ],
+      "notes": [
+        "A mesma senha vale para o portal e para o `Webmail corporativo`.",
+        "Você pode adicionar uma chave de acesso (passkey) em `Perfil` e entrar com `Entrar com uma chave de acesso`."
+      ]
+    },
+    {
+      "id": "home",
+      "title": "Oriente-se: Início e o menu",
+      "goal": "Ver o que precisa de você hoje e chegar a qualquer página.",
+      "where": "Menu → `Início`",
+      "steps": [
+        "Clique em `Início`. `Precisa da sua atenção` mostra `Pronto para faturar`, `Rascunhos de fatura para emitir`, `Horas para aprovar`, `Despesas para aprovar` e `Faturas vencidas`, cada um com seu botão.",
+        "`Finanças da empresa` mostra o dinheiro recebido, a receber e a pagar em cada moeda. `Projetos ativos` lista os projetos em andamento com `Abrir projeto`.",
+        "Clique em `Mais` no menu. `Gestão` tem `Clientes`, `Equipe`, `Fornecedores`, `Planejamento`, `Horas da equipe`, `Documentos` e `Relatórios`.",
+        "`Finanças e controle` tem `Dinheiro`, `Recebimentos`, `Calendário de caixa`, `Acerto de subcontratados`, `Conversões de moeda`, `Tarifas`, `Contabilidade`, `Gestão de dados` e `Auditoria`.",
+        "Barra superior: `Buscar` (Ctrl K) encontra páginas, projetos, clientes e pessoas. O sino abre as notificações. `EN` / `ES` / `PT-BR` muda o idioma.",
+        "Suas iniciais abrem `Documentos`, `Perfil`, `Notificações`, `Ajuda`, `Webmail corporativo` e `Sair`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/pt/home.png",
+      "imageCaption": "Início com Mais e Gestão abertos."
+    },
+    {
+      "id": "approve",
+      "title": "Aprove horas e despesas",
+      "goal": "Conferir cada semana e aprovar, para poder faturar e pagar.",
+      "where": "Menu → `Aprovar` (ou `Início` → `Revisar horas`)",
+      "steps": [
+        "Clique em `Aprovar`. As abas `Horas`, `Despesas` e `Relatórios` mostram quantos estão aguardando.",
+        "Se quiser, filtre por semana, projeto e trabalhador. Cada cartão é uma pessoa e uma semana.",
+        "Clique em `Ver dias` para ver cada dia. Horas lançadas por um chefe de equipe mostram `Registrado por <nome>`.",
+        "Clique em `Aprovar semana` e depois em `Sim, aprovar`. Ou clique em `Aprovar` em um só dia.",
+        "Para aprovar tudo de uma vez: clique em `Aprovar todas as horas e despesas`, confira os totais por trabalhador e clique em `Sim, aprovar os …`.",
+        "No topo você vê `Aprovado: …`. O trabalho já conta para faturas e pagamentos."
+      ],
+      "notes": [
+        "Aprovações não podem ser desfeitas. Confira os totais antes.",
+        "`Ver aprovados, ainda não faturados` lista o trabalho aprovado que ainda espera uma fatura."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/pt/approve.png",
+      "imageCaption": "Aprovar: uma semana aberta com Ver dias."
+    },
+    {
+      "id": "send-back",
+      "title": "Devolva um lançamento para correção",
+      "goal": "Devolver um dia errado para a pessoa com uma nota curta.",
+      "where": "`Aprovar` → cartão → `Ver dias` → `Devolver com nota`",
+      "steps": [
+        "Abra a semana com `Ver dias`.",
+        "No dia errado, clique em `Devolver com nota`.",
+        "Escreva a nota em `O que precisa ser corrigido?`, por exemplo \"Informe o trabalho que você fez\".",
+        "Clique em `Devolver`. Você vê `Devolvido: …`.",
+        "O lançamento fica em `Devolvidos, aguardando o trabalhador (…)` até a pessoa corrigir e enviar de novo."
+      ],
+      "notes": [
+        "`Rejeitar` é definitivo: a pessoa não pode corrigir nem reenviar. Use só para um lançamento duplicado."
+      ]
+    },
+    {
+      "id": "expense-rule",
+      "title": "Decida como uma despesa é paga e faturada",
+      "goal": "Liberar uma despesa aprovada que aguarda em `Revisão financeira`.",
+      "where": "`Aprovar` → `Revisão financeira (…)`",
+      "steps": [
+        "Em `Revisão financeira`, leia a linha da despesa.",
+        "Se aparecer `Configure como as despesas de <nome> são pagas`: abra o projeto → `Equipe` → a pessoa → `Extras` → `Alterar`. Em `Despesas` escolha, por exemplo, `Reembolsadas ao trabalhador e repassadas ao cliente`. Defina `Vale a partir de` e clique em `Salvar extras`.",
+        "Se aparecer `Classifique esta despesa em Finanças primeiro.`: clique em `Classificar`.",
+        "Confira a regra mostrada e clique em `Salvar classificação financeira`. A despesa fica classificada.",
+        "A despesa já está pronta para a fatura e para o reembolso ao trabalhador."
+      ],
+      "notes": [
+        "Reembolsar o trabalhador e faturar o cliente são duas decisões separadas. A J&A pode reembolsar US$ 100 ao trabalhador e faturar US$ 0 ao cliente."
+      ]
+    },
+    {
+      "id": "hours",
+      "title": "Veja as horas de todos e registre horas para outra pessoa",
+      "goal": "Conferir as horas de um período, ou lançar horas para alguém.",
+      "where": "Menu → `Horas` → `Resumo de horas` / `Registrar horas`",
+      "steps": [
+        "Clique em `Horas` → `Resumo de horas`. Escolha `Esta semana`, `Semana passada`, `Este mês`, `Mês passado` ou `Personalizado`.",
+        "Filtre por projeto, trabalhador ou status e clique em `Aplicar`. Alterne entre `Por colaborador`, `Por projeto` e `Por dia`.",
+        "Para lançar horas: clique em `Registrar horas` → `Registrar horas para outra pessoa` e escolha a pessoa em `Registrando horas para`.",
+        "Escolha o dia com ‹ › (ou `Semana inteira`), o `Projeto`, o tipo (`Trabalho`, `Viagem`, `Hora extra`, `Plantão / espera`) e as `Horas`.",
+        "Clique em `Salvar e aprovar` para aprovar na hora, ou em `Salvar e enviar` para aprovar depois. Você vê `✓ …` com as horas e o dia."
+      ],
+      "notes": [
+        "Dias futuros são permitidos, por exemplo um turno que você já conhece.",
+        "As despesas funcionam do mesmo jeito: `Despesas` → `Adicionar e enviar` → `Adicionar despesa`, e você escolhe a `Pessoa`."
+      ]
+    },
+    {
+      "id": "crew-chief",
+      "title": "Designe um chefe de equipe",
+      "goal": "Permitir que um trabalhador registre as horas da equipe dele em um projeto.",
+      "where": "`Mais` → `Gestão` → `Horas da equipe` → `Designar um chefe de equipe`",
+      "steps": [
+        "Escolha o `Projeto` no topo. As duas pessoas precisam já estar nesse projeto.",
+        "Em `Chefe de equipe`, escolha o chefe.",
+        "Marque as pessoas em `Integrantes da equipe`.",
+        "Defina `Vigente desde` e, se souber, `Vigente até (opcional)`.",
+        "Clique em `Designar chefe de equipe`. Cada dupla aparece em `Delegações da equipe` como `Ativo`.",
+        "Para encerrar, clique em `Revogar` na dupla."
+      ],
+      "notes": [
+        "O chefe vê todos já marcados e `Enviar agora para aprovação` marcado. Ele vê as horas que os integrantes lançaram, mas não pode alterá-las.",
+        "Se alguém já tem horas naquele dia, o chefe vê um aviso amarelo, por exemplo `Jose Raul já tem 9:00 h em 26 de nov. de 2026.`",
+        "As horas lançadas pelo chefe chegam a você em `Aprovar` como `Registrado por <chefe>`."
+      ]
+    },
+    {
+      "id": "new-project",
+      "title": "Crie um cliente e um projeto",
+      "goal": "Adicionar um cliente ou projeto novo para que o trabalho possa ser lançado.",
+      "where": "Menu → `Projetos` → `Novo cliente` / `Novo projeto`",
+      "steps": [
+        "Clique em `Novo cliente`. Preencha `Nome legal`, `Nome de exibição`, `Código do cliente`, a moeda, o contato de faturamento e o `Endereço de faturamento`. Clique em `Criar cliente`.",
+        "Clique em `Novo projeto`. Escolha o `Cliente *` e digite o `Nome do projeto *`.",
+        "Confira `Fuso horário do local *`, `Moeda`, `Número de PO (este projeto)` e `Tarifa horária do cliente`.",
+        "Escolha o `Gerente do projeto` e a `Data de início` (vazia = hoje).",
+        "Clique em `Criar projeto`. O projeto aparece na lista com `Abrir`."
+      ],
+      "notes": [
+        "Cadastre logo o CNPJ/ID fiscal e o e-mail de faturamento do cliente. Se faltarem, a nova fatura pede."
+      ]
+    },
+    {
+      "id": "add-people",
+      "title": "Adicione pessoas a um projeto",
+      "goal": "Permitir que pessoas lancem horas e despesas em um projeto a partir de uma data.",
+      "where": "`Projetos` → projeto → `Equipe` → `Adicionar pessoas`",
+      "steps": [
+        "Abra o projeto, clique na aba `Equipe` e depois em `Adicionar pessoas`.",
+        "Busque e marque as pessoas. Defina `Começa em` e, se souber, `Último dia (opcional)`.",
+        "Em `Pagamento e custo`, deixe `Usar as regras já salvas de cada pessoa`, ou escolha `Informar custo e pagamento agora` e digite o custo interno por hora e o pagamento do trabalhador por hora.",
+        "Clique em `Adicionar 1 pessoa` (o número segue o que você marcou). A pessoa aparece na lista da equipe.",
+        "Depois, use `Alterar datas` ou `Encerrar atribuição` na pessoa."
+      ],
+      "notes": [
+        "Se aparecer `Sem pagamento e custo salvos para: <nome>`, escolha `Informar custo e pagamento agora` e preencha as duas tarifas.",
+        "Você também pode adicionar alguém em `Equipe` → a pessoa → `Projetos`."
+      ]
+    },
+    {
+      "id": "rates",
+      "title": "Defina as tarifas do cliente e de pagamento",
+      "goal": "Manter certo o que a J&A cobra e o que a J&A paga por pessoa.",
+      "where": "`Mais` → `Finanças e controle` → `Tarifas`",
+      "steps": [
+        "Clique em `Tarifas`. Marque `Só tarifas em falta` para ver só quem não tem tarifa.",
+        "Abra um projeto. A tabela mostra `Cobramos`, `Pagamos` e `Nosso custo` por pessoa.",
+        "Clique em `Definir tarifa` (ou `Alterar`) na coluna que precisar.",
+        "Digite a tarifa, escolha `Por` (hora ou dia) e `Começa em`. Clique em `Salvar tarifa`.",
+        "Você vê `Tarifa salva. Vale para o trabalho a partir de …`.",
+        "`Definir tarifa do projeto` dá uma tarifa do cliente para o projeto todo. `Histórico de tarifas` mostra as anteriores."
+      ],
+      "notes": [
+        "Uma tarifa pessoal prevalece sobre a do projeto. O trabalho antes da data de início mantém a tarifa antiga."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/pt/rates.png",
+      "imageCaption": "Tarifas de um projeto, com Definir tarifa aberto para um técnico."
+    },
+    {
+      "id": "extras",
+      "title": "Extras, despesas, PO e frequência de pagamento de uma pessoa",
+      "goal": "Definir diária, adicional, hora extra, regra de despesas, PO e frequência de pagamento de uma pessoa em um projeto.",
+      "where": "`Projetos` → projeto → `Equipe` → pessoa",
+      "steps": [
+        "Abra o projeto e clique em `Equipe`.",
+        "`Extras` → `Alterar`: defina `Vale a partir de`. Em `Despesas` escolha como as despesas dessa pessoa são pagas e faturadas.",
+        "Preencha `Diária (por dia trabalhado)`, `Horas extras` e `Adicional de segurança / periculosidade` com `Cliente paga` e `Trabalhador recebe`. Clique em `Salvar extras`. Você vê `<nome>: extras salvos`.",
+        "`Frequência de pagamento` → `Alterar`: escolha `Igual à pessoa`, `Semanal`, `A cada 2 semanas`, `Duas vezes por mês (1–15 e 16–fim)` ou `Mensal`. Clique em `Salvar`.",
+        "`PO` → `Definir PO`: dê a essa pessoa um PO diferente do PO do projeto."
+      ],
+      "notes": [
+        "Os extras só mudam dias ainda não faturados nem pagos.",
+        "A frequência de pagamento define o período do Meu pagamento, da revisão de pagamentos e dos acertos. Não muda nenhum valor.",
+        "A frequência padrão da pessoa fica em `Equipe` → a pessoa → `Pagamento` → `Frequência de pagamento`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/pt/extras.png",
+      "imageCaption": "Extras de uma pessoa: despesas, diária, hora extra e adicional."
+    },
+    {
+      "id": "technician-expenses",
+      "title": "Quem paga as despesas dos técnicos de fornecedores",
+      "goal": "Decidir se a J&A ou a empresa fornecedora reembolsa o que os técnicos dela gastam.",
+      "where": "`Projetos` → projeto → `Equipe` → `Despesas dos técnicos externos` → `Alterar`",
+      "steps": [
+        "Abra o projeto e clique em `Equipe`. A linha `Despesas dos técnicos externos` mostra a regra atual.",
+        "Clique em `Alterar`.",
+        "Escolha `A J&A reembolsa o técnico` ou `Cobradas do fornecedor`.",
+        "Defina `Vale a partir de`. Despesas com data anterior mantêm a regra anterior.",
+        "Clique em `Salvar`. Você vê `Salvo.` e a linha mostra a nova regra com `desde …`."
+      ],
+      "notes": [
+        "Com `Cobradas do fornecedor`, o que a J&A pagou pelo técnico é descontado do acerto do fornecedor, ou faturado para ele (seção 21).",
+        "O que for escolhido numa pessoa (`Extras`) prevalece sobre a regra do projeto. O faturamento do cliente não muda."
+      ]
+    },
+    {
+      "id": "create-invoice",
+      "title": "Crie uma fatura",
+      "goal": "Transformar em fatura as horas, extras e despesas aprovadas de um projeto.",
+      "where": "Menu → `Faturas` → `Nova fatura` (ou `Início` → `Criar fatura`)",
+      "steps": [
+        "Clique em `Nova fatura`. Em `1. Projeto` confira o projeto (`Alterar` escolhe outro).",
+        "Em `2. Datas` escolha `Todo o trabalho em aberto` (ou `Desde a última fatura`), `Mês passado`, `Este mês` ou `Outras datas`.",
+        "Confira `3. Valor`. Corrija o que aparecer em laranja, por exemplo `Faltam dados do cliente`: preencha o campo e clique em `Salvar`.",
+        "Em `O que faturar de cada pessoa`, desmarque o que quiser deixar de fora. Fica em aberto para outra fatura.",
+        "Confira as linhas, `Vencimento`, `PO` e `Número ao emitir`.",
+        "Clique em `Salvar rascunho` para revisar depois, ou em `Emitir fatura ▸` para emitir agora."
+      ],
+      "notes": [
+        "`Ainda não enviadas pelo trabalhador` mostra horas que não entram nesta fatura. Elas entram quando forem enviadas e aprovadas.",
+        "O número só é dado quando você emite a fatura."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/pt/create-invoice.png",
+      "imageCaption": "Nova fatura: projeto, datas e valor."
+    },
+    {
+      "id": "expense-invoice",
+      "title": "Despesas na mesma fatura ou em uma separada",
+      "goal": "Faturar as despesas de um projeto junto com as horas ou em uma fatura própria.",
+      "where": "`Nova fatura` → `Despesas` / projeto → `Configurações` → `Tarifas, pagamentos e faturamento`",
+      "steps": [
+        "Em `Nova fatura`, marque `Colocar as despesas em uma fatura separada`.",
+        "Você vê `1 · Horas e extras` e `2 · Segunda fatura: despesas`, e os botões `Salvar 2 rascunhos` e `Emitir 2 faturas ▸`.",
+        "Clique em `Salvar 2 rascunhos`. Você vê `2 rascunhos salvos: horas e extras, e despesas.`",
+        "A escolha fica salva para o projeto e vale também para as próximas faturas.",
+        "Para mudar depois: projeto → `Configurações` → `Tarifas, pagamentos e faturamento` → `Despesas` → `Alterar` → `Na mesma fatura` ou `Em uma fatura separada`."
+      ],
+      "notes": [
+        "Um cliente pode ter um padrão para todos os projetos dele. A escolha do projeto prevalece.",
+        "Para datas que já têm fatura, a escolha não pode mudar. O portal informa a partir de que data pode."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/pt/expense-invoice.png",
+      "imageCaption": "Despesas em uma fatura separada: dois rascunhos."
+    },
+    {
+      "id": "issue-invoice",
+      "title": "Aprove, emita e envie uma fatura",
+      "goal": "Concluir um rascunho e enviar o PDF ao cliente.",
+      "where": "`Faturas` → linha da fatura → `Gerenciar`",
+      "steps": [
+        "Em `Faturas`, clique em `Gerenciar` no rascunho. Confira com `Pré-visualização`.",
+        "Clique em `Aprovar`. As etapas no topo passam para `Aprovado`.",
+        "Clique de novo em `Gerenciar`, escolha o `Idioma do relatório` e clique em `Emitir fatura`. A fatura recebe o número e fica emitida.",
+        "Abra a página da fatura com `Pré-visualização`: `Baixar PDF` ou `Abrir PDF`. `PDF em outro idioma` gera o PDF em inglês ou espanhol.",
+        "Em `Gerenciar`, `Enviar por e-mail` manda o PDF ao cliente. Se você mesmo enviou, clique em `Marcar como enviada`."
+      ],
+      "notes": [
+        "`Descartar rascunho` (com um `Motivo da correção`) remove um rascunho e libera as horas e despesas dele."
+      ]
+    },
+    {
+      "id": "correct-invoice",
+      "title": "Corrija uma fatura emitida",
+      "goal": "Corrigir um dado de uma fatura emitida e manter a versão anterior.",
+      "where": "`Faturas` → `Gerenciar` → `Pré-visualização` → `Corrigir esta fatura emitida`",
+      "steps": [
+        "Abra a página da fatura e clique em `Corrigir esta fatura emitida`.",
+        "Clique no valor sublinhado ou na linha a corrigir, por exemplo `N.º de compra`.",
+        "Digite o novo valor e, se quiser, um `Motivo (opcional)`. Marque `Enviar a fatura corrigida ao cliente` para mandar por e-mail.",
+        "Clique em `Salvar`. Você vê `Versão corrigida salva com o mesmo número da fatura.` A fatura mantém o número.",
+        "`Versões desta fatura` mostra cada versão com o PDF. A nova é a `Versão 2`, marcada como `atual`."
+      ],
+      "notes": [
+        "Para um crédito ou uma cobrança extra use `Gerenciar` → `Criar ajuste`. A fatura emitida fica como está.",
+        "`Mais ações` → `Cancelar` anula uma fatura emitida. Informe o `Motivo do cancelamento`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/pt/invoice-versions.png",
+      "imageCaption": "Página da fatura depois de uma correção: a versão 2 é a atual."
+    },
+    {
+      "id": "record-payment",
+      "title": "Registre um recebimento do cliente",
+      "goal": "Lançar o dinheiro recebido de um cliente na fatura.",
+      "where": "`Mais` → `Finanças e controle` → `Recebimentos`",
+      "steps": [
+        "Clique em `Recebimentos`. `A receber` mostra o total; `Faturas em aberto`, o saldo de cada fatura.",
+        "Clique em `Registrar pagamento` na fatura.",
+        "Confira `Valor recebido`, `Recebido em` e `Forma de pagamento`. Digite a referência do banco em `Referência`.",
+        "Clique em `Salvar pagamento` e confirme `Registrar este pagamento de …?`.",
+        "Você vê `<número> · Pagamento salvo. Novo saldo: …`. Um valor parcial deixa o resto em aberto."
+      ],
+      "notes": [
+        "Só contam como recebidos os pagamentos que você registra.",
+        "`Livro completo e exportações` mostra cada fatura, custo, crédito e correção, com exportação CSV e XLSX."
+      ]
+    },
+    {
+      "id": "worker-pay-report",
+      "title": "Revise e imprima o pagamento de um trabalhador",
+      "goal": "Ver o que um trabalhador ganhou e tem a receber em um período, e imprimir.",
+      "where": "`Mais` → `Finanças e controle` → `Gestão de dados` → `Revisão de pagamentos por trabalhador`",
+      "steps": [
+        "Clique em `Gestão de dados` e depois em `Revisão de pagamentos por trabalhador`.",
+        "Escolha o trabalhador, `Desde` e `Até`. Clique em `Aplicar período`.",
+        "Leia `Remuneração aprovada`, `Remuneração pendente`, `Reembolsos aprovados` e `Reembolsos pendentes`, e as horas aprovadas.",
+        "Abaixo você vê `Detalhe da atividade`, `Status da liquidação` e `Reembolsos`.",
+        "Clique em `Imprimir relatório`. Imprima ou salve como PDF na janela de impressão."
+      ],
+      "notes": [
+        "O mesmo relatório abre em `Equipe` → a pessoa → `Pagamento` → `Abrir extrato de pagamento`.",
+        "Estimativas não comprovam pagamento. Pago é só o que você registrou como pago."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/pt/worker-pay.png",
+      "imageCaption": "Revisão de pagamentos de um trabalhador em um mês, com Imprimir relatório."
+    },
+    {
+      "id": "pay-workers",
+      "title": "Pague os trabalhadores da J&A por um período",
+      "goal": "Fechar o pagamento de um período, prever a data e registrar o pagamento.",
+      "where": "`Dinheiro` → `Análise detalhada →` → projeto → `Registros de origem` → `Liquidações`",
+      "steps": [
+        "Abra `Dinheiro`, clique em `Análise detalhada →`, escolha o `Projeto` e clique na aba `Liquidações`.",
+        "Em `Liquidações de remuneração` escolha o `Colaborador`, `Início do período` e `Fim do período`. Clique em `Finalizar remuneração` e confirme. A linha mostra `Finalizada, ainda não paga`.",
+        "Em `Pagamento esperado ao colaborador`, escolha a data e clique em `Salvar data esperada`. A linha mostra `Pagamento agendado`.",
+        "Depois da transferência, em `Pagamentos reais a trabalhadores ou fornecedores`, confira valor e data, digite a `Referência do pagamento` e clique em `Registrar pagamento real`. Confirme. A linha mostra `Paga`.",
+        "Para reembolsos de despesas: em `Fila de reembolsos do colaborador` digite a `Referência do pagamento` e clique em `Marcar como reembolsado`."
+      ],
+      "notes": [
+        "O trabalhador recebe uma notificação quando o pagamento de um período é agendado e quando é pago, por exemplo `Seu pagamento de … foi pago em …`. Mostra só datas, nunca valores.",
+        "Em `Meu pagamento` os trabalhadores veem horas, situação do pagamento e os reembolsos das próprias despesas, sem valores de pagamento."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/pt/pay-workers.png",
+      "imageCaption": "Liquidações de remuneração: finalizada, data esperada e pagamento real."
+    },
+    {
+      "id": "suppliers",
+      "title": "Cadastre um fornecedor e os técnicos dele",
+      "goal": "Permitir que uma empresa fornecedora e o pessoal dela trabalhem em um projeto.",
+      "where": "`Mais` → `Gestão` → `Fornecedores`",
+      "steps": [
+        "Aba `Configuração e acesso`: preencha o `Nome` em `Adicionar fornecedor` e clique em `Adicionar fornecedor`.",
+        "Na mesma aba: escolha a `Conta` e o `Perfil de acesso` (`Coordenador do fornecedor` ou técnico externo). Clique em `Salvar acesso da conta`.",
+        "Aba `Autorizar instalação`: escolha o `Fornecedor`, a `Instalação / projeto`, o `Coordenador do fornecedor` e a data de início. Clique em `Autorizar instalação`.",
+        "Aba `Pessoal`: em `Atribuir técnico existente` escolha o `Técnico`, o projeto e a data de início. Clique em `Atribuir técnico existente`. Você vê `Técnico alocado ao projeto.`",
+        "Depois defina as tarifas do técnico em `Tarifas` (seção 10)."
+      ],
+      "notes": [
+        "`Adicionar técnico` cria um técnico sem acesso ao portal, por exemplo alguém cujas horas o coordenador lança.",
+        "Crie antes a conta de acesso em `Equipe` → `Adicionar pessoa` com a função técnico externo ou coordenador do fornecedor."
+      ]
+    },
+    {
+      "id": "supplier-settlement",
+      "title": "Faça o acerto com um fornecedor e fature as despesas repassadas",
+      "goal": "Pagar um fornecedor pelas horas aprovadas dos técnicos dele e recuperar o que a J&A pagou por eles.",
+      "where": "`Mais` → `Finanças e controle` → `Acerto de subcontratados`",
+      "steps": [
+        "Escolha a semana com ‹ › ou `Dia do período`, e o período. Clique no fornecedor.",
+        "Confira horas, tarifas e `Despesas dos técnicos`. Se aparecer `Definir taxa de pagamento`, defina a tarifa primeiro.",
+        "Clique em `Aprovar acerto`. Você vê `Acerto aprovado.` e os cartões `Despesas a descontar` e `Líquido a pagar`.",
+        "Se aparecer `A cobrar do fornecedor (faturar)`, preencha uma vez os dados de faturamento do fornecedor e clique em `Criar fatura ao fornecedor (rascunho)`. Aprove e emita em `Faturas`.",
+        "Depois de pagar, confira `Pago em` e `Referência da transferência` e clique em `Marcar como pago`. Você vê `Pagamento registrado.`"
+      ],
+      "notes": [
+        "Os trabalhadores da J&A mostram `Interno – pago por compensação`. Pague-os em `Liquidações de remuneração` (seção 19).",
+        "`Baixar PDF` e `Baixar CSV` geram o acerto para enviar ao fornecedor."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/owner/pt/supplier-invoice.png",
+      "imageCaption": "Despesas dos técnicos e fatura ao fornecedor."
+    },
+    {
+      "id": "people-access",
+      "title": "Crie contas, redefina senhas e remova o acesso",
+      "goal": "Dar acesso ao portal a uma pessoa, ou retirar.",
+      "where": "`Mais` → `Gestão` → `Equipe`",
+      "steps": [
+        "Clique em `Adicionar pessoa`. Digite o `Nome completo` e o `E-mail ou usuário` (`joao.silva` vira joao.silva@j-aautomation.com).",
+        "Escolha a função em `O que esta pessoa vai fazer?`. Clique em `Gerar`, depois em `Copiar senha`, e clique em `Criar usuário`. Entregue a senha à pessoa.",
+        "Para redefinir uma senha: abra a pessoa → `Acesso` → `Redefinir senha` → `Gerar` → `Salvar nova senha`.",
+        "Para mudar nome ou função: `Acesso` → `Editar perfil` → `Salvar perfil`.",
+        "Para retirar o acesso: `Acesso` → `Suspender acesso…` (pode ser restaurado) ou `Remover acesso (desligar)…` para quem saiu. O histórico fica guardado."
+      ],
+      "notes": [
+        "A senha não aparece de novo depois de criar a conta. `Enviar um link de convite em vez disso` deixa a pessoa escolher a senha.",
+        "O webmail usa a mesma senha do portal."
+      ]
+    },
+    {
+      "id": "company-settings",
+      "title": "Emitentes de faturas, numeração e impostos",
+      "goal": "Definir quem emite as faturas, como são numeradas e que imposto se aplica.",
+      "where": "`Faturas` → `Empresa e numeração` / `Ajustes por projeto`",
+      "steps": [
+        "Clique em `Empresa e numeração`. Escolha uma ação no topo.",
+        "`Novo emitente de faturas`: código, nome legal, moeda e endereço. Clique em `Salvar entidade legal`. `Editar emitente` muda os dados bancários e de contato.",
+        "`Política de numeração de faturas`: escolha a `Entidade legal` e o `Formato do número` (por exemplo `CP-<código do cliente>-001`), defina `Vigente desde` e clique em `Salvar política de numeração`.",
+        "`Novo perfil fiscal` adiciona uma regra de imposto.",
+        "`Ajustes por projeto` → `Novo fluxo de faturamento` ou `Editar configurações do fluxo`: frequência, emitente, `Perfil fiscal`, `Modelo de fatura` e `Condições de pagamento (dias)`. Clique em `Salvar fluxo de faturamento`."
+      ],
+      "notes": [
+        "Sem perfil fiscal, as faturas não somam imposto.",
+        "Só o proprietário pode mudar emitentes e numeração."
+      ]
+    },
+    {
+      "id": "close-project",
+      "title": "Encerre, arquive ou exclua um projeto",
+      "goal": "Terminar um projeto concluído, ou remover um projeto criado por engano.",
+      "where": "`Projetos` → `Encerrar, arquivar ou excluir`",
+      "steps": [
+        "Em `Projetos`, clique em `Encerrar, arquivar ou excluir` no projeto.",
+        "Para encerrar: digite um `Motivo` e clique em `Iniciar encerramento`. Depois disso não é possível adicionar atribuições.",
+        "Para excluir de vez: clique em `Excluir projeto definitivamente` e confirme.",
+        "As mesmas opções estão no projeto → `Configurações` → `Encerrar o projeto` e `Zona de perigo`."
+      ],
+      "notes": [
+        "Excluir apaga horas, despesas, relatórios, faturas, recebimentos e arquivos. Se puder precisar do histórico, encerre ou arquive."
+      ]
+    },
+    {
+      "id": "money",
+      "title": "Acompanhe dinheiro, caixa e registros",
+      "goal": "Ver como a empresa está e encontrar qualquer alteração.",
+      "where": "`Mais` → `Finanças e controle`",
+      "steps": [
+        "`Dinheiro`: escolha o período e leia `Faturado`, `Recebido`, `A receber`, `Custos` e `Margem`, e a lista `Por projeto`. `Imprimir relatório` imprime.",
+        "`Calendário de caixa`: entradas e saídas previstas por semana ou por mês.",
+        "`Conversões de moeda`: dá a uma despesa em outra moeda o valor na moeda do projeto.",
+        "`Contabilidade`: `Gerar pacote` cria os arquivos do mês para o contador.",
+        "`Auditoria`: cada alteração, com quem e quando. Busque em `Encontrar registro ou referência` ou por pessoa."
+      ],
+      "notes": [
+        "Os valores aparecem por moeda. As moedas nunca são somadas."
+      ]
+    },
+    {
+      "id": "help-video",
+      "title": "Ajuda, o vídeo tutorial e sua conta",
+      "goal": "Encontrar os guias, assistir ao vídeo do proprietário e manter sua conta segura.",
+      "where": "Suas iniciais (canto superior direito) → `Ajuda` / `Perfil`",
+      "steps": [
+        "Clique nas suas iniciais → `Ajuda`. Escolha o `Idioma do guia`.",
+        "Clique em `Assistir ao tutorial do proprietário` para ver o vídeo. `Capítulos` pula para um tema.",
+        "Abaixo estão os guias de todas as funções, com `Baixar PDF`. Use-os para responder às dúvidas da equipe.",
+        "Para mudar sua senha: `Perfil` → `Altere sua senha` → `Senha atual`, `Nova senha`, `Digite a nova senha novamente` → `Alterar senha`.",
+        "Notificações: clique no sino. No fim, marque tudo como lido."
+      ]
+    },
+    {
+      "id": "trouble",
+      "title": "Se algo der errado",
+      "goal": "Soluções rápidas para problemas comuns.",
+      "where": "Qualquer página",
+      "steps": [
+        "Faltam horas em uma fatura: estão como `Ainda não enviadas pelo trabalhador` ou ainda aguardam em `Aprovar`. Peça à pessoa para enviar e aprove.",
+        "Uma despesa aprovada não chega à fatura: veja `Aprovar` → `Revisão financeira` e siga a seção 5.",
+        "`Sem pagamento e custo salvos para: <nome>` ao adicionar pessoas: escolha `Informar custo e pagamento agora`.",
+        "`Definir taxa de pagamento` em um acerto: defina a tarifa em `Tarifas` e depois aprove.",
+        "O pagamento não salva por causa da data: escolha em `Recebido em` uma data entre a emissão da fatura e hoje, nunca futura.",
+        "Um recebimento foi registrado errado: fatura → `Gerenciar` → `Recebimentos` → `Recebimentos e estornos`, estorne e registre de novo.",
+        "Um botão não faz nada ou a página parece antiga: recarregue a página, ou saia e entre de novo."
+      ],
+      "notes": [
+        "Cada alteração fica em `Auditoria`, então você sempre pode ver quem fez o quê."
+      ]
+    }
+  ],
+  "help": [
+    "Guias de todas as funções e o tutorial do proprietário: suas iniciais (canto superior direito) → `Ajuda`.",
+    "Problemas com o portal ou com o acesso: admin@j-aautomation.com."
+  ]
+}

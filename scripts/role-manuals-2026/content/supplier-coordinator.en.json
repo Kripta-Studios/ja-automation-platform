@@ -1,0 +1,276 @@
+{
+  "persona": "supplier-coordinator",
+  "locale": "en",
+  "revision": "2026-11-29",
+  "title": "Supplier coordinator manual",
+  "subtitle": "Record and send your team's hours on J&A projects",
+  "intro": [
+    "You coordinate a supplier team that works on J&A projects. J&A gives you access to one or more projects for a period of time. Inside that access you add your technicians, record their hours and send them to J&A. J&A (the owner) reviews and approves them.",
+    "Everything you need is on one page: `My team`, with three tabs: `Personnel`, `Record team hours` and `Operational report`.",
+    "The screens are shown on a computer. On a phone the same pages open from the bottom bar: `Team`, `Report` and `More`."
+  ],
+  "canDo": [
+    "See the projects J&A authorized for your team, and the dates.",
+    "Add a new technician to your team on a project.",
+    "Put a technician who is already registered on another of your projects.",
+    "Record hours for several technicians in one save.",
+    "Give everyone the same hours, or different hours per person.",
+    "Record start and end times and a break, including night shifts.",
+    "Record hours for past days and for future days.",
+    "Check your drafts and send them to J&A for approval in one step.",
+    "Change or discard a draft before you send it.",
+    "Fix hours that J&A sent back with `Needs changes`.",
+    "See the state of every entry: draft, sent, approved, sent back, rejected.",
+    "See the hours that your technicians logged themselves.",
+    "Download the operational report as CSV, or print it / save it as PDF.",
+    "See who pays your technicians' expenses on each project."
+  ],
+  "cannotDo": [
+    "You do not see pay rates, prices or amounts. The report shows hours and states only, and it does not confirm any payment.",
+    "You cannot approve, reject or send back hours. Only J&A (the owner) reviews them.",
+    "You only see the projects and dates J&A authorized for you. After the end date you cannot record new hours there.",
+    "You cannot change a technician's contact details or end his assignment early. Ask J&A.",
+    "You cannot give a technician a portal login. A technician you add has no login; J&A creates logins.",
+    "You cannot change or send the drafts a technician logged himself. You only see them.",
+    "Hours already sent to J&A cannot be changed. If they are wrong, ask J&A to send them back.",
+    "You do not log your own hours or expenses in the portal, and you have no daily report page.",
+    "You cannot choose who pays your technicians' expenses. J&A sets that per project or per person."
+  ],
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Sign in and find your way",
+      "goal": "Open your team page and know where everything is.",
+      "where": "Side menu → `My team` (on a phone: bottom bar → `Team`)",
+      "steps": [
+        "Open the J&A portal. Type your `Email or username` and your `Password`, then tap `Continue to workspace`.",
+        "You land on **My supplier team**. Pick your language at the top (`EN`, `ES`, `PT-BR`).",
+        "Use the three tabs: `Personnel` (your technicians), `Record team hours` (log and send hours) and `Operational report` (what was sent and its state).",
+        "Check the bar `Project and reporting period`. If J&A gave you more than one project, open it, choose the `Installation / project` and tap `Apply filters`.",
+        "`Profile`, `Help` and `Sign out` are under `More`."
+      ],
+      "notes": [
+        "A red box at the top (for example **1 record needs changes**) means J&A sent hours back. See section 6.",
+        "If you see **No installation authorized yet**, J&A has not given you a project yet. Contact J&A."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/en/sign-in.png",
+      "imageCaption": "On a phone: My team with its three tabs, and Team, Report and More in the bottom bar."
+    },
+    {
+      "id": "record-hours",
+      "title": "Record the same hours for several technicians",
+      "goal": "Log one day for your team in a single save.",
+      "where": "`My team` → `Record team hours`",
+      "steps": [
+        "Tick the technicians who worked. Nobody is ticked at the start.",
+        "Choose the `Work date` and the `Category` (`Work`, `Overtime`, `Travel` or `Standby / waiting`).",
+        "Leave `Same hours for everyone` chosen.",
+        "Type the hours in `Actual hours`, for example `7.5` or `7:30`. Below it you see the `Actual duration`.",
+        "Add a short note in `Work performed (optional)` if useful.",
+        "Tap `Save selected drafts`.",
+        "You see **Batch saved: 2 drafts · BBS Mexico · Nov 27, 2026 · 16:00 team hours**. Each technician now has his own draft."
+      ],
+      "notes": [
+        "Drafts are **not sent yet**. Send them in section 4.",
+        "Only technicians on your team on that date appear in the list.",
+        "Overtime is a separate entry: save the normal hours first, then save the overtime with `Category` = `Overtime`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/en/record-hours.png",
+      "imageCaption": "Two technicians ticked, one number for both, then Save selected drafts."
+    },
+    {
+      "id": "different-hours",
+      "title": "Different hours per person, or start and end times",
+      "goal": "Log a day when people worked different hours, or log the exact times.",
+      "where": "`My team` → `Record team hours`",
+      "steps": [
+        "Tick the technicians and choose the `Work date` and `Category`.",
+        "For different hours: choose `Different hours for each person`. A box appears for each person (for example `Marco Silva · hours`). Type each one.",
+        "For exact times: tick `Add start and end times`. Fill `Start time`, `End time` and `Break (decimal hours)`, for example `0.5` for 30 minutes.",
+        "Check the `Calculated duration`.",
+        "Tap `Save selected drafts`."
+      ],
+      "notes": [
+        "Night shift: type the real start and end. An end earlier than the start ends the next day and stays on the start date.",
+        "Use the project's local time."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/en/different-hours.png",
+      "imageCaption": "On a phone: one hours box per technician."
+    },
+    {
+      "id": "send-drafts",
+      "title": "Check and send the drafts to J&A",
+      "goal": "Send your team's hours for approval.",
+      "where": "`My team` → `Record team hours` → **Not sent to J&A yet**",
+      "steps": [
+        "Under **Not sent to J&A yet** you see every draft you recorded on this project: technician, date, category and hours.",
+        "Check each line. To fix one, tap `Edit or discard` (section 5).",
+        "Tick `I checked these hours. Send them to J&A for approval.`",
+        "Tap `Send 2 drafts to J&A` (the number changes with your drafts).",
+        "You see **2 drafts submitted to J&A.** In the report their state is now `Submitted`."
+      ],
+      "notes": [
+        "The send button stays grey until you tick the check box.",
+        "Sent hours are locked. J&A approves them, or sends them back with a note."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/en/send-drafts.png",
+      "imageCaption": "Tick the check box, then send all drafts in one step."
+    },
+    {
+      "id": "correct-discard",
+      "title": "Change or discard a draft",
+      "goal": "Fix a draft before you send it, or remove it.",
+      "where": "`Record team hours` → `Edit or discard` (opens the `Operational report` tab)",
+      "steps": [
+        "Next to the draft, tap `Edit or discard`. The report opens on that day.",
+        "To change it, open `Correct draft`. Change `Work date`, `Category` or `Duration in hours`. For times, set `How to enter the corrected duration` to `Start, end and break`.",
+        "Tap `Save draft`. You see **Hours saved as a draft.**",
+        "To remove it, tap `Discard draft`, then `Yes, discard`. You see **Draft hours removed.** (`Keep draft` cancels.)",
+        "Go back to `Record team hours` and send the drafts (section 4)."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/en/correct-discard.png",
+      "imageCaption": "Correct draft open: change the values and tap Save draft."
+    },
+    {
+      "id": "fix-returned",
+      "title": "Fix hours J&A sent back",
+      "goal": "Correct an entry marked `Needs changes` and send it again.",
+      "where": "Red box at the top → `Show records to correct` (or `Operational report` tab)",
+      "steps": [
+        "Tap `Show records to correct` in the red box. The report opens on that day.",
+        "Read the **Reviewer note** under the entry marked `Needs changes`.",
+        "Under `Create correction draft`, fix `Work date`, `Category`, `Duration in hours` or `Work performed (optional)`.",
+        "Write a short `Reason for correction`, for example \"Left at 15:00\".",
+        "Tap `Create correction draft`. You see **Correction saved as a draft. Review and send it to J&A in Record team hours.**",
+        "Open `Record team hours` and send it (section 4)."
+      ],
+      "notes": [
+        "The old entry stays in the report as **Superseded — excluded from total**. It no longer counts.",
+        "`Rejected` hours are final. If you do not agree, talk to J&A."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/en/fix-returned.png",
+      "imageCaption": "The reviewer note and the correction form."
+    },
+    {
+      "id": "team-report",
+      "title": "Follow the state and print the report",
+      "goal": "See what was sent, what J&A approved, and share it with your company.",
+      "where": "Side menu → `Operational report` (on a phone: bottom bar → `Report`)",
+      "steps": [
+        "Choose the `Installation / project`, the dates in `From` and `To`, and the `Report language`.",
+        "Tap `Apply filters`.",
+        "You see the `Total actual hours` and a line per entry under `Entries`.",
+        "Read the `State` column: `Draft`, `Submitted`, `Approved`, `Needs changes` or `Rejected`. `Recorded by` shows who logged it.",
+        "Tap `Download CSV` for a spreadsheet, or `Print / save PDF` to print it.",
+        "`Back to workspace` takes you back to `My team`."
+      ],
+      "notes": [
+        "The report shows work and approval state only. It contains no pay, prices or amounts and does not confirm any payment."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/en/team-report.png",
+      "imageCaption": "Operational report: total hours, state of each entry, CSV and PDF."
+    },
+    {
+      "id": "add-technician",
+      "title": "Add a new technician to your team",
+      "goal": "Register a technician so you can record his hours.",
+      "where": "`My team` → `Personnel` → `Add technician`",
+      "steps": [
+        "Choose the `Installation / project`.",
+        "Type the `Name`. `Email (optional)`, `Phone (optional)`, `Company (optional)`, `Contact name (optional)` and `Notes (optional)` can stay empty.",
+        "Set `Starts on`. Fill `Ends on (optional)` only if you know the last day.",
+        "Tap `Add technician`.",
+        "You see **Technician added to the project.** He appears under `Technicians` and in `Record team hours`."
+      ],
+      "notes": [
+        "This technician has no portal login. You record his hours.",
+        "To change his contact details or end his assignment early, ask J&A."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/en/add-technician.png",
+      "imageCaption": "Add technician: only the name, project and start date are required."
+    },
+    {
+      "id": "assign-technician",
+      "title": "Put an existing technician on a project",
+      "goal": "Use a technician you already have on another project or period.",
+      "where": "`My team` → `Personnel` → `Assign existing technician`",
+      "steps": [
+        "Choose the `Technician`.",
+        "Choose the `Installation / project`.",
+        "Set `Starts on`, and `Ends on (optional)` if you know it.",
+        "Tap `Assign existing technician`.",
+        "You see **Technician assigned to the project.** The line under `Technicians` shows **on the team since** that date."
+      ],
+      "notes": [
+        "The dates must be inside the period J&A authorized for you on that project."
+      ]
+    },
+    {
+      "id": "technicians-own-hours",
+      "title": "Technicians who log their own hours",
+      "goal": "Know what happens when a technician has his own portal login.",
+      "where": "Side menu → `Operational report`",
+      "steps": [
+        "A technician with a login logs and sends his own hours in his portal (`Time`).",
+        "You see those hours in the `Operational report`. `Recorded by` shows his name.",
+        "You do not see his unsent drafts in your **Not sent to J&A yet** list, and you cannot change them.",
+        "Do not record the same day again for him. That would count the hours twice.",
+        "If his sent hours are wrong, ask J&A to send them back to him."
+      ]
+    },
+    {
+      "id": "who-pays",
+      "title": "See who pays your technicians' expenses",
+      "goal": "Know if J&A or your company refunds a technician's expenses.",
+      "where": "`My team` → `Personnel` → **Who pays your technicians' expenses**",
+      "steps": [
+        "Open `Personnel` and scroll to **Who pays your technicians' expenses**. There is one line per technician and project.",
+        "**J&A reimburses the technician**: J&A refunds what he paid himself.",
+        "**Your company refunds the technician**: your company refunds him. What J&A paid for him is deducted from your settlement, or J&A invoices your company for it.",
+        "A line with **from** a date means the rule changes on that day. Expenses before that date keep the old rule."
+      ],
+      "notes": [
+        "J&A sets this rule. Ask J&A if a line looks wrong.",
+        "Technicians with a login add their own expenses in their portal. You do not add expenses."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/en/who-pays.png",
+      "imageCaption": "Your technicians, and who pays their expenses on each project."
+    },
+    {
+      "id": "profile",
+      "title": "Change your password",
+      "goal": "Keep your account safe.",
+      "where": "`More` → `Profile` → **Change your password**",
+      "steps": [
+        "Open `More` and tap `Profile`.",
+        "Type your `Current password`.",
+        "Type the `New password` (at least 12 characters) and again in `Type the new password again`.",
+        "Tap `Change password`. Your other devices are signed out."
+      ],
+      "notes": [
+        "On the same page you can add a passkey or an authenticator app. Both are optional.",
+        "Forgot your password? On the sign-in page tap `Forgot your password?`."
+      ]
+    },
+    {
+      "id": "troubleshooting",
+      "title": "If something goes wrong",
+      "goal": "Solve the most common problems yourself.",
+      "where": "Any page",
+      "steps": [
+        "**No installation authorized yet**: J&A has not given you a project, or your access ended. Contact J&A.",
+        "**Not on the team on this date (from …)** next to a technician: he is not on your team that day. Pick another date, or assign him from that date (section 9).",
+        "**The send button is grey**: tick `I checked these hours. Send them to J&A for approval.` first.",
+        "**No time entry was saved. … would exceed 24 hours on this date**: that technician already has hours that day. Check the report, fix the hours and save again. Nothing was saved for anyone.",
+        "**… already has a time interval overlapping these hours**: the start and end times overlap hours he already has. Change the times.",
+        "**Sent hours are wrong**: you cannot change them. Ask J&A to send them back, then fix them (section 6).",
+        "**A message says the entry changed**: someone updated it at the same time. Reload the page and try again."
+      ]
+    }
+  ],
+  "help": [
+    "Field guides: your initials (top right) → `Help` (on a phone also `More` → `Help`).",
+    "Questions about hours or a reviewer note: contact J&A (the owner).",
+    "Invitation, access or password problems: admin@j-aautomation.com."
+  ]
+}

@@ -1,0 +1,271 @@
+{
+  "persona": "external-technician",
+  "locale": "en",
+  "revision": "2026-11-29",
+  "title": "External technician manual",
+  "subtitle": "What you can do in the J&A portal and how",
+  "intro": [
+    "This manual is for technicians who work for a supplier company on a J&A project. It shows how to log your hours, add your expenses and write your reports, step by step.",
+    "The portal works on your phone and on a computer. The steps below use the phone: the bar at the bottom of the screen has `Time`, `Expenses`, `Reports` and `More`. On a computer the same entries are in the menu on the left.",
+    "Labels in `this style` are the exact words you see on the screen."
+  ],
+  "canDo": [
+    "Sign in on your phone or computer and use the portal in English, Spanish or Portuguese.",
+    "Log your hours for the projects J&A authorized for you, for one day or for a whole week.",
+    "Log hours for days that have not happened yet (for example a planned travel day).",
+    "Record work, travel, overtime and standby hours, with start, end, break and a note if you want.",
+    "Save hours as a draft, fix or delete a draft, and send hours for approval.",
+    "Fix hours that J&A sent back to you and send them again.",
+    "Attach the signed activity sheet of the week (PDF or photo).",
+    "Add expenses with a photo of the receipt, one by one or several at once, and send them for approval.",
+    "See who refunds your expenses on each project (J&A or your company) and the refund status.",
+    "Write your daily report and technical / PLC reports, with photos.",
+    "Open the operational report of your hours and download it as CSV or PDF.",
+    "Keep your availability up to date and change your password."
+  ],
+  "cannotDo": [
+    "You do not see pay rates, pay amounts or invoices. Your own company pays you for your hours.",
+    "You do not have `My Pay`, pay statements or a notifications page in the portal.",
+    "You cannot approve hours, expenses or reports. J&A does that.",
+    "You cannot change or delete hours or expenses after you send them. Ask your supplier coordinator or J&A to send them back to you.",
+    "You only see the projects J&A authorized for you. You cannot add yourself to a project.",
+    "You do not see other people's hours, expenses or reports.",
+    "You do not choose who refunds an expense. J&A sets that for each project.",
+    "You cannot reset a forgotten password yourself. J&A sets a new one for you."
+  ],
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Sign in",
+      "goal": "Open the portal with the account J&A created for you.",
+      "where": "Portal login page → `Employee portal`",
+      "steps": [
+        "Open the portal link J&A gave you. Save it on your phone's home screen to find it fast.",
+        "Choose your language under `Language` (English, Español or Português (Brasil)).",
+        "Type your email in `Email or username`.",
+        "Type your password in `Password`. Tap `Show password` to check what you typed.",
+        "Tap `Continue to workspace`. You see the `Time entries` page."
+      ],
+      "notes": [
+        "Forgot your password? Tap `Forgot your password?`: J&A sets a new password for you."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/en/sign-in.png",
+      "imageCaption": "The sign-in form."
+    },
+    {
+      "id": "find-your-way",
+      "title": "Find your way",
+      "goal": "Know where each task is.",
+      "where": "Bottom bar, or the menu button (top left)",
+      "steps": [
+        "`Time`: log and send your hours. The portal opens here.",
+        "`Expenses`: add your receipts and send them.",
+        "`Reports`: write your daily report or a technical / PLC report.",
+        "`More` (or the menu button, top left) opens `Operational report`, `Profile` and `Help`.",
+        "Top bar: `Search` finds a page by name, `EN` / `ES` / `PT-BR` changes the language, and your initials open `Profile`, `Help` and `Sign out`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/en/find-your-way.png",
+      "imageCaption": "The menu with all your pages."
+    },
+    {
+      "id": "log-day",
+      "title": "Log your hours for one day",
+      "goal": "Record what you worked today (or another day) in a few taps.",
+      "where": "Bottom bar → `Time` → `One day`",
+      "steps": [
+        "Tap `Time`. Make sure `One day` is selected.",
+        "Use ‹ and › to choose the day. `Today` brings you back to today.",
+        "Check the `Project`. If you have more than one, choose the right one.",
+        "Choose the `Type`: `Work`, `Travel`, `Overtime` or `Standby`.",
+        "Type the hours in `Hours`, for example 8 or 7:30. Tap `+ detail` to add start, end, break or a note.",
+        "Tap `Save & send` to send them for approval now. You see 'Time submitted.' and the day shows `Submitted`.",
+        "Not sure yet? Tap `Save draft`. You see 'Hours saved. Not sent for approval yet.' and the day shows `Draft`."
+      ],
+      "notes": [
+        "Travel and work on the same day: after saving, tap `+ Log other hours this day (travel, overtime…)` and add the second line.",
+        "A draft can still be changed: type the new number and save again, or tap `Delete these hours` → `Yes, delete`.",
+        "You can also log days in the future, for example a planned travel day."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/en/log-day.png",
+      "imageCaption": "One day: project, type and hours."
+    },
+    {
+      "id": "log-week",
+      "title": "Log and send a whole week",
+      "goal": "Fill in several days at once and send the week.",
+      "where": "Bottom bar → `Time` → `Whole week`",
+      "steps": [
+        "Tap `Time`, then `Whole week`. Use ‹ and › to change the week.",
+        "Type the hours in the box of each day. Tap `+ detail` on a day for start, end, break or a note.",
+        "For travel, overtime or standby, tap `+ Add travel, overtime or standby row`.",
+        "Tap `Save` to keep everything as a draft.",
+        "Tap `Submit week for approval`. Check the summary and tap `Yes, submit week`.",
+        "You see 'Week sent: …' with the days and hours sent."
+      ],
+      "notes": [
+        "The line under the dates tells you how many days are not sent, sent or without hours.",
+        "Colours: `Draft`, `Submitted`, `Approved`, `Needs changes`.",
+        "Client signed an activity sheet? Open `Signed activity sheet (optional)` at the bottom and tap `Attach signed sheet`. Only J&A sees it.",
+        "Your supplier coordinator can also log hours for you. They appear in your `Time` like your own."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/en/log-week.png",
+      "imageCaption": "Whole week, with the week total and the send button."
+    },
+    {
+      "id": "fix-hours",
+      "title": "Fix hours that were sent back",
+      "goal": "Correct the hours J&A returned and send them again.",
+      "where": "Bottom bar → `Time` → yellow box",
+      "steps": [
+        "Open `Time`. A yellow box shows '1 record needs changes' with the day and the `Reviewer note`.",
+        "Go to that day. It shows `Needs changes`.",
+        "Change what the note asks for: the hours, the type, or the details under `+ detail`.",
+        "Tap `Save & send`. You see 'Time submitted.' and the day shows `Submitted` again.",
+        "If the note asks you to split the hours, add the second line with `+ Log other hours this day (travel, overtime…)`."
+      ],
+      "notes": [
+        "`Save & send` stays grey until you change something.",
+        "Hours that show `Submitted` or `Approved` are locked. If they are wrong, ask your supplier coordinator or J&A to send them back to you."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/en/fix-hours.png",
+      "imageCaption": "A day sent back, with the reviewer note."
+    },
+    {
+      "id": "add-expense",
+      "title": "Add an expense",
+      "goal": "Save a receipt so the expense can be refunded.",
+      "where": "Bottom bar → `Expenses` → `Add expense`",
+      "steps": [
+        "Tap `Expenses`, then `Add expense`.",
+        "Tap `Take photo` and photograph the receipt, or `Choose photo or PDF`.",
+        "Fill in `Date`, `Amount` and `Currency`.",
+        "Choose the `Category` (`Meals`, `Hotel`, `Fuel`, `Transport`, `Materials`, `Other` or `More…`). Add a `Note (optional)` if it helps.",
+        "Tap `Save & send` to send it now. You see 'Expense submitted.'",
+        "Or tap `Save draft` to send it later. You see 'Expense draft saved.'"
+      ],
+      "notes": [
+        "No receipt? Fill in the details and explain in the note.",
+        "Several receipts in a row: tick `Save and add another` before saving.",
+        "Many receipts at once: tap `Add several`, fill one row per expense and tap `Save & send …` or `Save as drafts`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/en/add-expense.png",
+      "imageCaption": "The expense form with a receipt photo."
+    },
+    {
+      "id": "send-expenses",
+      "title": "Send your expenses and follow the refund",
+      "goal": "Send your drafts and see who refunds you and when.",
+      "where": "Bottom bar → `Expenses` → `My expenses`",
+      "steps": [
+        "Tap `Expenses`. The line under the title tells you who refunds your expenses on each project, for example 'J&A reimburses the expenses you pay yourself.'",
+        "Each expense shows its status: `Draft`, `Submitted`, `Approved` or `Needs changes`.",
+        "To change a draft, tap `Edit`, change it and tap `Save changes`. `Delete draft` removes it.",
+        "To send your drafts, tap `Submit for approval` at the bottom, check the list and tap `Submit 1 expense` (or `Submit … expenses`).",
+        "You see '1 expense sent for review.'",
+        "After approval, each expense shows who pays it back and the refund: `refund pending`, `refund scheduled` or `refunded`."
+      ],
+      "notes": [
+        "`Paid back by J&A`: J&A refunds you. `Paid back by your company`: your supplier company refunds you; ask your coordinator how to claim it.",
+        "The rule can change from a date. The page then tells you which expenses each one refunds.",
+        "Expense sent back to you? It shows `Needs changes`. Tap `Edit`, fix it and tap `Save & send`.",
+        "`Approved` means the expense was accepted, not that it was paid yet."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/en/expense-status.png",
+      "imageCaption": "My expenses: who refunds you and the status of each one."
+    },
+    {
+      "id": "daily-report",
+      "title": "Write your daily report",
+      "goal": "Tell J&A what you did today in a minute.",
+      "where": "Bottom bar → `Reports` → `Write today's report`",
+      "steps": [
+        "Tap `Reports`, then `Write today's report`.",
+        "Check `Project` and `Date`. Tap `Change date` for another day.",
+        "Write a few words in `What did you do today?`. Only this field is required. You can also tap `Dictate on this device`.",
+        "If you want, fill in `Problems or open items (optional)` and `Plan for tomorrow (optional)`.",
+        "Tap `Add photos` to add pictures of the work.",
+        "Tap `Submit report`. You see 'Report sent for review.' and the report shows `Submitted` under `My reports`."
+      ],
+      "notes": [
+        "`Save draft` keeps the report to finish later. What you type is also kept on the phone while you write.",
+        "`Use yesterday's plan` copies the plan from your last report.",
+        "Never sign for the client."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/en/daily-report.png",
+      "imageCaption": "Today's report: only 'What did you do today?' is required."
+    },
+    {
+      "id": "technical-report",
+      "title": "Write a technical / PLC report",
+      "goal": "Record a fault, the diagnosis and the change you made on a machine.",
+      "where": "Bottom bar → `Reports` → `Technical / PLC report`",
+      "steps": [
+        "Tap `Reports`, then `Technical / PLC report`.",
+        "Choose the `Project` and the `Work date`. Fill in `System / machine` and `Plant / site`.",
+        "Open `Equipment details (optional)` for PLC, HMI, network or program version.",
+        "Fill in `Problem / symptom`, `Diagnosis / root cause`, `Change performed` and `Production impact`.",
+        "If the change affects safety, tick `Safety impact: …` and fill in `Validation and rollback`.",
+        "Tap `Submit report`, or `Save draft` to finish later."
+      ],
+      "notes": [
+        "Find an old report with `Search all my reports` at the bottom of `Reports`."
+      ]
+    },
+    {
+      "id": "operational-report",
+      "title": "See and download your operational report",
+      "goal": "Get a list of your hours and their approval status for a project and period.",
+      "where": "`More` → `Operational report`",
+      "steps": [
+        "Tap `More`, then `Operational report`.",
+        "Choose the `Installation / project`, the dates `From` and `To` and the `Report language`.",
+        "Tap `Apply filters`. You see `Total actual hours` and the list of `Entries` with status and reviewer notes.",
+        "Tap `Download CSV` for a spreadsheet, or `Print / save PDF` for a PDF.",
+        "Tap `Back to my hours` to return to `Time`."
+      ],
+      "notes": [
+        "This report shows work and approval status only. It does not show pay and does not prove payment or client acceptance."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/en/operational-report.png",
+      "imageCaption": "Operational report with filters and downloads."
+    },
+    {
+      "id": "profile",
+      "title": "Availability and password",
+      "goal": "Tell J&A when you are available and keep your account safe.",
+      "where": "`More` → `Profile`",
+      "steps": [
+        "Tap `More`, then `Profile`.",
+        "Under `Availability calendar`, tap a day or `Add availability` and save the period.",
+        "To change your password, go to `Change your password`: type `Current password`, `New password` (at least 12 characters) and type it again.",
+        "Tap `Change password`. You are signed out on your other devices.",
+        "Optional: `Register passkey` for a faster sign-in on this device, or `Enable MFA` for an authenticator app."
+      ]
+    },
+    {
+      "id": "trouble",
+      "title": "If something goes wrong",
+      "goal": "Quick fixes for common problems.",
+      "where": "Any page",
+      "steps": [
+        "'You are not assigned to a project this week': J&A has not authorized you for a project on those dates. Ask your supplier coordinator or J&A.",
+        "`Save & send` is grey: type the hours first. On a day sent back, change something first.",
+        "'Use hours like 8, 7.5 or 7:30 (0–24)': the hours are not valid. Type them again.",
+        "Hours show `Submitted` or `Approved` but are wrong: you cannot change them. Ask your supplier coordinator or J&A to send them back.",
+        "'This receipt is already attached to your expense of …': that photo was already used. Open that expense or choose another photo.",
+        "'Access restricted': that page is not part of your work. Tap `Open my workspace`.",
+        "The page looks old or a button does nothing: pull down to reload, or sign out and in again."
+      ],
+      "notes": [
+        "Your initials → `Help` opens the field guides for your role."
+      ]
+    }
+  ],
+  "help": [
+    "Field guides: your initials (top right) → `Help`.",
+    "Projects, dates and who refunds expenses: ask your supplier coordinator.",
+    "Hours or expenses sent back: read the `Reviewer note`; for questions contact J&A.",
+    "Pay for your hours: ask your own company.",
+    "Access or password: admin@j-aautomation.com."
+  ]
+}

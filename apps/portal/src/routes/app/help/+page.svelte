@@ -275,6 +275,7 @@
   const title = (manual: Manual): string => manual.title[data.locale] ?? manual.title.en;
   const description = (manual: Manual): string =>
     manual.description[data.locale] ?? manual.description.en;
+  const isRoleManual = (manual: Manual) => /^bbs-[a-z-]+-manual$/u.test(manual.id);
   const visiblePaths = (manual: Manual): readonly Persona[] =>
     data.user.persona && manual.allowedPersonas.includes(data.user.persona)
       ? [data.user.persona]
@@ -387,8 +388,11 @@
                     <span>{roleNames[persona][data.locale]}</span>
                   {/each}
                 </div>
-                <p>{text('sharedChapters')}</p>
-                <h3>{text('rolePaths')}</h3>
+                {#if !isRoleManual(manual)}
+                  <!-- Single-role manuals (2026-11-29) have no shared chapters to pick from. -->
+                  <p>{text('sharedChapters')}</p>
+                  <h3>{text('rolePaths')}</h3>
+                {/if}
                 {#each visiblePaths(manual) as persona}
                   <p>
                     <strong>{roleNames[persona][data.locale]}:</strong>

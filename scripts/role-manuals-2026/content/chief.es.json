@@ -1,0 +1,280 @@
+{
+  "persona": "chief",
+  "locale": "es",
+  "revision": "2026-11-29",
+  "title": "Manual del jefe de equipo",
+  "subtitle": "Registra y envía las horas y los gastos de tu equipo",
+  "intro": [
+    "Eres jefe de equipo cuando el propietario te asigna un equipo en un proyecto. Entonces registras las horas de tu equipo, añades sus gastos y los envías para aprobación. Los revisa el propietario o el responsable del proyecto.",
+    "Este manual trata solo de las tareas del equipo. Para tus propias horas, gastos, informes y Mi pago, usa el **Manual del trabajador**.",
+    "Las pantallas se muestran en un teléfono. En un ordenador las mismas páginas están en el menú lateral."
+  ],
+  "canDo": [
+    "Registrar las horas de todo tu equipo de una sola vez.",
+    "Poner las mismas horas a todos o horas distintas a cada persona.",
+    "Elegir quién trabajó: todos están marcados y desmarcas a quien no trabajó.",
+    "Enviar las horas para aprobación al momento (marcado por defecto) o dejarlas como borrador.",
+    "Ver la semana del equipo, también las horas que los miembros registraron ellos mismos.",
+    "Recibir un aviso cuando alguien ya tiene horas ese día.",
+    "Copiar las horas del último día que registraste.",
+    "Registrar horas de días pasados y también de días futuros.",
+    "Cambiar o descartar un borrador del equipo antes de enviarlo.",
+    "Enviar varios borradores para aprobación a la vez.",
+    "Añadir un gasto con foto del ticket para un miembro del equipo.",
+    "Repartir un recibo compartido (por ejemplo una cena del equipo) entre el equipo.",
+    "Corregir horas que vuelven con `Necesita cambios`.",
+    "Hacer tu propio trabajo (horas, gastos, informes, Mi pago) como cualquier trabajador."
+  ],
+  "cannotDo": [
+    "No ves tarifas ni importes de pago, ni los tuyos ni los de tu equipo. J&A te envía tu resumen de pago.",
+    "No puedes aprobar, rechazar ni devolver horas o gastos. Eso lo hace el propietario o el responsable del proyecto.",
+    "No puedes cambiar las horas que los miembros de tu equipo registraron ellos mismos. Solo las ves.",
+    "Solo ves a los miembros que el propietario te asignó, en ese proyecto y durante las fechas de la asignación.",
+    "No puedes añadir ni quitar miembros del equipo ni nombrar a un jefe de equipo. Pídeselo al propietario.",
+    "Las horas ya enviadas no se pueden cambiar. Si están mal, pide al revisor que te las devuelva.",
+    "No eliges quién paga un gasto ni cómo se reembolsa. Eso viene de la configuración del proyecto."
+  ],
+  "sections": [
+    {
+      "id": "open-crew-hours",
+      "title": "Inicia sesión y abre Horas del equipo",
+      "goal": "Llegar a la página del equipo en pocos segundos.",
+      "where": "Barra inferior → `Equipo` (en un ordenador: menú lateral → `Horas del equipo`)",
+      "steps": [
+        "Abre el portal de J&A e inicia sesión con tu **correo electrónico o usuario** y tu contraseña. Toca `Continuar al espacio de trabajo`.",
+        "Llegas a `Hoy`. Elige el idioma arriba (`EN`, `ES`, `PT-BR`).",
+        "Toca la tarjeta `Horas del equipo` o toca `Equipo` en la barra inferior.",
+        "Ves **Registra las horas de tu equipo**. Revisa `Proyecto` y `Fecha de trabajo` arriba.",
+        "Para cambiar el día o el proyecto, elígelos y toca `Abrir día`."
+      ],
+      "notes": [
+        "Solo ves `Equipo` mientras el propietario te tenga asignado un equipo. Si no aparece, pregunta al propietario.",
+        "Tus propias horas no se registran aquí. Van en `Horas`, como siempre."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/es/open-crew-hours.png",
+      "imageCaption": "Hoy: la tarjeta Horas del equipo y Equipo en la barra inferior."
+    },
+    {
+      "id": "log-crew-same",
+      "title": "Registra las mismas horas para todo el equipo",
+      "goal": "Registrar un día para todos con un solo guardado.",
+      "where": "`Equipo` → `Registrar horas del equipo`",
+      "steps": [
+        "Abre el día (ver apartado 1).",
+        "En `Miembros del equipo` todos están marcados. Desmarca a quien no trabajó.",
+        "Deja elegido `Mismas horas para cada miembro seleccionado`.",
+        "Escribe las horas en `Horas por miembro`, por ejemplo `7,5` o `7:30`.",
+        "Elige la `Categoría de tiempo` (`Trabajo`, `Horas extra`, `Viaje` o `Guardia / espera`). Si sirve, añade una nota corta en `Trabajo realizado (opcional)`.",
+        "Deja marcado `Enviar ahora para aprobación` y toca `Guardar 4 personas` (el número cambia según las personas marcadas).",
+        "Ves **Guardadas y enviadas 32:00 h de 4 personas del equipo.**"
+      ],
+      "notes": [
+        "En el teléfono, `Enviar ahora para aprobación` y el botón Guardar se quedan abajo en la pantalla mientras te desplazas."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/es/log-crew-same.png",
+      "imageCaption": "Todos marcados. Un número para todos y luego Guardar."
+    },
+    {
+      "id": "log-crew-different",
+      "title": "Registra horas distintas para cada persona",
+      "goal": "Registrar un día en el que cada uno trabajó horas distintas.",
+      "where": "`Equipo` → `Registrar horas del equipo` → `Cómo registrar las horas`",
+      "steps": [
+        "Abre el día y desmarca a quien no trabajó.",
+        "En `Cómo registrar las horas`, elige `Horas distintas para cada miembro`.",
+        "Debajo de cada nombre aparece una casilla `Horas de …`. Escribe las horas de cada persona.",
+        "Elige la `Categoría de tiempo`.",
+        "Para dejar las horas como borrador, desmarca `Enviar ahora para aprobación`.",
+        "Toca `Guardar 4 personas`. Ves **Guardadas 30:00 h de 4 personas del equipo (borrador, aún sin enviar).**"
+      ],
+      "notes": [
+        "¿Horas extra o viaje el mismo día? Guarda primero las horas normales y luego guarda otra vez con la otra `Categoría de tiempo`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/es/log-crew-different.png",
+      "imageCaption": "Una casilla de horas por persona. Aquí las horas quedan como borrador."
+    },
+    {
+      "id": "day-entries",
+      "title": "Revisa lo que guardaste para un día",
+      "goal": "Ver las horas y el estado de cada persona en ese día.",
+      "where": "`Equipo` → `Registros del <fecha>`",
+      "steps": [
+        "Al guardar, la página baja a `Registros del <fecha>`. El mensaje verde confirma el guardado.",
+        "Cada línea muestra la persona, las horas, la categoría y el estado: `Borrador`, `Enviado`, `Aprobado` o `Necesita cambios`.",
+        "`Ver horas` abre el registro. Mientras es borrador aparece `Editar borrador`.",
+        "Un borrador también tiene `Enviar`: tócalo para enviar solo las horas de esa persona.",
+        "`Añadir gasto de <nombre>` añade un gasto para esa persona (apartado 10)."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/es/saved-sent.png",
+      "imageCaption": "La lista del día después de guardar: estado y botones por persona."
+    },
+    {
+      "id": "crew-week",
+      "title": "Lee la semana del equipo",
+      "goal": "Ver de un vistazo quién tiene horas y qué día.",
+      "where": "`Equipo` → `Semana del equipo`",
+      "steps": [
+        "`Semana del equipo` muestra de lunes a domingo la semana del día elegido, una fila por miembro.",
+        "Un número son horas que registraste tú. Un `*` es un borrador, aún sin enviar.",
+        "Un número en un **recuadro azul** son horas que registró el propio miembro del equipo. Solo ves las horas y no puedes cambiarlas.",
+        "`–` significa que nadie registró horas ese día.",
+        "Toca un día arriba para abrirlo. Desliza la tabla hacia el lado para ver los demás días."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/es/crew-week.png",
+      "imageCaption": "Jose registró él mismo 9:00 el lunes (recuadro azul)."
+    },
+    {
+      "id": "duplicate-warning",
+      "title": "Cuando alguien ya tiene horas ese día",
+      "goal": "Evitar registrar el mismo día dos veces.",
+      "where": "`Equipo` → `Registrar horas del equipo` (recuadro amarillo encima del botón Guardar)",
+      "steps": [
+        "Si una persona marcada ya tiene horas ese día, un recuadro amarillo dice, por ejemplo, **Jose Raul ya tiene 9:00 h el 23 nov 2026.**",
+        "El botón Guardar queda gris.",
+        "Si esas horas son el mismo trabajo: desmarca a esa persona o deja el día como está.",
+        "Si de verdad son horas aparte (por ejemplo un trabajo extra por la tarde): marca `Son horas distintas. Guardarlas de todos modos.` y toca Guardar.",
+        "Si intentas guardar un registro idéntico a uno ya guardado, la página te pide marcar `Es otro trabajo. Guardar otro registro de horas idéntico.` Márcalo solo si es verdad."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/es/duplicate-warning.png",
+      "imageCaption": "El aviso bloquea Guardar hasta que decidas."
+    },
+    {
+      "id": "drafts",
+      "title": "Envía más tarde los borradores guardados",
+      "goal": "Enviar de una vez las horas que dejaste como borrador.",
+      "where": "`Equipo` → `Borradores del equipo sin enviar (n)`",
+      "steps": [
+        "Abre `Equipo`. La tarjeta `Borradores del equipo sin enviar (4)` muestra los borradores de los últimos 90 días, de cualquier día.",
+        "Revisa las horas. Todos los borradores están marcados.",
+        "Desmarca los que todavía no quieras enviar.",
+        "Toca `Enviar seleccionadas para aprobación`.",
+        "Ves **3 borradores del equipo enviados para aprobación.** Los enviados salen de la lista."
+      ],
+      "notes": [
+        "El revisor no ve los borradores. Envíalos antes de que termine la semana."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/es/drafts.png",
+      "imageCaption": "Borradores sin enviar: desmarca lo que debe esperar y envía."
+    },
+    {
+      "id": "edit-draft",
+      "title": "Cambia o elimina un borrador del equipo",
+      "goal": "Corregir un borrador antes de enviarlo.",
+      "where": "`Equipo` → `Editar borrador` (en la tarjeta de borradores o en la lista del día)",
+      "steps": [
+        "Toca `Editar borrador` junto a la persona.",
+        "En el recuadro `Editar borrador`, cambia `Fecha de trabajo`, `Categoría de tiempo`, `Horas reales` o `Trabajo realizado (opcional)`.",
+        "Toca `Guardar cambios`.",
+        "Para enviarlo ya, toca `Enviar ahora para aprobación`.",
+        "Para eliminarlo, toca `Descartar borrador` y luego `Sí, descartar`. Ves **Borrador del equipo descartado.**",
+        "Toca `Volver a las horas del equipo` para regresar."
+      ]
+    },
+    {
+      "id": "other-days",
+      "title": "Registra otro día, copia un día o un día futuro",
+      "goal": "Ponerte al día con días pendientes o preparar días.",
+      "where": "`Equipo` → `Fecha de trabajo` → `Abrir día`",
+      "steps": [
+        "Elige la fecha en `Fecha de trabajo` y toca `Abrir día`. O toca un día en `Semana del equipo`.",
+        "Para repetir el último día que registraste, toca `Copiar horas del <día>`. Ves **Copiado del <día>. Revisa las horas y guarda.**",
+        "Revisa quién está marcado y las horas, y toca Guardar.",
+        "Se permiten días futuros, por ejemplo un turno planificado. Regístralos como borrador y envíalos cuando el trabajo esté hecho."
+      ],
+      "notes": [
+        "Solo puedes registrar días dentro de las fechas de tu asignación de equipo. Antes de que empiece ves **Tu delegación de cuadrilla en … empieza el …**."
+      ]
+    },
+    {
+      "id": "crew-expense",
+      "title": "Añade un gasto para un miembro del equipo",
+      "goal": "Registrar una comida, combustible u otro gasto de un miembro del equipo, con su ticket.",
+      "where": "`Equipo` → lista del día → `Añadir gasto de <nombre>` (o barra inferior → `Gastos` → `Añadir gasto` → `Persona`)",
+      "steps": [
+        "Primero guarda las horas de esa persona para ese día.",
+        "En la lista del día, toca `Añadir gasto de <nombre>`. El formulario se abre con **Vinculado a un registro de horas** y con `Persona` y `Proyecto` ya rellenos.",
+        "Toca `Hacer foto` o `Elegir foto o PDF` para añadir el ticket.",
+        "Revisa la `Fecha`, escribe el `Importe`, elige la `Moneda` y una `Categoría`. Añade una `Nota (opcional)`.",
+        "Toca `Guardar gasto`. Ves **Borrador de gasto guardado.**",
+        "Abre `Gastos` y toca `Enviar` en ese gasto. Ves **Gasto enviado.**"
+      ],
+      "notes": [
+        "Quién pagó y cómo se reembolsa viene de la configuración del proyecto. Tú no lo eliges.",
+        "¿Sin ticket? Rellena los datos y explícalo en la nota."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/es/crew-expense.png",
+      "imageCaption": "La persona y el proyecto vienen del registro del equipo."
+    },
+    {
+      "id": "shared-receipt",
+      "title": "Reparte un recibo entre el equipo",
+      "goal": "Un recibo pagó a varias personas (por ejemplo una cena del equipo): registra qué personas y jornadas cubrió.",
+      "where": "`Equipo` → `Distribuir un recibo del equipo`",
+      "steps": [
+        "Guarda las horas del equipo para ese día.",
+        "Guarda el recibo una sola vez, como gasto de la persona que pagó, con la foto (apartado 10). No lo envíes todavía.",
+        "En el mismo día en `Equipo`, abre `Distribuir un recibo del equipo`.",
+        "En `Gasto con recibo`, elige el recibo.",
+        "Marca al menos dos personas y escribe cada `Importe de <nombre>`. Incluye a la persona que pagó.",
+        "Mira `Vista previa del reparto del recibo`: debe decir **Los importes coinciden con el recibo.**",
+        "Toca `Guardar distribución del recibo`. El reparto aparece en `Distribuciones de recibos guardadas`. Después envía el gasto en `Gastos`."
+      ],
+      "notes": [
+        "El recibo sigue siendo **un solo gasto**. El reparto no crea gastos nuevos."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/es/shared-receipt.png",
+      "imageCaption": "480,00 repartidos en 120,00 por persona; los totales coinciden."
+    },
+    {
+      "id": "returned",
+      "title": "Horas devueltas con Necesita cambios",
+      "goal": "Corregir horas del equipo que el revisor te devolvió.",
+      "where": "`Equipo` → lista del día → `Resultado de la revisión`",
+      "steps": [
+        "Abre el día. La línea de la persona muestra `Necesita cambios`.",
+        "Toca `Resultado de la revisión`. Lee el `Motivo de revisión`.",
+        "En `Crear borrador corregido`, escribe un `Motivo de la corrección` y corrige los campos (por ejemplo `Horas reales`).",
+        "Toca `Crear borrador corregido`.",
+        "Revísalo y toca `Enviar ahora para aprobación`. El estado cambia a `Enviado`."
+      ],
+      "notes": [
+        "No vuelvas a registrar el día desde `Registrar horas del equipo`. Usa el borrador corregido para que el historial quede vinculado."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/chief/es/returned.png",
+      "imageCaption": "El motivo del revisor y el formulario de corrección."
+    },
+    {
+      "id": "own-work",
+      "title": "Tus propias horas, gastos y pago",
+      "goal": "Saber dónde va tu propio trabajo.",
+      "where": "Barra inferior → `Horas`, `Gastos`; `Más` → `Informes`, `Mi pago`, `Perfil`",
+      "steps": [
+        "Registra tus propias horas en `Horas`, no en `Equipo`.",
+        "Tus propios gastos van en `Gastos` con `Persona` = `Yo (tu nombre)`.",
+        "`Mi pago` muestra tus horas aprobadas, las horas pendientes de aprobación, tus reembolsos de gastos y cuándo se te paga. No muestra importes de pago.",
+        "Cuando J&A paga o programa tu pago de un período, recibes un aviso (icono de la campana) que abre `Mi pago`.",
+        "Para más detalles, consulta el **Manual del trabajador**."
+      ]
+    },
+    {
+      "id": "problems",
+      "title": "Si algo sale mal",
+      "goal": "Soluciones rápidas para los problemas habituales.",
+      "where": "Mensajes de la página `Equipo`",
+      "steps": [
+        "**No aparece `Equipo` en el menú, o ves \"No hay trabajadores delegados activos para este proyecto y fecha\"**: no tienes equipo en ese proyecto o fecha. Pide al propietario que asigne tu equipo.",
+        "**Falta una persona en la lista**: no está en tu equipo en esa fecha. Pregunta al propietario.",
+        "**Guardar sigue gris**: marca al menos una persona o responde al aviso amarillo (apartado 6).",
+        "**Mensaje rojo en las horas**: escribe horas mayores que 0 y hasta 24, como `8`, `7,5` o `7:30`.",
+        "**Enviaste horas equivocadas**: no puedes cambiarlas. Pide al propietario o al responsable del proyecto que te las devuelva y corrígelas (apartado 12).",
+        "**Se cerró tu sesión**: vuelve a iniciar sesión y revisa `Registros del <fecha>` antes de guardar otra vez, para no guardar nada dos veces.",
+        "**El recibo no aparece en `Gasto con recibo`**: debe tener foto, ser del mismo día y seguir siendo un borrador que guardaste tú."
+      ]
+    }
+  ],
+  "help": [
+    "Guías de campo: tus iniciales (arriba a la derecha) → `Ayuda`.",
+    "Dudas sobre tu equipo, las fechas o las horas: pregunta al propietario o al responsable del proyecto.",
+    "Problemas de acceso o contraseña: escribe a admin@j-aautomation.com."
+  ]
+}

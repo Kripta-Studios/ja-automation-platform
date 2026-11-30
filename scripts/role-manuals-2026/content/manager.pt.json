@@ -1,0 +1,370 @@
+{
+  "persona": "manager",
+  "locale": "pt",
+  "revision": "2026-11-29",
+  "title": "Manual do gerente de projeto",
+  "subtitle": "Aprove o trabalho da sua equipe e conduza seus projetos no portal da J&A",
+  "intro": [
+    "Você é o gerente dos projetos que o proprietário lhe atribui. Você confere e aprova as horas, despesas e relatórios das pessoas desses projetos. Também planeja o trabalho e mantém a equipe do projeto em dia.",
+    "Você só vê os projetos dos quais é gerente. Um projeto aparece em `Início` quando o proprietário o nomeia gerente e o projeto está ativo.",
+    "As telas são mostradas em um computador. No celular, as mesmas páginas estão na barra inferior (`Início`, `Aprovar`, `Horas`, `Projetos`) e em `Mais`.",
+    "Os textos com `este estilo` são as palavras exatas que você vê na tela. As imagens vêm de uma cópia de teste."
+  ],
+  "canDo": [
+    "Ver em `Início` tudo o que espera por você: horas, despesas e relatórios.",
+    "Aprovar horas por semana, por dia ou tudo de uma vez.",
+    "Devolver horas, despesas ou relatórios com uma nota para o trabalhador corrigir.",
+    "Conferir recibos e aprovar despesas.",
+    "Ler e aprovar relatórios diários e técnicos.",
+    "Ver quais horas um chefe de equipe registrou e quais dias foram registrados duas vezes.",
+    "Corrigir um registro aprovado enquanto ele não foi faturado.",
+    "Registrar suas próprias horas e despesas, inclusive para dias futuros.",
+    "Registrar horas para uma pessoa do seu projeto (ficam como rascunho).",
+    "Ver horas e despesas por trabalhador, projeto e dia, e baixá-las (CSV, Excel, PDF).",
+    "Adicionar pessoas ao seu projeto, alterar as datas delas ou encerrar a atribuição.",
+    "Planejar o trabalho da sua equipe em `Planejamento`.",
+    "Escrever relatórios diários e técnicos e guardar documentos do projeto.",
+    "Ver suas horas, o status do seu pagamento e seus reembolsos de despesas em `Meu pagamento`."
+  ],
+  "cannotDo": [
+    "Você não vê taxas nem valores de pagamento, nem os seus nem os da sua equipe. A J&A envia o seu extrato de pagamento.",
+    "Você não vê preços ao cliente, faturas nem recebimentos. Isso fica com o Financeiro e o proprietário.",
+    "Você não pode aprovar suas próprias horas ou despesas. O proprietário as aprova.",
+    "Você não pode enviar para aprovação as horas de outra pessoa. Você as salva como rascunho; quem envia é a pessoa, o chefe de equipe dela ou o proprietário.",
+    "Você não pode desfazer uma aprovação. Só pode criar uma correção.",
+    "Você só vê os projetos dos quais é gerente e as pessoas que já estão neles.",
+    "Você não pode criar projetos ou clientes, mudar as configurações do projeto nem nomear um chefe de equipe. Peça ao proprietário.",
+    "Você não define pagamento, diárias, adicionais, extras de hora extra nem quem paga as despesas. Isso vem das configurações do projeto definidas pelo proprietário.",
+    "Você pode ler os aceites do cliente, mas quem os prepara e registra é o Financeiro ou o proprietário."
+  ],
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Entre e se oriente",
+      "goal": "Abra o portal e veja logo o que precisa de você hoje.",
+      "where": "Página de login → `Início`",
+      "steps": [
+        "Abra o portal da J&A. Digite seu `E-mail ou usuário` e sua senha e clique em `Continuar para o espaço de trabalho`.",
+        "Você chega em **Hoje**. Em **Precisa da sua atenção** você vê `Horas para aprovar`, `Despesas para aprovar` e `Relatórios para revisar`.",
+        "Clique em `Revisar horas`, `Revisar despesas` ou `Revisar relatórios` para ir direto à lista.",
+        "Use o menu lateral: `Início`, `Aprovar`, `Horas`, `Despesas`, `Projetos`. Abra `Mais` para `Equipe`, `Planejamento`, `Relatórios` e `Documentos`.",
+        "Clique no seu nome (canto superior direito) para `Meu pagamento`, `Perfil`, `Notificações`, `Ajuda` e `Sair`.",
+        "Escolha o idioma no topo (`EN`, `ES`, `PT-BR`). Para achar qualquer página, use `Buscar` (Ctrl K)."
+      ],
+      "notes": [
+        "O número vermelho ao lado de `Aprovar` mostra quantos itens esperam por você.",
+        "Se **Projetos ativos** mostrar 0, o proprietário ainda não o nomeou gerente de um projeto ativo."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/pt/sign-in.png",
+      "imageCaption": "Hoje: o que espera por você e seus projetos ativos."
+    },
+    {
+      "id": "approve-hours",
+      "title": "Aprove horas",
+      "goal": "Aprove as horas da sua equipe, uma semana por trabalhador.",
+      "where": "Menu lateral → `Aprovar` → `Horas`",
+      "steps": [
+        "Clique em `Aprovar`. A aba `Horas` abre. Cada cartão é a semana de um trabalhador.",
+        "Filtre por `Semana`, `Projeto` ou `Trabalhador` e clique em `Buscar`.",
+        "Clique em `Ver dias` para ver cada dia, as horas e o tipo.",
+        "Se todos os dias estiverem certos, clique em `Aprovar semana` e depois em `Sim, aprovar`.",
+        "Para aprovar só um dia, clique em `Aprovar` nesse dia.",
+        "No topo você vê **Aprovado: Jose Raul · Semana …**. O cartão sai da lista."
+      ],
+      "notes": [
+        "`Registrado por Gabriel Lamoglia` significa que o chefe de equipe registrou essas horas para o trabalhador.",
+        "`Confira este dia: registrado por duas pessoas…` ou `…mais de 12 h` indica que o dia pode estar registrado duas vezes. Abra, confira e aprove-o separadamente.",
+        "`Aprovar todas as horas e despesas` (em `Início` e em `Aprovar`) aprova tudo o que está pendente, depois de uma conferência dos totais.",
+        "Aprovações não podem ser desfeitas. Seus próprios registros aparecem à parte: o proprietário os aprova."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/pt/approve-hours.png",
+      "imageCaption": "A semana de um trabalhador com os dias. As horas do chefe de equipe e o dia registrado duas vezes ficam marcados."
+    },
+    {
+      "id": "send-back",
+      "title": "Devolva o que precisa de correção",
+      "goal": "Devolva horas, uma despesa ou um relatório ao trabalhador com uma nota curta.",
+      "where": "`Aprovar` → `Horas`, `Despesas` ou `Relatórios` → `Devolver com nota`",
+      "steps": [
+        "Abra o item (em horas e despesas, clique antes em `Ver dias`).",
+        "Clique em `Devolver com nota`.",
+        "Em `O que precisa ser corrigido?` escreva uma nota curta, por exemplo \"Quinta: 8:00 h ou 7:30 h? Confira, por favor.\".",
+        "Clique em `Devolver`.",
+        "Você vê **Devolvido: …**. O item passa para `Devolvidos, aguardando o trabalhador`.",
+        "Quando o trabalhador corrige e reenvia, ele volta para a sua lista com a marca de reenviado."
+      ],
+      "notes": [
+        "`Rejeitar` é definitivo: o trabalhador não pode corrigir nem reenviar. Use só para duplicados."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/pt/send-back.png",
+      "imageCaption": "Escreva o que precisa ser corrigido e clique em Devolver."
+    },
+    {
+      "id": "approve-expenses",
+      "title": "Confira recibos e aprove despesas",
+      "goal": "Aprove as despesas da sua equipe depois de ver o recibo.",
+      "where": "`Aprovar` → `Despesas`",
+      "steps": [
+        "Clique em `Aprovar` e depois na aba `Despesas`.",
+        "Clique em `Ver dias` na semana de um trabalhador.",
+        "Clique em `Recibo` para ver a foto ou o PDF. Confira data, valor e categoria.",
+        "Clique em `Aprovar` na despesa, ou em `Aprovar semana` → `Sim, aprovar` para todas.",
+        "Você vê **Aprovado: … · 1 despesa · …**."
+      ],
+      "notes": [
+        "Um valor em outra moeda mostra também uma estimativa, por exemplo `≈ US$ 21,53 (BCE …)`.",
+        "`Sem recibo` significa que o trabalhador adicionou uma nota no lugar. Devolva se precisar do recibo.",
+        "Aprovado não significa reembolsado. Quem paga o reembolso é o Financeiro. Quem paga e como é reembolsado vem das configurações do projeto."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/pt/approve-expenses.png",
+      "imageCaption": "Uma despesa com o recibo, pronta para aprovar."
+    },
+    {
+      "id": "review-reports",
+      "title": "Leia e aprove relatórios",
+      "goal": "Aprove os relatórios diários e técnicos da sua equipe.",
+      "where": "`Aprovar` → `Relatórios`",
+      "steps": [
+        "Clique em `Aprovar` e depois na aba `Relatórios`.",
+        "Clique em `Ler` para ver `Trabalho feito`, `Problemas ou pendências` e `Próximo dia`.",
+        "Clique em `Relatório completo` se precisar de todos os detalhes.",
+        "Clique em `Aprovar`. Você vê **Relatório aprovado: …**.",
+        "Se faltar algo, clique em `Devolver com nota` (seção 3)."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/pt/review-reports.png",
+      "imageCaption": "Leia um relatório sem sair da lista."
+    },
+    {
+      "id": "log-own-hours",
+      "title": "Registre suas próprias horas",
+      "goal": "Anote as horas que você trabalhou e envie para aprovação.",
+      "where": "Menu lateral → `Horas` → `Registrar horas`",
+      "steps": [
+        "Clique em `Horas`. Escolha `Um dia` ou `Semana inteira`.",
+        "Use ‹ e › para escolher o dia. Dias futuros também são permitidos.",
+        "Confira o `Projeto` e escolha o `Tipo`: `Trabalho`, `Viagem`, `Hora extra` ou `Plantão / espera`.",
+        "Digite as `Horas`, por exemplo `8` ou `7:30`. Clique em `+ detalhe` para adicionar uma nota ou horários.",
+        "Clique em `Salvar e enviar`. Você vê **Enviado para aprovação: 6:00 h em domingo, 29 de novembro.**",
+        "Ou clique em `Salvar rascunho` e envie depois."
+      ],
+      "notes": [
+        "Suas próprias horas são aprovadas pelo proprietário.",
+        "Depois de enviado, o registro fica bloqueado (`Enviado`). Se estiver errado, peça ao proprietário que o devolva."
+      ]
+    },
+    {
+      "id": "log-for-someone",
+      "title": "Registre horas para alguém da equipe",
+      "goal": "Anote as horas de uma pessoa do seu projeto que não conseguiu fazer isso.",
+      "where": "`Horas` → `Registrar horas` → `Registrar horas para outra pessoa`",
+      "steps": [
+        "Clique em `Horas` e depois em `Registrar horas para outra pessoa`.",
+        "Em `Registrando horas para`, escolha a pessoa.",
+        "Escolha o dia com ‹ e ›. Escolha o `Tipo` e digite as `Horas`.",
+        "Clique em `Salvar`.",
+        "Você vê **Trabalho: 8:00 h salvas em sábado, 28 de novembro. Ainda não enviadas.** O dia mostra `Rascunho`."
+      ],
+      "notes": [
+        "Essas horas ficam como rascunho. Só a pessoa, o chefe de equipe dela ou o proprietário podem enviá-las para aprovação. Se a pessoa não consegue entrar, peça ao proprietário.",
+        "Para apagar um rascunho feito por engano, abra o dia e clique em `Excluir estas horas`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/pt/log-for-someone.png",
+      "imageCaption": "Escolha a pessoa, o dia e as horas e clique em Salvar."
+    },
+    {
+      "id": "hours-overview",
+      "title": "Veja as horas dos seus projetos",
+      "goal": "Veja quem trabalhou quanto e encontre horas que faltam ou não foram enviadas.",
+      "where": "`Horas` → `Resumo de horas`",
+      "steps": [
+        "Clique em `Horas` e depois na aba `Resumo de horas`.",
+        "Escolha o período: `Esta semana`, `Semana passada`, `Este mês`, `Mês passado` ou `Personalizado`.",
+        "Filtre por `Projeto`, `Trabalhador` ou `Status` e clique em `Aplicar`.",
+        "Troque a tabela: `Por trabalhador`, `Por projeto` ou `Por dia`. Clique em um número para ver os registros.",
+        "Veja a linha `Verificar:`, por exemplo `9 dias úteis sem horas`.",
+        "Clique em `Baixar CSV` para salvar a tabela."
+      ],
+      "notes": [
+        "A página do projeto tem o mesmo resumo: `Projetos` → projeto → `Horas` (colunas `Pendente` e `Não enviado`)."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/pt/hours-overview.png",
+      "imageCaption": "Horas por trabalhador nesta semana, com totais por status."
+    },
+    {
+      "id": "correct-approved",
+      "title": "Corrija um registro aprovado",
+      "goal": "Corrija horas que você já aprovou, antes de serem faturadas.",
+      "where": "`Aprovar` → `Ver aprovados, ainda não faturados` → `Corrigir`",
+      "steps": [
+        "Clique em `Aprovar`. Embaixo, clique em `Ver aprovados, ainda não faturados`.",
+        "Encontre o registro e clique em `Corrigir`.",
+        "Na página do registro, em `Criar rascunho corrigido`, mude a data, a categoria ou as horas.",
+        "Escreva o `Motivo da correção`.",
+        "Clique em `Criar rascunho corrigido`. A correção passa pela aprovação como qualquer registro."
+      ],
+      "notes": [
+        "Uma correção não pode ser editada depois de criada. Confira todos os valores antes."
+      ]
+    },
+    {
+      "id": "own-expenses",
+      "title": "Adicione sua própria despesa",
+      "goal": "Registre algo que você pagou, com o recibo.",
+      "where": "Menu lateral → `Despesas` → `Adicionar e enviar`",
+      "steps": [
+        "Clique em `Despesas` e depois em `Adicionar despesa`.",
+        "Confira o `Projeto`. Clique em `Tirar foto` ou `Escolher foto ou PDF` para o recibo.",
+        "Preencha `Data`, `Valor`, `Moeda` e `Categoria`. Adicione uma nota (opcional).",
+        "Clique em `Salvar e enviar`. A despesa mostra `Enviada`.",
+        "Ou clique em `Salvar rascunho`, ou em `Salvar e adicionar outra` se tiver vários recibos."
+      ],
+      "notes": [
+        "Quem pagou e como é reembolsado vêm das configurações do projeto.",
+        "A aba `Visão geral` mostra as despesas dos seus projetos por trabalhador, projeto e categoria. Baixe em `CSV`, `Excel` ou `PDF`."
+      ]
+    },
+    {
+      "id": "project-page",
+      "title": "Abra um projeto",
+      "goal": "Veja a situação de um projeto em um só lugar.",
+      "where": "Menu lateral → `Projetos` → projeto",
+      "steps": [
+        "Clique em `Projetos`. Você vê seus projetos em **Projetos autorizados**.",
+        "Clique no nome do projeto. No topo você vê `Horas neste mês`, `Despesas neste mês` e `Aguardando aprovação`.",
+        "Use as abas: `Resumo`, `Equipe`, `Horas`, `Despesas`, `Relatórios`, `Configurações`.",
+        "Em `Resumo`, a lista de tarefas abertas mostra o que falta. Use os botões de registro rápido de horas, despesas e relatórios.",
+        "Clique em `Imprimir relatório` para imprimir a página do projeto."
+      ],
+      "notes": [
+        "`Configurações` é só leitura para você. Peça as mudanças (local, contato, datas) ao proprietário."
+      ]
+    },
+    {
+      "id": "project-team",
+      "title": "Gerencie a equipe do projeto",
+      "goal": "Adicione pessoas ao projeto, altere as datas delas ou encerre o trabalho delas ali.",
+      "where": "`Projetos` → projeto → `Equipe`",
+      "steps": [
+        "Abra o projeto e clique na aba `Equipe`.",
+        "Para adicionar alguém, clique em `Adicionar pessoas`. Escolha o `Colaborador`, a data `Começa em` e, se souber, `Termina em (opcional)`. Clique em `Atribuir`.",
+        "Para mudar datas, clique em `Alterar datas`, informe `Primeiro dia` e `Último dia (vazio = aberta)` e clique em `Salvar datas`. As novas datas aparecem na lista.",
+        "Para encerrar o trabalho de alguém, clique em `Encerrar atribuição`, informe o `Último dia` e, se quiser, um `Motivo (opcional)`, e clique de novo em `Encerrar atribuição`.",
+        "Para ver todas as pessoas dos seus projetos e as horas desta semana, abra `Mais` → `Equipe`."
+      ],
+      "notes": [
+        "Você só pode adicionar pessoas que já estão em um projeto que você gerencia. Para alguém novo, peça ao proprietário.",
+        "Se aparecer um aviso de que as novas datas precisam de custo interno e remuneração para cada data, peça ao proprietário que defina antes as condições de pagamento.",
+        "Diárias, adicionais e extras de hora extra são definidos pelo proprietário na atribuição."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/pt/project-team.png",
+      "imageCaption": "A equipe do projeto com as datas."
+    },
+    {
+      "id": "plan-work",
+      "title": "Planeje o trabalho da equipe",
+      "goal": "Diga aos trabalhadores onde e quando eles trabalham.",
+      "where": "`Mais` → `Planejamento` → `Publicar atribuição de campo`",
+      "steps": [
+        "Abra `Mais` → `Planejamento`.",
+        "Em `Publicar atribuição de campo`, escolha o `Projeto`.",
+        "Marque um ou mais `Trabalhadores`.",
+        "Informe o início, `Fim (opcional)`, `Horas previstas (opcional)` e `Local (opcional)`.",
+        "Clique em `Publicar atribuição`. Você vê a confirmação e a atribuição aparece em `Cronograma publicado`.",
+        "Para mudar, clique em `Editar` ao lado da atribuição."
+      ],
+      "notes": [
+        "O planejamento nunca cria horas. Cada trabalhador continua registrando as horas que realmente trabalhou."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/pt/plan-work.png",
+      "imageCaption": "Escolha os trabalhadores, o horário e o local."
+    },
+    {
+      "id": "write-report",
+      "title": "Escreva um relatório diário ou técnico",
+      "goal": "Registre o que foi feito na obra ou uma mudança técnica.",
+      "where": "`Mais` → `Relatórios` → `Novo relatório diário` ou `Novo relatório técnico`",
+      "steps": [
+        "Abra `Mais` → `Relatórios`. Clique em `Novo relatório diário` (ou `Novo relatório técnico` para trabalhos de PLC).",
+        "Escolha o `Projeto`, a `Data de trabalho` e o `Colaborador` que fez o trabalho.",
+        "Preencha `Resumo do turno` e `Tarefas concluídas`. Adicione problemas, pendências e o plano do dia seguinte, se for útil.",
+        "Clique em `Salvar relatório diário` (ou `Salvar relatório de PLC`). Você vê **Rascunho do relatório diário salvo**.",
+        "Clique em `Enviar` no relatório para mandá-lo para revisão."
+      ],
+      "notes": [
+        "Use os filtros (`Projeto`, `Colaborador`, `Status`, período) para achar qualquer relatório dos seus projetos.",
+        "`Aceite do cliente` é só leitura para você. Quem prepara e registra é o Financeiro ou o proprietário."
+      ]
+    },
+    {
+      "id": "documents",
+      "title": "Encontre e adicione documentos do projeto",
+      "goal": "Guarde recibos, backups de PLC e relatórios junto com o projeto.",
+      "where": "`Mais` → `Documentos`",
+      "steps": [
+        "Abra `Mais` → `Documentos`.",
+        "Use `Encontrar um documento` e `Pesquisar` para achar um arquivo. Clique em `Ver` ou `Baixar`.",
+        "Para adicionar um arquivo, clique em `Registrar um artefato privado` para abrir o formulário.",
+        "Escolha o `Projeto`, escreva o tipo do arquivo (por exemplo \"backup de PLC\") e uma descrição.",
+        "Escolha o arquivo e clique em `Enviar e registrar o hash`. O arquivo aparece na lista."
+      ],
+      "notes": [
+        "Você não pode substituir um arquivo. Envie o arquivo corrigido como documento novo; o antigo fica no histórico."
+      ]
+    },
+    {
+      "id": "my-pay",
+      "title": "Veja suas horas e o status do pagamento",
+      "goal": "Veja suas horas aprovadas, quando você recebe e seus reembolsos de despesas.",
+      "where": "Seu nome (canto superior direito) → `Meu pagamento`",
+      "steps": [
+        "Clique no seu nome no canto superior direito e depois em `Meu pagamento`.",
+        "Informe `De` e `Até` e clique em `Aplicar período`.",
+        "Veja **Seu pagamento em resumo**: `Horas aprovadas`, `Aguardando aprovação` e `Reembolsos de despesas a receber`.",
+        "Em **Quando você recebe**, veja cada período de pagamento e o status.",
+        "Em **Minhas horas** e **Meus reembolsos de despesas**, veja cada registro.",
+        "Clique em `Baixar horas e reembolsos` para obter um PDF e um CSV."
+      ],
+      "notes": [
+        "Valores de pagamento não aparecem aqui. Para dúvidas sobre o seu pagamento, fale com a J&A.",
+        "Quando a J&A paga ou agenda o seu pagamento, você recebe a notificação **Seu pagamento foi pago ou agendado**."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/manager/pt/my-pay.png",
+      "imageCaption": "Meu pagamento mostra horas e reembolsos, nunca valores de pagamento."
+    },
+    {
+      "id": "notifications-profile",
+      "title": "Notificações, senha e disponibilidade",
+      "goal": "Acompanhe as novidades e mantenha sua conta segura.",
+      "where": "Sino (no topo) → `Notificações`; seu nome → `Perfil`",
+      "steps": [
+        "Clique no sino no topo para abrir `Notificações`. Clique em uma notificação para abrir o registro.",
+        "Clique em `Marcar tudo como lido` quando terminar.",
+        "Clique no seu nome → `Perfil`. Em `Altere sua senha`, digite a senha atual e a nova (pelo menos 12 caracteres) e clique em `Alterar senha`.",
+        "Opcional, na mesma página: clique em `Registrar chave de acesso` para entrar sem senha, ou em `Ativar MFA` para adicionar um código de um aplicativo autenticador.",
+        "Em `Calendário de disponibilidade`, clique em `Adicionar disponibilidade` para avisar o escritório quando você não estiver."
+      ],
+      "notes": [
+        "Ao mudar a senha, sua sessão é encerrada nos outros dispositivos."
+      ]
+    },
+    {
+      "id": "problems",
+      "title": "Se algo der errado",
+      "goal": "Resolva rápido os problemas mais comuns.",
+      "where": "Qualquer página",
+      "steps": [
+        "**Falta um projeto ou um trabalhador:** o proprietário precisa nomeá-lo gerente desse projeto ou adicionar o trabalhador. Peça a ele.",
+        "**`Aprovar` está vazio, mas um trabalhador diz que enviou horas:** veja `Horas` → `Resumo de horas` com `Status` = `Rascunho`. Rascunhos ainda não foram enviados; peça ao trabalhador ou ao chefe de equipe que os envie.",
+        "**Você aprovou algo por engano:** aprovações não podem ser desfeitas. Use `Corrigir` (seção 9) ou peça ao proprietário.",
+        "**Você não consegue mudar suas horas já enviadas:** peça ao proprietário que as devolva.",
+        "**Você não consegue estender uma atribuição:** as condições de pagamento não cobrem as novas datas. Peça ao proprietário.",
+        "**Esqueceu a senha:** clique em `Esqueceu sua senha?` na página de login."
+      ]
+    }
+  ],
+  "help": [
+    "No portal: seu nome (canto superior direito) → `Ajuda` para os guias.",
+    "Para dúvidas sobre projetos, equipe ou pagamento: fale com o proprietário (Antonny).",
+    "Para problemas de convite, acesso ou senha: admin@j-aautomation.com."
+  ]
+}

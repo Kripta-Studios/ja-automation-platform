@@ -1,0 +1,271 @@
+{
+  "persona": "external-technician",
+  "locale": "es",
+  "revision": "2026-11-29",
+  "title": "Manual del técnico externo",
+  "subtitle": "Qué puedes hacer en el portal de J&A y cómo",
+  "intro": [
+    "Este manual es para los técnicos que trabajan para una empresa proveedora en un proyecto de J&A. Explica paso a paso cómo registrar tus horas, añadir tus gastos y escribir tus informes.",
+    "El portal funciona en el teléfono y en el ordenador. Los pasos usan el teléfono: la barra inferior tiene `Horas`, `Gastos`, `Informes` y `Más`. En el ordenador las mismas entradas están en el menú de la izquierda.",
+    "Los textos con `este estilo` son las palabras exactas que ves en la pantalla."
+  ],
+  "canDo": [
+    "Entrar desde el teléfono o el ordenador y usar el portal en inglés, español o portugués.",
+    "Registrar tus horas en los proyectos que J&A te autorizó, por día o por semana completa.",
+    "Registrar horas de días que aún no han llegado (por ejemplo, un día de viaje previsto).",
+    "Registrar horas de trabajo, viaje, horas extra y guardia / espera, con inicio, fin, pausa y una nota si quieres.",
+    "Guardar horas como borrador, corregir o eliminar un borrador y enviar horas a aprobación.",
+    "Corregir las horas que J&A te devolvió y enviarlas otra vez.",
+    "Adjuntar la hoja de actividad firmada de la semana (PDF o foto).",
+    "Añadir gastos con la foto del ticket, de uno en uno o varios a la vez, y enviarlos a aprobación.",
+    "Ver quién te reembolsa los gastos en cada proyecto (J&A o tu empresa) y el estado del reembolso.",
+    "Escribir tu informe diario e informes técnicos / PLC, con fotos.",
+    "Abrir el informe operativo de tus horas y descargarlo en CSV o PDF.",
+    "Mantener al día tu disponibilidad y cambiar tu contraseña."
+  ],
+  "cannotDo": [
+    "No ves tarifas, importes de pago ni facturas. Tus horas te las paga tu propia empresa.",
+    "No tienes `Mi pago`, resúmenes de pago ni página de notificaciones en el portal.",
+    "No puedes aprobar horas, gastos ni informes. Lo hace J&A.",
+    "No puedes cambiar ni eliminar horas o gastos después de enviarlos. Pide a tu coordinador del proveedor o a J&A que te los devuelva.",
+    "Solo ves los proyectos que J&A te autorizó. No puedes añadirte tú a un proyecto.",
+    "No ves las horas, gastos ni informes de otras personas.",
+    "No eliges quién reembolsa un gasto. J&A lo define para cada proyecto.",
+    "No puedes restablecer tú una contraseña olvidada. J&A te pone una nueva."
+  ],
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Iniciar sesión",
+      "goal": "Entrar en el portal con la cuenta que J&A creó para ti.",
+      "where": "Página de acceso del portal → `Portal del empleado`",
+      "steps": [
+        "Abre el enlace del portal que te dio J&A. Guárdalo en la pantalla de inicio del teléfono para encontrarlo rápido.",
+        "Elige el idioma en `Idioma` (English, Español o Português (Brasil)).",
+        "Escribe tu correo en `Correo electrónico o usuario`.",
+        "Escribe tu contraseña en `contraseña`. Toca `Mostrar contraseña` para revisar lo que escribiste.",
+        "Toca `Continuar al espacio de trabajo`. Ves la página `Registros de horas`."
+      ],
+      "notes": [
+        "¿La olvidaste? Toca `¿Olvidaste tu contraseña?`: J&A te pone una contraseña nueva."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/es/sign-in.png",
+      "imageCaption": "El formulario de acceso."
+    },
+    {
+      "id": "find-your-way",
+      "title": "Orientarte en el portal",
+      "goal": "Saber dónde está cada tarea.",
+      "where": "Barra inferior, o el botón de menú (arriba a la izquierda)",
+      "steps": [
+        "`Horas`: registra y envía tus horas. El portal se abre aquí.",
+        "`Gastos`: añade tus tickets y envíalos.",
+        "`Informes`: escribe tu informe diario o un informe técnico / PLC.",
+        "`Más` (o el botón de menú, arriba a la izquierda) abre `Informe operativo`, `Perfil` y `Ayuda`.",
+        "Barra superior: `Buscar` encuentra una página por su nombre, `EN` / `ES` / `PT-BR` cambia el idioma y tus iniciales abren `Perfil`, `Ayuda` y `Cerrar sesión`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/es/find-your-way.png",
+      "imageCaption": "El menú con todas tus páginas."
+    },
+    {
+      "id": "log-day",
+      "title": "Registrar tus horas de un día",
+      "goal": "Anotar lo que trabajaste hoy (u otro día) en pocos toques.",
+      "where": "Barra inferior → `Horas` → `Un día`",
+      "steps": [
+        "Toca `Horas`. Comprueba que está elegido `Un día`.",
+        "Usa ‹ y › para elegir el día. `Hoy` te devuelve al día de hoy.",
+        "Revisa el `Proyecto`. Si tienes más de uno, elige el correcto.",
+        "Elige el `Tipo`: `Trabajo`, `Viaje`, `Horas extra` o `Guardia / espera`.",
+        "Escribe las horas en `Horas`, por ejemplo 8 o 7:30. Toca `+ detalle` para añadir inicio, fin, pausa o una nota.",
+        "Toca `Guardar y enviar` para enviarlas ya a aprobación. Ves «Registro de horas enviado.» y el día muestra `Enviado`.",
+        "¿Aún no estás seguro? Toca `Guardar borrador`. Ves «Horas guardadas. Aún no se enviaron a aprobación.» y el día muestra `Borrador`."
+      ],
+      "notes": [
+        "Viaje y trabajo el mismo día: después de guardar, toca `+ Registrar otras horas este día (viaje, horas extra…)` y añade la segunda línea.",
+        "Un borrador aún se puede cambiar: escribe el nuevo número y guarda otra vez, o toca `Eliminar estas horas` → `Sí, eliminar`.",
+        "También puedes registrar días futuros, por ejemplo un día de viaje previsto."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/es/log-day.png",
+      "imageCaption": "Un día: proyecto, tipo y horas."
+    },
+    {
+      "id": "log-week",
+      "title": "Registrar y enviar una semana completa",
+      "goal": "Rellenar varios días a la vez y enviar la semana.",
+      "where": "Barra inferior → `Horas` → `Semana completa`",
+      "steps": [
+        "Toca `Horas` y luego `Semana completa`. Usa ‹ y › para cambiar de semana.",
+        "Escribe las horas en la casilla de cada día. Toca `+ detalle` en un día para inicio, fin, pausa o una nota.",
+        "Para viaje, horas extra o espera, toca `+ Añadir fila de viaje, horas extra o espera`.",
+        "Toca `Guardar` para dejarlo todo como borrador.",
+        "Toca `Enviar semana para aprobación`. Revisa el resumen y toca `Sí, enviar semana`.",
+        "Ves «Semana enviada: …» con los días y las horas enviadas."
+      ],
+      "notes": [
+        "La línea bajo las fechas te dice cuántos días están sin enviar, enviados o sin horas.",
+        "Colores: `Borrador`, `Enviado`, `Aprobado`, `Requiere cambios`.",
+        "¿El cliente firmó una hoja de actividad? Abre `Hoja de actividad firmada (opcional)` abajo del todo y toca `Adjuntar hoja firmada`. Solo la ve J&A.",
+        "Tu coordinador del proveedor también puede registrar horas por ti. Aparecen en tus `Horas` como las tuyas."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/es/log-week.png",
+      "imageCaption": "Semana completa, con el total y el botón de envío."
+    },
+    {
+      "id": "fix-hours",
+      "title": "Corregir horas devueltas",
+      "goal": "Corregir las horas que J&A te devolvió y enviarlas otra vez.",
+      "where": "Barra inferior → `Horas` → recuadro amarillo",
+      "steps": [
+        "Abre `Horas`. Un recuadro amarillo muestra «1 registro requiere cambios» con el día y la `Nota del revisor`.",
+        "Ve a ese día. Muestra `Requiere cambios`.",
+        "Cambia lo que pide la nota: las horas, el tipo o los datos de `+ detalle`.",
+        "Toca `Guardar y enviar`. Ves «Registro de horas enviado.» y el día vuelve a mostrar `Enviado`.",
+        "Si la nota pide dividir las horas, añade la segunda línea con `+ Registrar otras horas este día (viaje, horas extra…)`."
+      ],
+      "notes": [
+        "`Guardar y enviar` sigue gris hasta que cambias algo.",
+        "Las horas con `Enviado` o `Aprobado` están bloqueadas. Si están mal, pide a tu coordinador del proveedor o a J&A que te las devuelva."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/es/fix-hours.png",
+      "imageCaption": "Un día devuelto, con la nota del revisor."
+    },
+    {
+      "id": "add-expense",
+      "title": "Añadir un gasto",
+      "goal": "Guardar un ticket para que te reembolsen el gasto.",
+      "where": "Barra inferior → `Gastos` → `Añadir gasto`",
+      "steps": [
+        "Toca `Gastos` y luego `Añadir gasto`.",
+        "Toca `Hacer foto` y fotografía el ticket, o `Elegir foto o PDF`.",
+        "Rellena `Fecha`, `Importe` y `Moneda`.",
+        "Elige la `Categoría` (`Comidas`, `Hotel`, `Combustible`, `Transporte`, `Materiales`, `Otro` o `Más…`). Añade una `Nota (opcional)` si ayuda.",
+        "Toca `Guardar y enviar` para enviarlo ya. Ves «Gasto enviado.»",
+        "O toca `Guardar borrador` para enviarlo más tarde. Ves «Borrador de gasto guardado.»"
+      ],
+      "notes": [
+        "¿Sin ticket? Rellena los datos y explícalo en la nota.",
+        "Varios tickets seguidos: marca `Guardar y añadir otro` antes de guardar.",
+        "Muchos tickets a la vez: toca `Añadir varios`, rellena una fila por gasto y toca `Guardar y enviar …` o `Guardar como borradores`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/es/add-expense.png",
+      "imageCaption": "El formulario de gasto con la foto del ticket."
+    },
+    {
+      "id": "send-expenses",
+      "title": "Enviar tus gastos y seguir el reembolso",
+      "goal": "Enviar tus borradores y ver quién te reembolsa y cuándo.",
+      "where": "Barra inferior → `Gastos` → `Mis gastos`",
+      "steps": [
+        "Toca `Gastos`. La línea bajo el título te dice quién te reembolsa en cada proyecto, por ejemplo «J&A te reembolsa los gastos que pagues tú.»",
+        "Cada gasto muestra su estado: `Borrador`, `Enviado`, `Aprobado` o `Requiere cambios`.",
+        "Para cambiar un borrador, toca `Editar`, cámbialo y toca `Guardar cambios`. `Eliminar borrador` lo borra.",
+        "Para enviar tus borradores, toca `Enviar a aprobación` abajo, revisa la lista y toca `Enviar 1 gasto` (o `Enviar … gastos`).",
+        "Ves «1 gasto enviado a revisión.»",
+        "Después de la aprobación, cada gasto muestra quién te lo devuelve y el reembolso: `reembolso pendiente`, `reembolso programado` o `reembolsado`."
+      ],
+      "notes": [
+        "`Te lo reembolsa J&A`: te paga J&A. `Te lo reembolsa tu empresa`: te paga tu empresa proveedora; pregunta a tu coordinador cómo reclamarlo.",
+        "La regla puede cambiar a partir de una fecha. La página te dice entonces qué gastos reembolsa cada uno.",
+        "¿Te devolvieron un gasto? Muestra `Requiere cambios`. Toca `Editar`, corrígelo y toca `Guardar y enviar`.",
+        "`Aprobado` significa que el gasto se aceptó, no que ya se pagó."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/es/expense-status.png",
+      "imageCaption": "Mis gastos: quién te reembolsa y el estado de cada uno."
+    },
+    {
+      "id": "daily-report",
+      "title": "Escribir tu informe diario",
+      "goal": "Contar a J&A lo que hiciste hoy en un minuto.",
+      "where": "Barra inferior → `Informes` → `Escribir el informe de hoy`",
+      "steps": [
+        "Toca `Informes` y luego `Escribir el informe de hoy`.",
+        "Revisa `Proyecto` y `Fecha`. Toca `Cambiar fecha` para otro día.",
+        "Escribe unas palabras en `¿Qué hiciste hoy?`. Solo este campo es obligatorio. También puedes tocar `Dictar en este dispositivo`.",
+        "Si quieres, rellena `Problemas o pendientes (opcional)` y `Plan para mañana (opcional)`.",
+        "Toca `Añadir fotos` para añadir fotos del trabajo.",
+        "Toca `Enviar informe`. Ves «Informe enviado para revisión.» y el informe aparece como `Enviado` en `Mis informes`."
+      ],
+      "notes": [
+        "`Guardar borrador` guarda el informe para terminarlo luego. Lo que escribes también se guarda en el teléfono mientras escribes.",
+        "`Usar el plan de ayer` copia el plan de tu último informe.",
+        "Nunca firmes en nombre del cliente."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/es/daily-report.png",
+      "imageCaption": "Informe de hoy: solo «¿Qué hiciste hoy?» es obligatorio."
+    },
+    {
+      "id": "technical-report",
+      "title": "Escribir un informe técnico / PLC",
+      "goal": "Registrar una avería, el diagnóstico y el cambio que hiciste en una máquina.",
+      "where": "Barra inferior → `Informes` → `Informe técnico / PLC`",
+      "steps": [
+        "Toca `Informes` y luego `Informe técnico / PLC`.",
+        "Elige el `Proyecto` y la `Fecha de trabajo`. Rellena `Sistema / máquina` y `Planta / sitio`.",
+        "Abre `Detalles del equipo (opcional)` para PLC, HMI, red o versión del programa.",
+        "Rellena `Problema / síntoma`, `Diagnóstico / causa raíz`, `Cambio realizado` e `Impacto en la producción`.",
+        "Si el cambio afecta a la seguridad, marca `Impacto en la seguridad: …` y rellena `Validación y reversión`.",
+        "Toca `Enviar informe`, o `Guardar borrador` para terminarlo luego."
+      ],
+      "notes": [
+        "Encuentra un informe antiguo con `Buscar en todos mis informes`, abajo en `Informes`."
+      ]
+    },
+    {
+      "id": "operational-report",
+      "title": "Ver y descargar tu informe operativo",
+      "goal": "Obtener la lista de tus horas y su estado de aprobación para un proyecto y un periodo.",
+      "where": "`Más` → `Informe operativo`",
+      "steps": [
+        "Toca `Más` y luego `Informe operativo`.",
+        "Elige la `Instalación / proyecto`, las fechas `Desde` y `Hasta` y el `Idioma del informe`.",
+        "Toca `Aplicar filtros`. Ves el `Total de horas reales` y la lista de `Registros` con su estado y las notas del revisor.",
+        "Toca `Descargar CSV` para una hoja de cálculo, o `Imprimir / guardar PDF` para un PDF.",
+        "Toca `Volver a mis horas` para regresar a `Horas`."
+      ],
+      "notes": [
+        "Este informe muestra solo el trabajo y el estado de aprobación. No muestra pagos ni acredita pagos ni la aceptación del cliente."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/external-technician/es/operational-report.png",
+      "imageCaption": "Informe operativo con filtros y descargas."
+    },
+    {
+      "id": "profile",
+      "title": "Disponibilidad y contraseña",
+      "goal": "Decir a J&A cuándo estás disponible y proteger tu cuenta.",
+      "where": "`Más` → `Perfil`",
+      "steps": [
+        "Toca `Más` y luego `Perfil`.",
+        "En `Calendario de disponibilidad`, toca un día o `Añadir disponibilidad` y guarda el periodo.",
+        "Para cambiar la contraseña, ve a `Cambia tu contraseña`: escribe `Contraseña actual`, `Contraseña nueva` (al menos 12 caracteres) y repítela.",
+        "Toca `Cambiar contraseña`. Se cierra tu sesión en tus otros dispositivos.",
+        "Opcional: `Registrar clave de acceso` para entrar más rápido en este dispositivo, o `Activar MFA` para una aplicación de autenticación."
+      ]
+    },
+    {
+      "id": "trouble",
+      "title": "Si algo sale mal",
+      "goal": "Soluciones rápidas a problemas frecuentes.",
+      "where": "Cualquier página",
+      "steps": [
+        "«No estás asignado a ningún proyecto esta semana»: J&A no te autorizó ningún proyecto en esas fechas. Pregunta a tu coordinador del proveedor o a J&A.",
+        "`Guardar y enviar` está gris: escribe primero las horas. En un día devuelto, cambia algo primero.",
+        "«Usa horas como 8, 7,5 o 7:30 (0–24)»: las horas no son válidas. Escríbelas de nuevo.",
+        "Las horas muestran `Enviado` o `Aprobado` pero están mal: no puedes cambiarlas. Pide a tu coordinador del proveedor o a J&A que te las devuelva.",
+        "«Este recibo ya está adjunto a tu gasto del …»: esa foto ya se usó. Abre ese gasto o elige otra foto.",
+        "«Acceso restringido»: esa página no es parte de tu trabajo. Toca `Abrir mi espacio de trabajo`.",
+        "La página parece antigua o un botón no hace nada: desliza hacia abajo para recargar, o cierra sesión y vuelve a entrar."
+      ],
+      "notes": [
+        "Tus iniciales → `Ayuda` abre las guías de campo de tu rol."
+      ]
+    }
+  ],
+  "help": [
+    "Guías de campo: tus iniciales (arriba a la derecha) → `Ayuda`.",
+    "Proyectos, fechas y quién reembolsa los gastos: pregunta a tu coordinador del proveedor.",
+    "Horas o gastos devueltos: lee la `Nota del revisor`; si tienes dudas, contacta con J&A.",
+    "El pago de tus horas: pregunta a tu propia empresa.",
+    "Acceso o contraseña: admin@j-aautomation.com."
+  ]
+}

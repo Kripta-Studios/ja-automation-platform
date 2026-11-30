@@ -1,0 +1,276 @@
+{
+  "persona": "supplier-coordinator",
+  "locale": "es",
+  "revision": "2026-11-29",
+  "title": "Manual del coordinador del proveedor",
+  "subtitle": "Registra y envía las horas de tu equipo en los proyectos de J&A",
+  "intro": [
+    "Coordinas un equipo de un proveedor que trabaja en proyectos de J&A. J&A te da acceso a uno o varios proyectos durante un periodo. Dentro de ese acceso añades a tus técnicos, registras sus horas y las envías a J&A. J&A (el propietario) las revisa y las aprueba.",
+    "Todo está en una sola página: `Mi equipo`, con tres pestañas: `Personal`, `Registrar horas del equipo` e `Informe operativo`.",
+    "Las pantallas se muestran en un ordenador. En el móvil las mismas páginas se abren desde la barra inferior: `Equipo`, `Informe` y `Más`."
+  ],
+  "canDo": [
+    "Ver los proyectos que J&A autorizó para tu equipo y sus fechas.",
+    "Añadir un técnico nuevo a tu equipo en un proyecto.",
+    "Asignar a otro de tus proyectos un técnico que ya está registrado.",
+    "Registrar horas de varios técnicos en un solo guardado.",
+    "Dar a todos las mismas horas, o horas distintas por persona.",
+    "Registrar hora de inicio, de fin y descanso, también turnos de noche.",
+    "Registrar horas de días pasados y de días futuros.",
+    "Revisar tus borradores y enviarlos a J&A para aprobación en un solo paso.",
+    "Cambiar o descartar un borrador antes de enviarlo.",
+    "Corregir las horas que J&A te devuelve con `Necesita cambios`.",
+    "Ver el estado de cada registro: borrador, enviado, aprobado, devuelto, rechazado.",
+    "Ver las horas que tus técnicos registraron ellos mismos.",
+    "Descargar el informe operativo en CSV, o imprimirlo / guardarlo en PDF.",
+    "Ver quién paga los gastos de tus técnicos en cada proyecto."
+  ],
+  "cannotDo": [
+    "No ves tarifas, precios ni importes. El informe muestra solo horas y estados, y no acredita ningún pago.",
+    "No puedes aprobar, rechazar ni devolver horas. Solo J&A (el propietario) las revisa.",
+    "Solo ves los proyectos y fechas que J&A te autorizó. Después de la fecha de fin no puedes registrar horas nuevas ahí.",
+    "No puedes cambiar los datos de contacto de un técnico ni terminar antes su asignación. Pídeselo a J&A.",
+    "No puedes dar acceso al portal a un técnico. El técnico que añades no tiene acceso; J&A crea los accesos.",
+    "No puedes cambiar ni enviar los borradores que un técnico registró él mismo. Solo los ves.",
+    "Las horas ya enviadas a J&A no se pueden cambiar. Si están mal, pide a J&A que las devuelva.",
+    "No registras tus propias horas ni gastos en el portal, y no tienes página de informe diario.",
+    "No puedes elegir quién paga los gastos de tus técnicos. J&A lo define por proyecto o por persona."
+  ],
+  "sections": [
+    {
+      "id": "sign-in",
+      "title": "Inicia sesión y oriéntate",
+      "goal": "Abrir la página de tu equipo y saber dónde está cada cosa.",
+      "where": "Menú lateral → `Mi equipo` (en el móvil: barra inferior → `Equipo`)",
+      "steps": [
+        "Abre el portal de J&A. Escribe tu `Correo electrónico o usuario` y tu contraseña, y toca `Continuar al espacio de trabajo`.",
+        "Llegas a **Equipo de mi proveedor**. Elige tu idioma arriba (`EN`, `ES`, `PT-BR`).",
+        "Usa las tres pestañas: `Personal` (tus técnicos), `Registrar horas del equipo` (registrar y enviar horas) e `Informe operativo` (lo enviado y su estado).",
+        "Mira la barra `Proyecto y periodo del informe`. Si J&A te dio más de un proyecto, ábrela, elige la `Instalación / proyecto` y toca `Aplicar filtros`.",
+        "`Perfil`, `Ayuda` y `Cerrar sesión` están en `Más`."
+      ],
+      "notes": [
+        "Un recuadro rojo arriba (por ejemplo **1 registro necesita cambios**) significa que J&A te devolvió horas. Mira la sección 6.",
+        "Si ves **Aún no hay instalaciones autorizadas**, J&A todavía no te ha dado ningún proyecto. Contacta con J&A."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/es/sign-in.png",
+      "imageCaption": "En el móvil: Mi equipo con sus tres pestañas, y Equipo, Informe y Más en la barra inferior."
+    },
+    {
+      "id": "record-hours",
+      "title": "Registra las mismas horas para varios técnicos",
+      "goal": "Registrar un día de tu equipo en un solo guardado.",
+      "where": "`Mi equipo` → `Registrar horas del equipo`",
+      "steps": [
+        "Marca los técnicos que trabajaron. Al principio no hay nadie marcado.",
+        "Elige la `Fecha del trabajo` y la `Categoría` (`Trabajo`, `Horas extra`, `Viaje` o `Guardia / espera`).",
+        "Deja elegido `Las mismas horas para todos`.",
+        "Escribe las horas en `Horas reales`, por ejemplo `7,5` o `7:30`. Debajo ves la `Duración real`.",
+        "Si sirve, añade una nota corta en `Trabajo realizado (opcional)`.",
+        "Toca `Guardar borradores seleccionados`.",
+        "Ves **Lote guardado: 2 borradores · BBS Mexico · 27 nov 2026 · 16:00 horas del equipo**. Cada técnico tiene ahora su propio borrador."
+      ],
+      "notes": [
+        "Los borradores **todavía no se han enviado**. Envíalos en la sección 4.",
+        "En la lista solo aparecen los técnicos que están en tu equipo en esa fecha.",
+        "Las horas extra son un registro aparte: guarda primero las horas normales y luego las extra con `Categoría` = `Horas extra`."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/es/record-hours.png",
+      "imageCaption": "Dos técnicos marcados, un solo número para los dos y Guardar borradores seleccionados."
+    },
+    {
+      "id": "different-hours",
+      "title": "Horas distintas por persona, u hora de inicio y fin",
+      "goal": "Registrar un día en el que cada uno trabajó horas distintas, o las horas exactas.",
+      "where": "`Mi equipo` → `Registrar horas del equipo`",
+      "steps": [
+        "Marca los técnicos y elige la `Fecha del trabajo` y la `Categoría`.",
+        "Para horas distintas: elige `Horas diferentes para cada persona`. Aparece una casilla por persona (por ejemplo `Marco Silva · horas`). Escribe cada una.",
+        "Para horas exactas: marca `Añadir hora de inicio y fin`. Rellena la hora de inicio, la de fin y el descanso en horas decimales, por ejemplo `0,5` para 30 minutos.",
+        "Revisa la duración calculada.",
+        "Toca `Guardar borradores seleccionados`."
+      ],
+      "notes": [
+        "Turno de noche: escribe el inicio y el fin reales. Un fin anterior al inicio termina al día siguiente y queda en la fecha de inicio.",
+        "Usa la hora local del proyecto."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/es/different-hours.png",
+      "imageCaption": "En el móvil: una casilla de horas por técnico."
+    },
+    {
+      "id": "send-drafts",
+      "title": "Revisa y envía los borradores a J&A",
+      "goal": "Enviar las horas de tu equipo para aprobación.",
+      "where": "`Mi equipo` → `Registrar horas del equipo` → **Aún sin enviar a J&A**",
+      "steps": [
+        "En **Aún sin enviar a J&A** ves todos los borradores que registraste en este proyecto: técnico, fecha, categoría y horas.",
+        "Revisa cada línea. Para corregir una, toca `Editar o descartar` (sección 5).",
+        "Marca `He revisado estas horas. Enviarlas a J&A para su aprobación.`",
+        "Toca `Enviar 2 borradores a J&A` (el número cambia según tus borradores).",
+        "Ves **2 borradores enviados a J&A.** En el informe su estado es ahora `Enviado`."
+      ],
+      "notes": [
+        "El botón de enviar sigue gris hasta que marcas la casilla.",
+        "Las horas enviadas quedan bloqueadas. J&A las aprueba o te las devuelve con una nota."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/es/send-drafts.png",
+      "imageCaption": "Marca la casilla y envía todos los borradores de una vez."
+    },
+    {
+      "id": "correct-discard",
+      "title": "Cambia o descarta un borrador",
+      "goal": "Corregir un borrador antes de enviarlo, o quitarlo.",
+      "where": "`Registrar horas del equipo` → `Editar o descartar` (abre la pestaña `Informe operativo`)",
+      "steps": [
+        "Junto al borrador, toca `Editar o descartar`. El informe se abre en ese día.",
+        "Para cambiarlo, abre `Corregir borrador`. Cambia `Fecha del trabajo`, `Categoría` o `Duración en horas`. Para horas exactas, en `Cómo introducir la duración corregida` elige `Inicio, fin y descanso`.",
+        "Toca `Guardar borrador`. Ves **Horas guardadas como borrador.**",
+        "Para quitarlo, toca `Descartar borrador` y luego `Sí, descartar`. Ves **Horas en borrador eliminadas.** (`Conservar borrador` cancela.)",
+        "Vuelve a `Registrar horas del equipo` y envía los borradores (sección 4)."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/es/correct-discard.png",
+      "imageCaption": "Corregir borrador abierto: cambia los datos y toca Guardar borrador."
+    },
+    {
+      "id": "fix-returned",
+      "title": "Corrige las horas que J&A te devolvió",
+      "goal": "Corregir un registro marcado `Necesita cambios` y enviarlo otra vez.",
+      "where": "Recuadro rojo arriba → `Ver registros a corregir` (o pestaña `Informe operativo`)",
+      "steps": [
+        "Toca `Ver registros a corregir` en el recuadro rojo. El informe se abre en ese día.",
+        "Lee la **Nota del revisor** bajo el registro marcado `Necesita cambios`.",
+        "En `Crear borrador de corrección`, corrige `Fecha del trabajo`, `Categoría`, `Duración en horas` o `Trabajo realizado (opcional)`.",
+        "Escribe un `Motivo de la corrección` corto, por ejemplo \"Salió a las 15:00\".",
+        "Toca `Crear borrador de corrección`. Ves **Corrección guardada como borrador. Revísala y envíala a J&A en Registrar horas del equipo.**",
+        "Abre `Registrar horas del equipo` y envíala (sección 4)."
+      ],
+      "notes": [
+        "El registro antiguo queda en el informe como **Sustituido — excluido del total**. Ya no cuenta.",
+        "Las horas `Rechazado` son definitivas. Si no estás de acuerdo, habla con J&A."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/es/fix-returned.png",
+      "imageCaption": "La nota del revisor y el formulario de corrección."
+    },
+    {
+      "id": "team-report",
+      "title": "Sigue el estado e imprime el informe",
+      "goal": "Ver lo enviado y lo aprobado por J&A, y compartirlo con tu empresa.",
+      "where": "Menú lateral → `Informe operativo` (en el móvil: barra inferior → `Informe`)",
+      "steps": [
+        "Elige la `Instalación / proyecto`, las fechas en `Desde` y `Hasta`, y el `Idioma del informe`.",
+        "Toca `Aplicar filtros`.",
+        "Ves el `Total de horas reales` y una línea por registro en `Registros`.",
+        "Mira la columna `Estado`: `Borrador`, `Enviado`, `Aprobado`, `Necesita cambios` o `Rechazado`. `Registrado por` indica quién lo registró.",
+        "Toca `Descargar CSV` para una hoja de cálculo, o `Imprimir / guardar PDF` para imprimirlo.",
+        "`Volver a la app` te devuelve a `Mi equipo`."
+      ],
+      "notes": [
+        "El informe muestra solo trabajo y estado de aprobación. No contiene pagos, precios ni importes y no acredita ningún pago."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/es/team-report.png",
+      "imageCaption": "Informe operativo: total de horas, estado de cada registro, CSV y PDF."
+    },
+    {
+      "id": "add-technician",
+      "title": "Añade un técnico nuevo a tu equipo",
+      "goal": "Registrar un técnico para poder anotar sus horas.",
+      "where": "`Mi equipo` → `Personal` → `Añadir técnico`",
+      "steps": [
+        "Elige la `Instalación / proyecto`.",
+        "Escribe el `Nombre`. `Correo (opcional)`, `Teléfono (opcional)`, `Empresa (opcional)`, `Persona de contacto (opcional)` y `Notas (opcional)` pueden quedar vacíos.",
+        "Indica la `Fecha de inicio`. Rellena `Fecha de fin (opcional)` solo si sabes el último día.",
+        "Toca `Añadir técnico`.",
+        "Ves **Técnico añadido al proyecto.** Aparece en `Técnicos` y en `Registrar horas del equipo`."
+      ],
+      "notes": [
+        "Este técnico no tiene acceso al portal. Tú registras sus horas.",
+        "Para cambiar sus datos de contacto o terminar antes su asignación, pídeselo a J&A."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/es/add-technician.png",
+      "imageCaption": "Añadir técnico: solo son obligatorios el nombre, el proyecto y la fecha de inicio."
+    },
+    {
+      "id": "assign-technician",
+      "title": "Asigna un técnico existente a un proyecto",
+      "goal": "Usar un técnico que ya tienes en otro proyecto o periodo.",
+      "where": "`Mi equipo` → `Personal` → `Asignar técnico existente`",
+      "steps": [
+        "Elige el `Técnico`.",
+        "Elige la `Instalación / proyecto`.",
+        "Indica la `Fecha de inicio`, y la `Fecha de fin (opcional)` si la sabes.",
+        "Toca `Asignar técnico existente`.",
+        "Ves **Técnico asignado al proyecto.** En `Técnicos` aparece **en el equipo desde** esa fecha."
+      ],
+      "notes": [
+        "Las fechas deben estar dentro del periodo que J&A te autorizó en ese proyecto."
+      ]
+    },
+    {
+      "id": "technicians-own-hours",
+      "title": "Técnicos que registran sus propias horas",
+      "goal": "Saber qué pasa cuando un técnico tiene su propio acceso al portal.",
+      "where": "Menú lateral → `Informe operativo`",
+      "steps": [
+        "Un técnico con acceso registra y envía sus propias horas en su portal (`Horas`).",
+        "Ves esas horas en el `Informe operativo`. `Registrado por` muestra su nombre.",
+        "Sus borradores sin enviar no salen en tu lista **Aún sin enviar a J&A** y no puedes cambiarlos.",
+        "No registres otra vez el mismo día para él. Las horas contarían dos veces.",
+        "Si sus horas enviadas están mal, pide a J&A que se las devuelva."
+      ]
+    },
+    {
+      "id": "who-pays",
+      "title": "Mira quién paga los gastos de tus técnicos",
+      "goal": "Saber si J&A o tu empresa reembolsa los gastos de un técnico.",
+      "where": "`Mi equipo` → `Personal` → **Quién paga los gastos de tus técnicos**",
+      "steps": [
+        "Abre `Personal` y baja hasta **Quién paga los gastos de tus técnicos**. Hay una línea por técnico y proyecto.",
+        "**J&A reembolsa al técnico**: J&A le devuelve lo que pagó de su bolsillo.",
+        "**Tu empresa reembolsa al técnico**: se lo reembolsa tu empresa. Lo que J&A pagó por él se descuenta de tu liquidación, o J&A se lo factura a tu empresa.",
+        "Una línea con **desde el** y una fecha indica que la regla cambia ese día. Los gastos anteriores mantienen la regla anterior."
+      ],
+      "notes": [
+        "Esta regla la define J&A. Si una línea parece incorrecta, pregunta a J&A.",
+        "Los técnicos con acceso añaden sus propios gastos en su portal. Tú no añades gastos."
+      ],
+      "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/es/who-pays.png",
+      "imageCaption": "Tus técnicos y quién paga sus gastos en cada proyecto."
+    },
+    {
+      "id": "profile",
+      "title": "Cambia tu contraseña",
+      "goal": "Mantener tu cuenta segura.",
+      "where": "`Más` → `Perfil` → **Cambia tu contraseña**",
+      "steps": [
+        "Abre `Más` y toca `Perfil`.",
+        "Escribe tu `Contraseña actual`.",
+        "Escribe la `Contraseña nueva` (al menos 12 caracteres) y otra vez en `Escribe otra vez la contraseña nueva`.",
+        "Toca `Cambiar contraseña`. Se cierra la sesión en tus otros dispositivos."
+      ],
+      "notes": [
+        "En la misma página puedes añadir una clave de acceso o una app de autenticación. Las dos son opcionales.",
+        "¿Olvidaste tu contraseña? En la página de inicio de sesión toca `¿Olvidaste tu contraseña?`."
+      ]
+    },
+    {
+      "id": "troubleshooting",
+      "title": "Si algo sale mal",
+      "goal": "Resolver tú mismo los problemas más comunes.",
+      "where": "Cualquier página",
+      "steps": [
+        "**Aún no hay instalaciones autorizadas**: J&A no te ha dado ningún proyecto o tu acceso terminó. Contacta con J&A.",
+        "**No está en el equipo en esta fecha (desde el …)** junto a un técnico: ese día no está en tu equipo. Elige otra fecha, o asígnalo desde esa fecha (sección 9).",
+        "**El botón de enviar está gris**: marca antes `He revisado estas horas. Enviarlas a J&A para su aprobación.`",
+        "**No se guardó ningún registro de horas. … superaría las 24 horas en esta fecha**: ese técnico ya tiene horas ese día. Revisa el informe, corrige las horas y guarda otra vez. No se guardó nada para nadie.",
+        "**… ya tiene un intervalo que coincide con estas horas**: la hora de inicio y fin se solapa con horas que ya tiene. Cambia las horas.",
+        "**Las horas enviadas están mal**: no puedes cambiarlas. Pide a J&A que te las devuelva y luego corrígelas (sección 6).",
+        "**Un mensaje dice que el registro cambió**: alguien lo actualizó a la vez. Recarga la página y vuelve a intentarlo."
+      ]
+    }
+  ],
+  "help": [
+    "Guías de campo: tus iniciales (arriba a la derecha) → `Ayuda` (en el móvil también `Más` → `Ayuda`).",
+    "Dudas sobre horas o una nota del revisor: contacta con J&A (el propietario).",
+    "Problemas de invitación, acceso o contraseña: admin@j-aautomation.com."
+  ]
+}

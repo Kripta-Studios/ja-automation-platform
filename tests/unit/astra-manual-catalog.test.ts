@@ -94,13 +94,13 @@ describe('Help manual catalog', () => {
     }
     expect(manualsForRole('owner_admin').map((manual) => manual.id)).toEqual([
       'bbs-owner-manual',
-      'bbs-supplier-coordinator-manual',
-      'bbs-external-technician-manual',
       'bbs-finance-manual',
       'bbs-auditor-manual',
       'bbs-worker-manual',
       'bbs-chief-manual',
       'bbs-manager-manual',
+      'bbs-supplier-coordinator-manual',
+      'bbs-external-technician-manual',
       'bbs-project-invoices-guide',
       'administration-finance-reference',
       'employee-field-guide',
@@ -135,23 +135,19 @@ describe('Help manual catalog', () => {
     );
     expect(currentCourses).toHaveLength(8);
     for (const guide of currentCourses) {
-      const revisedSupplierGuide = [
-        'bbs-supplier-coordinator-manual',
-        'bbs-external-technician-manual',
-      ].includes(guide.id);
-      expect(guide.revision).toBe(revisedSupplierGuide ? '2026-11-21' : '2026-10-17');
-      expect(guide.locales).toEqual(['en']);
-      expect(guide.description.es).toContain('inglés');
-      expect(guide.description.pt).toContain('inglês');
+      // 2026-11-29: every role manual is current in English, Spanish and Portuguese.
+      expect(guide.revision).toBe('2026-11-29');
+      expect(guide.locales).toEqual(['en', 'es', 'pt']);
+      for (const locale of ['en', 'es', 'pt'] as const)
+        expect(guide.assets[locale]?.sourceName).toMatch(/^JA_[A-Za-z_]+_Manual_(EN|ES|PT)\.pdf$/u);
     }
     for (const [role, profile, ids] of roleMatrix) {
       for (const guide of currentCourses) {
         const allowed = (ids as readonly string[]).includes(guide.id);
         expect(Boolean(manualForRole(guide.id, role, profile))).toBe(allowed);
-        if (allowed) {
-          expect(guide.locales).toEqual(['en']);
-          expect((await readManualPdf(guide, 'en')).subarray(0, 5).toString()).toBe('%PDF-');
-        }
+        if (allowed)
+          for (const locale of ['en', 'es', 'pt'] as const)
+            expect((await readManualPdf(guide, locale)).subarray(0, 5).toString()).toBe('%PDF-');
       }
     }
     // A delegation guide is instructional; reading it never grants delegation.

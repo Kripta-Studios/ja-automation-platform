@@ -72,7 +72,48 @@ describe('correction form conversion', () => {
         original,
       ),
     ).toEqual({ vendor: 'Hotel Central', amountMinor: 1234 });
-    expect(() => buildCorrectionPatch('expense', { ...form, amount: '12.345' }, original)).toThrow(
+    // Like capture, "12.345" reads as 12,345 (thousands); more decimals than USD has fail.
+    expect(() => buildCorrectionPatch('expense', { ...form, amount: '12.3456' }, original)).toThrow(
+      ValidationError,
+    );
+  });
+
+  it('parses a corrected amount like capture: decimal comma and currency decimals (B4)', () => {
+    const base = {
+      spent_on: '2026-08-20',
+      vendor: 'Hotel A',
+      category: 'hotel',
+      description: 'Project lodging',
+      occurred_time_local: null,
+      payment_method: null,
+      time_entry_id: null,
+    };
+    const form = {
+      correctionFields: 'expense',
+      spentOn: '2026-08-20',
+      vendor: 'Hotel A',
+      category: 'hotel',
+      description: 'Project lodging',
+      occurredTimeLocal: '',
+      paymentMethod: '',
+      timeEntryId: '',
+    };
+    const eur = { ...base, currency: 'EUR', amount_minor: 1000 };
+    expect(buildCorrectionPatch('expense', { ...form, amount: '12,50' }, eur)).toEqual({
+      amountMinor: 1250,
+    });
+    expect(buildCorrectionPatch('expense', { ...form, amount: '1.234,50' }, eur)).toEqual({
+      amountMinor: 123450,
+    });
+    const jpy = { ...base, currency: 'JPY', amount_minor: 1234 };
+    // ¥1234 shows as "1234" (not "12.34"): unchanged, so nothing to correct.
+    expect(() => buildCorrectionPatch('expense', { ...form, amount: '1234' }, jpy)).toThrow(
+      'Change at least one operational field',
+    );
+    expect(buildCorrectionPatch('expense', { ...form, amount: '1500' }, jpy)).toEqual({
+      amountMinor: 1500,
+    });
+    expect(() => buildCorrectionPatch('expense', { ...form, amount: '12.34' }, jpy)).toThrow(
       ValidationError,
     );
   });

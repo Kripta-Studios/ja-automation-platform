@@ -8,6 +8,7 @@
   import { dailyCorrectionFields, technicalCorrectionFields } from '../correction-fields';
   import DecimalHoursInput from './DecimalHoursInput.svelte';
   import { expenseCategories } from '../expense-categories';
+  import { amountPattern, minorDigitsFor, minorToInputText } from '../payment-money';
   import { base } from '$app/paths';
   import { onMount, untrack } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
@@ -64,10 +65,11 @@
     const value = values[name] ?? original(column);
     return value === true || value === 'on' || value === 1 || value === '1';
   };
+  const expenseCurrency = $derived(String(original('currency') ?? '') || 'USD');
   const amount = (): string => {
     if (typeof values.amount === 'string') return values.amount;
-    const minor = String(original('amount_minor') ?? '0').padStart(3, '0');
-    return `${minor.slice(0, -2)}.${minor.slice(-2)}`;
+    // B4: the capture helpers, so the decimals follow the currency (JPY none).
+    return minorToInputText(original('amount_minor') ?? '0', expenseCurrency);
   };
   const reportFields = $derived(
     recordType === 'daily_report' ? dailyCorrectionFields : technicalCorrectionFields,
@@ -335,8 +337,10 @@
           name="amount"
           required
           inputmode="decimal"
-          pattern="[0-9]+([.][0-9][0-9]?)?"
-          data-pattern-message="Amount: enter a number such as 12.34, with no more than two decimal places."
+          autocomplete="off"
+          pattern={amountPattern(expenseCurrency)}
+          data-pattern-message="Enter the amount as a number, for example 12.50 (no letters or minus sign)."
+          placeholder={minorDigitsFor(expenseCurrency) === 0 ? '0' : lookupLocale === 'en' ? '0.00' : '0,00'}
           value={amount()}
         /></label
       >

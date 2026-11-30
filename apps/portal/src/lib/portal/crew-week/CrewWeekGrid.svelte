@@ -1141,6 +1141,7 @@
     font-weight: 600;
     cursor: pointer;
     text-decoration: underline;
+    box-shadow: none;
   }
   button.primary,
   button.secondary {

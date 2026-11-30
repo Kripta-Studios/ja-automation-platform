@@ -74,7 +74,74 @@ export type CrewBatchInput = TimeEntryInput &
     allowExactDuplicate?: boolean;
   }>;
 
+/** One person row of the crew week grid (the chief first, then his crew). */
+export type CrewWeekPerson = Readonly<{
+  id: string;
+  name: string;
+  /** The chief's own row (his own hours on the project). */
+  own: boolean;
+  /** Dates of the week this person can be recorded on. */
+  days: readonly string[];
+}>;
+export type CrewWeekEntry = Readonly<{
+  id: string;
+  workerId: string;
+  workDate: string;
+  category: string;
+  minutes: number;
+  approvalState: string;
+  version: number;
+  /** An unlocked, never-submitted draft the chief may change or clear. */
+  editable: boolean;
+  /** A draft "Send week for approval" sends. */
+  sendable: boolean;
+}>;
+export type CrewWeekView = Readonly<{
+  weekStart: string;
+  weekEnd: string;
+  /** Today in the project time zone. */
+  today: string;
+  people: readonly CrewWeekPerson[];
+  entries: readonly CrewWeekEntry[];
+  memberOwn: readonly CrewMemberOwnMinutes[];
+}>;
+export type CrewWeekCellInput = Readonly<{
+  workerId: string;
+  category: string;
+  workDate: string;
+  /** null or 0 clears a draft. */
+  minutes: number | null;
+  id?: string;
+  version?: number;
+}>;
+export type CrewWeekSaveInput = Readonly<{
+  projectId: string;
+  weekStart: string;
+  cells: readonly CrewWeekCellInput[];
+  /** Drafts (id + version) the chief saw on screen; required to send the week. */
+  expected?: readonly Readonly<{ id: string; version: number }>[];
+  submit?: boolean;
+  correctionReason?: string;
+}>;
+export type CrewWeekSaveResult = {
+  created: number;
+  updated: number;
+  removed: number;
+  corrected: number;
+  submitted: number;
+};
+
 const now = () => new Date().toISOString();
+function shiftDate(value: string, days: number): string {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+function assertWeekStart(value: string): void {
+  assertDate(value, 'Week start');
+  if (new Date(`${value}T00:00:00.000Z`).getUTCDay() !== 1)
+    throw new ValidationError('Week start must be a Monday');
+}
 function todayInProjectZone(timezone: string): string | null {
   try {
     const parts = new Intl.DateTimeFormat('en-US', {
@@ -1100,6 +1167,344 @@ export class CrewLeaderRepository {
           now(),
         );
       return { created, replayed: false };
+    });
+  }
+
+  /**
+   * Whole-week grid read model (one row per person: the chief himself, then
+   * every crew member he may record for in that week). Hours, category and
+   * state only: no rates, no activity text of entries he did not record.
+   * `days` lists the dates the person can be recorded on (live delegation and
+   * assignments for members; the chief's own assignment for himself).
+   */
+  weekView(principal: Principal, projectId: string, weekStart: string): CrewWeekView {
+    this.assertChief(principal);
+    assertWeekStart(weekStart);
+    const weekEnd = shiftDate(weekStart, 6);
+    const dates = Array.from({ length: 7 }, (_, index) => shiftDate(weekStart, index));
+    if (!this.projects(principal).some((project) => project.id === projectId))
+      throw new AccessDeniedError('Active project crew delegation required');
+    const chiefName = this.personName(principal.userId);
+    const people: CrewWeekPerson[] = [
+      {
+        id: principal.userId,
+        name: chiefName,
+        own: true,
+        days: dates.filter((date) => this.member(projectId, principal.userId, date)),
+      },
+    ];
+    const memberRows = this.sqlite
+      .prepare(
+        `SELECT DISTINCT u.id,u.name FROM crew_leader_grant g JOIN user u ON u.id=g.worker_user_id
+          WHERE g.project_id=? AND g.chief_user_id=? AND g.status='active'
+            AND g.starts_on<=? AND (g.ends_on IS NULL OR g.ends_on>=?)
+          ORDER BY u.name,u.id`,
+      )
+      .all(projectId, principal.userId, weekEnd, weekStart) as CrewPerson[];
+    for (const person of memberRows) {
+      const days = dates.filter((date) => {
+        try {
+          this.assertScope(principal, person.id, projectId, date);
+          return true;
+        } catch (caught) {
+          if (caught instanceof AccessDeniedError) return false;
+          throw caught;
+        }
+      });
+      if (days.length) people.push({ id: person.id, name: person.name, own: false, days });
+    }
+    const memberIds = new Set(people.filter((person) => !person.own).map((person) => person.id));
+    const memberEntries: CrewWeekEntry[] = this.entries(principal, projectId, weekStart, weekEnd)
+      .filter(
+        (row) =>
+          memberIds.has(row.workerId) &&
+          !row.replaced &&
+          !['rejected', 'void'].includes(row.approvalState),
+      )
+      .map((row) => ({
+        id: row.id,
+        workerId: row.workerId,
+        workDate: row.workDate,
+        category: row.category,
+        minutes: Number(row.minutes),
+        approvalState: row.approvalState,
+        version: row.version,
+        editable: row.editable,
+        sendable: row.approvalState === 'draft',
+      }));
+    return {
+      weekStart,
+      weekEnd,
+      today: this.projectToday(projectId),
+      people,
+      entries: [...this.ownWeekEntries(principal, projectId, weekStart, weekEnd), ...memberEntries],
+      memberOwn: this.memberOwnMinutes(principal, projectId, weekStart, weekEnd).filter((row) =>
+        memberIds.has(row.workerId),
+      ),
+    };
+  }
+
+  /** The chief's own entries on the project in the week (the same rows his Time week shows). */
+  private ownWeekEntries(
+    principal: Principal,
+    projectId: string,
+    weekStart: string,
+    weekEnd: string,
+  ): CrewWeekEntry[] {
+    const rows = this.sqlite
+      .prepare(
+        `SELECT t.id,t.work_date workDate,t.category,t.minutes,t.approval_state approvalState,t.version,
+                (t.approval_state='draft' AND t.submitted_at IS NULL AND t.invoice_id IS NULL
+                  AND t.billing_status='unlocked' AND t.billing_lock_id IS NULL AND t.locked_at IS NULL
+                  AND NOT EXISTS(SELECT 1 FROM operational_time_expense_request r WHERE r.time_entry_id=t.id)
+                  AND NOT EXISTS(SELECT 1 FROM record_correction_link l WHERE l.record_type='time_entry' AND l.correction_id=t.id)) editable,
+                (t.approval_state='draft'
+                  AND NOT EXISTS(SELECT 1 FROM operational_time_expense_request r WHERE r.time_entry_id=t.id)) sendable
+           FROM time_entry t
+          WHERE t.worker_id=? AND t.project_id=? AND t.work_date BETWEEN ? AND ?
+            AND t.approval_state NOT IN ('rejected','void')
+            AND NOT (t.approval_state='needs_changes' AND ${HAS_LIVE_CORRECTION})
+          ORDER BY t.work_date,t.created_at,t.id`,
+      )
+      .all(principal.userId, projectId, weekStart, weekEnd) as Array<{
+      id: string;
+      workDate: string;
+      category: string;
+      minutes: number;
+      approvalState: string;
+      version: number;
+      editable: number;
+      sendable: number;
+    }>;
+    return rows.map((row) => ({
+      id: String(row.id),
+      workerId: principal.userId,
+      workDate: String(row.workDate),
+      category: String(row.category),
+      minutes: Number(row.minutes),
+      approvalState: String(row.approvalState),
+      version: Number(row.version),
+      editable: Boolean(row.editable),
+      sendable: Boolean(row.sendable),
+    }));
+  }
+
+  /**
+   * Save the crew week grid (people x days) as ONE unit, optionally sending
+   * the week for approval in the same transaction. Every cell reuses the
+   * single-entry commands, so delegation, assignment, overlap, 24 h, lock,
+   * version and audit rules stay identical to Log time's week:
+   * - empty cell + hours     -> new draft (members: delegated create with
+   *                             crew recorder provenance; the chief: own create)
+   * - draft he recorded      -> update, or discard/delete when cleared
+   * - reviewer-returned      -> append-only correction draft
+   * - anything else          -> refused (read-only in the grid)
+   * A failing cell rolls the whole week back; the error carries
+   * `crewWeekCell` (person, day, category) so the screen can name it.
+   * `submit` then sends every draft of that week and project that this chief
+   * recorded plus his own drafts; each must be one the page showed
+   * (`expected`) or one this call wrote.
+   */
+  saveWeek(principal: Principal, input: CrewWeekSaveInput): CrewWeekSaveResult {
+    this.assertChief(principal);
+    assertWeekStart(input.weekStart);
+    if (input.cells.length > 300) throw new ValidationError('Too many timesheet cells');
+    const weekEnd = shiftDate(input.weekStart, 6);
+    const reason =
+      input.correctionReason?.trim() && input.correctionReason.trim().length >= 3
+        ? input.correctionReason.trim().slice(0, 2000)
+        : 'Hours corrected after reviewer request';
+    const names = new Map<string, string>();
+    const nameOf = (id: string) => {
+      if (!names.has(id)) names.set(id, this.personName(id));
+      return names.get(id)!;
+    };
+    const withCell = <T>(
+      cell: Readonly<{ workerId: string; workDate: string; category: string }>,
+      work: () => T,
+    ): T => {
+      try {
+        return work();
+      } catch (caught) {
+        if (caught && typeof caught === 'object' && !('crewWeekCell' in caught))
+          Object.assign(caught, {
+            crewWeekCell: {
+              workerId: cell.workerId,
+              workerName: nameOf(cell.workerId),
+              workDate: cell.workDate,
+              category: cell.category,
+            },
+          });
+        throw caught;
+      }
+    };
+    return this.transaction(() => {
+      if (!this.projects(principal).some((project) => project.id === input.projectId))
+        throw new AccessDeniedError('Active project crew delegation required');
+      const versions = new Map((input.expected ?? []).map((row) => [row.id, row.version]));
+      const result = { created: 0, updated: 0, removed: 0, corrected: 0, submitted: 0 };
+      for (const cell of input.cells) {
+        withCell(cell, () => {
+          const own = cell.workerId === principal.userId;
+          // Members: live delegation for that person and day before anything else.
+          if (!own) this.assertScope(principal, cell.workerId, input.projectId, cell.workDate);
+          assertDate(cell.workDate, 'Work date');
+          if (cell.workDate < input.weekStart || cell.workDate > weekEnd)
+            throw new ValidationError('A daily entry is outside the selected week');
+          if (!CREW_TIME_CATEGORIES.includes(cell.category))
+            throw new ValidationError('Choose a valid time category');
+          if (
+            cell.minutes !== null &&
+            (!Number.isInteger(cell.minutes) || cell.minutes < 0 || cell.minutes > 1440)
+          )
+            throw new ValidationError('Minutes must be an integer from 0 to 1440');
+          if (!cell.id) {
+            if (!cell.minutes) return;
+            const entry = {
+              projectId: input.projectId,
+              workDate: cell.workDate,
+              category: cell.category,
+              minutes: cell.minutes,
+              summary: '',
+            };
+            const created = own
+              ? this.time.createTimeEntry(principal, entry)
+              : this.time.createTimeEntryForWorker(principal, cell.workerId, entry);
+            versions.set(created.id, created.version);
+            result.created += 1;
+            return;
+          }
+          const current = this.sqlite
+            .prepare(
+              `SELECT t.id,t.project_id projectId,t.worker_id workerId,t.work_date workDate,t.category,
+                      t.minutes,t.activity_summary summary,t.approval_state approvalState,t.version,
+                      t.submitted_at submittedAt,t.invoice_id invoiceId,t.billing_status billingStatus,
+                      t.billing_lock_id billingLockId,t.locked_at lockedAt,
+                      EXISTS(SELECT 1 FROM operational_time_expense_request r WHERE r.time_entry_id=t.id) linkedPair,
+                      EXISTS(SELECT 1 FROM record_correction_link l WHERE l.record_type='time_entry' AND l.correction_id=t.id) correctionLinked,
+                      EXISTS(SELECT 1 FROM crew_time_entry_recorder rec WHERE rec.time_entry_id=t.id AND rec.recorded_by_user_id=?) recordedByChief
+                 FROM time_entry t WHERE t.id=?`,
+            )
+            .get(principal.userId, cell.id) as
+            | {
+                id: string;
+                projectId: string;
+                workerId: string;
+                workDate: string;
+                category: string;
+                minutes: number;
+                summary: string | null;
+                approvalState: string;
+                version: number;
+                submittedAt: string | null;
+                invoiceId: string | null;
+                billingStatus: string;
+                billingLockId: string | null;
+                lockedAt: string | null;
+                linkedPair: number;
+                correctionLinked: number;
+                recordedByChief: number;
+              }
+            | undefined;
+          if (
+            !current ||
+            current.workerId !== cell.workerId ||
+            current.projectId !== input.projectId ||
+            current.workDate !== cell.workDate ||
+            current.category !== cell.category
+          )
+            throw new ValidationError('Time entry not found');
+          // A member's entry is his chief's to change only when the chief recorded it.
+          if (!own && !Number(current.recordedByChief))
+            throw new AccessDeniedError('Crew time entry access required');
+          if (current.version !== cell.version)
+            throw new ConflictError('Crew week changed. Reload it before saving.');
+          const minutes = cell.minutes ?? 0;
+          if (minutes === Number(current.minutes)) return;
+          const draft =
+            current.approvalState === 'draft' &&
+            !current.submittedAt &&
+            current.invoiceId === null &&
+            current.billingStatus === 'unlocked' &&
+            current.billingLockId === null &&
+            current.lockedAt === null &&
+            !Number(current.linkedPair) &&
+            !Number(current.correctionLinked);
+          if (draft) {
+            if (minutes === 0) {
+              if (own) this.time.deleteTime(principal, current.id, current.version);
+              else this.discardDraft(principal, current.id, current.version);
+              versions.delete(current.id);
+              result.removed += 1;
+            } else {
+              const updated = own
+                ? this.time.updateTimeEntry(principal, {
+                    id: current.id,
+                    version: current.version,
+                    minutes,
+                  })
+                : this.updateDraft(principal, {
+                    id: current.id,
+                    version: current.version,
+                    workDate: current.workDate,
+                    category: current.category,
+                    minutes,
+                    summary: current.summary ?? '',
+                  });
+              versions.set(current.id, updated.version);
+              result.updated += 1;
+            }
+            return;
+          }
+          if (current.approvalState === 'needs_changes') {
+            const requestId = `crew-week-fix-${current.id}-v${current.version}-m${minutes}`;
+            const correction = own
+              ? this.time.createCorrectionDraft(principal, {
+                  originalId: current.id,
+                  requestId,
+                  reason,
+                  patch: { minutes },
+                })
+              : this.createCorrectedDraft(principal, {
+                  originalId: current.id,
+                  version: current.version,
+                  requestId,
+                  reason,
+                  workDate: current.workDate,
+                  category: current.category,
+                  minutes,
+                  summary: current.summary ?? '',
+                });
+            versions.set(
+              'correctionId' in correction ? String(correction.correctionId) : correction.id,
+              1,
+            );
+            result.corrected += 1;
+            return;
+          }
+          throw new ConflictError('Only an unlocked never-submitted time draft can change');
+        });
+      }
+      if (!input.submit) return result;
+      const view = this.weekView(principal, input.projectId, input.weekStart);
+      const drafts = view.entries.filter((entry) => entry.sendable);
+      if (drafts.length === 0)
+        throw new ValidationError('There are no draft hours to send this week');
+      // Same stale-page rule as Log time: every draft sent is one the chief saw
+      // (or one this call just wrote), at that version.
+      for (const draft of drafts)
+        withCell(draft, () => {
+          if (versions.get(draft.id) !== draft.version)
+            throw new ConflictError('Crew week changed. Reload it before saving.');
+        });
+      for (const draft of drafts)
+        withCell(draft, () => {
+          if (draft.workerId === principal.userId)
+            this.time.submitTime(principal, draft.id, draft.version);
+          else this.submit(principal, draft.id, draft.version);
+        });
+      result.submitted = drafts.length;
+      return result;
     });
   }
 

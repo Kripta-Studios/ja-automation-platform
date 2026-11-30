@@ -24,8 +24,6 @@ const en = {
   approveWeek: 'Approve week',
   approving: 'Approving…',
   sendBack: 'Send back with note',
-  sendBackReason: 'What needs fixing?',
-  sendBackHint: 'Short note. The worker sees it and can fix and resubmit.',
   sendBackSubmit: 'Send back',
   reject: 'Reject instead',
   rejectHint: 'Reject only if it can never be fixed (for example a duplicate).',
@@ -76,6 +74,12 @@ const en = {
   approveAllVisible: 'Approve all visible ({count})',
   approveSelectedCount: 'Approve selected ({count})',
   approveReport: 'Approve',
+  approveReportsVisible: 'Approve all visible reports ({count})',
+  approveReportsWeek: 'Approve this week’s reports ({count})',
+  approveReportsTitle: 'Approve these reports?',
+  approveReportsButton: 'Approve {count} reports',
+  reportsApprovedBanner: 'Reports approved: {summary}',
+  reportsCount: '{count} reports',
   daily: 'Daily report',
   technical: 'Technical report',
   untitled: 'Untitled report',
@@ -92,7 +96,8 @@ const en = {
   chooseOption: 'Choose',
   recordFinance: 'Confirm',
   classifyFirst: 'Classify this expense in Finance first.',
-  policyMissing: 'No expense policy says how {person}’s expenses are paid yet, so this expense cannot be classified.',
+  policyMissing:
+    'No expense policy says how {person}’s expenses are paid yet, so this expense cannot be classified.',
   setUpPolicy: 'Set up how {person}’s expenses are paid',
   classify: 'Classify',
   noDueDate: 'No due date',
@@ -103,7 +108,8 @@ const en = {
   work: 'Work',
   approveAll: 'Approve all hours and expenses',
   approveAllTitle: 'Approve all hours and expenses?',
-  approveAllIntro: 'Everything waiting for you, per worker. Check the totals, then approve in one step.',
+  approveAllIntro:
+    'Everything waiting for you, per worker. Check the totals, then approve in one step.',
   approveAllButton: 'Yes, approve all {count}',
   approveAllLimit: 'Showing the oldest {shown} of {count}. Approve these, then the rest.',
   readReport: 'Read',
@@ -131,21 +137,28 @@ const en = {
   approvedClose: 'Hide approved',
   approvedEmpty: 'Nothing approved is waiting for an invoice here.',
   approveAllMatching: 'Approve all matching hours and expenses',
-  approveAllBatch: 'This step approves the oldest {shown} of {count} (max {limit} at once). Approve again for the rest.',
-  visibleTooMany: 'Too many entries for one step ({count}, max {limit}). Use a filter or approve week by week.',
+  approveAllBatch:
+    'This step approves the oldest {shown} of {count} (max {limit} at once). Approve again for the rest.',
+  visibleTooMany:
+    'Too many entries for one step ({count}, max {limit}). Use a filter or approve week by week.',
   ownExcluded: '{count} of your own entries need another reviewer.',
   ownExcludedOne: '1 of your own entries needs another reviewer.',
   // Review 2026-11-29 (#16, #31).
   enteredBy: 'Entered by {name}',
   dayFlagTwo: 'Check this day: logged by two people ({hours} in total). Approve it on its own.',
   dayFlagLong: 'Check this day: {hours} in total, more than 12 h. Approve it on its own.',
-  dayFlagBoth: 'Check this day: logged by two people, {hours} in total (more than 12 h). Approve it on its own.',
+  dayFlagBoth:
+    'Check this day: logged by two people, {hours} in total (more than 12 h). Approve it on its own.',
   flaggedOnly: 'Check the flagged days and approve them one by one',
-  flaggedExcluded: '{count} entries on days logged twice or over 12 h are left out. Check them and approve them one by one.',
-  flaggedExcludedOne: '1 entry on a day logged twice or over 12 h is left out. Check it and approve it on its own.',
+  flaggedExcluded:
+    '{count} entries on days logged twice or over 12 h are left out. Check them and approve them one by one.',
+  flaggedExcludedOne:
+    '1 entry on a day logged twice or over 12 h is left out. Check it and approve it on its own.',
   ownEntries: 'Your own entries — another reviewer approves them ({summary})',
-  ownerApprovesSupplier: 'Supplier hours are approved by the owner ({name}). Waiting now: {count} entries.',
-  ownerApprovesSupplierOne: 'Supplier hours are approved by the owner ({name}). Waiting now: 1 entry.',
+  ownerApprovesSupplier:
+    'Supplier hours are approved by the owner ({name}). Waiting now: {count} entries.',
+  ownerApprovesSupplierOne:
+    'Supplier hours are approved by the owner ({name}). Waiting now: 1 entry.',
   noMatches: 'Nothing matches these filters.',
   reportEmpty: 'No details written.',
   // Audit 2026-11-22 (T10, T36).
@@ -183,8 +196,6 @@ const es: Record<CopyKey, string> = {
   approveWeek: 'Aprobar semana',
   approving: 'Aprobando…',
   sendBack: 'Devolver con nota',
-  sendBackReason: '¿Qué hay que corregir?',
-  sendBackHint: 'Nota breve. El trabajador la verá y podrá corregir y reenviar.',
   sendBackSubmit: 'Devolver',
   reject: 'Rechazar',
   rejectHint: 'Rechaza solo si nunca se podrá corregir (por ejemplo, un duplicado).',
@@ -235,6 +246,12 @@ const es: Record<CopyKey, string> = {
   approveAllVisible: 'Aprobar todo lo visible ({count})',
   approveSelectedCount: 'Aprobar seleccionadas ({count})',
   approveReport: 'Aprobar',
+  approveReportsVisible: 'Aprobar todos los informes visibles ({count})',
+  approveReportsWeek: 'Aprobar los informes de esta semana ({count})',
+  approveReportsTitle: '¿Aprobar estos informes?',
+  approveReportsButton: 'Aprobar {count} informes',
+  reportsApprovedBanner: 'Informes aprobados: {summary}',
+  reportsCount: '{count} informes',
   daily: 'Informe diario',
   technical: 'Informe técnico',
   untitled: 'Informe sin título',
@@ -251,7 +268,8 @@ const es: Record<CopyKey, string> = {
   chooseOption: 'Elegir',
   recordFinance: 'Confirmar',
   classifyFirst: 'Primero clasifica este gasto en Finanzas.',
-  policyMissing: 'Aún no hay una política que diga cómo se pagan los gastos de {person}, así que este gasto no se puede clasificar.',
+  policyMissing:
+    'Aún no hay una política que diga cómo se pagan los gastos de {person}, así que este gasto no se puede clasificar.',
   setUpPolicy: 'Configura cómo se pagan los gastos de {person}',
   classify: 'Clasificar',
   noDueDate: 'Sin fecha límite',
@@ -262,9 +280,11 @@ const es: Record<CopyKey, string> = {
   work: 'Trabajo',
   approveAll: 'Aprobar todas las horas y gastos',
   approveAllTitle: '¿Aprobar todas las horas y gastos?',
-  approveAllIntro: 'Todo lo que te espera, por trabajador. Revisa los totales y aprueba en un paso.',
+  approveAllIntro:
+    'Todo lo que te espera, por trabajador. Revisa los totales y aprueba en un paso.',
   approveAllButton: 'Sí, aprobar los {count}',
-  approveAllLimit: 'Se muestran los {shown} más antiguos de {count}. Aprueba estos y luego el resto.',
+  approveAllLimit:
+    'Se muestran los {shown} más antiguos de {count}. Aprueba estos y luego el resto.',
   readReport: 'Leer',
   hideReport: 'Ocultar',
   fullReport: 'Informe completo',
@@ -290,20 +310,28 @@ const es: Record<CopyKey, string> = {
   approvedClose: 'Ocultar aprobados',
   approvedEmpty: 'No hay nada aprobado esperando factura aquí.',
   approveAllMatching: 'Aprobar todas las horas y gastos filtrados',
-  approveAllBatch: 'Este paso aprueba los {shown} más antiguos de {count} (máximo {limit} a la vez). Vuelve a aprobar para el resto.',
-  visibleTooMany: 'Demasiados registros para un paso ({count}, máximo {limit}). Usa un filtro o aprueba semana por semana.',
+  approveAllBatch:
+    'Este paso aprueba los {shown} más antiguos de {count} (máximo {limit} a la vez). Vuelve a aprobar para el resto.',
+  visibleTooMany:
+    'Demasiados registros para un paso ({count}, máximo {limit}). Usa un filtro o aprueba semana por semana.',
   ownExcluded: '{count} registros tuyos necesitan otro revisor.',
   ownExcludedOne: '1 registro tuyo necesita otro revisor.',
   enteredBy: 'Registrado por {name}',
-  dayFlagTwo: 'Revisa este día: lo registraron dos personas ({hours} en total). Apruébalo por separado.',
+  dayFlagTwo:
+    'Revisa este día: lo registraron dos personas ({hours} en total). Apruébalo por separado.',
   dayFlagLong: 'Revisa este día: {hours} en total, más de 12 h. Apruébalo por separado.',
-  dayFlagBoth: 'Revisa este día: lo registraron dos personas, {hours} en total (más de 12 h). Apruébalo por separado.',
+  dayFlagBoth:
+    'Revisa este día: lo registraron dos personas, {hours} en total (más de 12 h). Apruébalo por separado.',
   flaggedOnly: 'Revisa los días marcados y apruébalos uno a uno',
-  flaggedExcluded: 'Quedan fuera {count} registros de días registrados dos veces o con más de 12 h. Revísalos y apruébalos uno a uno.',
-  flaggedExcludedOne: 'Queda fuera 1 registro de un día registrado dos veces o con más de 12 h. Revísalo y apruébalo por separado.',
+  flaggedExcluded:
+    'Quedan fuera {count} registros de días registrados dos veces o con más de 12 h. Revísalos y apruébalos uno a uno.',
+  flaggedExcludedOne:
+    'Queda fuera 1 registro de un día registrado dos veces o con más de 12 h. Revísalo y apruébalo por separado.',
   ownEntries: 'Tus propios registros — los aprueba otro revisor ({summary})',
-  ownerApprovesSupplier: 'Las horas de proveedores las aprueba el propietario ({name}). En espera: {count} registros.',
-  ownerApprovesSupplierOne: 'Las horas de proveedores las aprueba el propietario ({name}). En espera: 1 registro.',
+  ownerApprovesSupplier:
+    'Las horas de proveedores las aprueba el propietario ({name}). En espera: {count} registros.',
+  ownerApprovesSupplierOne:
+    'Las horas de proveedores las aprueba el propietario ({name}). En espera: 1 registro.',
   noMatches: 'Nada coincide con estos filtros.',
   reportEmpty: 'Sin detalles escritos.',
   // Audit 2026-11-22 (T10, T36).
@@ -339,8 +367,6 @@ const pt: Record<CopyKey, string> = {
   approveWeek: 'Aprovar semana',
   approving: 'Aprovando…',
   sendBack: 'Devolver com nota',
-  sendBackReason: 'O que precisa ser corrigido?',
-  sendBackHint: 'Nota curta. O trabalhador verá e poderá corrigir e reenviar.',
   sendBackSubmit: 'Devolver',
   reject: 'Rejeitar',
   rejectHint: 'Rejeite só se nunca puder ser corrigido (por exemplo, um duplicado).',
@@ -391,6 +417,12 @@ const pt: Record<CopyKey, string> = {
   approveAllVisible: 'Aprovar tudo o que está visível ({count})',
   approveSelectedCount: 'Aprovar selecionadas ({count})',
   approveReport: 'Aprovar',
+  approveReportsVisible: 'Aprovar todos os relatórios visíveis ({count})',
+  approveReportsWeek: 'Aprovar os relatórios desta semana ({count})',
+  approveReportsTitle: 'Aprovar estes relatórios?',
+  approveReportsButton: 'Aprovar {count} relatórios',
+  reportsApprovedBanner: 'Relatórios aprovados: {summary}',
+  reportsCount: '{count} relatórios',
   daily: 'Relatório diário',
   technical: 'Relatório técnico',
   untitled: 'Relatório sem título',
@@ -407,7 +439,8 @@ const pt: Record<CopyKey, string> = {
   chooseOption: 'Escolher',
   recordFinance: 'Confirmar',
   classifyFirst: 'Classifique esta despesa em Finanças primeiro.',
-  policyMissing: 'Ainda não há uma política que diga como as despesas de {person} são pagas, por isso esta despesa não pode ser classificada.',
+  policyMissing:
+    'Ainda não há uma política que diga como as despesas de {person} são pagas, por isso esta despesa não pode ser classificada.',
   setUpPolicy: 'Configure como as despesas de {person} são pagas',
   classify: 'Classificar',
   noDueDate: 'Sem prazo',
@@ -418,7 +451,8 @@ const pt: Record<CopyKey, string> = {
   work: 'Trabalho',
   approveAll: 'Aprovar todas as horas e despesas',
   approveAllTitle: 'Aprovar todas as horas e despesas?',
-  approveAllIntro: 'Tudo o que espera por você, por trabalhador. Confira os totais e aprove em um passo.',
+  approveAllIntro:
+    'Tudo o que espera por você, por trabalhador. Confira os totais e aprove em um passo.',
   approveAllButton: 'Sim, aprovar os {count}',
   approveAllLimit: 'Mostrando os {shown} mais antigos de {count}. Aprove estes e depois o resto.',
   readReport: 'Ler',
@@ -446,20 +480,28 @@ const pt: Record<CopyKey, string> = {
   approvedClose: 'Ocultar aprovados',
   approvedEmpty: 'Nada aprovado aguardando fatura aqui.',
   approveAllMatching: 'Aprovar todas as horas e despesas filtradas',
-  approveAllBatch: 'Esta etapa aprova os {shown} mais antigos de {count} (máximo {limit} de uma vez). Aprove novamente para o restante.',
-  visibleTooMany: 'Registros demais para uma etapa ({count}, máximo {limit}). Use um filtro ou aprove semana a semana.',
+  approveAllBatch:
+    'Esta etapa aprova os {shown} mais antigos de {count} (máximo {limit} de uma vez). Aprove novamente para o restante.',
+  visibleTooMany:
+    'Registros demais para uma etapa ({count}, máximo {limit}). Use um filtro ou aprove semana a semana.',
   ownExcluded: '{count} registros seus precisam de outro revisor.',
   ownExcludedOne: '1 registro seu precisa de outro revisor.',
   enteredBy: 'Registrado por {name}',
-  dayFlagTwo: 'Confira este dia: registrado por duas pessoas ({hours} no total). Aprove-o separadamente.',
+  dayFlagTwo:
+    'Confira este dia: registrado por duas pessoas ({hours} no total). Aprove-o separadamente.',
   dayFlagLong: 'Confira este dia: {hours} no total, mais de 12 h. Aprove-o separadamente.',
-  dayFlagBoth: 'Confira este dia: registrado por duas pessoas, {hours} no total (mais de 12 h). Aprove-o separadamente.',
+  dayFlagBoth:
+    'Confira este dia: registrado por duas pessoas, {hours} no total (mais de 12 h). Aprove-o separadamente.',
   flaggedOnly: 'Confira os dias marcados e aprove-os um por um',
-  flaggedExcluded: '{count} registros de dias registrados duas vezes ou com mais de 12 h ficaram de fora. Confira e aprove-os um por um.',
-  flaggedExcludedOne: '1 registro de um dia registrado duas vezes ou com mais de 12 h ficou de fora. Confira e aprove-o separadamente.',
+  flaggedExcluded:
+    '{count} registros de dias registrados duas vezes ou com mais de 12 h ficaram de fora. Confira e aprove-os um por um.',
+  flaggedExcludedOne:
+    '1 registro de um dia registrado duas vezes ou com mais de 12 h ficou de fora. Confira e aprove-o separadamente.',
   ownEntries: 'Seus próprios registros — outro revisor os aprova ({summary})',
-  ownerApprovesSupplier: 'As horas de fornecedores são aprovadas pelo proprietário ({name}). Aguardando: {count} registros.',
-  ownerApprovesSupplierOne: 'As horas de fornecedores são aprovadas pelo proprietário ({name}). Aguardando: 1 registro.',
+  ownerApprovesSupplier:
+    'As horas de fornecedores são aprovadas pelo proprietário ({name}). Aguardando: {count} registros.',
+  ownerApprovesSupplierOne:
+    'As horas de fornecedores são aprovadas pelo proprietário ({name}). Aguardando: 1 registro.',
   noMatches: 'Nada corresponde a estes filtros.',
   reportEmpty: 'Sem detalhes escritos.',
   // Audit 2026-11-22 (T10, T36).

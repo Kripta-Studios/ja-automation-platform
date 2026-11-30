@@ -250,16 +250,14 @@ const exact: Record<string, readonly [string, string]> = {
     'Limpar os filtros do registro',
   ],
   'problem.remedy.reviewBilling': ['Revisar Facturación', 'Rever Faturamento'],
-  'problem.warning.billingInvoiceNeedsSelectedStream':
-    [
-      'Un borrador de factura necesita un flujo de facturación activo para el proyecto seleccionado. Configura un flujo a continuación y vuelve a elegir Crear factura.',
-      'Um rascunho de fatura precisa de um fluxo de faturação ativo para o projeto selecionado. Configure um fluxo abaixo e volte a escolher Criar fatura.',
-    ],
-  'problem.warning.billingInvoiceNeedsStream':
-    [
-      'Un borrador de factura necesita un flujo de facturación activo. Configura un flujo para un proyecto a continuación y vuelve a elegir Crear factura.',
-      'Um rascunho de fatura precisa de um fluxo de faturação ativo. Configure um fluxo para um projeto abaixo e volte a escolher Criar fatura.',
-    ],
+  'problem.warning.billingInvoiceNeedsSelectedStream': [
+    'Un borrador de factura necesita un flujo de facturación activo para el proyecto seleccionado. Configura un flujo a continuación y vuelve a elegir Crear factura.',
+    'Um rascunho de fatura precisa de um fluxo de faturação ativo para o projeto selecionado. Configure um fluxo abaixo e volte a escolher Criar fatura.',
+  ],
+  'problem.warning.billingInvoiceNeedsStream': [
+    'Un borrador de factura necesita un flujo de facturación activo. Configura un flujo para un proyecto a continuación y vuelve a elegir Crear factura.',
+    'Um rascunho de fatura precisa de um fluxo de faturação ativo. Configure um fluxo para um projeto abaixo e volte a escolher Criar fatura.',
+  ],
   'Select a project before saving this offline draft. Your entries are still here.': [
     'Selecciona un proyecto antes de guardar este borrador sin conexión. Tus datos siguen aquí.',
     'Selecione um projeto antes de guardar este rascunho sem ligação. Os dados introduzidos continuam aqui.',
@@ -2084,14 +2082,38 @@ const exact: Record<string, readonly [string, string]> = {
     'Solo quien adjuntó esta hoja puede quitarla.',
     'Somente quem anexou esta folha pode removê-la.',
   ],
-  'problem.time.sheetScope': ['Solo puedes adjuntar una hoja firmada a una semana de un proyecto al que la persona está asignada.', 'Só é possível anexar uma folha assinada a uma semana de um projeto ao qual a pessoa está atribuída.'],
-  'problem.time.sheetFile': ['Usa un PDF o una foto de la hoja firmada (hasta 20 MB).', 'Use um PDF ou uma foto da folha assinada (até 20 MB).'],
-  'problem.time.sheetDuplicate': ['Este archivo ya está guardado. Elige la hoja firmada de esta semana.', 'Este arquivo já está salvo. Escolha a folha assinada desta semana.'],
-  'problem.time.cellDetailInvalid': ['Revisa el inicio, el fin y la pausa de este día. Deja inicio y fin vacíos para escribir solo las horas.', 'Confira o início, o fim e a pausa deste dia. Deixe início e fim vazios para digitar só as horas.'],
-  'problem.time.ownerAssignmentExtension': ['Esta persona no tiene asignación en este proyecto para ese día. Amplía o crea la asignación y guarda, o elige otro día.', 'Esta pessoa não tem atribuição neste projeto para esse dia. Estenda ou crie a atribuição e salve, ou escolha outro dia.'],
-  'problem.expense.ownerAssignmentExtension': ['Esta persona no tiene asignación en este proyecto para ese día. Amplía o crea la asignación y guarda el gasto, o elige otro día.', 'Esta pessoa não tem atribuição neste projeto para esse dia. Estenda ou crie a atribuição e salve a despesa, ou escolha outro dia.'],
-  'problem.time.saveApproveOwnerOnly': ['Solo el propietario puede aprobar horas al registrarlas para otra persona.', 'Somente o proprietário pode aprovar horas ao registrá-las para outra pessoa.'],
-  'problem.time.sentNotApproved': ['Las horas se guardaron y enviaron, pero no se pudieron aprobar aquí. Apruébalas en Aprobaciones.', 'As horas foram salvas e enviadas, mas não puderam ser aprovadas aqui. Aprove-as em Aprovações.'],
+  'problem.time.sheetScope': [
+    'Solo puedes adjuntar una hoja firmada a una semana de un proyecto al que la persona está asignada.',
+    'Só é possível anexar uma folha assinada a uma semana de um projeto ao qual a pessoa está atribuída.',
+  ],
+  'problem.time.sheetFile': [
+    'Usa un PDF o una foto de la hoja firmada (hasta 20 MB).',
+    'Use um PDF ou uma foto da folha assinada (até 20 MB).',
+  ],
+  'problem.time.sheetDuplicate': [
+    'Este archivo ya está guardado. Elige la hoja firmada de esta semana.',
+    'Este arquivo já está salvo. Escolha a folha assinada desta semana.',
+  ],
+  'problem.time.cellDetailInvalid': [
+    'Revisa el inicio, el fin y la pausa de este día. Deja inicio y fin vacíos para escribir solo las horas.',
+    'Confira o início, o fim e a pausa deste dia. Deixe início e fim vazios para digitar só as horas.',
+  ],
+  'problem.time.ownerAssignmentExtension': [
+    'Esta persona no tiene asignación en este proyecto para ese día. Amplía o crea la asignación y guarda, o elige otro día.',
+    'Esta pessoa não tem atribuição neste projeto para esse dia. Estenda ou crie a atribuição e salve, ou escolha outro dia.',
+  ],
+  'problem.expense.ownerAssignmentExtension': [
+    'Esta persona no tiene asignación en este proyecto para ese día. Amplía o crea la asignación y guarda el gasto, o elige otro día.',
+    'Esta pessoa não tem atribuição neste projeto para esse dia. Estenda ou crie a atribuição e salve a despesa, ou escolha outro dia.',
+  ],
+  'problem.time.saveApproveOwnerOnly': [
+    'Solo el propietario puede aprobar horas al registrarlas para otra persona.',
+    'Somente o proprietário pode aprovar horas ao registrá-las para outra pessoa.',
+  ],
+  'problem.time.sentNotApproved': [
+    'Las horas se guardaron y enviaron, pero no se pudieron aprobar aquí. Apruébalas en Aprobaciones.',
+    'As horas foram salvas e enviadas, mas não puderam ser aprovadas aqui. Aprove-as em Aprovações.',
+  ],
   'problem.time.batchOwnerRequired': [
     'Solo un propietario puede crear borradores de tiempo para otro trabajador. Contacta con el propietario del proyecto.',
     'Somente um proprietário pode criar rascunhos de tempo para outro trabalhador. Entre em contato com o proprietário do projeto.',
@@ -6164,8 +6186,8 @@ const exact: Record<string, readonly [string, string]> = {
     'Escolha se as horas aprovadas são faturáveis ou não antes de registrar a revisão financeira.',
   ],
   'problem.approval.reasonInvalid': [
-    'Limita el motivo de la revisión a 1000 caracteres.',
-    'Limite o motivo da revisão a 1.000 caracteres.',
+    'Escribe un motivo de revisión de 3 a 2000 caracteres.',
+    'Escreva um motivo de revisão de 3 a 2.000 caracteres.',
   ],
   'problem.approval.projectNotActive': [
     'Este proyecto ya no está activo, por lo que no se puede registrar la revisión. Consulta al responsable del proyecto para revisar su estado.',
@@ -6184,8 +6206,8 @@ const exact: Record<string, readonly [string, string]> = {
     'Revise os campos do registro e da decisão antes de registrar esta revisão.',
   ],
   'problem.approval.reviewReasonInvalid': [
-    'Limita el motivo de la revisión a 2000 caracteres.',
-    'Limite o motivo da revisão a 2.000 caracteres.',
+    'Escribe un motivo de revisión de 3 a 2000 caracteres.',
+    'Escreva um motivo de revisão de 3 a 2.000 caracteres.',
   ],
   'problem.remedy.returnForCorrection': [
     'Devolver el cambio para corregirlo',
@@ -9073,17 +9095,35 @@ const actionExact: Record<string, readonly [string, string]> = {
   ],
   'action.time.hoursDeleted': ['Horas eliminadas.', 'Horas excluídas.'],
   'action.time.submitted': ['Registro de horas enviado.', 'Registro de horas enviado.'],
-  'action.time.sheetAttached': ['Hoja firmada adjuntada a la semana.', 'Folha assinada anexada à semana.'],
-  'action.time.sheetRemoved': ['Hoja firmada quitada de la semana.', 'Folha assinada removida da semana.'],
-  'action.time.savedAndApproved': ['{count} registros de horas guardados y aprobados ({hours} h).', '{count} registros de horas salvos e aprovados ({hours} h).'],
+  'action.time.sheetAttached': [
+    'Hoja firmada adjuntada a la semana.',
+    'Folha assinada anexada à semana.',
+  ],
+  'action.time.sheetRemoved': [
+    'Hoja firmada quitada de la semana.',
+    'Folha assinada removida da semana.',
+  ],
+  'action.time.savedAndApproved': [
+    '{count} registros de horas guardados y aprobados ({hours} h).',
+    '{count} registros de horas salvos e aprovados ({hours} h).',
+  ],
   'action.time.weekSubmitted': [
     'Semana enviada a aprobación: {timeSubmitted} registros de horas y {mealsSubmitted} gastos de comida.',
     'Semana enviada para aprovação: {timeSubmitted} registros de horas e {mealsSubmitted} despesas de refeição.',
   ],
-  'action.time.weekSent': ['Semana enviada: {days} días, {hours} h.', 'Semana enviada: {days} dias, {hours} h.'],
-  'action.time.weekSentOneDay': ['Semana enviada: 1 día, {hours} h.', 'Semana enviada: 1 dia, {hours} h.'],
+  'action.time.weekSent': [
+    'Semana enviada: {days} días, {hours} h.',
+    'Semana enviada: {days} dias, {hours} h.',
+  ],
+  'action.time.weekSentOneDay': [
+    'Semana enviada: 1 día, {hours} h.',
+    'Semana enviada: 1 dia, {hours} h.',
+  ],
   'action.time.weekSentPlain': ['Semana enviada a aprobación.', 'Semana enviada para aprovação.'],
-  'action.expense.weekSubmittedOne': ['1 gasto enviado a revisión.', '1 despesa enviada para revisão.'],
+  'action.expense.weekSubmittedOne': [
+    '1 gasto enviado a revisión.',
+    '1 despesa enviada para revisão.',
+  ],
 };
 
 const validationEntities: Record<string, readonly [string, string]> = {
@@ -9433,7 +9473,8 @@ function englishActionMessage(key: string): string {
     'action.expense.weekSubmittedOne': '1 expense sent for review.',
     'action.expense.weekDraftsSaved':
       '{created} expenses saved as drafts. Send them for approval when ready.',
-    'action.expense.weekDraftsSavedOne': '1 expense saved as a draft. Send it for approval when ready.',
+    'action.expense.weekDraftsSavedOne':
+      '1 expense saved as a draft. Send it for approval when ready.',
     'action.validation.unusedIssuerReplacement': 'Review the replacement issuing authority fields.',
     'action.expense.draftSaved': 'Expense draft saved.',
     'action.expense.draftAlreadySaved': 'Expense draft already saved. No duplicate was created.',
@@ -11291,16 +11332,21 @@ const problemEnglish: Record<string, string> = {
   'problem.time.sheetWeekSent':
     'This week was already sent for approval, so its signed sheet stays attached.',
   'problem.time.sheetRemoveScope': 'Only the person who attached this sheet can remove it.',
-  'problem.time.sheetScope': 'You can attach a signed sheet only to a week of a project the person is assigned to.',
+  'problem.time.sheetScope':
+    'You can attach a signed sheet only to a week of a project the person is assigned to.',
   'problem.time.sheetFile': 'Use a PDF or photo of the signed sheet (up to 20 MB).',
-  'problem.time.sheetDuplicate': 'This file is already stored. Choose the signed sheet for this week.',
-  'problem.time.cellDetailInvalid': 'Check the start, end and break of this day. Leave start and end empty to type hours only.',
+  'problem.time.sheetDuplicate':
+    'This file is already stored. Choose the signed sheet for this week.',
+  'problem.time.cellDetailInvalid':
+    'Check the start, end and break of this day. Leave start and end empty to type hours only.',
   'problem.time.ownerAssignmentExtension':
     'This person has no assignment on this project for that day. Extend or create the assignment and save, or choose another day.',
   'problem.expense.ownerAssignmentExtension':
     'This person has no assignment on this project for that day. Extend or create the assignment and save the expense, or choose another day.',
-  'problem.time.saveApproveOwnerOnly': 'Only the owner can approve hours while logging them for another person.',
-  'problem.time.sentNotApproved': 'Hours were saved and sent, but could not be approved here. Approve them in Approvals.',
+  'problem.time.saveApproveOwnerOnly':
+    'Only the owner can approve hours while logging them for another person.',
+  'problem.time.sentNotApproved':
+    'Hours were saved and sent, but could not be approved here. Approve them in Approvals.',
   'problem.time.batchOwnerRequired':
     'Only an owner can create time drafts for another worker. Contact the project owner to review access.',
   'problem.time.linkedExpenseMealsOnly': 'Only meals can be added in Log time.',
@@ -12246,7 +12292,7 @@ const problemEnglish: Record<string, string> = {
     'Choose a valid record and Finance treatment before recording the review.',
   'problem.approval.financeTreatmentRequired':
     'Choose billable or non-billable treatment for approved time before recording Finance review.',
-  'problem.approval.reasonInvalid': 'Keep the review reason within 1,000 characters.',
+  'problem.approval.reasonInvalid': 'Write a review reason of 3 to 2,000 characters.',
   'problem.approval.projectNotActive':
     'This project is no longer Active, so its review cannot be recorded. Contact the project owner to review its status.',
   'problem.approval.safetyEvidenceRequired':
@@ -12255,7 +12301,7 @@ const problemEnglish: Record<string, string> = {
     'Milestones can only be approved or rejected. Choose one of those decisions.',
   'problem.approval.reviewFieldsInvalid':
     'Review the record and decision fields before recording this review.',
-  'problem.approval.reviewReasonInvalid': 'Keep the review reason within 2,000 characters.',
+  'problem.approval.reviewReasonInvalid': 'Write a review reason of 3 to 2,000 characters.',
   'problem.remedy.returnForCorrection': 'Return the change for correction',
   'problem.remedy.reviewApprovalQueue': 'Refresh approval queue',
   'problem.approval.expenseClassificationRequired':

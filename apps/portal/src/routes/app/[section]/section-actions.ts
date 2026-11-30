@@ -30,6 +30,7 @@ export const sectionActions: Actions = {
   setWorkerSkill: reportActions.setWorkerSkill,
   setAvailability: reportActions.setAvailability,
   reviewReport: reportActions.reviewReport,
+  approveReportBatch: reportActions.approveReportBatch,
   reviewTechnicalChange: reportActions.reviewTechnicalChange,
   reviewMilestone: reportActions.reviewMilestone,
   createBillingRule: billingActions.createBillingRule,

@@ -496,10 +496,11 @@ export const approvalDecisionSchema = z
     id: uuidSchema,
     type: z.enum(['time', 'expense']),
     decision: z.enum(['approved', 'needs_changes', 'rejected']),
-    reason: z.string().trim().max(1000).optional(),
+    // Same rule as every other send-back note: 3 to 2,000 characters.
+    reason: z.string().trim().max(2000).optional(),
   })
   .superRefine((value, context) => {
-    if (value.decision !== 'approved' && !value.reason)
+    if (value.decision !== 'approved' && (value.reason?.length ?? 0) < 3)
       context.addIssue({
         code: 'custom',
         path: ['reason'],
@@ -1273,7 +1274,7 @@ export const reportDecisionSchema = z
     reason: optionalText(2000),
   })
   .superRefine((value, context) => {
-    if (value.decision === 'needs_changes' && !value.reason)
+    if (value.decision === 'needs_changes' && (value.reason?.length ?? 0) < 3)
       context.addIssue({
         code: 'custom',
         path: ['reason'],

@@ -22,7 +22,7 @@
   import type { PortalData, PortalRow as Row } from '../portal-data';
   import { money } from '../portal-format';
   import { clockHoursFromMinutes } from '../minute-hours';
-  import { ProblemNotice, StatusBadge, formValidation } from '../ui';
+  import { ProblemNotice, SendBackReasonField, StatusBadge, formValidation } from '../ui';
   import { approvalQueueText, type ApprovalQueueCopyKey } from './approval-queue-copy';
   import type { ApprovalQueuePage, QueueTotals } from '../approval-queue-page';
   import type { CurrencyTotal } from '../home-inbox';
@@ -483,6 +483,16 @@
 
   const visibleGroups = $derived(activeTab === 'reports' ? [] : pageGroups);
   const visibleReports = $derived(queue.reports as Row[]);
+  // B10: reports can be approved together (all visible, or a filtered week), like hours.
+  let reportsConfirmOpen = $state(false);
+  const reportTokens = $derived(
+    visibleReports.map(
+      (row) => `${value(row, 'type')}:${value(row, 'id')}:${value(row, 'version') || '0'}`,
+    ),
+  );
+  const reportsCountText = $derived(
+    visibleReports.length === 1 ? '1' : t('reportsCount', { count: visibleReports.length }),
+  );
   const shownCount = $derived(
     activeTab === 'reports' ? visibleReports.length : visibleGroups.length,
   );
@@ -719,7 +729,7 @@
   function decide(
     key: string,
     summary: string,
-    tone: 'approved' | 'sentBack' | 'report',
+    tone: 'approved' | 'sentBack' | 'report' | 'reports',
   ): SubmitFunction {
     return ({ formData }) => {
       busyKey = key;
@@ -735,7 +745,9 @@
             ? 'approvedBanner'
             : tone === 'report'
               ? 'reportApprovedBanner'
-              : 'sentBackBanner';
+              : tone === 'reports'
+                ? 'reportsApprovedBanner'
+                : 'sentBackBanner';
       return async ({ result, update }) => {
         await update({ reset: false });
         busyKey = null;
@@ -743,12 +755,17 @@
           lastAction = {
             text: t(banner, { summary }),
             tone:
-              banner === 'approvedBanner' || banner === 'reportApprovedBanner' ? 'success' : 'info',
+              banner === 'approvedBanner' ||
+              banner === 'reportApprovedBanner' ||
+              banner === 'reportsApprovedBanner'
+                ? 'success'
+                : 'info',
           };
           sendBackFor = null;
           confirmApproveFor = null;
           confirmRejectFor = null;
           confirmOpen = false;
+          reportsConfirmOpen = false;
           selected = {};
           if (key === 'all') closeApproveAll();
         }
@@ -1294,7 +1311,9 @@
                               {' '}· {value(item.row, 'start_time')}–{value(item.row, 'end_time')}
                             {/if}
                             {#if Number(value(item.row, 'break_minutes')) > 0}
-                              {' '}· {t('breakMinutes', { minutes: value(item.row, 'break_minutes') })}
+                              {' '}· {t('breakMinutes', {
+                                minutes: value(item.row, 'break_minutes'),
+                              })}
                             {/if}
                             · {item.projectName}
                             {#if value(item.row, 'activity_summary')}
@@ -1335,8 +1354,8 @@
                                 >{rowEstimate(
                                   item.row,
                                 )}{#if role === 'owner_admin' || role === 'finance_admin'}
-                                  {' '}· <a href={`${base}/app/finance/conversions`}
-                                    >{t('convertLink')}</a
+                                  {' '}·
+                                  <a href={`${base}/app/finance/conversions`}>{t('convertLink')}</a
                                   >{/if}</span
                               >
                             {/if}
@@ -1450,20 +1469,13 @@
                         >
                           <input type="hidden" name="type" value={item.type} />
                           <input type="hidden" name="id" value={item.id} />
-                          <label>
-                            <span>{t('sendBackReason')}</span>
-                            <input
-                              name="reason"
-                              minlength="3"
-                              maxlength="1000"
-                              required
-                              autocomplete="off"
-                              value={String(failedApprovalValues.id ?? '') === item.id
-                                ? String(failedApprovalValues.reason ?? '')
-                                : ''}
-                            />
-                            <small>{t('sendBackHint')}</small>
-                          </label>
+                          <SendBackReasonField
+                            {locale}
+                            autofocus
+                            value={String(failedApprovalValues.id ?? '') === item.id
+                              ? String(failedApprovalValues.reason ?? '')
+                              : ''}
+                          />
                           <div class="aq-sendback-actions">
                             <button
                               type="submit"
@@ -1515,6 +1527,71 @@
         {filtersActive ? t('noMatches') : t('emptyReports')}
       </p>
     {:else}
+      {#if canDecide && visibleReports.length > 1}
+        <div class="aq-select-row" data-approve-reports>
+          {#if !reportsConfirmOpen}
+            <button
+              type="button"
+              class="aq-secondary"
+              disabled={visibleReports.length > APPROVE_ALL_LIMIT}
+              onclick={async () => {
+                reportsConfirmOpen = true;
+                await tick();
+                document.getElementById(`approval-reports-confirm-${componentId}`)?.focus();
+              }}
+              data-approve-reports-visible
+              >{t(queue.query.week ? 'approveReportsWeek' : 'approveReportsVisible', {
+                count: visibleReports.length,
+              })}</button
+            >
+            {#if visibleReports.length > APPROVE_ALL_LIMIT}
+              <small class="aq-muted"
+                >{t('visibleTooMany', {
+                  count: visibleReports.length,
+                  limit: APPROVE_ALL_LIMIT,
+                })}</small
+              >
+            {/if}
+          {:else}
+            <form
+              class="aq-confirm"
+              id={`approval-reports-confirm-${componentId}`}
+              tabindex="-1"
+              method="POST"
+              action="?/approveReportBatch"
+              use:enhance={decide('reports-all', reportsCountText, 'reports')}
+              use:escapeCloses={() => (reportsConfirmOpen = false)}
+            >
+              <strong class="aq-confirm-title">{t('approveReportsTitle')}</strong>
+              <p>{t('confirmIntro')}</p>
+              <ul>
+                {#each visibleReports as row (value(row, 'id'))}
+                  <li>
+                    {value(row, 'type') === 'daily' ? t('daily') : t('technical')} · {workerName(
+                      row,
+                    )} · {dayLabel(value(row, 'date'))} · {projectName(row)}
+                  </li>
+                {/each}
+              </ul>
+              {#each reportTokens as item (item)}
+                <input type="hidden" name="item" value={item} />
+              {/each}
+              <div class="aq-sendback-actions">
+                <button type="submit" class="aq-primary" disabled={busyKey !== null}
+                  >{busyKey === 'reports-all'
+                    ? t('approving')
+                    : t('approveReportsButton', { count: visibleReports.length })}</button
+                >
+                <button
+                  type="button"
+                  class="aq-secondary"
+                  onclick={() => (reportsConfirmOpen = false)}>{t('cancel')}</button
+                >
+              </div>
+            </form>
+          {/if}
+        </div>
+      {/if}
       <ul class="aq-groups" aria-live="polite">
         {#each visibleReports as row (value(row, 'id'))}
           {@const reportSummary = `${value(row, 'type') === 'daily' ? t('daily') : t('technical')} · ${workerName(row)} · ${dayLabel(value(row, 'date'))}`}
@@ -1592,11 +1669,13 @@
                 <input type="hidden" name="type" value={value(row, 'type')} />
                 <input type="hidden" name="id" value={value(row, 'id')} />
                 <input type="hidden" name="decision" value="needs_changes" />
-                <label>
-                  <span>{t('sendBackReason')}</span>
-                  <input name="reason" minlength="3" maxlength="2000" required autocomplete="off" />
-                  <small>{t('sendBackHint')}</small>
-                </label>
+                <SendBackReasonField
+                  {locale}
+                  autofocus
+                  value={String(failedApprovalValues.id ?? '') === value(row, 'id')
+                    ? String(failedApprovalValues.reason ?? '')
+                    : ''}
+                />
                 <div class="aq-sendback-actions">
                   <button type="submit" class="aq-primary" disabled={busyKey !== null}
                     >{t('sendBackSubmit')}</button
@@ -1843,7 +1922,11 @@
                   {#if value(row, 'policy_missing') === '1'}
                     <!-- Item 17: no default policy is created; say what is missing and link
                          to the policy form prefilled for this person and expense. -->
-                    <span class="aq-finance-note aq-finance-note--warn" role="note" data-expense-policy-missing>
+                    <span
+                      class="aq-finance-note aq-finance-note--warn"
+                      role="note"
+                      data-expense-policy-missing
+                    >
                       {t('policyMissing', { person: workerName(row) })}
                       <a class="aq-link" href={personPolicyHref(row)}
                         >{t('setUpPolicy', { person: workerName(row) })}</a
@@ -2127,6 +2210,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
+  }
+  .aq-select-row > .aq-confirm {
+    flex: 1 1 100%;
+    min-width: 0;
   }
   .aq-empty {
     margin: 0;

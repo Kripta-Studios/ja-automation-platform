@@ -18,6 +18,9 @@ COPY docs/manuals/Employee_Field_Guide_EN.pdf docs/manuals/Employee_Field_Guide_
      docs/manuals/BBS_Project_Manager_Manual_EN.pdf docs/manuals/BBS_Finance_Manual_EN.pdf docs/manuals/BBS_Owner_Manual_EN.pdf \
      docs/manuals/BBS_Auditor_Manual_EN.pdf docs/manuals/BBS_Supplier_Coordinator_Manual_EN.pdf \
      docs/manuals/BBS_External_Technician_Manual_EN.pdf ./manuals/
+# Current role manuals (2026-11-29), EN/ES/PT. Every Help PDF must be copied here:
+# tests/unit/manual-image-assets.test.ts checks the catalog against this file.
+COPY docs/manuals/JA_*_Manual_EN.pdf docs/manuals/JA_*_Manual_ES.pdf docs/manuals/JA_*_Manual_PT.pdf ./manuals/
 RUN pnpm install --frozen-lockfile
 RUN env \
     JA_DATABASE_PATH=/tmp/jaautomation-release-build.sqlite \

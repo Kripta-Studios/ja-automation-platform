@@ -233,8 +233,8 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     ],
   'Search projects and people…': ['Buscar proyectos y personas…', 'Buscar projetos e pessoas…'],
   'Reported expense amounts, receipt evidence and operational review state.': [
-    'Importes declarados, justificantes y estado de revisión operativa.',
-    'Valores informados, comprovantes e status da revisão operacional.',
+    'Importes declarados, recibos y estado de revisión operativa.',
+    'Valores informados, recibos e status da revisão operacional.',
   ],
   'Assignment progress': ['Progreso de la asignación', 'Progresso da alocação'],
   'No assignment progress is available.': [
@@ -263,12 +263,12 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     'Este registro não pode ser alterado aqui. Entre em contato com o responsável pelo projeto ou com o administrador designado.',
   ],
   'Record the amount, currency, payer and receipt for this expense.': [
-    'Registra el importe, la moneda, quién pagó y el justificante de este gasto.',
-    'Registre o valor, a moeda, quem pagou e o comprovante desta despesa.',
+    'Registra el importe, la moneda, quién pagó y el recibo de este gasto.',
+    'Registre o valor, a moeda, quem pagou e o recibo desta despesa.',
   ],
   'Enter the amount, currency, payer and receipt details.': [
-    'Introduce el importe, la moneda, quién pagó y los datos del justificante.',
-    'Informe o valor, a moeda, quem pagou e os dados do comprovante.',
+    'Introduce el importe, la moneda, quién pagó y los datos del recibo.',
+    'Informe o valor, a moeda, quem pagou e os dados do recibo.',
   ],
   'This expense has a reimbursement. Ask the project owner or designated administrator to review changes.':
     [
@@ -277,8 +277,8 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     ],
   'with one amount, currency, payer and receipt. The allocation records which workers and shifts the receipt covered; it does not create another expense.':
     [
-      'con un importe, una moneda, un pagador y un justificante. La distribución registra qué trabajadores y jornadas cubrió el justificante; no crea otro gasto.',
-      'com um valor, uma moeda, um pagador e um comprovante. A distribuição registra quais trabalhadores e turnos foram cobertos pelo comprovante; ela não cria outra despesa.',
+      'con un importe, una moneda, un pagador y un recibo. La distribución registra qué trabajadores y jornadas cubrió el recibo; no crea otro gasto.',
+      'com um valor, uma moeda, um pagador e um recibo. A distribuição registra quais trabalhadores e turnos foram cobertos pelo recibo; ela não cria outra despesa.',
     ],
   'Unsaved weekly entry': ['Entrada semanal sin guardar', 'Lançamento semanal não salvo'],
   'Entered days': ['Días con datos', 'Dias preenchidos'],
@@ -1504,7 +1504,7 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   ],
   'Allocate one crew receipt': [
     'Distribuir un recibo del equipo',
-    'Distribuir um comprovante da equipe',
+    'Distribuir um recibo da equipe',
   ],
   'Amount for': ['Importe de', 'Valor de'],
   'Amounts come from the same saved finance projection used by the project finance workspace. This screen explains its source rows and effective terms; it does not recalculate invoice amounts.':
@@ -1537,7 +1537,7 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     'Receita operacional de referência',
   ],
   Chief: ['Jefe de equipo', 'Chefe de equipe'],
-  'Choose a saved receipt': ['Elige un recibo guardado', 'Escolha um comprovante salvo'],
+  'Choose a saved receipt': ['Elige un recibo guardado', 'Escolha um recibo salvo'],
   'Choose chief': ['Elige un jefe de equipo', 'Escolha um chefe de equipe'],
   'Choose two workers already assigned to the project. The chief can enter their colleague’s hours only while this delegation and both project assignments are active.':
     [
@@ -1581,17 +1581,17 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   'First save a receipt expense for one delegated worker using the “Add expense” link above. Select that expense here and split its amount across at least two crew time rows. The receipt stays':
     [
       'Primero guarda un gasto con recibo para un trabajador delegado mediante el enlace «Añadir gasto» de arriba. Selecciónalo aquí y distribuye el importe entre al menos dos registros de horas del equipo. El recibo sigue siendo',
-      'Primeiro salve uma despesa com comprovante para um trabalhador delegado pelo link “Adicionar despesa” acima. Selecione-a aqui e distribua o valor entre pelo menos dois registros de horas da equipe. O comprovante continua sendo',
+      'Primeiro salve uma despesa com recibo para um trabalhador delegado pelo link “Adicionar despesa” acima. Selecione-a aqui e distribua o valor entre pelo menos dois registros de horas da equipe. O recibo continua sendo',
     ],
   'Record crew hours above first. After an eligible time row is saved, add a receipt expense for one delegated worker. Then select that expense here and split its amount across at least two crew time rows. The receipt stays':
     [
       'Primero registra las horas del equipo arriba. Una vez guardado un registro de horas apto, añade un gasto con recibo para un trabajador delegado. Luego selecciónalo aquí y distribuye el importe entre al menos dos registros de horas del equipo. El recibo sigue siendo',
-      'Primeiro registre as horas da equipe acima. Depois de salvar um registro de horas elegível, adicione uma despesa com comprovante para um trabalhador delegado. Em seguida, selecione-a aqui e divida o valor entre pelo menos dois registros de horas da equipe. O comprovante continua sendo',
+      'Primeiro registre as horas da equipe acima. Depois de salvar um registro de horas elegível, adicione uma despesa com recibo para um trabalhador delegado. Em seguida, selecione-a aqui e divida o valor entre pelo menos dois registros de horas da equipe. O recibo continua sendo',
     ],
   'No delegated worker is available on this date. Choose a date with an active delegation, or ask the project owner to assign your crew before recording hours and a receipt.':
     [
       'No hay ningún trabajador delegado disponible en esta fecha. Elige una fecha con una delegación activa o pide al propietario del proyecto que asigne tu equipo antes de registrar horas y un recibo.',
-      'Não há trabalhadores delegados disponíveis nesta data. Escolha uma data com uma delegação ativa ou peça ao responsável pelo projeto para atribuir sua equipe antes de registrar horas e um comprovante.',
+      'Não há trabalhadores delegados disponíveis nesta data. Escolha uma data com uma delegação ativa ou peça ao responsável pelo projeto para atribuir sua equipe antes de registrar horas e um recibo.',
     ],
   'Hours for': ['Horas de', 'Horas de'],
   'Hours per member': ['Horas por miembro', 'Horas por integrante'],
@@ -1660,7 +1660,7 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
       'La proyección financiera de referencia aún no incluye los identificadores ni las versiones de las reglas de tarifas. Los registros de abajo muestran el estado configurado o no disponible y el método de pago; pide a Finanzas o al propietario que revise las condiciones futuras en la configuración de facturación del proyecto.',
       'A projeção financeira de referência ainda não inclui os identificadores e as versões das regras de tarifas. Os registros abaixo mostram os estados configurados ou indisponíveis e a forma de pagamento; peça ao Financeiro ou ao proprietário para revisar as condições futuras na configuração de faturamento do projeto.',
     ],
-  'Receipt expense': ['Gasto con recibo', 'Despesa com comprovante'],
+  'Receipt expense': ['Gasto con recibo', 'Despesa com recibo'],
   Reconciliation: ['Conciliación', 'Conciliação'],
   'Record actual hours for each delegated person. Each row stays tied to its worker and follows the normal approval process.':
     [
@@ -1684,15 +1684,12 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   'Save a receipt expense and at least two crew time rows for this project and date to allocate a shared receipt.':
     [
       'Guarda un gasto con recibo y al menos dos registros de horas del equipo para este proyecto y fecha antes de distribuir un recibo compartido.',
-      'Salve uma despesa com comprovante e pelo menos dois registros de horas da equipe para este projeto e esta data antes de distribuir um comprovante compartilhado.',
+      'Salve uma despesa com recibo e pelo menos dois registros de horas da equipe para este projeto e esta data antes de distribuir um recibo compartilhado.',
     ],
-  'Save receipt allocation': [
-    'Guardar distribución del recibo',
-    'Salvar distribuição do comprovante',
-  ],
+  'Save receipt allocation': ['Guardar distribución del recibo', 'Salvar distribuição do recibo'],
   'Saved receipt allocations': [
     'Distribuciones de recibos guardadas',
-    'Distribuições de comprovantes salvas',
+    'Distribuições de recibos salvas',
   ],
   'Show project': ['Mostrar proyecto', 'Mostrar projeto'],
   'Source rows reconcile exactly': [
@@ -1705,7 +1702,7 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   'The amounts must add up exactly to the selected receipt. Include the worker and shift already linked to it.':
     [
       'Los importes deben sumar exactamente el total del recibo seleccionado. Incluye al trabajador y el turno ya asociados.',
-      'Os valores devem somar exatamente o total do comprovante selecionado. Inclua o trabalhador e o turno já vinculados.',
+      'Os valores devem somar exatamente o total do recibo selecionado. Inclua o trabalhador e o turno já vinculados.',
     ],
   'The project billing model changes the customer candidate from operational source revenue by': [
     'El modelo de facturación del proyecto modifica el importe previsto para el cliente respecto a los ingresos de registros operativos en',
@@ -2104,7 +2101,7 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   'The expense will use the same worker, project and date. Add a receipt from the expense detail after saving if needed.':
     [
       'El gasto usará el mismo trabajador, proyecto y fecha. Si hace falta, añade el recibo desde el detalle del gasto después de guardar.',
-      'A despesa usará o mesmo colaborador, projeto e data. Se necessário, adicione o comprovante no detalhe da despesa após salvar.',
+      'A despesa usará o mesmo colaborador, projeto e data. Se necessário, adicione o recibo no detalhe da despesa após salvar.',
     ],
   'Reconnect to save time and expense together. Your entries are still here.': [
     'Vuelve a conectarte para guardar las horas y el gasto juntos. Tus datos siguen aquí.',
@@ -2377,17 +2374,14 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     'Detalle de conciliación de facturas',
     'Detalhes de conciliação de faturas',
   ],
-  'Receipt evidence': ['Justificante del gasto', 'Comprovante da despesa'],
-  'All receipts': ['Todos los justificantes', 'Todos os comprovantes'],
-  'Required receipt missing': [
-    'Falta el justificante obligatorio',
-    'Falta o comprovante obrigatório',
-  ],
-  'Receipt attached': ['Justificante adjunto', 'Comprovante anexado'],
-  'Receipt not required': ['Justificante no obligatorio', 'Comprovante não obrigatório'],
+  'Receipt evidence': ['Recibo del gasto', 'Recibo da despesa'],
+  'All receipts': ['Todos los recibos', 'Todos os recibos'],
+  'Required receipt missing': ['Falta el recibo obligatorio', 'Falta o recibo obrigatório'],
+  'Receipt attached': ['Recibo adjunto', 'Recibo anexado'],
+  'Receipt not required': ['Recibo no obligatorio', 'Recibo não obrigatório'],
   'Review supporting evidence before approval': [
     'Revisar la documentación antes de aprobar',
-    'Revisar os comprovantes antes de aprovar',
+    'Revisar os recibos antes de aprovar',
   ],
   'Selected technical reports must be approved or locked': [
     'Los informes técnicos seleccionados deben estar aprobados o bloqueados',
@@ -4138,7 +4132,7 @@ export const extractedSectionCoverageOverrides: Record<string, readonly [string,
     'Precisa de classificação de Finanças',
   ],
   'Needs attention': ['Requiere atención', 'Requer atenção'],
-  'Needs changes': ['Necesita cambios', 'Precisa de alterações'],
+  'Needs changes': ['Requiere cambios', 'Precisa de ajustes'],
   'Needs report': ['Necesita informe', 'Precisa de relatório'],
   Net: ['Neto', 'Líquido'],
   'Net collected': ['Cobrado neto', 'Recebido líquido'],

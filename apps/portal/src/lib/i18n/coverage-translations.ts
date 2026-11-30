@@ -6064,8 +6064,8 @@ const exact: Record<string, readonly [string, string]> = {
     'Este relatório mudou desde que você o abriu. Revise a versão atualizada antes de enviá-lo.',
   ],
   'problem.report.submissionStateBlocked': [
-    'Este informe ahora está {status}. Solo se pueden enviar informes en Borrador o Necesita cambios. Revisa el estado actual.',
-    'Este relatório agora está {status}. Somente relatórios em Rascunho ou Precisa de alterações podem ser enviados. Revise o estado atual.',
+    'Este informe ahora está {status}. Solo se pueden enviar informes en Borrador o Requiere cambios. Revisa el estado actual.',
+    'Este relatório agora está {status}. Somente relatórios em Rascunho ou Precisa de ajustes podem ser enviados. Revise o estado atual.',
   ],
   'problem.report.correctionRequired': [
     'Los informes enviados o aprobados requieren un borrador de corrección auditado antes de editarlos.',
@@ -8139,7 +8139,7 @@ const extraExact: Record<string, readonly [string, string]> = {
   'Privacy boundary': ['Límite de privacidad', 'Limite de privacidade'],
   'Problems found': ['Problemas encontrados', 'Problemas encontrados'],
   'Production impact': ['Impacto en producción', 'Impacto em produção'],
-  'Needs changes': ['Necesita cambios', 'Precisa de alterações'],
+  'Needs changes': ['Requiere cambios', 'Precisa de ajustes'],
   Final: ['Finalizado', 'Finalizado'],
   Archived: ['Archivado', 'Arquivado'],
   Voided: ['Anulado', 'Cancelado'],
@@ -8228,8 +8228,8 @@ const extraExact: Record<string, readonly [string, string]> = {
   invoices: ['facturas', 'faturas'],
   matches: ['coincidencias', 'correspondências'],
   new: ['nuevo', 'novo'],
-  through: ['a través de', 'por meio de'],
-  to: ['a', 'para'],
+  through: ['hasta', 'até'],
+  to: ['hasta', 'até'],
 };
 
 /*

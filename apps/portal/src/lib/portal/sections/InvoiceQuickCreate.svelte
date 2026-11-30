@@ -27,6 +27,7 @@
   } from '@ja/billing-engine';
   import type { PortalLocale } from '../../portal-i18n';
   import { journeyMoney } from '../project-invoice-journey';
+  import { translateControlledValue } from '$lib/i18n/controlled-values';
   import { clockHoursFromMinutes } from '../minute-hours';
   import { billingReadinessMessageKey, billingReadinessReviewPath } from '../billing-readiness';
   import {
@@ -1223,6 +1224,19 @@
     minor === null || minor === undefined ? '—' : journeyMoney(minor, preview?.currency ?? '', locale);
   /** Display only ("37:30"); hour inputs (hoursText/parseHours) stay decimal. */
   const hours = (minutes: number) => clockHoursFromMinutes(minutes);
+  // The server sends the stored category code ("regular"); show its name in the page
+  // language ("Work" / "Trabajo" / "Trabalho"), plus the billing unit when not hourly.
+  const groupDetail = (group: { kind: string; detail: string; category?: string; unit?: string }) =>
+    group.kind === 'labor' && group.category
+      ? [
+          translateControlledValue(locale, 'timeCategory', group.category),
+          group.unit && group.unit !== 'hourly'
+            ? translateControlledValue(locale, 'billingStream', group.unit)
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : group.detail;
   const dateText = (value: string) => {
     if (!/^\d{4}-\d{2}-\d{2}/.test(value)) return value;
     return new Intl.DateTimeFormat(locale, {
@@ -1800,7 +1814,7 @@
                         <td>
                           <span class="quick-invoice__line-label">{group.label}</span>
                           <small
-                            >{group.detail} · {hours(group.minutes)} h{#if group.unitPriceMinor}{` × ${money(group.unitPriceMinor)}`}{/if}{#if group.overrideHours && group.workedMinutes !== undefined}
+                            >{groupDetail(group)} · {hours(group.minutes)} h{#if group.unitPriceMinor}{` × ${money(group.unitPriceMinor)}`}{/if}{#if group.overrideHours && group.workedMinutes !== undefined}
                               {' '}· {quickInvoiceFormat(locale, 'lineWorked', { hours: hours(group.workedMinutes) })}{/if}</small
                           >
                           {#if group.overrideRate || group.overrideHours}<span class="quick-invoice__badge" data-quick-invoice-override
@@ -1829,7 +1843,7 @@
                               class="quick-invoice__edit"
                               id={`quick-invoice-edit-${index}`}
                               role="group"
-                              aria-label={quickInvoiceFormat(locale, 'lineChangeTitle', { name: group.label, detail: group.detail })}
+                              aria-label={quickInvoiceFormat(locale, 'lineChangeTitle', { name: group.label, detail: groupDetail(group) })}
                               data-quick-invoice-edit
                             >
                               <fieldset class="quick-invoice__scope">
@@ -2157,7 +2171,7 @@
                     </p>
                     <ul class="quick-invoice__companion-lines">
                       {#each companion.groups.slice(0, 6) as group, index (index)}
-                        <li><span>{group.label}{group.detail ? ` · ${group.detail}` : ''}</span><span>{money(group.amountMinor)}</span></li>
+                        <li><span>{group.label}{groupDetail(group) ? ` · ${groupDetail(group)}` : ''}</span><span>{money(group.amountMinor)}</span></li>
                       {/each}
                       {#if companion.groups.length > 6}<li><span>+{companion.groups.length - 6}</span><span></span></li>{/if}
                     </ul>

@@ -432,7 +432,7 @@ const pt: Copy = {
   confirmSubmit: 'Enviar {n} despesas',
   submit: 'Enviar',
   noReceipt: 'Sem recibo',
-  reviewerNote: 'Observação do revisor',
+  reviewerNote: 'Nota do revisor',
   fix: 'Corrigir e reenviar',
   openCorrection: 'Abrir correção',
   edit: 'Editar',

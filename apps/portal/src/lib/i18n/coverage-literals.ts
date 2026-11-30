@@ -1548,7 +1548,7 @@ const generatedCoverageLiterals: Record<string, readonly [string, string]> = {
   'worker paid': ['trabajador paid', 'colaborador paid'],
   workers: ['trabajadores', 'colaboradores'],
   'workspace access': ['espacio de trabajo acceso', 'espaço de trabalho acesso'],
-  'Needs changes': ['Necesita cambios', 'Precisa de alterações'],
+  'Needs changes': ['Requiere cambios', 'Precisa de ajustes'],
   Final: ['Finalizado', 'Finalizado'],
   Archived: ['Archivado', 'Arquivado'],
   Voided: ['Anulado', 'Cancelado'],
@@ -1572,8 +1572,40 @@ const generatedCoverageLiterals: Record<string, readonly [string, string]> = {
   Reimbursement: ['Reembolso', 'Reembolso'],
 };
 
+/**
+ * The generator lowercased the first letter of many values ("Password" → "contraseña",
+ * "Phone" → "teléfono", "AMOUNT" → "importe"). Labels keep the case of their English
+ * source: a capitalised key gets a capitalised value, an ALL-CAPS key an all-caps value.
+ */
+function matchSourceCase(key: string, value: string): string {
+  const letters = key.replace(/[^A-Za-z]/gu, '');
+  if (letters.length > 1 && letters === letters.toUpperCase())
+    // Upper-case the words, never a {placeholder}.
+    return value.replace(/\{[^}]*\}|[^{]+/gu, (part) =>
+      part.startsWith('{') ? part : part.toLocaleUpperCase(),
+    );
+  if (/^[A-Z]/u.test(key) && /^\p{Ll}/u.test(value))
+    return value.charAt(0).toLocaleUpperCase() + value.slice(1);
+  return value;
+}
+
+const caseMatchedCoverageLiterals = Object.fromEntries(
+  Object.entries(generatedCoverageLiterals).map(([key, [es, pt]]) => [
+    key,
+    [matchSourceCase(key, es), matchSourceCase(key, pt)] as const,
+  ]),
+);
+
+/** Date-range words ("From / To") and a label that read as English once capitalised. */
+const rangeWordFixes: Record<string, readonly [string, string]> = {
+  to: ['hasta', 'até'],
+  through: ['hasta', 'até'],
+  Regular: ['Ordinario', 'Normal'],
+};
+
 export const explicitCoverageLiterals: Record<string, readonly [string, string]> = {
-  ...generatedCoverageLiterals,
+  ...caseMatchedCoverageLiterals,
+  ...rangeWordFixes,
   ...explicitCoverageLiteralOverrides,
   ...extractedSectionCoverageOverrides,
 };

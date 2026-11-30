@@ -22,7 +22,7 @@
     "Enviar vários rascunhos para aprovação de uma vez.",
     "Adicionar uma despesa com foto do recibo para um integrante da equipe.",
     "Dividir um recibo compartilhado (por exemplo, um jantar da equipe) entre a equipe.",
-    "Corrigir horas que voltam com `Precisa de alterações`.",
+    "Corrigir horas que voltam com `Precisa de ajustes`.",
     "Fazer o seu próprio trabalho (horas, despesas, relatórios, Meu pagamento) como qualquer colaborador."
   ],
   "cannotDo": [
@@ -100,7 +100,7 @@
       "where": "`Equipe` → `Registros de <data>`",
       "steps": [
         "Depois de salvar, a página desce até `Registros de <data>`. A mensagem verde confirma o salvamento.",
-        "Cada linha mostra a pessoa, as horas, a categoria e a situação: `Rascunho`, `Enviado`, `Aprovado` ou `Precisa de alterações`.",
+        "Cada linha mostra a pessoa, as horas, a categoria e a situação: `Rascunho`, `Enviado`, `Aprovado` ou `Precisa de ajustes`.",
         "`Ver horas` abre o registro. Enquanto for rascunho, aparece `Editar rascunho`.",
         "Um rascunho também tem `Enviar`: toque para enviar só as horas daquela pessoa.",
         "`Adicionar despesa de <nome>` adiciona uma despesa para aquela pessoa (seção 10)."
@@ -209,15 +209,15 @@
       "id": "shared-receipt",
       "title": "Divida um recibo entre a equipe",
       "goal": "Um recibo pagou várias pessoas (por exemplo, um jantar da equipe): registre quais pessoas e turnos ele cobriu.",
-      "where": "`Equipe` → `Distribuir um comprovante da equipe`",
+      "where": "`Equipe` → `Distribuir um recibo da equipe`",
       "steps": [
         "Salve as horas da equipe naquele dia.",
         "Salve o recibo uma única vez, como despesa da pessoa que pagou, com a foto (seção 10). Ainda não envie.",
-        "No mesmo dia em `Equipe`, abra `Distribuir um comprovante da equipe`.",
-        "Em `Despesa com comprovante`, escolha o recibo.",
+        "No mesmo dia em `Equipe`, abra `Distribuir um recibo da equipe`.",
+        "Em `Despesa com recibo`, escolha o recibo.",
         "Marque pelo menos duas pessoas e digite cada `Valor de <nome>`. Inclua a pessoa que pagou.",
         "Confira `Prévia da divisão do recibo`: deve aparecer **Os valores correspondem ao recibo.**",
-        "Toque em `Salvar distribuição do comprovante`. A divisão aparece em `Distribuições de comprovantes salvas`. Depois envie a despesa em `Despesas`."
+        "Toque em `Salvar distribuição do recibo`. A divisão aparece em `Distribuições de recibos salvas`. Depois envie a despesa em `Despesas`."
       ],
       "notes": [
         "O recibo continua sendo **uma única despesa**. A divisão não cria despesas novas."
@@ -227,11 +227,11 @@
     },
     {
       "id": "returned",
-      "title": "Horas devolvidas com Precisa de alterações",
+      "title": "Horas devolvidas com Precisa de ajustes",
       "goal": "Corrigir horas da equipe que o revisor devolveu.",
       "where": "`Equipe` → lista do dia → `Resultado da revisão`",
       "steps": [
-        "Abra o dia. A linha da pessoa mostra `Precisa de alterações`.",
+        "Abra o dia. A linha da pessoa mostra `Precisa de ajustes`.",
         "Toque em `Resultado da revisão`. Leia o `Motivo de revisão`.",
         "Em `Criar rascunho corrigido`, escreva um `Motivo da correção` e corrija os campos (por exemplo `Horas reais`).",
         "Toque em `Criar rascunho corrigido`.",
@@ -268,7 +268,7 @@
         "**Mensagem vermelha nas horas**: digite horas acima de 0 e até 24, como `8`, `7,5` ou `7:30`.",
         "**Você enviou horas erradas**: não dá para alterar. Peça ao proprietário ou ao gerente do projeto para devolvê-las e corrija (seção 12).",
         "**Sua sessão terminou**: entre de novo e confira `Registros de <data>` antes de salvar outra vez, para nada ser salvo duas vezes.",
-        "**O recibo não aparece em `Despesa com comprovante`**: ele precisa ter foto, ser do mesmo dia e continuar como rascunho salvo por você."
+        "**O recibo não aparece em `Despesa com recibo`**: ele precisa ter foto, ser do mesmo dia e continuar como rascunho salvo por você."
       ]
     }
   ],

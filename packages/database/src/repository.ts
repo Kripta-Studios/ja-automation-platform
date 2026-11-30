@@ -12279,7 +12279,7 @@ export class PortalRepository {
       .get(...projectFilter) as { count: number };
     const hours = this.sqlite
       .prepare(
-        `SELECT COALESCE(sum(t.minutes),0) minutes FROM time_entry t JOIN project p ON p.id=t.project_id${where}${where ? ' AND' : ' WHERE'} p.status<>'archived' AND t.approval_state IN ('submitted','approved','locked') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN time_entry correction ON correction.id=rcl.correction_id WHERE rcl.record_type='time_entry' AND ((rcl.original_id=t.id AND correction.approval_state='approved') OR (rcl.correction_id=t.id AND correction.approval_state<>'approved')))`,
+        `SELECT COALESCE(sum(t.minutes),0) minutes FROM time_entry t JOIN project p ON p.id=t.project_id${where}${where ? ' AND' : ' WHERE'} p.status<>'archived' AND t.approval_state IN ('submitted','approved','locked') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN time_entry correction ON correction.id=rcl.correction_id WHERE rcl.record_type='time_entry' AND ((rcl.original_id=t.id AND correction.approval_state='approved') OR (rcl.correction_id=t.id AND correction.approval_state<>'approved' AND NOT EXISTS (SELECT 1 FROM time_entry superseded WHERE superseded.id=rcl.original_id AND superseded.approval_state IN ('rejected','void')))))`,
       )
       .get(...projectFilter) as { minutes: number };
     const reports = this.sqlite
@@ -14774,7 +14774,10 @@ export class PortalRepository {
                JOIN time_entry correction ON correction.id=rcl.correction_id
               WHERE rcl.record_type='time_entry'
                 AND ((rcl.original_id=t.id AND correction.approval_state='approved')
-                  OR (rcl.correction_id=t.id AND correction.approval_state<>'approved'))
+                  OR (rcl.correction_id=t.id AND correction.approval_state<>'approved'
+                    -- Since migration 83 a sent correction supersedes (rejects) its original,
+                    -- so it is the only row left for that work: keep it (same rule as v3 pay).
+                    AND NOT EXISTS (SELECT 1 FROM time_entry superseded WHERE superseded.id=rcl.original_id AND superseded.approval_state IN ('rejected','void'))))
            )
            AND EXISTS (
              SELECT 1

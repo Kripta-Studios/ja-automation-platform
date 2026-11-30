@@ -692,8 +692,9 @@
   const weekMinutes = (workerId: string, date: string): number =>
     (data.weekEntries ?? [])
       .filter(
-        (entry: { workerId: string; workDate: string }) =>
-          entry.workerId === workerId && entry.workDate === date,
+        (entry: { workerId: string; workDate: string; replaced?: boolean }) =>
+          // A sent-back entry that a correction replaces is not counted twice.
+          entry.workerId === workerId && entry.workDate === date && !entry.replaced,
       )
       .reduce((sum: number, entry: { minutes: number }) => sum + Number(entry.minutes), 0);
   // CC-3: hours the member logged himself (totals only, never what he wrote).
@@ -816,7 +817,8 @@
       selected,
       data.workDate,
       (data.weekEntries ?? []).filter(
-        (entry: { approvalState: string }) => entry.approvalState !== 'rejected',
+        (entry: { approvalState: string; replaced?: boolean }) =>
+          entry.approvalState !== 'rejected' && !entry.replaced,
       ),
       data.memberOwnWeek ?? [],
     ),

@@ -73,7 +73,7 @@ export const auditG2LiteralOverrides: Record<string, readonly [string, string]> 
     'Descartar este rascunho da equipe? Não é possível desfazer.',
   ],
   'Crew draft discarded.': ['Borrador del equipo descartado.', 'Rascunho da equipe descartado.'],
-  'Reviewer note': ['Nota del revisor', 'Observação do revisor'],
+  'Reviewer note': ['Nota del revisor', 'Nota do revisor'],
   'This report is waiting for review. Approve it or send it back in Approvals.': [
     'Este informe espera revisión. Apruébalo o devuélvelo en Aprobaciones.',
     'Este relatório aguarda revisão. Aprove ou devolva em Aprovações.',

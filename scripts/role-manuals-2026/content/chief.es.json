@@ -22,7 +22,7 @@
     "Enviar varios borradores para aprobación a la vez.",
     "Añadir un gasto con foto del ticket para un miembro del equipo.",
     "Repartir un recibo compartido (por ejemplo una cena del equipo) entre el equipo.",
-    "Corregir horas que vuelven con `Necesita cambios`.",
+    "Corregir horas que vuelven con `Requiere cambios`.",
     "Hacer tu propio trabajo (horas, gastos, informes, Mi pago) como cualquier trabajador."
   ],
   "cannotDo": [
@@ -100,7 +100,7 @@
       "where": "`Equipo` → `Registros del <fecha>`",
       "steps": [
         "Al guardar, la página baja a `Registros del <fecha>`. El mensaje verde confirma el guardado.",
-        "Cada línea muestra la persona, las horas, la categoría y el estado: `Borrador`, `Enviado`, `Aprobado` o `Necesita cambios`.",
+        "Cada línea muestra la persona, las horas, la categoría y el estado: `Borrador`, `Enviado`, `Aprobado` o `Requiere cambios`.",
         "`Ver horas` abre el registro. Mientras es borrador aparece `Editar borrador`.",
         "Un borrador también tiene `Enviar`: tócalo para enviar solo las horas de esa persona.",
         "`Añadir gasto de <nombre>` añade un gasto para esa persona (apartado 10)."
@@ -227,11 +227,11 @@
     },
     {
       "id": "returned",
-      "title": "Horas devueltas con Necesita cambios",
+      "title": "Horas devueltas con Requiere cambios",
       "goal": "Corregir horas del equipo que el revisor te devolvió.",
       "where": "`Equipo` → lista del día → `Resultado de la revisión`",
       "steps": [
-        "Abre el día. La línea de la persona muestra `Necesita cambios`.",
+        "Abre el día. La línea de la persona muestra `Requiere cambios`.",
         "Toca `Resultado de la revisión`. Lee el `Motivo de revisión`.",
         "En `Crear borrador corregido`, escribe un `Motivo de la corrección` y corrige los campos (por ejemplo `Horas reales`).",
         "Toca `Crear borrador corregido`.",

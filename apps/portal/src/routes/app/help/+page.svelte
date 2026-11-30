@@ -162,7 +162,7 @@
       worker: 'Worker tasks',
       owner: 'Role reference',
       privateNote:
-        'Your My Pay view is private. An estimate or statement is not a payslip and does not prove that money was paid.',
+        'Only you see your My Pay: your hours, refunds and payment dates. It shows no pay amounts; the owner sends you your pay statement.',
       support: 'For an invitation, access or password problem, contact admin@j-aautomation.com.',
       taskTime:
         'Record actual work and travel under the correct project. Customer minimums do not change actual hours.',
@@ -205,7 +205,7 @@
       worker: 'Tareas del trabajador',
       owner: 'Referencia por perfil',
       privateNote:
-        'Tu vista Mi pago es privada. Un estimado o estado no es una nómina ni demuestra que el dinero se haya pagado.',
+        'Solo tú ves tu Mi pago: tus horas, reembolsos y fechas de pago. No muestra importes de pago; el propietario te envía tu liquidación.',
       support:
         'Para problemas de invitación, acceso o contraseña, contacta con admin@j-aautomation.com.',
       taskTime:
@@ -250,7 +250,7 @@
       worker: 'Tarefas do colaborador',
       owner: 'Referência por perfil',
       privateNote:
-        'Sua visão Meu pagamento é privada. Uma estimativa ou declaração não é um contracheque e não prova que o dinheiro foi pago.',
+        'Só você vê o seu Meu pagamento: suas horas, reembolsos e datas de pagamento. Ele não mostra valores de pagamento; o proprietário envia o seu demonstrativo.',
       support: 'Para problemas de convite, acesso ou senha, contate admin@j-aautomation.com.',
       taskTime:
         'Registre o trabalho e a viagem reais no projeto correto. Os mínimos do cliente não mudam as horas reais.',

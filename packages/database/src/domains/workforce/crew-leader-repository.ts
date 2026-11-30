@@ -24,6 +24,12 @@ type CrewGrant = Readonly<{
   status: 'active' | 'revoked';
 }>;
 type CrewPerson = Readonly<{ id: string; name: string }>;
+/** A sent-back time entry `t` whose correction is still live (draft, sent or approved). */
+const HAS_LIVE_CORRECTION = `EXISTS(SELECT 1 FROM record_correction_link link
+  JOIN time_entry correction ON correction.id=link.correction_id
+  WHERE link.record_type='time_entry' AND link.original_id=t.id
+    AND correction.approval_state NOT IN ('void','rejected'))`;
+
 export type CrewTimeRow = Readonly<{
   id: string;
   projectId: string;
@@ -38,6 +44,12 @@ export type CrewTimeRow = Readonly<{
   recordedBy: string;
   editable: boolean;
   discardable: boolean;
+  /**
+   * The hours were sent back and a correction now stands in for them (the original is
+   * `needs_changes` with a live correction, or `rejected` once that correction was sent).
+   * Week totals skip these so the same day is not counted twice.
+   */
+  replaced: boolean;
 }>;
 export type CrewTimeDetail = CrewTimeRow &
   Readonly<{
@@ -635,7 +647,8 @@ export class CrewLeaderRepository {
               t.work_date workDate,t.category,t.minutes,t.activity_summary summary,
               t.approval_state approvalState,t.version,rec.recorded_by_user_id recordedBy,
               rec.grant_id grantId,
-              t.invoice_id invoiceId,t.billing_status billingStatus,t.billing_lock_id billingLockId
+              t.invoice_id invoiceId,t.billing_status billingStatus,t.billing_lock_id billingLockId,
+              (t.approval_state='rejected' OR (t.approval_state='needs_changes' AND ${HAS_LIVE_CORRECTION})) replaced
        FROM crew_time_entry_recorder rec JOIN time_entry t ON t.id=rec.time_entry_id
        JOIN user u ON u.id=t.worker_id
        WHERE rec.recorded_by_user_id=? AND t.project_id=? AND t.work_date BETWEEN ? AND ?
@@ -643,7 +656,8 @@ export class CrewLeaderRepository {
        ORDER BY t.work_date DESC,t.created_at DESC LIMIT 400`,
       )
       .all(principal.userId, projectId, from, to) as Array<
-      Omit<CrewTimeRow, 'editable' | 'discardable'> & {
+      Omit<CrewTimeRow, 'editable' | 'discardable' | 'replaced'> & {
+        replaced: number;
         grantId: string;
         invoiceId: string | null;
         billingStatus: string;
@@ -669,6 +683,7 @@ export class CrewLeaderRepository {
       })
       .map(({ grantId: _grantId, invoiceId, billingStatus, billingLockId, ...row }) => ({
         ...row,
+        replaced: Boolean(row.replaced),
         editable:
           row.approvalState === 'draft' &&
           invoiceId === null &&
@@ -708,6 +723,7 @@ export class CrewLeaderRepository {
           WHERE t.project_id=? AND t.work_date BETWEEN ? AND ?
             AND t.worker_id<>?
             AND t.approval_state NOT IN ('void','rejected')
+            AND NOT (t.approval_state='needs_changes' AND ${HAS_LIVE_CORRECTION})
             AND t.worker_id IN (SELECT g.worker_user_id FROM crew_leader_grant g
                                  WHERE g.project_id=t.project_id AND g.chief_user_id=? AND g.status='active')
             AND NOT EXISTS (SELECT 1 FROM crew_time_entry_recorder rec

@@ -35,7 +35,9 @@ export function pluralKey<K extends string>(
 ): K {
   const count = params.count ?? params.n;
   const one = `${key}One`;
-  return isPluralOne(locale, count) && has(one) ? (one as K) : key;
+  // The "<key>One" texts spell the number ("1 despesa"), so they apply to exactly 1:
+  // Portuguese plural rules also call 0 singular, which printed "1 despesa" for 0 rows.
+  return Number(count) === 1 && isPluralOne(locale, count) && has(one) ? (one as K) : key;
 }
 
 /** Join the parts that are present with " · " (one space on each side, never "x· y"). */

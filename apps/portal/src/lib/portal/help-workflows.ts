@@ -71,17 +71,18 @@ const topics: Record<
   pay: {
     roles: ['worker', 'project_manager'],
     route: 'pay',
+    // Owner request 2026-11-29: workers and PMs see no pay amounts in My Pay.
     en: [
-      'Your own compensation and payments',
-      'My Pay is always limited to your own activity, reimbursement and compensation records. Estimated, reviewed, scheduled, partially paid and paid are different states. A finalized settlement is not proof of a bank transfer; Actual payment is based on registered payment events.',
+      'Your hours and payment dates',
+      '{{My Pay}} shows only your own hours and their approval, your expense refunds, and for each pay period whether it is scheduled or paid and on which day. It shows no pay amounts: the owner sends you your pay statement.',
     ],
     es: [
-      'Tu propia compensación y pagos',
-      '{{My Pay}} siempre se limita a tu propia actividad, reembolsos y compensación. Estimado, revisado, programado, parcialmente pagado y pagado son estados diferentes. Finalizar una liquidación no demuestra una transferencia; {{Actual payment}} se basa en movimientos de pago registrados.',
+      'Tus horas y fechas de pago',
+      '{{My Pay}} muestra solo tus propias horas y su aprobación, tus reembolsos de gastos y, para cada periodo de pago, si está programado o pagado y en qué día. No muestra importes de pago: el propietario te envía tu liquidación.',
     ],
     pt: [
-      'Sua própria remuneração e pagamentos',
-      '{{My Pay}} sempre se limita à sua própria atividade, reembolsos e remuneração. Estimado, revisado, programado, parcialmente pago e pago são estados diferentes. Finalizar uma liquidação não comprova transferência; {{Actual payment}} usa eventos de pagamento registrados.',
+      'Suas horas e datas de pagamento',
+      '{{My Pay}} mostra apenas as suas horas e a aprovação delas, os reembolsos das suas despesas e, para cada período de pagamento, se está programado ou pago e em que dia. Não mostra valores de pagamento: o proprietário envia o seu demonstrativo.',
     ],
   },
   reports: {

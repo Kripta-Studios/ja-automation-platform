@@ -19,7 +19,7 @@
     "Registrar horas de dias passados e de dias futuros.",
     "Conferir seus rascunhos e enviá-los à J&A para aprovação em um só passo.",
     "Alterar ou descartar um rascunho antes de enviar.",
-    "Corrigir horas que a J&A devolveu com `Precisa de alterações`.",
+    "Corrigir horas que a J&A devolveu com `Precisa de ajustes`.",
     "Ver o estado de cada registro: rascunho, enviado, aprovado, devolvido, rejeitado.",
     "Ver as horas que seus técnicos lançaram eles mesmos.",
     "Baixar o relatório operacional em CSV, ou imprimir / salvar em PDF.",
@@ -134,11 +134,11 @@
     {
       "id": "fix-returned",
       "title": "Corrija as horas que a J&A devolveu",
-      "goal": "Corrigir um registro marcado `Precisa de alterações` e enviar de novo.",
+      "goal": "Corrigir um registro marcado `Precisa de ajustes` e enviar de novo.",
       "where": "Caixa vermelha no topo → `Ver registros a corrigir` (ou aba `Relatório operacional`)",
       "steps": [
         "Toque em `Ver registros a corrigir` na caixa vermelha. O relatório abre nesse dia.",
-        "Leia a **Nota do revisor** embaixo do registro marcado `Precisa de alterações`.",
+        "Leia a **Nota do revisor** embaixo do registro marcado `Precisa de ajustes`.",
         "Em `Criar rascunho de correção`, corrija `Data do trabalho`, `Categoria`, `Duração em horas` ou `Trabalho realizado (opcional)`.",
         "Escreva um `Motivo da correção` curto, por exemplo \"Saiu às 15:00\".",
         "Toque em `Criar rascunho de correção`. Aparece **Correção salva como rascunho. Confira e envie à J&A em Registrar horas da equipe.**",
@@ -160,7 +160,7 @@
         "Escolha a `Instalação / projeto`, as datas em `De` e `Até`, e o `Idioma do relatório`.",
         "Toque em `Aplicar filtros`.",
         "Aparece o `Total de horas reais` e uma linha por registro em `Registros`.",
-        "Veja a coluna `Estado`: `Rascunho`, `Enviado`, `Aprovado`, `Precisa de alterações` ou `Rejeitado`. `Registrado por` mostra quem lançou.",
+        "Veja a coluna `Estado`: `Rascunho`, `Enviado`, `Aprovado`, `Precisa de ajustes` ou `Rejeitado`. `Registrado por` mostra quem lançou.",
         "Toque em `Baixar CSV` para uma planilha, ou em `Imprimir / salvar PDF` para imprimir.",
         "`Voltar ao aplicativo` leva de volta a `Minha equipe`."
       ],

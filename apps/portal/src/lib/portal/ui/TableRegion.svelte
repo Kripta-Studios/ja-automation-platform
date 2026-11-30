@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { page } from '$app/stores';
+  import { normalizePortalLocale, portalText } from '$lib/portal-i18n';
 
   export type TableMobileMode = 'cards' | 'scroll';
   export type TableCardCell = { label: string; value: string };
@@ -50,14 +52,22 @@
     id: regionId,
     headingId: _headingId,
     scrollInstructionId,
-    scrollInstruction = 'Scroll horizontally to review all columns.',
-    detailsLabel = 'Open details',
+    scrollInstruction: suppliedScrollInstruction,
+    detailsLabel: suppliedDetailsLabel,
     mobileMode,
     cardRows,
     class: className = '',
     children,
     ...rest
   }: PrimitiveProps = $props();
+  // The defaults follow the page language (the English text used to show in ES/PT).
+  const locale = $derived(
+    normalizePortalLocale($page.url.searchParams.get('lang') ?? $page.data.locale),
+  );
+  const scrollInstruction = $derived(
+    suppliedScrollInstruction ?? portalText(locale, 'Scroll horizontally to review all columns.'),
+  );
+  const detailsLabel = $derived(suppliedDetailsLabel ?? portalText(locale, 'Open details'));
 
   // Svelte's component id is stable across SSR and hydration, unlike a module
   // counter. A caller-provided id remains authoritative when supplied.

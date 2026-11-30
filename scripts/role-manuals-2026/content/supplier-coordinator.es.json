@@ -19,7 +19,7 @@
     "Registrar horas de días pasados y de días futuros.",
     "Revisar tus borradores y enviarlos a J&A para aprobación en un solo paso.",
     "Cambiar o descartar un borrador antes de enviarlo.",
-    "Corregir las horas que J&A te devuelve con `Necesita cambios`.",
+    "Corregir las horas que J&A te devuelve con `Requiere cambios`.",
     "Ver el estado de cada registro: borrador, enviado, aprobado, devuelto, rechazado.",
     "Ver las horas que tus técnicos registraron ellos mismos.",
     "Descargar el informe operativo en CSV, o imprimirlo / guardarlo en PDF.",
@@ -134,11 +134,11 @@
     {
       "id": "fix-returned",
       "title": "Corrige las horas que J&A te devolvió",
-      "goal": "Corregir un registro marcado `Necesita cambios` y enviarlo otra vez.",
+      "goal": "Corregir un registro marcado `Requiere cambios` y enviarlo otra vez.",
       "where": "Recuadro rojo arriba → `Ver registros a corregir` (o pestaña `Informe operativo`)",
       "steps": [
         "Toca `Ver registros a corregir` en el recuadro rojo. El informe se abre en ese día.",
-        "Lee la **Nota del revisor** bajo el registro marcado `Necesita cambios`.",
+        "Lee la **Nota del revisor** bajo el registro marcado `Requiere cambios`.",
         "En `Crear borrador de corrección`, corrige `Fecha del trabajo`, `Categoría`, `Duración en horas` o `Trabajo realizado (opcional)`.",
         "Escribe un `Motivo de la corrección` corto, por ejemplo \"Salió a las 15:00\".",
         "Toca `Crear borrador de corrección`. Ves **Corrección guardada como borrador. Revísala y envíala a J&A en Registrar horas del equipo.**",
@@ -160,7 +160,7 @@
         "Elige la `Instalación / proyecto`, las fechas en `Desde` y `Hasta`, y el `Idioma del informe`.",
         "Toca `Aplicar filtros`.",
         "Ves el `Total de horas reales` y una línea por registro en `Registros`.",
-        "Mira la columna `Estado`: `Borrador`, `Enviado`, `Aprobado`, `Necesita cambios` o `Rechazado`. `Registrado por` indica quién lo registró.",
+        "Mira la columna `Estado`: `Borrador`, `Enviado`, `Aprobado`, `Requiere cambios` o `Rechazado`. `Registrado por` indica quién lo registró.",
         "Toca `Descargar CSV` para una hoja de cálculo, o `Imprimir / guardar PDF` para imprimirlo.",
         "`Volver a la app` te devuelve a `Mi equipo`."
       ],

@@ -66,7 +66,7 @@ describe('round 3 text: pt-BR wording (T78)', () => {
       'Record crew hours above first. After an eligible time row is saved, add a receipt expense for one delegated worker. Then select that expense here and split its amount across at least two crew time rows. The receipt stays',
     );
     expect(text).not.toMatch(/comprovativo|guardar|continua a ser/u);
-    expect(text).toContain('comprovante');
+    expect(text).toContain('recibo');
   });
 
   it('the folded crew delegation history is translated', () => {

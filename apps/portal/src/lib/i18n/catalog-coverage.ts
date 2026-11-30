@@ -1534,6 +1534,10 @@ export const PORTAL_LITERAL_KEYS = [
   'Passkey sign-in was cancelled or unavailable.',
   'Passkeys',
   'Password',
+  // Finance settlements worker picker: assignment relation shown after the name.
+  'Current project assignment',
+  'Past project assignment',
+  'Upcoming project assignment',
   'Payment amount',
   'Payment method',
   'Payment reference',

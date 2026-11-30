@@ -2254,6 +2254,10 @@ export const INVARIANT_TRANSLATION_KEYS = new Set<PortalTranslationKey>([
   'FAT',
   'SAT',
   'Webmail',
+  // Same word in English, Spanish and Portuguese.
+  'Global',
+  'Manual',
+  'Portal',
 ]);
 
 export { coverageInvariantKeys, isCoverageInvariantKey };

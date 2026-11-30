@@ -5,6 +5,7 @@ export const BILLING_READINESS_MESSAGE_KEYS = {
   pending_time_submission: 'action.billing.readiness.pendingTimeSubmission',
   pending_time_finance_review: 'action.billing.readiness.pendingTimeFinanceReview',
   pending_expense_approval: 'action.billing.readiness.pendingExpenseApproval',
+  pending_expense_submission: 'action.billing.readiness.pendingExpenseSubmission',
   missing_tax_profile: 'action.billing.readiness.missingTaxProfile',
   inactive_tax_profile: 'action.billing.readiness.inactiveTaxProfile',
   missing_legal_entity: 'action.billing.readiness.missingLegalEntity',

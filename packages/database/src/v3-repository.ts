@@ -5155,13 +5155,16 @@ export class V3Repository {
         (!isDirect && isClassified && isBillable && expense.billing_amount_minor === null);
       const isUnclassified = expense.commercial_classification_state === 'unclassified';
       const projectionMissing = isUnclassified || costProjectionMissing || billingProjectionMissing;
-      if (isUnclassified)
+      // Office review 2026-11-30: an expense still being written (draft) or sent back
+      // is not Finance's to classify yet, so it raises no finance warning.
+      const stillWithRecorder = ['draft', 'needs_changes'].includes(expense.approval_state);
+      if (isUnclassified && !stillWithRecorder)
         expenseFinanceReasons.push({
           code: 'missing_expense_classification',
           sourceId: expense.id,
         });
       // An unclassified expense has one next step (classify it), already reported above.
-      if (!isUnclassified && (costProjectionMissing || billingProjectionMissing))
+      if (!isUnclassified && !stillWithRecorder && (costProjectionMissing || billingProjectionMissing))
         expenseFinanceReasons.push({
           code:
             expense.currency === project.currency || verifiedConversion
@@ -7663,7 +7666,10 @@ export class V3Repository {
       for (const row of rows) {
         if (row.commercial_classification_state === 'unclassified')
           reasons.push({ code: 'missing_expense_classification', sourceId: row.id });
-        if (row.approval_state !== 'approved' || !row.finance_approved_at)
+        // Office review 2026-11-30: an expense nobody sent is not "awaiting approval".
+        if (['draft', 'needs_changes'].includes(row.approval_state))
+          reasons.push({ code: 'pending_expense_submission', sourceId: row.id });
+        else if (row.approval_state !== 'approved' || !row.finance_approved_at)
           reasons.push({ code: 'pending_expense_approval', sourceId: row.id });
         if (row.receipt_required === 1 && !row.receipt_document_id)
           reasons.push({ code: 'missing_receipt', sourceId: row.id });

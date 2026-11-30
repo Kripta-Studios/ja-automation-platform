@@ -1540,6 +1540,7 @@ export const PORTAL_LITERAL_KEYS = [
   'Changes saved',
   'Enter the amount as a number, for example 12.50 (no letters or minus sign).',
   'Receipt split saved.',
+  'A sent expense still needs Finance classification (who pays and how it is billed).',
   '! sent back: open the day and review the outcome to correct it.',
   'Correction draft created.',
   // Finance settlements worker picker: assignment relation shown after the name.
@@ -3814,6 +3815,7 @@ export const PORTAL_ACTION_KEYS = [
   'action.billing.readiness.periodCutoffMismatch',
   'action.billing.readiness.pendingTimeApproval',
   'action.billing.readiness.pendingExpenseApproval',
+  'action.billing.readiness.pendingExpenseSubmission',
   'action.billing.readiness.missingTaxProfile',
   'action.billing.readiness.inactiveTaxProfile',
   'action.billing.readiness.missingLegalEntity',

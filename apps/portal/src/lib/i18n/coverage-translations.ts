@@ -8701,6 +8701,10 @@ const actionExact: Record<string, readonly [string, string]> = {
     'Hay registros de horas de este período pendientes de aprobación. Apruébalos o recházalos en Aprobaciones y vuelve a crear el borrador.',
     'Há registros de horas deste período pendentes de aprovação. Aprove ou rejeite-os em Aprovações e crie o rascunho novamente.',
   ],
+  'action.billing.readiness.pendingExpenseSubmission': [
+    'Hay gastos en borrador o devueltos para cambios en este período. Quien los registró debe enviarlos desde Gastos; después completa la aprobación antes de crear la factura.',
+    'Há despesas em rascunho ou devolvidas para alterações neste período. Quem as registrou deve enviá-las em Despesas; depois conclua a aprovação antes de criar a fatura.',
+  ],
   'action.billing.readiness.pendingExpenseApproval': [
     'Hay gastos de este período pendientes de aprobación operativa o revisión financiera. Complétalas en Aprobaciones → Revisión financiera y vuelve a crear el borrador.',
     'Há despesas deste período pendentes de aprovação operacional ou revisão financeira. Conclua as etapas em Aprovações → Revisão financeira e crie o rascunho novamente.',
@@ -9665,6 +9669,8 @@ function englishActionMessage(key: string): string {
       'Time entries in this period are still waiting for approval. Approve or reject them in Approvals, then create the draft again.',
     'action.billing.readiness.pendingTimeFinanceReview':
       'Approved time still needs Finance review. In Approvals → Finance review, choose Billable or Non-billable for each entry.',
+    'action.billing.readiness.pendingExpenseSubmission':
+      'Expenses in this period are drafts or need changes. Whoever recorded them must send them in Expenses, then complete approval before creating the invoice draft.',
     'action.billing.readiness.pendingExpenseApproval':
       'Expenses in this period still need operational approval or Finance review. Complete both stages in Approvals → Finance review, then create the draft again.',
     'action.billing.readiness.missingTaxProfile':

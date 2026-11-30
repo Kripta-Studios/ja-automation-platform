@@ -1403,6 +1403,8 @@
       'Expense finance projection is missing for a source record.',
     missing_expense_currency_conversion:
       'Expense currency conversion is missing for a source record.',
+    missing_expense_classification:
+      'A sent expense still needs Finance classification (who pays and how it is billed).',
     missing_person_forecast_rate:
       'Applicable forecast rates could not be resolved for planned remaining hours.',
     fixed_client_units_require_dated_forecast:

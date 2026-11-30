@@ -14,7 +14,7 @@
   import type { PortalLocale } from '../../portal-i18n';
   import type { RatePersonRow, RatesOverview } from '../money-overview-types';
   import { moneyText, type MoneyCopyKey } from '../money-copy';
-  import { minorToInputText } from '../payment-money';
+  import { minorDigitsFor, minorToInputText } from '../payment-money';
 
   let {
     rates,
@@ -122,9 +122,29 @@
         row.projectId === projectId && row.clientSource && row.clientSource !== 'project_default',
     ).length;
 
+  /**
+   * Office review 2026-11-30 (owner decision: confirm, no fixed limit): a typo such as
+   * 9999999999 saved silently. Ask first when the new rate is more than 3× above or below
+   * the current one, or, with no current rate, when it has 7 or more digits before the
+   * decimal point. A ratio works in every currency (MXN, COP, EUR…).
+   */
+  const unusualRate = (next: number, currentMinor: string | null, currency: string): string => {
+    const current = currentMinor === null ? NaN : Number(currentMinor) / 10 ** minorDigitsFor(currency);
+    if (Number.isFinite(current) && current > 0)
+      return next > current * 3 || next < current / 3
+        ? t('rateUnusualConfirm', { current: String(current), next: String(next) })
+        : '';
+    return next >= 1_000_000 ? t('rateLargeConfirm', { next: String(next) }) : '';
+  };
   const submit =
-    (key: string): SubmitFunction =>
-    ({ formData }) => {
+    (key: string, currentMinor: string | null = null, currency = 'USD'): SubmitFunction =>
+    ({ formData, cancel }) => {
+      const next = Number(String(formData.get('amount') ?? '').replace(/\s/gu, '').replace(',', '.'));
+      const question = Number.isFinite(next) && next > 0 ? unusualRate(next, currentMinor, currency) : '';
+      if (question && !window.confirm(question)) {
+        cancel();
+        return;
+      }
       busy = true;
       const date = String(formData.get('effectiveFrom') ?? '');
       return async ({ result, update }) => {
@@ -168,7 +188,7 @@
     method="POST"
     action={kind === 'client' ? '?/saveClientRate' : '?/saveWorkerPay'}
     class="rates__form"
-    use:enhance={submit(key)}
+    use:enhance={submit(key, currentMinor, currency)}
     data-rate-form={key}
   >
     <p class="rates__form-title">{title}</p>

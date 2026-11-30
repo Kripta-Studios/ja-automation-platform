@@ -21,7 +21,9 @@ const liveTime = `approval_state NOT IN ('rejected','void')
       JOIN time_entry correction ON correction.id=rcl.correction_id
      WHERE rcl.record_type='time_entry'
        AND ((rcl.original_id=t.id AND correction.approval_state='approved')
-         OR (rcl.correction_id=t.id AND correction.approval_state<>'approved')))`;
+         OR (rcl.correction_id=t.id AND correction.approval_state<>'approved'
+           -- Since migration 83 a sent correction rejects its original: keep the correction.
+           AND NOT EXISTS (SELECT 1 FROM time_entry superseded WHERE superseded.id=rcl.original_id AND superseded.approval_state IN ('rejected','void')))))`;
 
 export type HubPersonHours = {
   workerId: string;
@@ -147,7 +149,8 @@ export function projectHubData(
     .prepare(
       `SELECT t.worker_id workerId,u.name name,
               SUM(t.minutes) totalMinutes,
-              SUM(CASE WHEN t.work_date>=? AND t.work_date<=? THEN t.minutes ELSE 0 END) monthMinutes,
+              -- Office review 2026-11-30: "this month" counts sent hours, not unsent drafts.
+              SUM(CASE WHEN t.work_date>=? AND t.work_date<=? AND t.approval_state<>'draft' THEN t.minutes ELSE 0 END) monthMinutes,
               SUM(CASE WHEN t.approval_state='submitted' THEN t.minutes ELSE 0 END) waitingMinutes,
               SUM(CASE WHEN t.approval_state='needs_changes' THEN t.minutes ELSE 0 END) sentBackMinutes,
               SUM(CASE WHEN t.approval_state='draft' THEN t.minutes ELSE 0 END) draftMinutes,
@@ -202,7 +205,7 @@ export function projectHubData(
     count: rows.length,
     waitingCount: rows.filter((row) => ['submitted', 'needs_changes'].includes(row.state)).length,
     missingReceipts: rows.filter((row) => !row.receipt).length,
-    month: sumByCurrency(rows.filter(inMonth)),
+    month: sumByCurrency(rows.filter((row) => inMonth(row) && row.state !== 'draft')),
     total: sumByCurrency(rows),
   }));
 
@@ -405,7 +408,10 @@ export function projectHubData(
       totalMinutes: people.reduce((sum, row) => sum + row.totalMinutes, 0),
       people,
     },
-    expenses: { month: sumByCurrency(expenseRows.filter(inMonth)), people: expensePeople },
+    expenses: {
+      month: sumByCurrency(expenseRows.filter((row) => inMonth(row) && row.state !== 'draft')),
+      people: expensePeople,
+    },
     pending,
     reviewable,
     assignments,

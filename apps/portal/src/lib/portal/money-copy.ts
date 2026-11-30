@@ -164,6 +164,9 @@ const en = {
   saveRate: 'Save rate',
   rateSaved: 'Rate saved. It applies to work from {date}.',
   rateUnchanged: 'Nothing changed: this rate already applies on {date}.',
+  rateUnusualConfirm:
+    'This rate is very different from the current one ({current} → {next}). Save it anyway?',
+  rateLargeConfirm: 'This rate is unusually high ({next}). Save it anyway?',
   history: 'Rate history',
   historyHelp: 'Old rates are kept for invoices and pay already calculated.',
   kind: 'Type',
@@ -382,6 +385,9 @@ const es: Record<MoneyCopyKey, string> = {
   saveRate: 'Guardar tarifa',
   rateSaved: 'Tarifa guardada. Se aplica al trabajo desde el {date}.',
   rateUnchanged: 'Sin cambios: esta tarifa ya se aplica el {date}.',
+  rateUnusualConfirm:
+    'Esta tarifa es muy distinta de la actual ({current} → {next}). ¿Guardarla de todos modos?',
+  rateLargeConfirm: 'Esta tarifa es inusualmente alta ({next}). ¿Guardarla de todos modos?',
   history: 'Historial de tarifas',
   historyHelp: 'Las tarifas antiguas se conservan para facturas y pagos ya calculados.',
   kind: 'Tipo',
@@ -598,6 +604,9 @@ const pt: Record<MoneyCopyKey, string> = {
   saveRate: 'Salvar tarifa',
   rateSaved: 'Tarifa salva. Vale para o trabalho a partir de {date}.',
   rateUnchanged: 'Nada mudou: esta tarifa já vale em {date}.',
+  rateUnusualConfirm:
+    'Esta tarifa é muito diferente da atual ({current} → {next}). Salvar mesmo assim?',
+  rateLargeConfirm: 'Esta tarifa é incomumente alta ({next}). Salvar mesmo assim?',
   history: 'Histórico de tarifas',
   historyHelp: 'Tarifas antigas são mantidas para faturas e pagamentos já calculados.',
   kind: 'Tipo',

@@ -8,6 +8,9 @@
 import { DAY_WARN_MINUTES, personName } from '$lib/portal/sections/time-hours';
 import { mondayOf } from './portal-week';
 import { isRealIsoDate } from './iso-date';
+import type { DatabaseSync } from 'node:sqlite';
+import { isSystemAccount } from '$lib/portal/system-accounts';
+import { personDisplayName } from '$lib/portal/display-name';
 
 import type {
   OverviewBucket,
@@ -98,12 +101,54 @@ export function overviewPeriod(
 
 export type OverviewFilters = { workerId: string; status: string; find: string };
 
+/**
+ * Same parameter names as the expenses overview: `worker` (the older `rworker`
+ * links keep working as an alias).
+ */
 export function overviewFilters(params: URLSearchParams): OverviewFilters {
   return {
-    workerId: params.get('rworker')?.trim() || '',
+    workerId: params.get('worker')?.trim() || params.get('rworker')?.trim() || '',
     status: params.get('status')?.trim() || '',
     find: (params.get('find') ?? '').trim().slice(0, 100),
   };
+}
+
+/**
+ * Worker filter of the Hours overview: the people in the viewer's project scope
+ * (anyone with hours on a visible project, plus the active members of visible
+ * live projects who still have an active account), the same list for every reviewing role. Shared mailboxes,
+ * service accounts and supplier coordinators without hours are left out, so the
+ * picker never lists every account. Names only (no money, no contact data).
+ */
+export function timeOverviewPeople(
+  sqlite: DatabaseSync,
+  projectIds: Iterable<string>,
+): Array<[string, string]> {
+  const ids = [...new Set([...projectIds].map(String))];
+  if (!ids.length) return [];
+  const people = new Map<string, string>();
+  for (let start = 0; start < ids.length; start += 500) {
+    const chunk = ids.slice(start, start + 500);
+    const marks = chunk.map(() => '?').join(',');
+    const rows = sqlite
+      .prepare(
+        `SELECT u.id,u.name,u.email FROM user u
+          WHERE u.id IN (SELECT t.worker_id FROM time_entry t
+                          WHERE t.project_id IN (${marks}) AND t.approval_state<>'void')
+             OR (u.status='active' AND u.id IN (SELECT pm.user_id FROM project_member pm JOIN project p ON p.id=pm.project_id
+                           WHERE pm.project_id IN (${marks}) AND pm.status='active'
+                             AND p.status IN ('active','planned','paused','closing'))
+                 AND NOT EXISTS (SELECT 1 FROM supplier_user_profile sp
+                                  WHERE sp.user_id=u.id AND sp.profile<>'external_technician'))`,
+      )
+      .all(...chunk, ...chunk) as Array<{ id: string; name: string | null; email: string | null }>;
+    for (const row of rows) {
+      if (people.has(String(row.id)) || isSystemAccount(row)) continue;
+      const name = personDisplayName(String(row.name || row.email || ''));
+      if (name) people.set(String(row.id), name);
+    }
+  }
+  return [...people.entries()].sort((x, y) => x[1].localeCompare(y[1]));
 }
 
 const settled = (state: unknown) => ['approved', 'locked'].includes(String(state));

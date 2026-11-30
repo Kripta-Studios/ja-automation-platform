@@ -1380,7 +1380,9 @@
   }
 
   function portfolioWorkerSourceHref(row: Row | Record<string, unknown>): string {
-    const query = new URLSearchParams({ lang: locale });
+    // The person's hours in the Hours overview (filtered by `worker`), not the
+    // owner's own capture sheet.
+    const query = new URLSearchParams({ view: 'overview', period: 'this_month', lang: locale });
     if ($page.url.searchParams.get('includeArchived') === '1') query.set('includeArchived', '1');
     const workerId = value(row, 'workerId', 'worker_id', 'id');
     if (workerId) query.set('worker', workerId);

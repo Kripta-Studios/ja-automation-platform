@@ -291,6 +291,8 @@ const copy = {
   noExpenses: ['No expenses on this project yet.', 'Aún no hay gastos en este proyecto.', 'Ainda não há despesas neste projeto.'],
   openExpensesOverview: ['Open Expenses overview', 'Abrir resumen de gastos', 'Abrir resumo de despesas'],
   recentExpenses: ['Latest expenses', 'Últimos gastos', 'Últimas despesas'],
+  showMoreExpenses: ['Show {count} more', 'Mostrar {count} más', 'Mostrar mais {count}'],
+  showMoreExpensesOne: ['Show 1 more', 'Mostrar 1 más', 'Mostrar mais 1'],
   // Invoices
   newInvoice: ['New invoice', 'Nueva factura', 'Nova fatura'],
   invoice: ['Invoice', 'Factura', 'Fatura'],

@@ -143,6 +143,7 @@ export function periodReadiness(input: {
 }
 
 export { expenseRegisterRows, expenseRegisterExport } from './expense-register.ts';
+export { hoursRegisterExport, type HoursRegisterInput } from './hours-register.ts';
 
 export { renderInvoiceDocument, invoiceDocumentHtml, invoiceDocumentCss } from './invoice-document.ts';
 

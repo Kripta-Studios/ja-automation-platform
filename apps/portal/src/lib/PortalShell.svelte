@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { canReviewTime, timeRangeHref } from '$lib/portal/review-links';
   import { shownExpenseDescription } from '$lib/portal/expense-description';
   import { intervalCopy, payIntervalWithSource, periodRange } from '$lib/portal/interval-copy';
   import PortalNavIcon from '$lib/PortalNavIcon.svelte';
@@ -5005,7 +5006,12 @@
                   ? 'Os valores do demonstrativo vêm dos seus registros salvos. Revise as horas ou despesas de origem e gere uma nova versão para refletir alterações autorizadas.'
                   : 'Statement values come from your saved records. Review source time or expenses and generate a new version to reflect authorized changes.'}
               <a
-                href={`${base}/app/time?from=${encodeURIComponent(data.periodStart ?? '')}&to=${encodeURIComponent(data.periodEnd ?? '')}`}
+                href={timeRangeHref(base, {
+                  from: data.periodStart,
+                  to: data.periodEnd,
+                  canReview: canReviewTime(data.user.role),
+                  lang: locale,
+                })}
                 >{translate('Time')}</a
               >
               ·

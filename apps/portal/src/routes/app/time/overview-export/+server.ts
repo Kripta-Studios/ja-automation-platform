@@ -16,12 +16,15 @@ import {
 import { resolvePortalLocalePreference } from '$lib/i18n/context';
 import { timeWeekText } from '$lib/portal/sections/time-week-copy';
 import { decimalHoursFromMinutes } from '$lib/portal/minute-hours';
-import { localizedCsv } from '$lib/server/localized-csv';
+import { localizedCsv, localizedDecimal } from '$lib/server/localized-csv';
+import { hoursRegisterExport } from '@ja/reporting';
+import { documentLanguage } from '$lib/portal-i18n';
 import { personDisplayName } from '$lib/portal/display-name';
 import type { RequestHandler } from './$types';
 
 /**
- * Full CSV of the Hours overview for the current filters. The page only shows
+ * Full CSV, Excel or PDF (`format=csv|xlsx|pdf`, CSV by default) of the Hours
+ * overview for the current filters, like the expenses overview downloads. The page only shows
  * aggregates and one page of entries; the export covers every matching entry,
  * read through the same authorized repository scope as the page.
  */
@@ -39,6 +42,8 @@ export const GET: RequestHandler = ({ locals, url, cookies }) => {
       context.repository.listAssignedProjects(context.principal),
       includesArchivedProjectHistory(url.searchParams),
     );
+    const format = url.searchParams.get('format') ?? 'csv';
+    if (!['csv', 'xlsx', 'pdf'].includes(format)) error(400, 'Choose PDF, Excel, or CSV for this download.');
     const project = normalizeVisibleProjectSelection(url.searchParams.get('project'), scope.projectIds);
     const period = overviewPeriod(url.searchParams);
     const { entries } = overviewEntries(
@@ -94,14 +99,45 @@ export const GET: RequestHandler = ({ locals, url, cookies }) => {
         entry.note ?? '',
       ],
     );
+    const filename = `hours-${period.from}-to-${period.to}.${format}`;
+    const headers = {
+      'content-disposition': `attachment; filename="${filename}"`,
+      'cache-control': 'private, no-store',
+      'x-content-type-options': 'nosniff',
+    };
+    if (format === 'xlsx' || format === 'pdf') {
+      const totalMinutes = entries.reduce((sum, entry) => sum + entry.minutes, 0);
+      const bytes = hoursRegisterExport(
+        {
+          header,
+          rows: lines.map((line) => line.map(String)),
+          dateColumn: 0,
+          hoursColumn: 4,
+          title: t('ovRegisterTitle'),
+          summary: t('ovRegisterSummary', {
+            range: `${period.from} – ${period.to}`,
+            n: entries.length,
+            hours: localizedDecimal(decimalHoursFromMinutes(totalMinutes), locale),
+          }),
+          empty: t('ovRegisterEmpty'),
+          lang: documentLanguage(locale),
+          displayHours: (value) => localizedDecimal(value, locale),
+        },
+        format,
+      );
+      return new Response(Buffer.from(bytes), {
+        headers: {
+          ...headers,
+          'content-type':
+            format === 'pdf'
+              ? 'application/pdf'
+              : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        },
+      });
+    }
     // Hours (column 4) use the locale's decimal mark; ES/PT files use `;`.
     return new Response(localizedCsv([header, ...lines], locale, new Set([4])), {
-      headers: {
-        'content-type': 'text/csv; charset=utf-8',
-        'content-disposition': `attachment; filename="hours-${period.from}-to-${period.to}.csv"`,
-        'cache-control': 'private, no-store',
-        'x-content-type-options': 'nosniff',
-      },
+      headers: { ...headers, 'content-type': 'text/csv; charset=utf-8' },
     });
   } catch (caught) {
     if (caught instanceof AccessDeniedError || caught instanceof V3AccessDeniedError)

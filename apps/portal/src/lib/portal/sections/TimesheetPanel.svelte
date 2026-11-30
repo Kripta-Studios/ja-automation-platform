@@ -111,7 +111,7 @@
   const timesheetCardRows = $derived.by((): TableCardRow[] =>
     (data.timesheet?.days ?? []).map((day) => ({
       id: day.date,
-      href: `${base}/app/time?week=${encodeURIComponent(data.weekStart ?? '')}&from=${encodeURIComponent(day.date)}&to=${encodeURIComponent(day.date)}#time-records`,
+      href: `${base}/app/time?day=${encodeURIComponent(day.date)}`,
       linkLabel: translate('Open day entries'),
       linkAriaLabel: `${translate('Open time entries for')} ${timesheetWeekday(day.date, locale)} ${day.date}`,
       cells: [
@@ -222,7 +222,7 @@
           >
             <th scope="row"
               ><a
-                href={`${base}/app/time?week=${encodeURIComponent(data.weekStart ?? '')}&from=${encodeURIComponent(day.date)}&to=${encodeURIComponent(day.date)}#time-records`}
+                href={`${base}/app/time?day=${encodeURIComponent(day.date)}`}
                 >{timesheetWeekday(day.date, locale)}<small>{day.date}</small></a
               ></th
             >

@@ -40,6 +40,7 @@ import {
   overviewEntries,
   overviewFilters,
   overviewPeriod,
+  timeOverviewPeople,
   type TimeOverviewData,
 } from '$lib/server/time-overview';
 import { buildExpenseOverview, captureExpenses } from '$lib/server/expense-overview';
@@ -430,9 +431,11 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             ),
             filters,
           );
-          const known = new Map(workers);
-          for (const worker of timeWorkers)
-            if (!known.has(worker.id)) known.set(worker.id, personDisplayName(worker.name));
+          // Worker filter: the people in scope, the same list for owner, PM, finance
+          // and auditor (never every account); people with hours in the period and
+          // the selected person always stay listed.
+          const known = new Map(timeOverviewPeople(context.sqlite, timeScope.projectIds));
+          for (const [id, name] of workers) if (!known.has(id)) known.set(id, name);
           overview = buildTimeOverview({
             entries,
             workers: [...known.entries()].sort((x, y) => x[1].localeCompare(y[1])),

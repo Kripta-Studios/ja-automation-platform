@@ -119,12 +119,18 @@
   const selectedCell = $derived(overview.drill ? `${overview.drill.a}|${overview.drill.b}` : '');
   const cellHref = (a: string, b: string) =>
     selectedCell === `${a}|${b}` ? href({ cell: null, cpage: null }) : href({ cell: `${a}|${b}`, cpage: null });
-  const exportHref = $derived.by(() => {
+  /** Every matching entry, in the format chosen (same three downloads as expenses). */
+  const exportHref = (format: 'csv' | 'xlsx' | 'pdf') => {
     const query = new URLSearchParams($page.url.searchParams);
-    for (const key of ['view', 'cell', 'cpage', 'show', 'group']) query.delete(key);
+    for (const key of ['view', 'cell', 'cpage', 'show', 'group', 'rworker', 'format']) query.delete(key);
+    if (overview.workerId) query.set('worker', overview.workerId);
+    query.set('format', format);
     query.set('lang', locale);
     return `${base}/app/time/overview-export?${query.toString()}`;
-  });
+  };
+  /** Selects apply as soon as they change, like the expenses overview. */
+  const submitOnChange = (event: Event) =>
+    (event.currentTarget as HTMLSelectElement).form?.requestSubmit();
   const periods = [
     ['this_week', 'ovThisWeek'],
     ['last_week', 'ovLastWeek'],
@@ -208,7 +214,7 @@
     {/each}
   </div>
 
-  <form method="GET" action={`${base}/app/time`} class="ov-filters" data-sveltekit-noscroll data-testid="ov-filters">
+  <form method="GET" action={`${base}/app/time`} class="ov-filters" data-sveltekit-noscroll data-sveltekit-keepfocus data-testid="ov-filters">
     <input type="hidden" name="view" value="overview" />
     <input type="hidden" name="period" value={overview.period} />
     {#if group !== 'worker'}<input type="hidden" name="group" value={group} />{/if}
@@ -242,7 +248,7 @@
     {/if}
     <label
       ><span>{t('project')}</span>
-      <select name="project" value={data.timeFilter?.projectId ?? ''}>
+      <select name="project" value={data.timeFilter?.projectId ?? ''} onchange={submitOnChange}>
         <option value="">{t('allProjects')}</option>
         {#each data.projects ?? [] as project (project.id)}
           <option value={String(project.id)}
@@ -253,7 +259,7 @@
     </label>
     <label
       ><span>{t('ovWorker')}</span>
-      <select name="rworker" value={overview.workerId}>
+      <select name="worker" value={overview.workerId} onchange={submitOnChange} data-testid="ov-worker">
         <option value="">{t('allWorkers')}</option>
         {#each overview.workers as [id, name] (id)}
           <option value={id}>{name}</option>
@@ -262,7 +268,7 @@
     </label>
     <label
       ><span>{t('status')}</span>
-      <select name="status" value={overview.status}>
+      <select name="status" value={overview.status} onchange={submitOnChange}>
         <option value="">{t('allStatuses')}</option>
         {#each statuses as status (status)}
           <option value={status}>{statusLabel(status)}</option>
@@ -272,7 +278,7 @@
     </div>
     <button type="submit" class="secondary">{t('apply')}</button>
     {#if hasFilters}
-      <a class="clear" href={href({ ...reset, project: null, rworker: null, status: null, find: null })}>{t('clear')}</a>
+      <a class="clear" href={href({ ...reset, project: null, worker: null, rworker: null, status: null, find: null })}>{t('clear')}</a>
     {/if}
   </form>
 
@@ -314,9 +320,12 @@
           >
         {/if}
       </div>
-      {#if overview.total.entries}
-        <a class="secondary button-link" href={exportHref} download data-testid="ov-export">{t('ovExport')}</a>
-      {/if}
+      <p class="ov-exports" data-testid="ov-export">
+        <span class="muted">{t('ovDownload')}:</span>
+        <a href={exportHref('csv')} download data-testid="ov-export-csv">CSV</a>
+        <a href={exportHref('xlsx')} download data-testid="ov-export-xlsx">Excel</a>
+        <a href={exportHref('pdf')} download data-testid="ov-export-pdf">PDF</a>
+      </p>
     </div>
   </div>
 
@@ -661,6 +670,22 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
+  }
+  .ov-exports {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: center;
+    margin: 0;
+    font-weight: 700;
+  }
+  .ov-exports a {
+    /* 40px tap targets on a phone, like the expenses overview. */
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    min-width: 40px;
+    padding: 0 0.35rem;
   }
   .seg {
     display: inline-flex;

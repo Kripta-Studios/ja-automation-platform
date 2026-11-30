@@ -1782,6 +1782,54 @@ export class SupplierWorkforceRepository {
     });
   }
 
+  /**
+   * Owner decision 2026-11-30: a supplier coordinator may send a technician's submitted
+   * hours back for changes, as the Owner can. Only `submitted` hours (not yet approved by
+   * J&A) and only for this coordinator's own technicians on a project and date his
+   * current grant covers. Approving and rejecting stay with J&A.
+   */
+  sendBackTime(principal: Principal, input: { id: string; version: number; reason: string }) {
+    const reason = String(input.reason ?? '').trim();
+    if (reason.length < 3) throw new ValidationError('Say what needs to change (at least 3 characters)');
+    if (reason.length > 2000) throw new ValidationError('The note is limited to 2000 characters');
+    if (!Number.isInteger(input.version) || input.version < 1)
+      throw new ValidationError('Refresh these hours before sending them back');
+    return this.transaction(() => {
+      this.assertActive(principal);
+      this.assertSupplierTimeEntryScope(principal, input.id);
+      const row = this.sqlite
+        .prepare(
+          'SELECT worker_id workerId,project_id projectId,work_date workDate,approval_state state,version FROM time_entry WHERE id=?',
+        )
+        .get(input.id) as
+        | { workerId: string; projectId: string; workDate: string; state: string; version: number }
+        | undefined;
+      if (!row) throw new AccessDeniedError('Supplier technician project scope required');
+      this.assertCoordinatorScope(principal, row.workerId, row.projectId, row.workDate);
+      if (row.state !== 'submitted')
+        throw new ConflictError('Only hours waiting for review can be sent back');
+      if (row.version !== input.version)
+        throw new ConflictError('These hours changed. Refresh and try again');
+      const timestamp = now();
+      const result = this.sqlite
+        .prepare(
+          "UPDATE time_entry SET approval_state='needs_changes',approved_by=NULL,approved_at=NULL,updated_at=?,version=version+1 WHERE id=? AND approval_state='submitted' AND version=?",
+        )
+        .run(timestamp, input.id, row.version);
+      if (result.changes !== 1) throw new ConflictError('These hours changed. Refresh and try again');
+      this.sqlite
+        .prepare(
+          'INSERT INTO approval_event(id,entity_type,entity_id,from_state,to_state,actor_id,reason,occurred_at) VALUES(?,?,?,?,?,?,?,?)',
+        )
+        .run(newId(), 'time', input.id, 'submitted', 'needs_changes', principal.userId, reason, timestamp);
+      recordAuditEvent(this.sqlite, principal, 'time.needs_changes', 'time_entry', input.id, {
+        reason,
+        by: 'supplier_coordinator',
+      });
+      return { id: input.id, version: row.version + 1 };
+    });
+  }
+
   updateTime(principal: Principal, input: TimeEntryUpdateInput) {
     this.assertSupplierTimeEntryScope(principal, input.id);
     this.assertCoordinatorOwnsDraft(principal, input.id);

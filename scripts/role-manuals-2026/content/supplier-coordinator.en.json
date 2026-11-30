@@ -1,7 +1,7 @@
 {
   "persona": "supplier-coordinator",
   "locale": "en",
-  "revision": "2026-11-29",
+  "revision": "2026-11-30",
   "title": "Supplier coordinator manual",
   "subtitle": "Record and send your team's hours on J&A projects",
   "intro": [
@@ -23,18 +23,19 @@
     "See the state of every entry: draft, sent, approved, sent back, rejected.",
     "See the hours that your technicians logged themselves.",
     "Download the operational report as CSV, or print it / save it as PDF.",
-    "See who pays your technicians' expenses on each project."
+    "See who pays your technicians' expenses on each project.",
+    "Send a technician's sent hours back with a note before J&A approves them."
   ],
   "cannotDo": [
     "You do not see pay rates, prices or amounts. The report shows hours and states only, and it does not confirm any payment.",
-    "You cannot approve, reject or send back hours. Only J&A (the owner) reviews them.",
     "You only see the projects and dates J&A authorized for you. After the end date you cannot record new hours there.",
     "You cannot change a technician's contact details or end his assignment early. Ask J&A.",
     "You cannot give a technician a portal login. A technician you add has no login; J&A creates logins.",
     "You cannot change or send the drafts a technician logged himself. You only see them.",
-    "Hours already sent to J&A cannot be changed. If they are wrong, ask J&A to send them back.",
     "You do not log your own hours or expenses in the portal, and you have no daily report page.",
-    "You cannot choose who pays your technicians' expenses. J&A sets that per project or per person."
+    "You cannot choose who pays your technicians' expenses. J&A sets that per project or per person.",
+    "You cannot approve or reject hours. Only J&A (the owner) does that.",
+    "Hours already sent to J&A cannot be edited. If they are wrong, send them back (see “Send a technician's hours back”) or, once approved, ask J&A."
   ],
   "sections": [
     {
@@ -150,6 +151,22 @@
       ],
       "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/en/fix-returned.png",
       "imageCaption": "The reviewer note and the correction form."
+    },
+    {
+      "id": "send-back",
+      "title": "Send a technician's hours back",
+      "goal": "Return sent hours that are wrong, so they can be corrected before J&A approves them.",
+      "steps": [
+        "Open `Operational report` for the period and find the entry that is waiting for J&A.",
+        "Tap `Send back for changes`.",
+        "Write what needs to change in `What needs to change`.",
+        "Tap `Send back`. The entry shows `Needs changes` with your note; correct it as in “Fix hours J&A sent back”."
+      ],
+      "notes": [
+        "Only hours still waiting for J&A can be sent back. Approved hours are fixed with a correction.",
+        "Approving and rejecting stay with J&A."
+      ],
+      "where": "Side menu → `Operational report` → the entry → `Send back for changes`"
     },
     {
       "id": "team-report",

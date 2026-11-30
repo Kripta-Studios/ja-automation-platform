@@ -136,7 +136,7 @@ describe('Help manual catalog', () => {
     expect(currentCourses).toHaveLength(8);
     for (const guide of currentCourses) {
       // 2026-11-29: every role manual is current in English, Spanish and Portuguese.
-      expect(guide.revision).toBe('2026-11-29');
+      expect(guide.revision).toMatch(/^2026-11-(29|30)$/u);
       expect(guide.locales).toEqual(['en', 'es', 'pt']);
       for (const locale of ['en', 'es', 'pt'] as const)
         expect(guide.assets[locale]?.sourceName).toMatch(/^JA_[A-Za-z_]+_Manual_(EN|ES|PT)\.pdf$/u);

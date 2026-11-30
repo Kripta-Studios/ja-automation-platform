@@ -218,15 +218,15 @@ const topics: Record<
     route: 'supplier/report',
     en: [
       'Supplier access and operational report',
-      'The {{Owner}} authorizes a supplier and its coordinator for a project and a date range, and only the {{Owner}} reviews supplier hours. {{Operational report}} lists the hours and reports of the authorized projects; it contains no pay, rates or financial results. External accounts cannot open My Pay or worker statements.',
+      'The {{Owner}} authorizes a supplier and its coordinator for a project and a date range, and only the {{Owner}} approves supplier hours; the coordinator can send submitted hours back to his technician with a note. {{Operational report}} lists the hours and reports of the authorized projects; it contains no pay, rates or financial results. External accounts cannot open My Pay or worker statements.',
     ],
     es: [
       'Acceso de proveedor e informe operativo',
-      'El {{Owner}} autoriza al proveedor y a su coordinador para un proyecto y unas fechas, y solo el {{Owner}} revisa las horas de proveedor. {{Operational report}} muestra las horas e informes de los proyectos autorizados; no contiene pagos, tarifas ni resultados financieros. Las cuentas externas no pueden abrir {{My Pay}} ni extractos.',
+      'El {{Owner}} autoriza al proveedor y a su coordinador para un proyecto y unas fechas, y solo el {{Owner}} aprueba las horas de proveedor; el coordinador puede devolver a su técnico las horas enviadas, con una nota. {{Operational report}} muestra las horas e informes de los proyectos autorizados; no contiene pagos, tarifas ni resultados financieros. Las cuentas externas no pueden abrir {{My Pay}} ni extractos.',
     ],
     pt: [
       'Acesso de fornecedor e relatório operacional',
-      'O {{Owner}} autoriza o fornecedor e seu coordenador por projeto e datas, e somente o {{Owner}} revisa as horas de fornecedor. {{Operational report}} mostra as horas e os relatórios dos projetos autorizados; não contém pagamentos, tarifas ou resultados financeiros. Contas externas não podem abrir {{My Pay}} ou demonstrativos.',
+      'O {{Owner}} autoriza o fornecedor e seu coordenador por projeto e datas, e somente o {{Owner}} aprova as horas de fornecedor; o coordenador pode devolver ao seu técnico as horas enviadas, com uma nota. {{Operational report}} mostra as horas e os relatórios dos projetos autorizados; não contém pagamentos, tarifas ou resultados financeiros. Contas externas não podem abrir {{My Pay}} ou demonstrativos.',
     ],
   },
 };

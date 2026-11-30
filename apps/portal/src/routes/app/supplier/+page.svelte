@@ -257,7 +257,9 @@
   const reportNoticeInCard = $derived(
     Boolean(
       form?.success &&
-        ['updateTime', 'discardTime', 'correctTime'].includes(String(form.operation)) &&
+        ['updateTime', 'discardTime', 'correctTime', 'sendBackTime'].includes(
+          String(form.operation),
+        ) &&
         workspaceAction === 'report' &&
         !data.owner &&
         data.projects.length &&
@@ -1930,7 +1932,11 @@
     <SectionCard title={c.report} id="supplier-report" data-navigation-align="start">
       {#if reportNoticeInCard}
         <p class="supplier-batch-notice" role="status" data-supplier-report-notice>
-          {form?.operation === 'correctTime' ? d.correctionSaved : savedMessage(form?.operation)}
+          {form?.operation === 'correctTime'
+            ? d.correctionSaved
+            : form?.operation === 'sendBackTime'
+              ? d.sentBack
+              : savedMessage(form?.operation)}
         </p>
       {/if}
       {#if submissionFailure}
@@ -2126,6 +2132,32 @@
                 /></label
               ><button class="primary-button">{c.correction}</button>
             </form>
+          {/if}
+          {#if !data.owner && entry.state === 'submitted'}
+            <!-- Owner decision 2026-11-30: the coordinator may send his technician's hours back. -->
+            <details
+              class="send-back"
+              open={form?.operation === 'sendBackTime' && !form?.success && form.values?.id === entry.id}
+            >
+              <summary data-supplier-send-back>{d.sendBack}</summary>
+              <form
+                method="POST"
+                action={actionUrl('sendBackTime')}
+                data-supplier-operation="sendBackTime"
+                use:formValidation
+              >
+                <p class="form-help">{d.sendBackHint}</p>
+                <input type="hidden" name="id" value={String(entry.id)} />
+                <input type="hidden" name="version" value={Number(entry.version)} />
+                <label data-ui="field"
+                  >{d.sendBackNote}<textarea name="reason" required minlength="3" maxlength="2000"
+                    >{form?.operation === 'sendBackTime' && form.values?.id === entry.id
+                      ? form.values.reason
+                      : ''}</textarea
+                  ></label
+                ><button class="secondary-button" type="submit">{d.sendBackConfirm}</button>
+              </form>
+            </details>
           {/if}
           {#if !data.owner && entry.state === 'draft'}
             <details open={form?.operation === 'updateTime' && form.values?.id === entry.id}>

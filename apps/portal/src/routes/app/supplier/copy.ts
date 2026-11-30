@@ -607,7 +607,7 @@ export const supplierDraftCopy = {
     reviewedConfirm: 'I checked these hours. Send them to J&A for approval.',
     reviewNote: 'Reviewer note',
     returnedHint:
-      'J&A sent these hours back. Correct them below; the correction goes back to J&A for approval.',
+      'These hours were sent back. Correct them below; the correction goes back to J&A for approval.',
     rejectedHint:
       'J&A rejected these hours; they are not counted. Record them again only if the reviewer asks for it.',
     needsChangesBanner: '{count} records need changes. Open the report to correct them.',
@@ -619,6 +619,12 @@ export const supplierDraftCopy = {
     discardYes: 'Yes, discard',
     discardCancel: 'Keep draft',
     correctionSaved: 'Correction saved as a draft. Review and send it to J&A in Record team hours.',
+    sendBack: 'Send back for changes',
+    sendBackHint:
+      'These hours are waiting for J&A. If something is wrong, send them back to your technician with a note; J&A then no longer sees them for approval.',
+    sendBackNote: 'What needs to change',
+    sendBackConfirm: 'Send back',
+    sentBack: 'Hours sent back. The technician sees your note and can correct them.',
   },
   es: {
     draftsTitle: 'Aún sin enviar a J&A ({count})',
@@ -626,7 +632,7 @@ export const supplierDraftCopy = {
     reviewedConfirm: 'He revisado estas horas. Enviarlas a J&A para su aprobación.',
     reviewNote: 'Nota del revisor',
     returnedHint:
-      'J&A ha devuelto estas horas. Corrígelas abajo; la corrección vuelve a J&A para su aprobación.',
+      'Estas horas se devolvieron. Corrígelas abajo; la corrección vuelve a J&A para su aprobación.',
     rejectedHint:
       'J&A ha rechazado estas horas; no se cuentan. Regístralas de nuevo solo si el revisor lo pide.',
     needsChangesBanner: '{count} registros necesitan cambios. Abre el informe para corregirlos.',
@@ -638,6 +644,12 @@ export const supplierDraftCopy = {
     discardYes: 'Sí, descartar',
     discardCancel: 'Conservar borrador',
     correctionSaved: 'Corrección guardada como borrador. Revísala y envíala a J&A en Registrar horas del equipo.',
+    sendBack: 'Devolver para cambios',
+    sendBackHint:
+      'Estas horas esperan la revisión de J&A. Si algo está mal, devuélvelas a tu técnico con una nota; J&A deja de verlas para aprobar.',
+    sendBackNote: 'Qué hay que cambiar',
+    sendBackConfirm: 'Devolver',
+    sentBack: 'Horas devueltas. El técnico ve tu nota y puede corregirlas.',
   },
   pt: {
     draftsTitle: 'Ainda não enviados à J&A ({count})',
@@ -645,7 +657,7 @@ export const supplierDraftCopy = {
     reviewedConfirm: 'Conferi estas horas. Enviá-las à J&A para aprovação.',
     reviewNote: 'Nota do revisor',
     returnedHint:
-      'A J&A devolveu estas horas. Corrija-as abaixo; a correção volta à J&A para aprovação.',
+      'Estas horas foram devolvidas. Corrija-as abaixo; a correção volta à J&A para aprovação.',
     rejectedHint:
       'A J&A rejeitou estas horas; elas não são contadas. Registre-as novamente só se o revisor pedir.',
     needsChangesBanner:
@@ -658,6 +670,12 @@ export const supplierDraftCopy = {
     discardYes: 'Sim, descartar',
     discardCancel: 'Manter rascunho',
     correctionSaved: 'Correção salva como rascunho. Confira e envie à J&A em Registrar horas da equipe.',
+    sendBack: 'Devolver para ajustes',
+    sendBackHint:
+      'Estas horas aguardam a revisão da J&A. Se algo estiver errado, devolva-as ao seu técnico com uma nota; a J&A deixa de vê-las para aprovação.',
+    sendBackNote: 'O que precisa mudar',
+    sendBackConfirm: 'Devolver',
+    sentBack: 'Horas devolvidas. O técnico vê a sua nota e pode corrigi-las.',
   },
 } as const;
 

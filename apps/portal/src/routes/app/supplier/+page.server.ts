@@ -1335,6 +1335,13 @@ function action(operation: string): Actions[string] {
           });
           break;
         }
+        case 'sendBackTime':
+          ctx.supplier.sendBackTime(ctx.principal, {
+            id: text('id'),
+            version: Number(text('version')),
+            reason: text('reason'),
+          });
+          break;
         case 'discardTime':
           ctx.supplier.discardTime(ctx.principal, {
             id: text('id'),
@@ -1383,5 +1390,6 @@ export const actions: Actions = Object.fromEntries(
     'updateTime',
     'discardTime',
     'correctTime',
+    'sendBackTime',
   ].map((name) => [name, action(name)]),
 );

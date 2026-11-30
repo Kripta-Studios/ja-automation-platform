@@ -97,7 +97,7 @@ const guide = (
   },
 });
 
-/** Current role manuals (2026-11-29): task-first, illustrated from the live portal, in
+/** Current role manuals (2026-11-29, revised 2026-11-30): task-first, illustrated from the live portal, in
  * English, Spanish and Portuguese. Each persona sees only its own; the Owner sees them all.
  * The ids stay `bbs-<persona>-manual` so saved links keep working. */
 const roleManual = (
@@ -112,7 +112,7 @@ const roleManual = (
   description: { en: description[0], es: description[1], pt: description[2] },
   audience,
   locales: manualLocales,
-  revision: '2026-11-29',
+  revision: '2026-11-30',
   allowedPersonas: [persona],
   assets: {
     en: { sourceName: `JA_${stem}_Manual_EN.pdf` },

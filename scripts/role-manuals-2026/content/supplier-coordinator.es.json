@@ -1,7 +1,7 @@
 {
   "persona": "supplier-coordinator",
   "locale": "es",
-  "revision": "2026-11-29",
+  "revision": "2026-11-30",
   "title": "Manual del coordinador del proveedor",
   "subtitle": "Registra y envía las horas de tu equipo en los proyectos de J&A",
   "intro": [
@@ -23,18 +23,19 @@
     "Ver el estado de cada registro: borrador, enviado, aprobado, devuelto, rechazado.",
     "Ver las horas que tus técnicos registraron ellos mismos.",
     "Descargar el informe operativo en CSV, o imprimirlo / guardarlo en PDF.",
-    "Ver quién paga los gastos de tus técnicos en cada proyecto."
+    "Ver quién paga los gastos de tus técnicos en cada proyecto.",
+    "Devolver a tu técnico las horas enviadas, con una nota, antes de que J&A las apruebe."
   ],
   "cannotDo": [
     "No ves tarifas, precios ni importes. El informe muestra solo horas y estados, y no acredita ningún pago.",
-    "No puedes aprobar, rechazar ni devolver horas. Solo J&A (el propietario) las revisa.",
     "Solo ves los proyectos y fechas que J&A te autorizó. Después de la fecha de fin no puedes registrar horas nuevas ahí.",
     "No puedes cambiar los datos de contacto de un técnico ni terminar antes su asignación. Pídeselo a J&A.",
     "No puedes dar acceso al portal a un técnico. El técnico que añades no tiene acceso; J&A crea los accesos.",
     "No puedes cambiar ni enviar los borradores que un técnico registró él mismo. Solo los ves.",
-    "Las horas ya enviadas a J&A no se pueden cambiar. Si están mal, pide a J&A que las devuelva.",
+    "Las horas ya enviadas a J&A no se pueden editar. Si están mal, devuélvelas (mira «Devolver horas de un técnico») o, si ya están aprobadas, pide ayuda a J&A.",
     "No registras tus propias horas ni gastos en el portal, y no tienes página de informe diario.",
-    "No puedes elegir quién paga los gastos de tus técnicos. J&A lo define por proyecto o por persona."
+    "No puedes elegir quién paga los gastos de tus técnicos. J&A lo define por proyecto o por persona.",
+    "No puedes aprobar ni rechazar horas. Eso solo lo hace J&A (el propietario)."
   ],
   "sections": [
     {
@@ -150,6 +151,22 @@
       ],
       "image": "docs/manuals/assets/role-2026-11/supplier-coordinator/es/fix-returned.png",
       "imageCaption": "La nota del revisor y el formulario de corrección."
+    },
+    {
+      "id": "send-back",
+      "title": "Devolver horas de un técnico",
+      "goal": "Devuelve horas enviadas que están mal, para corregirlas antes de que J&A las apruebe.",
+      "steps": [
+        "Abre `Informe operativo` del periodo y busca la entrada que espera a J&A.",
+        "Toca `Devolver para cambios`.",
+        "Escribe qué hay que cambiar en `Qué hay que cambiar`.",
+        "Toca `Devolver`. La entrada muestra `Requiere cambios` con tu nota; corrígela como en «Corrige las horas que J&A te devolvió»."
+      ],
+      "notes": [
+        "Solo se pueden devolver horas que aún esperan a J&A. Las aprobadas se arreglan con una corrección.",
+        "Aprobar y rechazar sigue siendo cosa de J&A."
+      ],
+      "where": "Menú lateral → `Informe operativo` → la entrada → `Devolver para cambios`"
     },
     {
       "id": "team-report",

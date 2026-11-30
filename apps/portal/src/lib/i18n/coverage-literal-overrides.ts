@@ -1220,7 +1220,11 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     'No se registró el motivo de la revisión.',
     'Não foi registrado o motivo da revisão.',
   ],
-  'An existing correction is': ['La corrección existente está', 'A correção existente está'],
+  'Replaced by the correction (not counted)': [
+    'Sustituido por la corrección (no cuenta)',
+    'Substituído pela correção (não conta)',
+  ],
+  'An existing correction is': ['Estado de la corrección existente:', 'Status da correção existente:'],
   'Correction of this entry:': ['Corrección de este registro:', 'Correção deste registro:'],
   'This record was rejected. Ask the reviewer or the project owner before recording replacement work.':
     [

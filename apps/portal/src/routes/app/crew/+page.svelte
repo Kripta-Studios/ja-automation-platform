@@ -779,7 +779,10 @@
     void tick().then(() => {
       const cell = scroller.querySelector<HTMLElement>('thead th.is-selected');
       if (!cell || scroller.scrollWidth <= scroller.clientWidth) return;
-      const left = cell.offsetLeft - (scroller.clientWidth - cell.offsetWidth) / 2;
+      // Centre the day in the part not covered by the sticky names column.
+      const names = scroller.querySelector<HTMLElement>('thead th:first-child')?.offsetWidth ?? 0;
+      const visible = scroller.clientWidth - names;
+      const left = cell.offsetLeft - names - (visible - cell.offsetWidth) / 2;
       scroller.scrollTo({ left: Math.max(0, left), behavior: 'instant' });
     });
   });
@@ -1573,7 +1576,11 @@
               <div>
                 <strong>{personDisplayName(entry.workerName)}</strong> · {hm(entry.minutes)} h ·
                 {timeCategory(entry.category)}<br />
-                <small>{entry.summary} · {status(entry.approvalState)}</small>
+                <small
+                  >{entry.summary} · {entry.replaced && entry.approvalState === 'rejected'
+                    ? t('Replaced by the correction (not counted)')
+                    : status(entry.approvalState)}</small
+                >
               </div>
               <a class="secondary-link" href={`/j-aautomation/app/crew/time/${entry.id}`}
                 >{entry.editable
@@ -1912,6 +1919,9 @@
     height: 1.25rem;
   }
   .crew-week-scroll {
+    /* Browser review 2026-11-30: keeps the screen-reader-only text inside the scroller
+       (it made the whole page scroll sideways on phones). */
+    position: relative;
     overflow-x: auto;
   }
   .crew-week {
@@ -1928,6 +1938,15 @@
   }
   .crew-week tbody th {
     text-align: left;
+  }
+  /* The names stay in view while the days scroll sideways on a phone. */
+  .crew-week tbody th,
+  .crew-week thead th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: #fff;
+    box-shadow: 1px 0 0 #e3e0da;
   }
   .crew-week .is-selected {
     background: #f6f1e7;
@@ -1963,7 +1982,9 @@
     position: absolute;
     width: 1px;
     height: 1px;
+    margin: -1px;
     padding: 0;
+    border: 0;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;

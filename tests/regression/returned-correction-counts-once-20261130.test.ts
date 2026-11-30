@@ -107,4 +107,41 @@ describe('a returned entry and its correction count once', () => {
     const rows = fixture.repository.listWorkerStatementTime(worker, workDate, workDate);
     expect(rows.map((row) => row.id)).toEqual([originalId]);
   });
+
+  it('My Pay refunds: no unsent drafts, and a sent correction replaces its original', () => {
+    const fixture = createB5LifecycleSecurityFixture();
+    fixtures.push(fixture);
+    const { repository, worker, manager, project } = fixture;
+    const expense = (vendor: string) =>
+      repository.createExpense(worker, {
+        projectId: project.id,
+        spentOn: workDate,
+        vendor,
+        category: 'hotel',
+        description: 'Project lodging',
+        currency: 'EUR',
+        amountMinor: 10_000n,
+        whoPaid: 'worker',
+        clientTreatment: 'reimbursable',
+        receiptRequired: false,
+      });
+    const draft = expense('Unsent draft');
+    const sent = expense('Hotel Essential');
+    repository.submitExpense(worker, sent.id, sent.version);
+    repository.operationalApproveExpense(manager, sent.id, 'needs_changes', 'Clarify vendor');
+    const correction = repository.createCorrectionDraft(worker, {
+      recordType: 'expense',
+      originalId: sent.id,
+      requestId: 'my-pay-refund-correction-0001',
+      reason: 'Correct the vendor',
+      patch: { vendor: 'Hotel Essential Central' },
+    });
+    repository.submitExpense(worker, correction.correctionId, 1);
+    const rows = repository
+      .listWorkerStatementExpenses(worker, workDate, workDate)
+      .map((row) => String(row.id));
+    expect(rows).toEqual([correction.correctionId]);
+    expect(rows).not.toContain(draft.id);
+    expect(rows).not.toContain(sent.id);
+  });
 });

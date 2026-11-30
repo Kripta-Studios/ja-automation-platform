@@ -1534,6 +1534,8 @@ export const PORTAL_LITERAL_KEYS = [
   'Passkey sign-in was cancelled or unavailable.',
   'Passkeys',
   'Password',
+  // A sent-back record its correction replaced (browser review 2026-11-30).
+  'Replaced by the correction (not counted)',
   // Finance settlements worker picker: assignment relation shown after the name.
   'Current project assignment',
   'Past project assignment',

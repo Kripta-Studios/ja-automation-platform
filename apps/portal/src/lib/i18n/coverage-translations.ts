@@ -7676,7 +7676,7 @@ const exact: Record<string, readonly [string, string]> = {
   Sources: ['Orígenes', 'Origens'],
   Spanish: ['Español', 'Espanhol'],
   'Standby / waiting': ['Guardia / espera', 'Plantão / espera'],
-  'Standby reason': ['Motivo de disponibilidad', 'Motivo do plantão'],
+  'Standby reason': ['Motivo de la guardia / espera', 'Motivo do plantão / espera'],
   Starts: ['Comienza', 'Começa'],
   State: ['Estado', 'Estado'],
   Status: ['Estado', 'Status'],

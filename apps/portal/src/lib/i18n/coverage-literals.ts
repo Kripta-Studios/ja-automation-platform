@@ -1226,7 +1226,7 @@ const generatedCoverageLiterals: Record<string, readonly [string, string]> = {
   Sources: ['Orígenes', 'Origens'],
   Spanish: ['Español', 'Espanhol'],
   'Standby / waiting': ['Disponibilidad / espera', 'Plantão / espera'],
-  'Standby reason': ['Motivo de disponibilidad', 'Motivo do plantão'],
+  'Standby reason': ['Motivo de la guardia / espera', 'Motivo do plantão / espera'],
   Start: ['inicio', 'início'],
   'Start date': ['inicio date', 'início date'],
   Starts: ['Comienza', 'Começa'],

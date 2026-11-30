@@ -2545,8 +2545,15 @@
     return `${base}/app/`;
   };
   const isExpenseSearchRow = (row: Record<string, unknown>) => String(row.type ?? '').toLowerCase() === 'expense';
+  // Browser review 2026-11-30: the server builds the detail with English words
+  // ("C-0020-P-001 · Project", "· Invoice"); show each part in the page language.
+  const searchDetail = (row: Record<string, unknown>): string =>
+    String(row.detail ?? '')
+      .split(' · ')
+      .map((part) => (/^[A-Z][a-z /]+$/u.test(part.trim()) ? translate(part.trim()) : part))
+      .join(' · ');
   const searchResultDescription = (row: Record<string, unknown>, groupLabel: string, fullId = false): string => {
-    if (!isExpenseSearchRow(row)) return `${groupLabel} · ${String(row.detail ?? '')}`;
+    if (!isExpenseSearchRow(row)) return `${groupLabel} · ${searchDetail(row)}`;
     const id = String(row.id ?? '');
     const projectNumber = String(row.projectNumber ?? '').trim();
     const date = String(row.spentOn ?? '').trim();
@@ -2578,7 +2585,9 @@
           : String(row.label ?? translate('Record')),
       detail: isExpenseSearchRow(row)
         ? searchResultDescription(row, group).replace(`${group} · `, '')
-        : String(row.detail ?? ''),
+        : row.type === 'worker' || row.type === 'crew_member'
+          ? String(row.detail ?? '')
+          : searchDetail(row),
       group,
       href: searchHref(row),
     };
@@ -5245,7 +5254,7 @@
                     )}
               </p>
             </div>
-            <span>{data.payExpenses?.length ?? 0}</span>
+            <span>{data.payExpenses?.length ?? 0} {translate((data.payExpenses?.length ?? 0) === 1 ? 'entry' : 'entries')}</span>
           </div>
           <TableRegion
             class="table-wrap worker-pay-table"
@@ -5279,7 +5288,11 @@
                     <td
                       >{controlledValue(
                         'status',
-                        expense.reimbursementState ?? expense.approvalState,
+                        // Not approved yet: say so (submitted, needs changes) instead of
+                        // the refund's "Pending", which read like an approved refund.
+                        ['approved', 'locked'].includes(String(expense.approvalState))
+                          ? (expense.reimbursementState ?? expense.approvalState)
+                          : expense.approvalState,
                       )}</td
                     >
                     <td>{String(expense.expectedReimbursementOn ?? translate('Not scheduled'))}</td>

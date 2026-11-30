@@ -684,8 +684,20 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             weekDraftRecords: [],
           };
         }
+        // Browser review 2026-11-30: an expense sent back and then replaced by its sent
+        // correction is closed as "rejected" (migration 83). In the person's own list it
+        // read as a red "Rejected" for doing exactly what was asked: leave it out; the
+        // correction is the record that counts (its detail page still links the original).
+        const replacedByCorrection = context.sqlite.prepare(
+          `SELECT 1 FROM approval_event WHERE entity_type='expense' AND entity_id=?
+              AND to_state='rejected' AND reason LIKE 'Superseded by correction %' LIMIT 1`,
+        );
+        const captureSource = (visibleRecords as Array<Record<string, unknown>>).filter(
+          (row) =>
+            String(row.approval_state) !== 'rejected' || !replacedByCorrection.get(String(row.id)),
+        );
         // Capture: only the person's own recent items (drafts and returned items always).
-        const capture = captureExpenses(visibleRecords as Array<Record<string, unknown>>, {
+        const capture = captureExpenses(captureSource, {
           userId: context.principal.userId,
           createdByMe,
           weeks: Number(url.searchParams.get('weeks')) || 0,

@@ -35,7 +35,18 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
               : undefined,
         role: context.principal.role,
       },
-      manuals: manualsForPersona(persona),
+      // Browser review 2026-11-30: the crew chief manual only for workers who lead a crew
+      // (have or had a crew delegation as chief); other workers see their own manual.
+      manuals: manualsForPersona(persona).filter(
+        (manual) =>
+          manual.id !== 'bbs-chief-manual' ||
+          persona !== 'worker' ||
+          Boolean(
+            context.sqlite
+              .prepare('SELECT 1 FROM crew_leader_grant WHERE chief_user_id=? LIMIT 1')
+              .get(context.principal.userId),
+          ),
+      ),
       ownerTutorial: persona === 'owner' ? availableOwnerTutorial() : null,
     };
   } finally {

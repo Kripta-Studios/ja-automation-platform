@@ -14704,7 +14704,8 @@ export class PortalRepository {
            AND e.who_paid='worker'
            -- D4: an external technician's expense carried by his supplier is not owed by J&A.
            AND NOT ${supplierCarriesExpenseSql(this.sqlite, 'e')}
-           AND e.approval_state NOT IN ('rejected','void')
+           -- Browser review 2026-11-30: an unsent draft is not a refund the worker is owed.
+           AND e.approval_state NOT IN ('rejected','void','draft')
            -- T13 (round 2): an approved expense J&A has not classified yet is still owed to
            -- the worker; until then its receipt amount is the estimate (same rule as My Pay;
            -- review 2026-11-29 item 7: one shared rule with the owner review).
@@ -14715,7 +14716,9 @@ export class PortalRepository {
                JOIN expense correction ON correction.id=rcl.correction_id
               WHERE rcl.record_type='expense'
                 AND ((rcl.original_id=e.id AND correction.approval_state='approved')
-                  OR (rcl.correction_id=e.id AND correction.approval_state<>'approved'))
+                  OR (rcl.correction_id=e.id AND correction.approval_state<>'approved'
+                    -- Since migration 83 a sent correction rejects its original: keep it.
+                    AND NOT EXISTS (SELECT 1 FROM expense superseded WHERE superseded.id=rcl.original_id AND superseded.approval_state IN ('rejected','void'))))
            )
            AND EXISTS (
              SELECT 1

@@ -46,4 +46,15 @@ describe('manual review 2026-11-30: screen copy', () => {
     expect(help).toContain('It shows no pay amounts');
     expect(help).not.toContain('Your own compensation and payments');
   });
+
+  it('field sweep wording: replaced records, standby, existing correction', () => {
+    expect(translate('es', 'Replaced by the correction (not counted)')).toBe(
+      'Sustituido por la corrección (no cuenta)',
+    );
+    expect(translate('pt', 'Standby reason')).toBe('Motivo do plantão / espera');
+    expect(translate('es', 'Standby reason')).not.toContain('disponibilidad');
+    expect(translate('es', 'An existing correction is')).toBe('Estado de la corrección existente:');
+    expect(translate('es', 'Project')).toBe('Proyecto');
+  });
 });
+

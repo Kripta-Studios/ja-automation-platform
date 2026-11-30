@@ -14,7 +14,7 @@
   import { enhance } from '$app/forms';
   import { personDisplayName } from '../display-name';
   import { goto } from '$app/navigation';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import type { SubmitFunction } from '@sveltejs/kit';
   import { useAssistantSurfaceRequest } from '../assistant/surface-request.svelte';
   import { dirtyFormGuard } from '../dirty-form-guard';
@@ -704,8 +704,12 @@
     filled?: boolean;
     /** The reader found no amount: the person types it. */
     unread?: boolean;
-    /** The chosen file is over the receipt size limit (refused before upload, T54). */
-    tooBig?: boolean;
+    /** Name of a chosen file over the receipt size limit (refused before upload, T54). */
+    tooBig?: string;
+    /** The person typed the date: a receipt never overwrites it. */
+    dateTouched?: boolean;
+    /** The amount came from the receipt reader: marked "check it" until the person edits it. */
+    amountSuggested?: boolean;
     /** Currency printed on this receipt when it differs from the batch currency (T22). */
     receiptCurrency?: string;
     key: number;
@@ -720,6 +724,8 @@
   let bulkProject = $state('');
   let bulkCurrency = $state('USD');
   let bulkWorker = $state('');
+  /** A crew chief's crew for this project on the rows' dates (same lookup as the single form). */
+  let bulkCrewOptions = $state<Array<{ id: string; name: string }>>([]);
   let bulkRows = $state<BulkRow[]>([]);
   let bulkRequestId = $state('');
   let bulkSaving = $state(false);
@@ -774,14 +780,41 @@
     row.reading = false;
     if (facts.amount && !row.amount.trim()) {
       row.amount = facts.amount;
+      row.amountSuggested = true;
       row.filled = true;
     }
     if (facts.unread && !row.amount.trim()) row.unread = true;
     if (facts.currency && facts.currency !== bulkCurrency) row.receiptCurrency = facts.currency;
-    if (facts.date) {
+    // B9: a date the person typed stays; the receipt only fills an untouched date.
+    if (facts.date && !row.dateTouched) {
       row.date = facts.date;
       row.filled = true;
     }
+  }
+  /** Camera photo for one row: move it into that row's receipt input (same as single entry). */
+  function onBulkCamera(event: Event, key: number): void {
+    const camera = event.currentTarget as HTMLInputElement;
+    const picked = camera.files?.[0];
+    camera.value = '';
+    const target = document.querySelector<HTMLInputElement>(`[data-bulk-file="${key}"]`);
+    if (!picked || !target || typeof DataTransfer === 'undefined') return;
+    const transfer = new DataTransfer();
+    transfer.items.add(picked);
+    target.files = transfer.files;
+    target.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  /** One row's receipt input changed (picked, photographed or cleared). */
+  function onBulkFileChange(event: Event, row: BulkRow): void {
+    const input = event.currentTarget as HTMLInputElement;
+    const picked = input.files?.[0];
+    row.tooBig = picked && picked.size > RECEIPT_MAX_BYTES ? picked.name : '';
+    if (row.tooBig) input.value = '';
+    const file = row.tooBig ? undefined : picked;
+    row.file = file?.name ?? '';
+    row.filled = false;
+    row.amountSuggested = false;
+    bulkDuplicateKeys = bulkDuplicateKeys.filter((key) => key !== row.key);
+    if (file) void fillBulkRow(row.key, file);
   }
   /** Several receipts at once: one draft row per file, each read for amount and date. */
   async function onBulkReceipts(event: Event): Promise<void> {
@@ -791,10 +824,16 @@
     input.value = '';
     if (!files.length) return;
     const start = kept.at(-1)?.date ?? localToday();
-    const added = files.map((file) => ({ ...blankRow(start), file: file.name, queued: true }));
+    // B9: a file over 10 MB gets its row, marked with its name, and is never uploaded or read.
+    const added = files.map((file) =>
+      file.size > RECEIPT_MAX_BYTES
+        ? { ...blankRow(start), tooBig: file.name }
+        : { ...blankRow(start), file: file.name, queued: true },
+    );
     bulkRows = [...kept, ...added];
     await tick();
     added.forEach((row, index) => {
+      if (row.tooBig) return;
       const target = document.querySelector<HTMLInputElement>(`[data-bulk-file="${row.key}"]`);
       if (!target || typeof DataTransfer === 'undefined') return;
       const transfer = new DataTransfer();
@@ -803,6 +842,7 @@
     });
     for (const [index, row] of added.entries()) {
       if (!bulkOpen) return;
+      if (row.tooBig) continue;
       await fillBulkRow(row.key, files[index]!);
     }
     // Rows removed or a closed sheet must never stay "waiting".
@@ -820,6 +860,49 @@
   const bulkFilled = $derived(
     bulkRows.filter((row) => row.file || (decimalMinor(row.amount) ?? 0n) > 0n),
   );
+  // A2: a crew chief may record several expenses for his crew, like the single form.
+  // The server checks the crew grant for every row; the list is the union over the rows' dates.
+  const bulkDateKey = $derived(
+    [...new Set(bulkRows.map((row) => row.date).filter((date) => /^\d{4}-\d{2}-\d{2}$/u.test(date)))]
+      .sort()
+      .join(','),
+  );
+  $effect(() => {
+    const dates = bulkDateKey ? bulkDateKey.split(',') : [];
+    if (!bulkOpen || role !== 'worker' || !bulkProject || dates.length === 0) {
+      bulkCrewOptions = [];
+      if (role === 'worker' && untrack(() => bulkWorker)) bulkWorker = '';
+      return;
+    }
+    const controller = new AbortController();
+    const project = bulkProject;
+    void Promise.all(
+      dates.map((date) =>
+        fetch(
+          `${base}/app/api/expenses/crew-workers?${new URLSearchParams({ projectId: project, date })}`,
+          { signal: controller.signal, credentials: 'same-origin' },
+        )
+          .then(async (response) =>
+            response.ok
+              ? (((await response.json()) as { workers?: Array<{ id: string; name: string }> })
+                  .workers ?? [])
+              : [],
+          )
+          .catch(() => [] as Array<{ id: string; name: string }>),
+      ),
+    ).then((lists) => {
+      if (controller.signal.aborted) return;
+      const byId = new SvelteMap<string, { id: string; name: string }>();
+      for (const worker of lists.flat()) if (worker.id !== me) byId.set(worker.id, worker);
+      bulkCrewOptions = [...byId.values()].sort((a, b) =>
+        personDisplayName(a.name).localeCompare(personDisplayName(b.name)),
+      );
+      if (bulkWorker && !byId.has(bulkWorker)) bulkWorker = '';
+    });
+    return () => controller.abort();
+  });
+  /** Same rule as the single form: a chief saves crew rows as drafts (no "Save & send"). */
+  const bulkCanSendNow = $derived(!bulkWorker || bulkWorker === me || canRecordForOthers);
   /** Receipts still being read: saving now would send rows without an amount. */
   const bulkPending = $derived(bulkRows.filter((row) => row.queued || row.reading).length);
   const bulkTotal = $derived(
@@ -878,7 +961,7 @@
     bulkErrorRow = null;
     await tick();
     const submitter = bulkForm?.querySelector<HTMLButtonElement>(
-      bulkSendNow ? '[data-expense-bulk-send]' : '[data-expense-bulk-save]',
+      bulkSendNow && bulkCanSendNow ? '[data-expense-bulk-send]' : '[data-expense-bulk-save]',
     );
     if (bulkForm && submitter) bulkForm.requestSubmit(submitter);
   }
@@ -1190,6 +1273,16 @@
             {/each}
           </select>
         </label>
+      {:else if bulkCrewOptions.length > 0}
+        <label class="xp-field">
+          <span>{c('person')}</span>
+          <select name="workerId" bind:value={bulkWorker} data-bulk-crew-person>
+            <option value="">{c('me')} ({personDisplayName(data.user.name)})</option>
+            {#each bulkCrewOptions as person (person.id)}
+              <option value={person.id}>{personDisplayName(person.name)}</option>
+            {/each}
+          </select>
+        </label>
       {/if}
       <div class="xp-amount-row">
         {#if projects.length === 1}
@@ -1239,7 +1332,13 @@
             <span class="xp-bulk-n" aria-hidden="true">{index + 1}</span>
             <label class="xp-field">
               <span>{c('date')}</span>
-              <input type="date" name={`spentOn_${index}`} bind:value={row.date} required />
+              <input
+                type="date"
+                name={`spentOn_${index}`}
+                bind:value={row.date}
+                oninput={() => (row.dateTouched = true)}
+                required
+              />
             </label>
             <!-- X8: the same short list as the single form, the rest behind "More…". -->
             <input type="hidden" name={`category_${index}`} value={row.category} />
@@ -1275,29 +1374,38 @@
                 pattern={amountPattern(bulkCurrency)}
                 data-pattern-message="Enter the amount as a number, for example 12.50 (no letters or minus sign)."
                 aria-label={`${c('rowLabel', { n: index + 1 })} · ${c('amount')}`}
+                class:xp-suggested={row.amountSuggested}
+                data-bulk-amount-suggested={row.amountSuggested ? '' : undefined}
                 bind:value={row.amount}
+                oninput={() => (row.amountSuggested = false)}
               />
             </label>
-            <label class="xp-bulk-file" class:has-file={row.file}>
-              <input
-                type="file"
-                data-bulk-file={row.key}
-                name={`receipt_${index}`}
-                accept="image/*,.heic,.heif,application/pdf"
-                aria-label={`${c('rowLabel', { n: index + 1 })} · ${c('receipt')}`}
-                onchange={(event) => {
-                  const picked = event.currentTarget.files?.[0];
-                  row.tooBig = Boolean(picked && picked.size > RECEIPT_MAX_BYTES);
-                  if (row.tooBig) event.currentTarget.value = '';
-                  const file = row.tooBig ? undefined : picked;
-                  row.file = file?.name ?? '';
-                  row.filled = false;
-                  bulkDuplicateKeys = bulkDuplicateKeys.filter((key) => key !== row.key);
-                  if (file) void fillBulkRow(row.key, file);
-                }}
-              />
-              <span>{row.file || c('receipt')}</span>
-            </label>
+            <div class="xp-bulk-receipt">
+              {#if !row.file}
+                <label class="xp-bulk-file xp-bulk-camera">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    data-bulk-camera={row.key}
+                    aria-label={`${c('rowLabel', { n: index + 1 })} · ${c('takePhoto')}`}
+                    onchange={(event) => onBulkCamera(event, row.key)}
+                  />
+                  <span>{c('takePhoto')}</span>
+                </label>
+              {/if}
+              <label class="xp-bulk-file" class:has-file={row.file}>
+                <input
+                  type="file"
+                  data-bulk-file={row.key}
+                  name={`receipt_${index}`}
+                  accept="image/*,.heic,.heif,application/pdf"
+                  aria-label={`${c('rowLabel', { n: index + 1 })} · ${c('receipt')}`}
+                  onchange={(event) => onBulkFileChange(event, row)}
+                />
+                <span>{row.file || c('receipt')}</span>
+              </label>
+            </div>
             {#if row.category && !isPrimaryCategory(row.category)}
               <label class="xp-field xp-bulk-more">
                 <span>{c('moreCategories')}</span>
@@ -1313,7 +1421,7 @@
               <input name={`note_${index}`} maxlength="5000" bind:value={row.note} />
             </label>
             {#if row.tooBig}
-              <p class="xp-warn xp-bulk-status" role="alert" data-bulk-status="too-big">{c('receiptTooBigShort')}</p>
+              <p class="xp-warn xp-bulk-status" role="alert" data-bulk-status="too-big">{c('rowLabel', { n: index + 1 })}: {c('receiptTooBig', { name: row.tooBig })}</p>
             {:else if bulkDuplicateKeys.includes(row.key)}
               <p class="xp-warn xp-bulk-status" role="status" data-bulk-status="duplicate">{c('receiptUsed')}</p>
             {:else if row.queued}
@@ -1322,8 +1430,10 @@
               <p class="xp-muted xp-bulk-status" role="status" data-bulk-status="reading">{c('readingReceipt')}</p>
             {:else if row.receiptCurrency && row.receiptCurrency !== bulkCurrency}
               <p class="xp-warn xp-bulk-status" role="status" data-bulk-status="currency">{c('receiptCurrencyDiffers', { code: row.receiptCurrency, batch: bulkCurrency })}</p>
+            {:else if row.amountSuggested}
+              <p class="xp-suggested-note xp-bulk-status" role="status" data-bulk-status="filled">{c('filledFromReceiptShort')}</p>
             {:else if row.filled}
-              <p class="xp-ok xp-bulk-status" role="status" data-bulk-status="filled">{c('filledFromReceiptShort')}</p>
+              <p class="xp-ok xp-bulk-status" role="status" data-bulk-status="date-filled">{c('dateFromReceiptShort')}</p>
             {:else if row.unread && !row.amount.trim()}
               <p class="xp-warn xp-bulk-status" role="status" data-bulk-status="unread">{c('notReadType')}</p>
             {/if}
@@ -1354,19 +1464,21 @@
           onclick={() => (bulkSendNow = false)}
           data-expense-bulk-save>{c('saveAsDrafts')}</button
         >
-        <button
-          type="submit"
-          name="submitNow"
-          value="on"
-          disabled={bulkSaving || bulkFilled.length === 0 || bulkPending > 0}
-          onclick={() => (bulkSendNow = true)}
-          data-expense-bulk-send
-          >{bulkSaving
-            ? c('saving')
-            : bulkPending > 0
-              ? c('readingReceipts', { n: bulkPending })
-              : c('saveSendAll', { n: bulkFilled.length })}</button
-        >
+        {#if bulkCanSendNow}
+          <button
+            type="submit"
+            name="submitNow"
+            value="on"
+            disabled={bulkSaving || bulkFilled.length === 0 || bulkPending > 0}
+            onclick={() => (bulkSendNow = true)}
+            data-expense-bulk-send
+            >{bulkSaving
+              ? c('saving')
+              : bulkPending > 0
+                ? c('readingReceipts', { n: bulkPending })
+                : c('saveSendAll', { n: bulkFilled.length })}</button
+          >
+        {/if}
       </div>
     </form>
   {/key}
@@ -1957,6 +2069,21 @@
     text-align: center;
     overflow: hidden;
     overflow-wrap: anywhere;
+  }
+  .xp-bulk-receipt {
+    display: flex;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .xp-bulk-receipt > .xp-bulk-file {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .xp-bulk-camera {
+    border-style: solid;
+    border-color: var(--ja-ink, #24251f);
+    background: var(--ja-ink, #24251f);
+    color: #fff;
   }
   .xp-bulk-file.has-file {
     border-style: solid;

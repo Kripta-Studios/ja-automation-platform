@@ -29,8 +29,13 @@ const createExpense = vi.fn();
 const submitExpense = vi.fn();
 const reserveUpload = vi.fn();
 
-function batchRequest(rows: Array<{ amount: string; receipt?: File }>, submitNow: boolean): Request {
+function batchRequest(
+  rows: Array<{ amount: string; receipt?: File }>,
+  submitNow: boolean,
+  workerId?: string,
+): Request {
   const form = new FormData();
+  if (workerId) form.set('workerId', workerId);
   form.set('projectId', projectId);
   form.set('currency', 'USD');
   form.set('requestId', 'batch-request-0000000001');
@@ -124,5 +129,33 @@ describe('Add several expenses', () => {
     expect(reserveUpload).not.toHaveBeenCalled();
     expect(createExpense).not.toHaveBeenCalled();
     expect(submitExpense).not.toHaveBeenCalled();
+  });
+
+  it('a crew chief records several expenses for his crew member (A2)', async () => {
+    const result = await run(batchRequest([{ amount: '12.50' }, { amount: '7' }], false, 'crew-2'));
+    expect(createExpense).toHaveBeenCalledTimes(2);
+    // Same repository path as the single crew form: the person, and one crew request id
+    // per row (the repository runs the crew-grant check and records the recorder).
+    expect(createExpense.mock.calls.map((call) => call[2])).toEqual(['crew-2', 'crew-2']);
+    const requestIds = createExpense.mock.calls.map((call) => String(call[3]));
+    expect(new Set(requestIds).size).toBe(2);
+    for (const id of requestIds) expect(id).toMatch(/^[a-zA-Z0-9_-]{16,200}$/u);
+    expect(JSON.stringify(result)).toContain('action.expense.weekDraftsSaved');
+  });
+
+  it('own rows keep no crew request id', async () => {
+    await run(batchRequest([{ amount: '5' }], false));
+    expect(createExpense.mock.calls[0]?.[2]).toBe('worker-1');
+    expect(createExpense.mock.calls[0]?.[3]).toBeUndefined();
+  });
+
+  it('names the row the server refused (B9)', async () => {
+    createExpense
+      .mockImplementationOnce(() => ({ id: 'expense-1', version: 1 }))
+      .mockImplementationOnce(() => {
+        throw new Error('Active project assignment required');
+      });
+    const result = await run(batchRequest([{ amount: '5' }, { amount: '6' }], false, 'crew-2'));
+    expect(result.data).toMatchObject({ batchRow: 1 });
   });
 });

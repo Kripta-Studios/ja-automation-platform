@@ -2,6 +2,7 @@ import { encodeTechnicalReportChange } from '@ja/schemas';
 import { ValidationError } from '@ja/database';
 import { dailyCorrectionFields, technicalCorrectionFields } from '$lib/portal/correction-fields';
 import { decimalToMinor } from '../action-utils';
+import { normalizeAmountText } from '$lib/portal/payment-money';
 
 type RecordType = 'time_entry' | 'expense' | 'daily_report' | 'technical_report';
 
@@ -107,7 +108,11 @@ export function buildCorrectionPatch(
   } else if (recordType === 'expense') {
     const category = textField(form, 'category', 100, true);
     if (!expenseCategories.has(category)) throw new ValidationError('Expense category is invalid');
-    const minor = decimalToMinor(form.amount);
+    // B4: same locale-tolerant parsing and currency decimals as expense capture
+    // ("12,50" is accepted; JPY has no decimals). Exact minor units, no floats.
+    const currency = typeof original.currency === 'string' && original.currency ? original.currency : 'USD';
+    const typed = typeof form.amount === 'string' ? form.amount : '';
+    const minor = decimalToMinor(normalizeAmountText(typed, currency) ?? typed.trim(), currency);
     if (!minor || !/^\d+$/.test(minor)) throw new ValidationError('Expense amount is invalid');
     const amount = Number(minor);
     if (!Number.isSafeInteger(amount) || amount <= 0)

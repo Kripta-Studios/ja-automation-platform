@@ -946,6 +946,11 @@ function receiptAlreadyAttached(
   );
 }
 
+/** Per-row crew request id derived from the batch request id (stable on retry). */
+export function batchRowRequestId(requestId: string, rowIndex: number): string {
+  return createHash('sha256').update(`expense-batch:${requestId}:${rowIndex}`).digest('hex');
+}
+
 /** A batch receipt is already stored or repeated in the batch: nothing saved, rows named. */
 function duplicateBatchReceipt(batchRows: number[]) {
   return actionFail(
@@ -1529,6 +1534,8 @@ export const expenseActions = withOperationalActionNames({
       });
     }
     const context = openPortalRepository(locals);
+    /** The form row being worked on, so a failure names it ("Row 3: …"). */
+    let failedRow: number | undefined;
     const uploads: Array<Awaited<ReturnType<typeof saveExpenseReceipt>>> = [];
     const cleanup = async () => {
       for (const upload of uploads) await upload.cleanup().catch(() => undefined);
@@ -1539,8 +1546,12 @@ export const expenseActions = withOperationalActionNames({
       const workerId = String(object.workerId || context.principal.userId);
       // Office review 2026-11-30: the PM records for someone on his projects too
       // (the repository checks his project scope and the person's assignment per row).
+      // A crew chief records for his crew like in the single form: the repository runs
+      // the same crew-grant check per row and keeps the crew recorder provenance.
+      const crewDelegated =
+        context.principal.role === 'worker' && workerId !== context.principal.userId;
       if (
-        !['owner_admin', 'project_manager'].includes(context.principal.role) &&
+        !['owner_admin', 'project_manager', 'worker'].includes(context.principal.role) &&
         workerId !== context.principal.userId
       )
         return expenseWeekFailure(
@@ -1552,7 +1563,11 @@ export const expenseActions = withOperationalActionNames({
         );
       const bytes = new Map<number, Uint8Array>();
       for (const row of rows)
-        if (row.receipt) bytes.set(row.index, await validateExpenseReceipt(row.receipt));
+        if (row.receipt) {
+          failedRow = row.index;
+          bytes.set(row.index, await validateExpenseReceipt(row.receipt));
+        }
+      failedRow = undefined;
       // Name every row whose receipt is already stored or repeats another row's
       // photo, before anything is stored, so the person can fix just those rows.
       const seen = new Set<string>();
@@ -1619,6 +1634,7 @@ export const expenseActions = withOperationalActionNames({
         const rowBytes = bytes.get(row.index);
         if (!row.receipt || !rowBytes) continue;
         let upload: Awaited<ReturnType<typeof saveExpenseReceipt>>;
+        failedRow = row.index;
         try {
           upload = await saveExpenseReceipt(
             context,
@@ -1640,19 +1656,22 @@ export const expenseActions = withOperationalActionNames({
         uploads.push(upload);
         row.input.receiptDocumentId = upload.id;
       }
+      failedRow = undefined;
       const result = expenseWeekTransaction(context, () => {
         const replayed = prior();
         if (replayed) return replayed;
         // Retry identity on the first expense's own expense.create event (no duplicate).
         const ids = rows.map(() => newId());
         const created = rows.map((row, index) => {
+          failedRow = row.index;
           const parsed = expenseInputSchema.safeParse(row.input);
           if (!parsed.success) throw new ValidationError('Expense fields are invalid');
           return context.repository.createExpense(
             context.principal,
             parsed.data,
             workerId,
-            undefined,
+            // Crew rows need their own request id (crew_expense_request is one per expense).
+            crewDelegated ? batchRowRequestId(requestId, row.index) : undefined,
             {
               id: ids[index],
               ensureAssignment: ownerEnsureAssignment(context, object),
@@ -1671,8 +1690,11 @@ export const expenseActions = withOperationalActionNames({
           );
         });
         if (submitNow)
-          for (const row of created)
+          for (const [index, row] of created.entries()) {
+            failedRow = rows[index]!.index;
             context.repository.submitExpense(context.principal, row.id, row.version);
+          }
+        failedRow = undefined;
         return { created: created.length, replayed: false };
       });
       if (result.replayed) await cleanup();
@@ -1700,7 +1722,11 @@ export const expenseActions = withOperationalActionNames({
           'This save request already created drafts with different details. Review the saved expenses before saving again.',
           {},
         );
-      return expenseActionFailure(error, {});
+      const failure = expenseActionFailure(error, {});
+      // Name the row that failed (receipt check, upload, save or send).
+      if (failedRow !== undefined && failure.data && typeof failure.data === 'object')
+        (failure.data as Record<string, unknown>).batchRow = failedRow;
+      return failure;
     } finally {
       context.sqlite.close();
     }

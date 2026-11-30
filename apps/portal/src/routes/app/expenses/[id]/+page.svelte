@@ -19,6 +19,13 @@
   } from '../../standalone-locale';
   import CorrectionDraftForm from '$lib/portal/ui/CorrectionDraftForm.svelte';
   import ProblemNotice from '$lib/portal/ui/ProblemNotice.svelte';
+  import { StatusBadge } from '$lib/portal/ui';
+  import {
+    expenseStatusLabel,
+    expenseStatusOf,
+    expenseStatusVariant,
+  } from '$lib/portal/sections/expense-status';
+  import { expenseCopy } from '$lib/portal/sections/expense-copy';
   import {
     documentDownloadFallback,
     documentDownloadProblem,
@@ -204,10 +211,30 @@
       ? problem.params.status
       : record.approval_state,
   );
-  const statusLabel = $derived(
-    (data.linkedPairTimeId || data.crewRecorded) && statusForDisplay === 'void'
-      ? t('Withdrawn')
-      : controlled('status', statusForDisplay),
+  /** B6: the same plain status as the Expenses list and overview (expense-status.ts). */
+  const payback = $derived(
+    data as { reimbursementState?: string | null; reimbursedAt?: string | null },
+  );
+  const expenseStatus = (state: unknown, withRecordPayback = true) =>
+    expenseStatusOf({
+      approval_state: String(state ?? ''),
+      ...(withRecordPayback
+        ? {
+            reimbursement_state: payback.reimbursementState ?? null,
+            reimbursed_at: payback.reimbursedAt ?? null,
+          }
+        : {}),
+    });
+  const statusText = (state: unknown, withRecordPayback = true): string =>
+    expenseCopy(locale, expenseStatusLabel[expenseStatus(state, withRecordPayback)]);
+  const statusVariant = (state: unknown, withRecordPayback = true) =>
+    expenseStatusVariant[expenseStatus(state, withRecordPayback)];
+  const statusLabel = $derived(statusText(statusForDisplay));
+  /** B5: an editable draft opens in the Expenses edit sheet. */
+  const editDraftHref = $derived(
+    (data as { canEditDraft?: boolean }).canEditDraft
+      ? `${base}/app/expenses?edit=${encodeURIComponent(String(record.id))}&lang=${encodeURIComponent(locale)}`
+      : '',
   );
   const remedyLinks = $derived({
     review_expense: {
@@ -662,7 +689,12 @@
         <h1>{t('Expense')} · {record.project_number}</h1>
         <p>{record.project_name} · {record.spent_on}</p>
       </div>
-      <span class="state-tag">{controlled('status', record.approval_state)}</span>
+      <StatusBadge
+        class="state-tag"
+        variant={statusVariant(record.approval_state, false)}
+        text={statusText(record.approval_state, false)}
+        data-expense-status
+      />
     </header>
     <section class="detail-panel record-detail-copy">
       <p>{t('Approval actions remain in the Approvals queue.')}</p>
@@ -681,7 +713,7 @@
         </div>
         <div>
           <dt>{t('Status')}</dt>
-          <dd>{controlled('status', record.approval_state)}</dd>
+          <dd>{statusText(record.approval_state, false)}</dd>
         </div>
         <div>
           <dt>{t('Category')}</dt>
@@ -730,7 +762,12 @@
         <p>{record.project_number} · {record.project_name} · {record.spent_on}</p>
         <p>{t('Worker')}: {personDisplayName(record.worker_name) || '—'}</p>
       </div>
-      <span class="state-tag">{statusLabel}</span>
+      <StatusBadge
+        class="state-tag"
+        variant={statusVariant(statusForDisplay)}
+        text={statusLabel}
+        data-expense-status
+      />
     </header>
     {#if data.sharedReceiptAllocated}
       <p>{t('Shared crew receipt · allocation locked')}</p>
@@ -745,7 +782,7 @@
           {t('Original expense')}: {data.correctionOrigin.projectNumber} ·
           {data.correctionOrigin.projectName} · {data.correctionOrigin.spentOn} ·
           {controlled('expenseCategory', data.correctionOrigin.category)} ·
-          {controlled('status', data.correctionOrigin.approvalState)}
+          {statusText(data.correctionOrigin.approvalState, false)}
         </p>
         <a
           href={`${base}/app/expenses/${encodeURIComponent(data.correctionOrigin.id)}?lang=${encodeURIComponent(locale)}`}
@@ -809,13 +846,17 @@
           {problem}
           {locale}
           kind={problem.code === 'UNEXPECTED_ERROR' ? 'service' : 'error'}
-          status={`${t('Status')}: ${controlled('status', statusForDisplay)}`}
+          status={`${t('Status')}: ${statusLabel}`}
           {remedyLinks}
         />
       </section>
     {/if}
     {#if data.canSubmitDraft && !submissionBlocked}
       <section class="detail-panel record-detail-copy" aria-label={t('Draft actions')}>
+        {#if editDraftHref}
+          <!-- B5: the draft opens in the same edit sheet as its "Edit" button in Expenses. -->
+          <a class="secondary-button" href={editDraftHref} data-expense-detail-edit>{t('Edit')}</a>
+        {/if}
         <form
           method="POST"
           action="?/submitExpense"
@@ -913,7 +954,7 @@
         {#if record.active_correction_id}
           <p>
             {t('An existing correction is')}
-            {controlled('status', record.active_correction_state)}.
+            {statusText(record.active_correction_state, false).toLocaleLowerCase(locale)}.
           </p>
           <a
             href={`${base}/app/expenses/${encodeURIComponent(String(record.active_correction_id))}`}
@@ -933,7 +974,7 @@
           </p>
           {#if data.user?.role === 'owner_admin' || (data.user?.role === 'worker' && String(record.worker_id) === String(data.user?.id))}
             <a
-              href={`${base}/app/expenses?project=${encodeURIComponent(String(record.project_id))}&date=${encodeURIComponent(String(record.spent_on))}`}
+              href={`${base}/app/expenses?action=record-expense&project=${encodeURIComponent(String(record.project_id))}&date=${encodeURIComponent(String(record.spent_on))}&lang=${encodeURIComponent(locale)}`}
               >{t('Add expense')} <DirectionIcon /></a
             >
           {/if}
@@ -1209,7 +1250,9 @@
                 <!-- T55: say how a missing receipt can still be added. -->
                 <small class="receipt-path" data-expense-receipt-path
                   >{record.approval_state === 'draft'
-                    ? t('Add the receipt with Edit before sending.')
+                    ? editDraftHref
+                      ? t('Add the receipt with Edit before sending.')
+                      : ''
                     : record.approval_state === 'submitted'
                       ? t('Sent without a receipt. It can be added when the reviewer sends it back, or with a correction after approval.')
                       : data.canCreateCorrection
@@ -1236,7 +1279,7 @@
             <ProblemNotice
               problem={receiptPreviewProblem}
               {locale}
-              status={`${t('Status')}: ${controlled('status', statusForDisplay)}`}
+              status={`${t('Status')}: ${statusLabel}`}
               remedyLinks={receiptRemedyLinks}
             />
           </div>

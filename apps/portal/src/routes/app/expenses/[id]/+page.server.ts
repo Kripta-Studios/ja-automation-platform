@@ -318,6 +318,18 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
         (context.principal.role === 'owner_admin' ||
           String(record.worker_id) === context.principal.userId ||
           status.crew_recorded_by === context.principal.userId),
+      // B5: the draft opens in the Expenses edit sheet (same rule as its "Edit" button there).
+      canEditDraft:
+        record.approval_state === 'draft' &&
+        context.principal.role !== 'auditor_read_only' &&
+        status.shared_receipt !== 1 &&
+        !status.linked_pair_time_id &&
+        !status.correction_actor &&
+        (String(record.worker_id) === context.principal.userId ||
+          status.crew_recorded_by === context.principal.userId ||
+          context.principal.role === 'owner_admin'),
+      reimbursementState: status.reimbursement_state,
+      reimbursedAt: status.reimbursed_at,
       canSubmitDraft:
         record.approval_state === 'draft' &&
         !status.linked_pair_time_id &&

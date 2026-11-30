@@ -156,6 +156,52 @@ function resolvePeriod(
   };
 }
 
+/**
+ * Project "Expenses" tab list: the already authorized rows plus what the Expenses
+ * pages show for each item — who it is for, whether a receipt is required, and
+ * the reviewer's note on a sent-back expense. No money or finance fields added.
+ */
+function projectExpenseListRows(
+  sqlite: import('node:sqlite').DatabaseSync,
+  projectId: string,
+  rows: ReadonlyArray<Record<string, unknown>>,
+): Array<Record<string, unknown>> {
+  if (!rows.length) return [...rows];
+  try {
+    const facts = new Map(
+      (
+        sqlite
+          .prepare(
+            `SELECT e.id,e.receipt_required,u.name AS worker_name FROM expense e
+               LEFT JOIN user u ON u.id=e.worker_id WHERE e.project_id=?`,
+          )
+          .all(projectId) as Array<{ id: string; receipt_required: number | null; worker_name: string | null }>
+      ).map((row) => [String(row.id), row]),
+    );
+    const note = sqlite.prepare(
+      "SELECT reason FROM approval_event WHERE entity_type='expense' AND entity_id=? AND to_state='needs_changes' ORDER BY occurred_at DESC,id DESC LIMIT 1",
+    );
+    return rows.map((row) => {
+      const fact = facts.get(String(row.id));
+      return {
+        ...row,
+        ...(fact
+          ? {
+              worker_name: row.worker_name ?? fact.worker_name ?? null,
+              receipt_required: row.receipt_required ?? fact.receipt_required ?? 0,
+            }
+          : {}),
+        ...(String(row.approval_state) === 'needs_changes'
+          ? { review_note: (note.get(String(row.id)) as { reason?: string } | undefined)?.reason ?? null }
+          : {}),
+      };
+    });
+  } catch {
+    // The list is a summary; the project page still opens without the extras.
+    return [...rows];
+  }
+}
+
 export const load: PageServerLoad = ({ locals, params, url }) => {
   if (!locals.user) redirect(303, '/j-aautomation/app/login');
   const context = openPortalRepository(locals);
@@ -321,6 +367,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
         : null,
       overview: {
         ...overview,
+        expenses: projectExpenseListRows(context.sqlite, params.id, overview.expenses),
         financial:
           financeVisible && !periodProblem
             ? context.v3.projectFinance(context.principal, params.id, periodStart, periodEnd)

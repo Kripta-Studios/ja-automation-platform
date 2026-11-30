@@ -76,6 +76,26 @@ export const crewReviewLiteralOverrides: Record<string, readonly [string, string
       'Digite as horas de cada pessoa e dia. Sua própria linha fica em cima. Salve quando quiser; envie a semana quando estiver completa.',
     ],
   'Open week': ['Abrir semana', 'Abrir semana'],
+  // B3: review table for open crew drafts.
+  Send: ['Enviar', 'Enviar'],
+  'Selected total': ['Total seleccionado', 'Total selecionado'],
+  'I checked these hours.': ['Revisé estas horas.', 'Conferi estas horas.'],
+  'Send 1 draft for approval': [
+    'Enviar 1 borrador para aprobación',
+    'Enviar 1 rascunho para aprovação',
+  ],
+  'Send {count} drafts for approval': [
+    'Enviar {count} borradores para aprobación',
+    'Enviar {count} rascunhos para aprovação',
+  ],
+  'problem.crew.draftsReviewRequired': [
+    'Revisa las horas de la tabla y marca «Revisé estas horas» antes de enviarlas.',
+    'Confira as horas da tabela e marque “Conferi estas horas” antes de enviá-las.',
+  ],
+  'problem.crew.draftsRequired': [
+    'Elige al menos un borrador para enviar.',
+    'Escolha pelo menos um rascunho para enviar.',
+  ],
   'Open the week, type the corrected hours and send the week again.': [
     'Abre la semana, escribe las horas corregidas y vuelve a enviar la semana.',
     'Abra a semana, digite as horas corrigidas e envie a semana novamente.',
@@ -144,6 +164,9 @@ export const crewReviewProblemEnglish: Record<string, string> = {
   'problem.crew.weekChanged':
     'This week changed after you opened it. Nothing was saved. Reload the week and enter the hours again.',
   'problem.crew.weekNothingToSend': 'There are no draft hours to send this week.',
+  'problem.crew.draftsReviewRequired':
+    'Check the hours in the table and tick “I checked these hours” before sending them.',
+  'problem.crew.draftsRequired': 'Choose at least one draft to send.',
   'problem.crew.weekDuplicate':
     'Nothing was saved: {worker} already has the same hours on {date}. Check the hours already logged that day.',
 };

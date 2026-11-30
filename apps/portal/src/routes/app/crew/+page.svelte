@@ -198,6 +198,27 @@
         )
       : (data.openDrafts ?? []),
   );
+  // B3: every listed draft starts selected; sending needs the "I checked" tick.
+  const draftTokens = $derived(
+    otherWeekDrafts.map((draft: { id: string; version: number }) => `${draft.id}:${draft.version}`),
+  );
+  let draftSelection = $state<string[]>([]);
+  let draftsReviewed = $state(false);
+  let draftTokenKey = '';
+  $effect(() => {
+    const key = draftTokens.join(',');
+    if (key === draftTokenKey) return;
+    draftTokenKey = key;
+    draftSelection = [...draftTokens];
+    draftsReviewed = false;
+  });
+  const selectedDraftMinutes = $derived(
+    otherWeekDrafts
+      .filter((draft: { id: string; version: number }) =>
+        draftSelection.includes(`${draft.id}:${draft.version}`),
+      )
+      .reduce((sum: number, draft: { minutes: number }) => sum + Number(draft.minutes), 0),
+  );
   function clearReceiptAllocation(): void {
     allocationSelected = [];
     for (const control of Array.from(receiptAllocationForm?.elements ?? [])) {
@@ -1391,6 +1412,7 @@
         id="crew-open-drafts"
       >
         <p>{t('These hours are saved but not sent for approval yet.')}</p>
+        <!-- B3: drafts are reviewed in a table (person, day, hours, type) before they are sent. -->
         <form
           method="POST"
           action={`?/submitDrafts&${actionContext}`}
@@ -1399,33 +1421,71 @@
         >
           <input type="hidden" name="projectId" value={data.projectId} />
           <input type="hidden" name="workDate" value={data.workDate} />
-          <ul class="draft-list">
-            {#each otherWeekDrafts as draft (draft.id)}
-              <li>
-                <label
-                  ><input
-                    type="checkbox"
-                    name="draft"
-                    value={`${draft.id}:${draft.version}`}
-                    checked
-                  />
-                  <span
-                    ><strong>{personDisplayName(draft.workerName)}</strong> · {longDate(
-                      draft.workDate,
-                    )} ·
-                    {hm(Number(draft.minutes))} h · {timeCategory(draft.category)}</span
-                  ></label
-                >
-                <a
-                  class="secondary-link"
-                  href={`/j-aautomation/app/crew/time/${draft.id}?lang=${locale}`}
-                  >{t('Edit draft')}</a
-                >
-              </li>
-            {/each}
-          </ul>
-          <button type="submit" disabled={Boolean(pendingOperation)} data-crew-submit-drafts
-            >{t('Send selected for approval')}</button
+          <div class="drafts-table-wrap">
+            <table class="drafts-table" data-crew-drafts-table>
+              <thead>
+                <tr>
+                  <th scope="col"><span class="visually-hidden">{t('Send')}</span></th>
+                  <th scope="col">{t('Crew member')}</th>
+                  <th scope="col">{t('Work date')}</th>
+                  <th scope="col">{t('Time category')}</th>
+                  <th scope="col" class="num">{t('Hours')}</th>
+                  <th scope="col"><span class="visually-hidden">{t('Edit draft')}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each otherWeekDrafts as draft (draft.id)}
+                  {@const token = `${draft.id}:${draft.version}`}
+                  <tr class:is-unselected={!draftSelection.includes(token)}>
+                    <td
+                      ><input
+                        type="checkbox"
+                        name="draft"
+                        value={token}
+                        bind:group={draftSelection}
+                        aria-label={`${personDisplayName(draft.workerName)} · ${dayLabel(draft.workDate)} · ${hm(Number(draft.minutes))} h`}
+                      /></td
+                    >
+                    <td><strong>{personDisplayName(draft.workerName)}</strong></td>
+                    <td>{dayLabel(draft.workDate)}</td>
+                    <td>{timeCategory(draft.category)}</td>
+                    <td class="num">{hm(Number(draft.minutes))}</td>
+                    <td
+                      ><a
+                        class="table-link"
+                        href={`/j-aautomation/app/crew/time/${draft.id}?lang=${locale}`}
+                        >{t('Edit draft')}</a
+                      ></td
+                    >
+                  </tr>
+                {/each}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row" colspan="4">{t('Selected total')}</th>
+                  <td class="num" data-crew-drafts-total>{hm(selectedDraftMinutes)}</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <label class="check"
+            ><input
+              type="checkbox"
+              name="reviewed"
+              value="yes"
+              required
+              bind:checked={draftsReviewed}
+              data-crew-drafts-reviewed
+            />{t('I checked these hours.')}</label
+          >
+          <button
+            type="submit"
+            disabled={Boolean(pendingOperation) || !draftsReviewed || draftSelection.length === 0}
+            data-crew-submit-drafts
+            >{draftSelection.length === 1
+              ? t('Send 1 draft for approval')
+              : t('Send {count} drafts for approval', { count: draftSelection.length })}</button
           >
         </form>
       </SectionCard>
@@ -1746,23 +1806,6 @@
                 <a class="secondary-link" href={expenseLink(entry)}
                   >{t('Add expense for')} {personDisplayName(entry.workerName)}</a
                 >
-              {/if}
-              {#if entry.approvalState === 'draft'}
-                <form
-                  method="POST"
-                  action={`?/submit&${actionContext}`}
-                  data-crew-operation="submit"
-                  use:enhance={preserveCrewForm}
-                  use:formValidation
-                >
-                  <input type="hidden" name="id" value={entry.id} />
-                  <input type="hidden" name="version" value={entry.version} />
-                  <input type="hidden" name="projectId" value={data.projectId} />
-                  <input type="hidden" name="workDate" value={data.workDate} />
-                  <button type="submit" class="secondary" disabled={Boolean(pendingOperation)}
-                    >{t('Submit')}</button
-                  >
-                </form>
               {/if}
             </li>
           {/each}
@@ -2110,29 +2153,47 @@
     color: #14532d;
     font-weight: 600;
   }
-  .draft-list {
-    list-style: none;
-    margin: 0 0 0.75rem;
-    padding: 0;
-    display: grid;
-    gap: 0.5rem;
+  .drafts-table-wrap {
+    overflow-x: auto;
+    max-width: 100%;
+    margin-bottom: 0.75rem;
+    border: 1px solid #e3e0da;
+    border-radius: 0.5rem;
   }
-  .draft-list li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.25rem 0.75rem;
+  .drafts-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
   }
-  .draft-list label {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 44px;
+  .drafts-table th,
+  .drafts-table td {
+    padding: 0.35rem 0.6rem;
+    border-bottom: 1px solid #e3e0da;
+    text-align: left;
+    white-space: nowrap;
   }
-  .draft-list input[type='checkbox'] {
+  .drafts-table .num {
+    text-align: right;
+  }
+  .drafts-table tfoot th,
+  .drafts-table tfoot td {
+    font-weight: 700;
+    border-bottom: 0;
+    background: #f6f8fa;
+  }
+  .drafts-table input[type='checkbox'] {
     width: 1.25rem;
     height: 1.25rem;
+  }
+  .drafts-table tr.is-unselected td {
+    color: #6b7a86;
+  }
+  .table-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    color: #164c68;
+    font-weight: 700;
   }
   .crew-week-scroll {
     /* Browser review 2026-11-30: keeps the screen-reader-only text inside the scroller

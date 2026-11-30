@@ -186,6 +186,22 @@ const crewProblems: Record<string, CrewProblem> = {
     field: 'timeEntryIds',
     remedy: 'review_receipts',
   },
+  'Choose at least one draft to send': {
+    status: 400,
+    code: 'CREW_DRAFTS_REQUIRED',
+    key: 'problem.crew.draftsRequired',
+    message: 'Choose at least one draft to send.',
+    field: 'draft',
+    remedy: 'review_crew_day',
+  },
+  'Confirm the crew drafts were checked': {
+    status: 400,
+    code: 'CREW_DRAFTS_REVIEW_REQUIRED',
+    key: 'problem.crew.draftsReviewRequired',
+    message: 'Check the hours in the table and tick “I checked these hours” before sending them.',
+    field: 'reviewed',
+    remedy: 'review_crew_day',
+  },
   'Active crew delegation already exists': {
     status: 409,
     code: 'CREW_DELEGATION_EXISTS',
@@ -1008,6 +1024,9 @@ function action(
         // T37: send several open crew drafts at once (each with its own version check).
         const picked = formData.getAll('draft').map(String);
         if (!picked.length) throw new ValidationError('Choose at least one draft to send');
+        // B3: the drafts are sent only after the chief ticked "I checked these hours".
+        if (value('reviewed') !== 'yes')
+          throw new ValidationError('Confirm the crew drafts were checked');
         let sent = 0;
         for (const token of picked) {
           const [id, version] = token.split(':');

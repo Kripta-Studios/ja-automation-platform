@@ -92,6 +92,32 @@ beforeEach(() => {
 });
 
 describe('crew route problem contract', () => {
+  it('sends open crew drafts only after the "I checked these hours" tick (B3)', async () => {
+    const form = new FormData();
+    form.set('projectId', 'project-1');
+    form.set('workDate', '2026-11-24');
+    form.append('draft', 'time-1:1');
+    const refused = await crewActions.submitDrafts!({
+      locals: { user: { id: 'chief-1' } },
+      request: request(form),
+    } as never);
+    expect(refused).toMatchObject({
+      status: 400,
+      data: {
+        code: 'CREW_DRAFTS_REVIEW_REQUIRED',
+        messageKey: 'problem.crew.draftsReviewRequired',
+        fieldErrors: { reviewed: ['problem.crew.draftsReviewRequired'] },
+      },
+    });
+    form.set('reviewed', 'yes');
+    await expect(
+      crewActions.submitDrafts!({
+        locals: { user: { id: 'chief-1' } },
+        request: request(form),
+      } as never),
+    ).rejects.toMatchObject({ status: 303 });
+  });
+
   it.each([
     [
       'Start date must be a date',

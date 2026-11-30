@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   focusRecordBrowser,
+  readRecordBrowserUrl,
+  recordBrowserParamPrefix,
   restoreRecordBrowserState,
+  writeRecordBrowserUrl,
   type RecordBrowserState,
 } from '../../apps/portal/src/lib/portal/ui/record-browser';
 
@@ -86,5 +89,35 @@ describe('record browser context and focus state', () => {
       page: 1,
     });
     expect(focusRecordBrowser(rows.slice(0, 4), original, '11', 8, true, true)).toBeNull();
+  });
+});
+
+describe('record browser criteria in the URL (B12)', () => {
+  it('builds one short prefix per register', () => {
+    expect(recordBrowserParamPrefix('Clients')).toBe('clients');
+    expect(recordBrowserParamPrefix('Worker reimbursement queue', 'Time')).toBe(
+      'worker-reimbursement-queue-time',
+    );
+    expect(recordBrowserParamPrefix('Proveedores técnicos')).toBe('proveedores-tecnicos');
+  });
+  it('round-trips search, status, sort and page and leaves defaults out', () => {
+    const url = writeRecordBrowserUrl(
+      new URL('http://x/app/clients?lang=es'),
+      'clients',
+      { search: 'acme', status: 'active', order: 'name', page: 2 },
+      defaults,
+    );
+    expect(url.search).toBe(
+      '?lang=es&clients-q=acme&clients-status=active&clients-sort=name&clients-page=3',
+    );
+    expect(readRecordBrowserUrl(url.searchParams, 'clients')).toEqual({
+      search: 'acme',
+      status: 'active',
+      order: 'name',
+      page: 2,
+    });
+    const cleared = writeRecordBrowserUrl(url, 'clients', defaults, defaults);
+    expect(cleared.search).toBe('?lang=es');
+    expect(readRecordBrowserUrl(cleared.searchParams, 'clients')).toBeNull();
   });
 });

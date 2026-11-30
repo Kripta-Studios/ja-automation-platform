@@ -15,7 +15,7 @@
     clockHoursText,
     DAY_MAX_MINUTES,
     DAY_WARN_MINUTES,
-    hoursAndMinutesText,
+    hoursHintText,
     parseHoursText,
   } from '$lib/portal/sections/time-hours';
   import { timeWeekText, type TimeWeekCopyKey } from '$lib/portal/sections/time-week-copy';
@@ -347,8 +347,9 @@
     const minutes = parseHoursText(raw);
     if (typeof minutes === 'number') edits = { ...edits, [key]: hoursText(minutes) || '0:00' };
   };
+  // Same visible hint as every hours field (time-hours.ts hoursHintText).
   const minutesHint = (minutes: number | null | undefined) =>
-    typeof minutes === 'number' && minutes % 30 !== 0 ? `= ${hoursAndMinutesText(minutes)}` : '';
+    typeof minutes === 'number' ? hoursHintText(minutes) : '';
   const cellLabel = (row: Row, date: string) =>
     t('Hours for {name} ({type}) on {day}', {
       name: row.person.own ? t('You') : name(row.person),

@@ -2,7 +2,7 @@ import { durationMinutes } from './ui/time-entry-clock';
 import {
   DAY_MAX_MINUTES,
   DAY_WARN_MINUTES,
-  hoursAndMinutesText,
+  hoursHintText,
   parseHoursText,
 } from './sections/time-hours';
 import { weekStartForDate } from './sections/time-entry-actions';
@@ -23,11 +23,9 @@ export function validSupplierPersonHours(text: string): boolean {
  * is not a whole or half hour ("9.83", "7:20"), empty otherwise.
  * TODO(merge): switch to the shared hours input component once it lands.
  */
+/** Same visible hint as every hours field (lib/portal/sections/time-hours.ts). */
 export function supplierHoursHint(text: string): string {
-  const minutes = parseHoursText(text);
-  return typeof minutes === 'number' && minutes % 30 !== 0
-    ? `= ${hoursAndMinutesText(minutes)}`
-    : '';
+  return hoursHintText(text);
 }
 
 type CountedRow = {

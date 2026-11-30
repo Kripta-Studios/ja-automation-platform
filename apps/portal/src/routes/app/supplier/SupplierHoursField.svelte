@@ -4,8 +4,9 @@
    * 7:30 or 7h30, shows the live "= 9 h 50 min" confirmation, switches to H:MM
    * when the field is left, and warns above 12 h / blocks above 24 h for the
    * person's day when `otherMinutes` is given.
-   * TODO(merge): replace with the shared hours input component from the
-   * "hours" branch; keep the same names so the server contract is unchanged.
+   * Integration 2026-12-01: parsing and the hint come from the shared helpers
+   * (parseHoursText / hoursHintText, also behind ui/HoursInput.svelte); this
+   * wrapper only adds the label and the supplier day-level 12 h / 24 h check.
    */
   import { parseHoursText } from '$lib/portal/sections/time-hours';
   import { clockHoursFromMinutes } from '$lib/portal/minute-hours';

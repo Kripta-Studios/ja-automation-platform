@@ -43,6 +43,19 @@ export function hoursAndMinutesText(minutes: number, unit = { h: 'h', min: 'min'
   return m ? `${h} ${unit.h} ${m} ${unit.min}` : `${h} ${unit.h}`;
 }
 
+/**
+ * The live hint under an hours field: "= 9 h 50 min" for what the person typed
+ * ("9.83", "9:50", "9h50"), so a decimal is never misread. Empty for whole and
+ * half hours ("8", "7.5"), which read the same in any notation, and for
+ * empty/invalid text.
+ */
+export function hoursHintText(value: unknown): string {
+  const minutes = typeof value === 'number' ? value : parseHoursText(value);
+  return typeof minutes === 'number' && Number.isInteger(minutes) && minutes % 30 !== 0
+    ? `= ${hoursAndMinutesText(minutes)}`
+    : '';
+}
+
 /** Today's ISO date in an IANA time zone (falls back to UTC). */
 export function isoDateInZone(zone: string | undefined, now = new Date()): string {
   try {

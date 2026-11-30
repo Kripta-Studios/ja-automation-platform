@@ -15,7 +15,7 @@
   import { page } from '$app/stores';
   import type { SubmitFunction } from '@sveltejs/kit';
   import { onMount, tick } from 'svelte';
-  import { StatusBadge } from '../ui';
+  import { HoursInput, StatusBadge } from '../ui';
   import type { ControlledValueDomain } from '../../i18n/controlled-values';
   import { documentLanguage, type PortalLocale } from '../../portal-i18n';
   import type { PortalData, PortalRow as Row } from '../portal-data';
@@ -27,7 +27,6 @@
     clockHoursText,
     DAY_MAX_MINUTES,
     DAY_WARN_MINUTES,
-    hoursAndMinutesText,
     isoDateInZone,
     parseClockText,
     parseHoursText,
@@ -987,10 +986,6 @@
     const minutes = parseHoursText(raw);
     if (typeof minutes === 'number') edits = { ...edits, [key]: hoursText(minutes) || '0:00' };
   };
-  const minutesHint = (minutes: number | null | undefined) =>
-    typeof minutes === 'number' && minutes % 30 !== 0
-      ? `= ${hoursAndMinutesText(minutes)}`
-      : '';
   // ---- One day: delete a draft entry (never a submitted/approved one) ----
   let confirmingDelete = $state(false);
   let deleteError = $state('');
@@ -1050,22 +1045,18 @@
   {@const date = days[index]!}
   {@const label = t('hoursFor', { project: `${projectLabel(line.row.projectId)} (${categoryLabel(line.row.category)})`, day: dayName(date, 'long') })}
   {#if cell.kind === 'new' || cell.kind === 'draft' || cell.kind === 'fix'}
-    <input
-      class="hours-input"
-      class:is-changed={cell.changed}
-      class:is-outside={cell.outside}
-      class:is-invalid={cell.minutes === undefined || cell.incomplete || problemKey === cell.key || dayOver(index)}
+    <!-- A3: the shared hours field; its "= 9 h 50 min" hint is visible text (phones too). -->
+    <HoursInput
+      class={['hours-input', cell.changed && 'is-changed', cell.outside && 'is-outside', (cell.minutes === undefined || cell.incomplete || problemKey === cell.key || dayOver(index)) && 'is-invalid'].filter(Boolean).join(' ')}
       data-status={cell.kind === 'new' ? 'empty' : cell.status}
-      type="text"
-      inputmode="decimal"
-      autocomplete="off"
-      maxlength="7"
+      maxlength={7}
       placeholder="–"
       readonly={typeof cell.detailMinutes === 'number'}
       aria-label={label}
       aria-invalid={cell.minutes === undefined || problemKey === cell.key || dayOver(index)}
       aria-describedby={cell.minutes === undefined || cell.incomplete ? `${cell.key}-error` : undefined}
-      title={cell.outside ? t('outsideAssignment') : typeof cell.detailMinutes === 'number' ? t('detailFromTimes') : minutesHint(cell.minutes)}
+      title={cell.outside ? t('outsideAssignment') : typeof cell.detailMinutes === 'number' ? t('detailFromTimes') : undefined}
+      showHint={cell.minutes !== undefined && !cell.incomplete && typeof cell.detailMinutes !== 'number'}
       value={cell.value}
       oninput={(event) => setCell(cell.key, event.currentTarget.value)}
       onblur={() => normalizeCell(cell.key)}
@@ -1454,15 +1445,12 @@
             <label class="day-field day-hours">
               <span>{t('hours')}</span>
               {#if dayCell && (dayCell.kind === 'new' || dayCell.kind === 'draft' || dayCell.kind === 'fix')}
-                <input
-                  class="hours-input big"
-                  class:is-invalid={dayCell.minutes === undefined || problemKey === dayCell.key}
+                <HoursInput
+                  class={['hours-input big', (dayCell.minutes === undefined || problemKey === dayCell.key) && 'is-invalid'].filter(Boolean).join(' ')}
                   data-status={dayCell.kind === 'new' ? 'empty' : dayCell.status}
-                  type="text"
-                  inputmode="decimal"
-                  autocomplete="off"
-                  maxlength="7"
+                  maxlength={7}
                   placeholder="0:00"
+                  showHint={!(dayCell.key in detailEdits && (dayCell.incomplete || dayCell.detailMinutes === undefined)) && dayModeTotal <= DAY_WARN_MINUTES}
                   readonly={typeof dayCell.detailMinutes === 'number'}
                   title={typeof dayCell.detailMinutes === 'number' ? t('detailFromTimes') : undefined}
                   value={dayCell.value}
@@ -1480,8 +1468,6 @@
                   <small class="cell-error" role="alert">{t('dayOver24')}</small>
                 {:else if dayModeTotal > DAY_WARN_MINUTES}
                   <small class="cell-warn">{t('dayOver12', { hours: hm(dayModeTotal), day: dayName(selectedDay) })}</small>
-                {:else if minutesHint(dayCell.minutes)}
-                  <small class="muted">{minutesHint(dayCell.minutes)}</small>
                 {/if}
                 {#if dayCell.kind === 'draft'}<small class="muted"
                     >{typeof dayCell.detailMinutes === 'number' ? t('dayDraftDetailHint') : t('dayDraftHint')}</small
@@ -2118,7 +2104,7 @@
     outline: 3px solid var(--ja-focus-ring, #1f6feb);
     outline-offset: 2px;
   }
-  .time-week .hours-input.big,
+  .time-week :global(.hours-input.big),
   .hours-locked.big {
     width: 8rem;
     min-height: 3.25rem;
@@ -2443,7 +2429,7 @@
     font-weight: 700;
     color: #6a3fb5;
   }
-  .hours-input,
+  .time-week :global(.hours-input),
   .hours-locked {
     box-sizing: border-box;
     width: 4.25rem;
@@ -2454,21 +2440,21 @@
     font-size: 1rem;
     font-variant-numeric: tabular-nums;
   }
-  .hours-input {
+  .time-week :global(.hours-input) {
     border: 1px solid var(--ja-control-border, #b8c0cc);
     background: var(--ja-white, #fff);
     padding: 0 0.25rem;
   }
-  .hours-input:focus-visible {
+  .time-week :global(.hours-input:focus-visible) {
     outline: 3px solid var(--ja-focus-ring, #1f6feb);
     outline-offset: 1px;
   }
-  .time-week .hours-input.is-changed {
+  .time-week :global(.hours-input.is-changed) {
     border-color: #1f6feb;
     background: #f3f8ff;
   }
   /* Owner: a day outside the person's assignment (saved with "Extend/create the assignment"). */
-  .time-week .hours-input.is-outside {
+  .time-week :global(.hours-input.is-outside) {
     border-style: dashed;
     border-color: #8a6d00;
   }
@@ -2476,11 +2462,11 @@
     margin-top: 0.5rem;
     min-height: 44px;
   }
-  .time-week .hours-input.is-invalid {
+  .time-week :global(.hours-input.is-invalid) {
     border: 2px solid var(--ja-danger, #c62828);
     background: #fdecec;
   }
-  .time-week .hours-input[data-status='needs_changes'] {
+  .time-week :global(.hours-input[data-status='needs_changes']) {
     border: 2px solid #e09b00;
     background: #fff7e6;
   }

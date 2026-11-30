@@ -2023,10 +2023,10 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     'Configurar emisores de facturas',
     'Configurar emitentes de faturas',
   ],
-  'Break (decimal hours)': ['Pausa (horas decimales)', 'Pausa (horas decimais)'],
-  'Enter a valid break in decimal hours, shorter than 24 hours.': [
-    'Indica una pausa válida en horas decimales, inferior a 24 horas.',
-    'Informe uma pausa válida em horas decimais, inferior a 24 horas.',
+  'Break (for example 0:30)': ['Pausa (por ejemplo 0:30)', 'Pausa (por exemplo 0:30)'],
+  'Enter a valid break, for example 0:30, shorter than 24 hours.': [
+    'Indica una pausa válida, por ejemplo 0:30, inferior a 24 horas.',
+    'Informe uma pausa válida, por exemplo 0:30, inferior a 24 horas.',
   ],
   'Your crew delegation for {project} ({worker}) starts on {date}.': [
     'Tu delegación de cuadrilla en {project} ({worker}) empieza el {date}.',

@@ -110,8 +110,18 @@ describe('supplier operational surface', () => {
       '/api/workflow/extract',
     ]) {
       expect(supplierRouteAllowed(path, 'external_technician')).toBe(true);
-      expect(supplierRouteAllowed(path, 'supplier_coordinator')).toBe(false);
     }
+    // The case register stays closed to coordinators.
+    for (const path of ['/workflow', '/workflow/__data.json', '/workflow/cases/other'])
+      expect(supplierRouteAllowed(path, 'supplier_coordinator')).toBe(false);
+  });
+
+  it('lets a coordinator use the receipt reader and see the capture pointer (B8)', () => {
+    // The reader only extracts text from the uploaded file; the capture page shows a
+    // coordinator the link to the supplier workspace and the repository refuses captures.
+    for (const path of ['/api/workflow/extract', '/workflow/capture', '/workflow/capture/__data.json'])
+      expect(supplierRouteAllowed(path, 'supplier_coordinator')).toBe(true);
+    expect(supplierRouteAllowed('/workflow/capture/nested', 'supplier_coordinator')).toBe(false);
   });
   it('keeps external accounts operational-only while enabling coordinator team management', () => {
     const external = portalNavigationForRole('/app', 'worker', 'external_technician');

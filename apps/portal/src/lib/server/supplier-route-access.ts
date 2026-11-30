@@ -9,6 +9,16 @@ export function supplierRouteAllowed(path: string, profile: RestrictedWorkforceP
     ['/workflow', '/workflow/capture', '/api/workflow/extract'].includes(route)
   )
     return true;
+  // B8: the receipt reader (Add expense) and the capture page are open to coordinators too.
+  // The reader only turns the uploaded file into text (live session, active account, one
+  // read per person every 10 s) and reads or stores no records. The capture page shows a
+  // coordinator only the pointer to the supplier workspace, and the field-capture
+  // repository refuses coordinator captures.
+  if (
+    profile === 'supplier_coordinator' &&
+    ['/workflow/capture', '/api/workflow/extract'].includes(route)
+  )
+    return true;
   if (
     [
       '/',

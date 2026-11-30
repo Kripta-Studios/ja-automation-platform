@@ -4,7 +4,17 @@
   import TimeIntervalFields from '$lib/portal/ui/TimeIntervalFields.svelte';
   import { durationMinutes, localToday } from '$lib/portal/ui/time-entry-clock';
   import { supplierRosterForDate, supplierRosterOutsideDate } from '$lib/portal/supplier-roster';
-  import { validSupplierPersonHours } from '$lib/portal/supplier-person-hours';
+  import {
+    supplierCopyLastWeek,
+    supplierDayChecks,
+    shiftIsoDate,
+    supplierRecordedMinutes,
+    supplierWeekTotals,
+    validSupplierPersonHours,
+  } from '$lib/portal/supplier-person-hours';
+  import { formatDecimalHours } from '$lib/portal/sections/time-entry-actions';
+  import { parseHoursText } from '$lib/portal/sections/time-hours';
+  import SupplierHoursField from './SupplierHoursField.svelte';
   import { centerNavigationTarget } from '$lib/portal/ui/navigation-target';
   import {
     filterSuppliersByProjectRelations,
@@ -20,8 +30,14 @@
     reportFormFieldErrors,
   } from '$lib/portal/ui';
   import type { ProblemData } from '$lib/problem/contract';
-  import { clockHoursFromMinutes, decimalHoursFromMinutes } from '$lib/portal/minute-hours';
-  import RecordBrowser from '$lib/portal/ui/RecordBrowser.svelte';
+  import { clockHoursFromMinutes } from '$lib/portal/minute-hours';
+  import { browseRecords } from '$lib/portal/ui/record-browser';
+  import {
+    DIRECTORY_STEP,
+    directoryFiltersFromUrl,
+    directoryUrl,
+    type DirectoryStatus,
+  } from './directory-url';
   import {
     supplierAccessCopy,
     supplierCategoryLabel,
@@ -43,9 +59,8 @@
     data.periodProblem?.code === 'SUPPLIER_REPORT_PERIOD_DATE_INVALID',
   );
   let periodProblemContainer = $state<HTMLDivElement>();
-  // T49: hours on screen read as H:MM like the Time screens; inputs keep decimals.
+  // T49/A3: hours read as H:MM like the Time screens; inputs accept 7.5, 7,5 or 7:30.
   const decimalHours = (minutes: number): string => clockHoursFromMinutes(minutes);
-  const editableDecimalHours = (minutes: number): string => decimalHoursFromMinutes(minutes);
   function syncBreakHours(event: Event): void {
     const input = event.currentTarget as HTMLInputElement;
     const hidden = input.nextElementSibling as HTMLInputElement;
@@ -54,13 +69,12 @@
     input.setCustomValidity(valid ? '' : c.invalidBreakHours);
     hidden.value = valid ? String(minutes) : '';
   }
-  function validateCorrectionHours(event: Event): void {
-    const input = event.currentTarget as HTMLInputElement;
-    const minutes = durationMinutes(input.value);
-    input.setCustomValidity(
-      minutes !== null && minutes > 0
-        ? ''
-        : portalText(data.locale, 'problem.supplier.durationRange'),
+  /** B10: the note must have 3 to 2000 characters once spaces are trimmed (as the server). */
+  function validateSendBackNote(event: Event): void {
+    const area = event.currentTarget as HTMLTextAreaElement;
+    const length = area.value.trim().length;
+    area.setCustomValidity(
+      length && length < 3 ? d.sendBackHelp : '',
     );
   }
   const m = $derived(supplierManagementCopy[data.locale as keyof typeof supplierManagementCopy]);
@@ -141,7 +155,13 @@
       // Form submission must still work if storage is unavailable.
     }
   }
-  let search = $state('');
+  // B12: the owner directory filters and list window come from (and go back to) the URL.
+  const initialDirectory = untrack(() =>
+    data.owner
+      ? directoryFiltersFromUrl($page.url.searchParams)
+      : directoryFiltersFromUrl(new URLSearchParams()),
+  );
+  let search = $state(initialDirectory.search);
   let accountSearch = $state('');
   let selectedAccount = $state(
     untrack(() => String(form?.operation === 'setProfile' ? (form.values?.userId ?? '') : '')),
@@ -181,17 +201,54 @@
         account.supplierId === grantSupplierId,
     ),
   );
-  type DirectoryStatus = 'active' | 'inactive' | 'all';
   function requestedDirectoryStatus(): DirectoryStatus {
-    const requested = $page.url.searchParams.get('directoryStatus');
-    return requested === 'inactive' || requested === 'all' ? requested : 'active';
+    return directoryFiltersFromUrl($page.url.searchParams).status;
   }
-  let directoryStatus = $state<DirectoryStatus>(
-    untrack(() => (data.owner ? requestedDirectoryStatus() : 'active')),
+  let directoryStatus = $state<DirectoryStatus>(initialDirectory.status);
+  let directoryProjectId = $state(initialDirectory.projectId);
+  let directorySupplierId = $state(initialDirectory.supplierId);
+  let directoryTechnicianId = $state(initialDirectory.technicianId);
+  let directoryLimit = $state(initialDirectory.limit);
+  let directoryCriteria = untrack(() =>
+    JSON.stringify([
+      search.trim(),
+      directoryProjectId,
+      directorySupplierId,
+      directoryTechnicianId,
+      directoryStatus,
+    ]),
   );
-  let directoryProjectId = $state('');
-  let directorySupplierId = $state('');
-  let directoryTechnicianId = $state('');
+  $effect(() => {
+    if (!data.owner) return;
+    const filters = {
+      search,
+      projectId: directoryProjectId,
+      supplierId: directorySupplierId,
+      technicianId: directoryTechnicianId,
+      status: directoryStatus,
+      limit: directoryLimit,
+    };
+    const criteria = JSON.stringify([
+      search.trim(),
+      directoryProjectId,
+      directorySupplierId,
+      directoryTechnicianId,
+      directoryStatus,
+    ]);
+    // A changed filter starts the list from the top again.
+    if (criteria !== directoryCriteria) {
+      directoryCriteria = criteria;
+      if (directoryLimit !== DIRECTORY_STEP) {
+        directoryLimit = DIRECTORY_STEP;
+        return;
+      }
+    }
+    const timer = setTimeout(() => {
+      const next = directoryUrl(new URL(location.href), filters);
+      if (next.href !== location.href) replaceState(next, {});
+    }, 300);
+    return () => clearTimeout(timer);
+  });
   let lastRequestedDirectoryStatus = untrack(() => $page.url.searchParams.get('directoryStatus'));
   $effect(() => {
     const requested = $page.url.searchParams.get('directoryStatus');
@@ -407,8 +464,10 @@
       ),
     ),
   );
-  let supplierPage = $state<typeof filteredSuppliers>([]);
-  let technicianPage = $state<typeof filteredTechnicians>([]);
+  const sortedSuppliers = $derived(browseRecords(filteredSuppliers, '', '', 'name'));
+  const sortedTechnicians = $derived(browseRecords(filteredTechnicians, '', '', 'name'));
+  const supplierPage = $derived(sortedSuppliers.slice(0, directoryLimit));
+  const technicianPage = $derived(sortedTechnicians.slice(0, directoryLimit));
   function clearDirectoryFilters(): void {
     search = '';
     directoryStatus = 'active';
@@ -481,7 +540,148 @@
     }
   });
   const draftEntries = $derived(data.entries.filter((entry) => entry.state === 'draft'));
+  // B1: day totals per technician, like Time: above 12 h asks "Are you sure?", above 24 h
+  // blocks saving. The server (repository) re-checks 24 h across every project.
+  const dayMinutes = $derived((data.dayMinutes ?? {}) as Record<string, number>);
+  /** Shared hours typed in TimeIntervalFields, read from its hidden "minutes" field. */
+  let sharedMinutes = $state<number | null>(null);
+  function readSharedMinutes(event: Event): void {
+    const form = event.currentTarget as HTMLFormElement;
+    void tick().then(() => {
+      const control = form.elements.namedItem('minutes');
+      const raw = control instanceof HTMLInputElement ? control.value.trim() : '';
+      sharedMinutes = /^\d{1,4}$/u.test(raw) && Number(raw) > 0 ? Number(raw) : null;
+    });
+  }
+  const batchAdditions = $derived(
+    selectedWorkerIds.map((workerId) => {
+      if (batchMode === 'shared') return { workerId, minutes: sharedMinutes };
+      const parsed = parseHoursText(workerHours[workerId] ?? '');
+      return { workerId, minutes: typeof parsed === 'number' ? parsed : null };
+    }),
+  );
+  const batchDayChecks = $derived(
+    batchWorkDate
+      ? supplierDayChecks(dayMinutes, batchWorkDate, batchAdditions)
+      : { warn: [], block: [] },
+  );
+  const technicianName = (workerId: string) =>
+    data.assigned.find((technician) => String(technician.id) === workerId)?.name ?? '';
+  const dayCheckText = (template: string, check: { workerId: string; minutes: number }) =>
+    template
+      .replace('{name}', technicianName(check.workerId))
+      .replace('{hours}', clockHoursFromMinutes(check.minutes))
+      .replace('{day}', shortDate(batchWorkDate));
+  /** Minutes the entry's person already has on its day, without the entry itself. */
+  const otherDayMinutes = (entry: {
+    workerId?: unknown;
+    workDate?: unknown;
+    minutes?: unknown;
+    state?: unknown;
+    isSuperseded?: unknown;
+  }) =>
+    Math.max(
+      0,
+      supplierRecordedMinutes(dayMinutes, String(entry.workerId ?? ''), String(entry.workDate ?? '')) -
+        (['rejected', 'void'].includes(String(entry.state ?? '')) || Number(entry.isSuperseded ?? 0)
+          ? 0
+          : Number(entry.minutes ?? 0)),
+    );
+  const entryDayText = (template: string, entry: { workDate?: unknown }) => (total: number) =>
+    template.replace('{hours}', clockHoursFromMinutes(total)).replace('{day}', shortDate(entry.workDate));
+  // B2: "Copy last week" fills only technicians without hours on this date and empty
+  // hours fields; it never saves or sends anything.
+  let copyNotice = $state('');
+  const copySourceDate = $derived(shiftIsoDate(batchWorkDate, -7));
+  function copyLastWeek(): void {
+    // Shared hours already typed stay with the technicians already ticked.
+    const typedHours =
+      batchMode === 'shared' && sharedMinutes !== null
+        ? {
+            ...workerHours,
+            ...Object.fromEntries(
+              selectedWorkerIds
+                .filter((id) => !String(workerHours[id] ?? '').trim())
+                .map((id) => [id, clockHoursFromMinutes(sharedMinutes!)]),
+            ),
+          }
+        : workerHours;
+    const plan = supplierCopyLastWeek({
+      dayMinutes,
+      workDate: batchWorkDate,
+      eligibleIds: eligibleAssigned.map((technician) => String(technician.id)),
+      selectedIds: selectedWorkerIds,
+      workerHours: typedHours,
+      hoursText: (minutes) => clockHoursFromMinutes(minutes),
+      limit: batchLimit,
+    });
+    if (!plan.filled.length) {
+      copyNotice = c.copyLastWeekNone.replace('{date}', shortDate(plan.sourceDate));
+      return;
+    }
+    batchMode = 'individual';
+    selectedWorkerIds = plan.selectedIds;
+    workerHours = plan.workerHours;
+    copyNotice = (plan.filled.length === 1 ? c.copyLastWeekDoneOne : c.copyLastWeekDone)
+      .replace('{count}', String(plan.filled.length))
+      .replace('{date}', shortDate(plan.sourceDate));
+  }
+  $effect(() => {
+    // A new date or project starts without the previous copy message.
+    void batchWorkDate;
+    void data.projectId;
+    copyNotice = '';
+  });
   const openDrafts = $derived(data.openDrafts ?? []);
+  // B3: every draft is ticked by default; the coordinator can hold one back. Only the
+  // ticked drafts (at most 100) are sent. Keeping the un-ticked ids means a new draft
+  // saved later starts ticked.
+  let heldBackDraftIds = $state<string[]>([]);
+  const sendableDrafts = $derived(openDrafts.slice(0, batchLimit));
+  const selectedDrafts = $derived(
+    sendableDrafts.filter((entry) => !heldBackDraftIds.includes(String(entry.id))),
+  );
+  const selectedDraftMinutes = $derived(
+    selectedDrafts.reduce((sum, entry) => sum + Number(entry.minutes ?? 0), 0),
+  );
+  function toggleDraft(id: string, checked: boolean): void {
+    heldBackDraftIds = checked
+      ? heldBackDraftIds.filter((held) => held !== id)
+      : [...new Set([...heldBackDraftIds, id])];
+  }
+  function toggleAllDrafts(checked: boolean): void {
+    heldBackDraftIds = checked ? [] : sendableDrafts.map((entry) => String(entry.id));
+  }
+  // A6: per person-week totals (approval-queue style) under the drafts and the report.
+  const draftWeekTotals = $derived(supplierWeekTotals(sendableDrafts));
+  const reportWeekTotals = $derived(supplierWeekTotals(data.entries));
+  /** H:MM hours like the approval queue ("38:30 h"). */
+  const hoursLabel = (minutes: number) => formatDecimalHours(minutes);
+  function weekRangeLabel(weekStart: string): string {
+    const start = new Date(`${weekStart}T00:00:00Z`);
+    const end = new Date(`${shiftIsoDate(weekStart, 6)}T00:00:00Z`);
+    const format = new Intl.DateTimeFormat(localeTag, {
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'UTC',
+    });
+    return c.weekOf.replace('{range}', `${format.format(start)} – ${format.format(end)}`);
+  }
+  const entriesCountLabel = (count: number) =>
+    count === 1 ? c.entriesCountOne : c.entriesCount.replace('{count}', String(count));
+  // B12: the report card lists entries in steps; the window is kept in the URL (?limit=).
+  const reportStep = 50;
+  const reportLimit = $derived.by(() => {
+    const raw = Number($page.url.searchParams.get('limit'));
+    return Number.isInteger(raw) && raw >= reportStep ? Math.min(raw, 5000) : reportStep;
+  });
+  const visibleReportEntries = $derived(data.entries.slice(0, reportLimit));
+  const reportMoreHref = $derived.by(() => {
+    const params = new URLSearchParams($page.url.searchParams);
+    params.set('limit', String(reportLimit + reportStep));
+    params.set('workspaceAction', 'report');
+    return `?${params.toString()}#supplier-report`;
+  });
   function addVisibleTechnicians() {
     selectedWorkerIds = [
       ...new Set([...selectedWorkerIds, ...filteredAssigned.map((row) => String(row.id))]),
@@ -599,14 +799,6 @@
   }
   /** T70: per-person hours accept 7.5, 7,5 or 7:30 (more than 0, at most 24 h). */
   const validPersonHours = validSupplierPersonHours;
-  function personHoursValidity(node: HTMLInputElement, text: string) {
-    const apply = (current: string) =>
-      node.setCustomValidity(
-        current.trim() && !validPersonHours(current) ? c.personHoursInvalid : '',
-      );
-    apply(text);
-    return { update: apply };
-  }
   /** The server refused the batch because of per-person hours: mark the bad inputs. */
   const workerHoursRejected = $derived(
     form?.operation === 'createTimeBatch' &&
@@ -645,7 +837,7 @@
     return 'supplier-workspace';
   }
   const actionUrl = (operation: string) =>
-    `?/${operation}&${new URLSearchParams({ projectId: data.projectId, from: data.from, to: data.to, lang: data.locale, workspaceAction }).toString()}#${actionTarget(operation)}`;
+    `?/${operation}&${new URLSearchParams({ projectId: data.projectId, from: data.from, to: data.to, lang: data.locale, workspaceAction, ...(reportLimit > reportStep ? { limit: String(reportLimit) } : {}) }).toString()}#${actionTarget(operation)}`;
   const workspaceHref = (action: WorkspaceAction) =>
     `?${new URLSearchParams({ projectId: data.projectId, from: data.from, to: data.to, lang: data.locale, workspaceAction: action }).toString()}#${workspaceTargetIds[action]}`;
   const reportEntryHref = (entry: { projectId: string; workDate: string }) =>
@@ -963,17 +1155,6 @@
         >
       </div>
       <h3>{m.suppliers}</h3>
-      <RecordBrowser
-        rows={filteredSuppliers}
-        bind:visible={supplierPage}
-        translate={(value) => portalText(data.locale, value)}
-        label="Suppliers"
-        contextKey="supplier-directory"
-        filtersEnabled={false}
-        showEmpty={false}
-        statusless
-        initialOrder="name"
-      />
       <div class="supplier-directory">
         {#each supplierPage as supplier}
           <article class="directory-record" data-supplier-id={supplier.id}>
@@ -1005,18 +1186,21 @@
           </article>
         {:else}<p class="muted">{m.noMatches}</p>{/each}
       </div>
+      {#if sortedSuppliers.length > supplierPage.length}
+        <p class="report-more" data-supplier-directory-more>
+          <span class="muted"
+            >{c.directoryShown
+              .replace('{shown}', String(supplierPage.length))
+              .replace('{count}', String(sortedSuppliers.length))}</span
+          >
+          <button
+            type="button"
+            class="secondary-button"
+            onclick={() => (directoryLimit += DIRECTORY_STEP)}>{c.showMoreEntries}</button
+          >
+        </p>
+      {/if}
       <h3>{c.assigned}</h3>
-      <RecordBrowser
-        rows={filteredTechnicians}
-        bind:visible={technicianPage}
-        translate={(value) => portalText(data.locale, value)}
-        label="Technicians"
-        contextKey="technician-directory"
-        filtersEnabled={false}
-        showEmpty={false}
-        statusless
-        initialOrder="name"
-      />
       <div class="supplier-directory">
         {#each technicianPage as technician}
           <article class="directory-record" data-technician-id={technician.id}>
@@ -1055,6 +1239,20 @@
           </article>
         {:else}<p class="muted">{m.noMatches}</p>{/each}
       </div>
+      {#if sortedTechnicians.length > technicianPage.length}
+        <p class="report-more" data-technician-directory-more>
+          <span class="muted"
+            >{c.directoryShown
+              .replace('{shown}', String(technicianPage.length))
+              .replace('{count}', String(sortedTechnicians.length))}</span
+          >
+          <button
+            type="button"
+            class="secondary-button"
+            onclick={() => (directoryLimit += DIRECTORY_STEP)}>{c.showMoreEntries}</button
+          >
+        </p>
+      {/if}
     </SectionCard>
   {/if}
   <ResponsiveSheet
@@ -1723,18 +1921,35 @@
             type="hidden"
             name="entries"
             value={JSON.stringify(
-              openDrafts
-                .slice(0, batchLimit)
-                .map((entry) => ({ id: String(entry.id), version: Number(entry.version) })),
+              selectedDrafts.map((entry) => ({
+                id: String(entry.id),
+                version: Number(entry.version),
+              })),
             )}
           />
           <h3 class="drafts-title">
             {d.draftsTitle.replace('{count}', String(openDrafts.length))}
           </h3>
+          {#if sendableDrafts.length > 1}
+            <!-- B3: every draft starts ticked; untick one to keep it back. -->
+            <label class="check drafts-all"
+              ><input
+                type="checkbox"
+                data-supplier-draft-all
+                checked={selectedDrafts.length === sendableDrafts.length}
+                indeterminate={selectedDrafts.length > 0 &&
+                  selectedDrafts.length < sendableDrafts.length}
+                onchange={(event) => toggleAllDrafts(event.currentTarget.checked)}
+              />{d.selectAllDrafts}</label
+            >
+          {/if}
           <div class="drafts-table-wrap">
             <table class="drafts-table">
               <thead>
                 <tr>
+                  <th scope="col" class="drafts-pick"
+                    ><span class="visually-hidden">{d.sendDraft}</span></th
+                  >
                   <th scope="col">{c.worker}</th>
                   <th scope="col">{c.date}</th>
                   <th scope="col">{c.category}</th>
@@ -1744,8 +1959,21 @@
                 </tr>
               </thead>
               <tbody>
-                {#each openDrafts.slice(0, batchLimit) as entry (entry.id)}
+                {#each sendableDrafts as entry (entry.id)}
                   <tr>
+                    <td class="drafts-pick"
+                      ><label class="check"
+                        ><input
+                          type="checkbox"
+                          data-supplier-draft-pick={String(entry.id)}
+                          checked={!heldBackDraftIds.includes(String(entry.id))}
+                          onchange={(event) =>
+                            toggleDraft(String(entry.id), event.currentTarget.checked)}
+                        /><span class="visually-hidden"
+                          >{d.sendDraft}: {entry.workerName} · {shortDate(entry.workDate)}</span
+                        ></label
+                      ></td
+                    >
                     <td data-label={c.worker}>{entry.workerName}</td>
                     <td data-label={c.date}>{shortDate(entry.workDate)}</td>
                     <td data-label={c.category}>{supplierCategoryLabel(data.locale, entry.category)}</td>
@@ -1760,6 +1988,25 @@
               </tbody>
             </table>
           </div>
+          <!-- A6: totals per technician and week, like the approval queue. -->
+          <div class="week-totals" data-supplier-draft-week-totals>
+            <h4>{c.weekTotals}</h4>
+            <ul>
+              {#each draftWeekTotals as total (`${total.weekStart}|${total.workerId}`)}
+                <li>
+                  <span>{total.workerName} · {weekRangeLabel(total.weekStart)}</span>
+                  <span>{entriesCountLabel(total.count)} · <strong>{hoursLabel(total.minutes)}</strong></span>
+                </li>
+              {/each}
+            </ul>
+          </div>
+          <p class="period-summary" data-supplier-drafts-selected>
+            {d.selectedDrafts
+              .replace('{count}', String(selectedDrafts.length))
+              .replace('{total}', String(sendableDrafts.length))
+              .replace('{hours}', hoursLabel(selectedDraftMinutes))}
+          </p>
+          {#if !selectedDrafts.length}<p class="cell-warn" role="status">{d.noDraftSelected}</p>{/if}
           <label class="check"
             ><input
               type="checkbox"
@@ -1769,10 +2016,10 @@
               bind:checked={draftsReviewed}
             />{d.reviewedConfirm}</label
           >
-          <button class="primary-button" disabled={!draftsReviewed}
-            >{(openDrafts.length === 1 ? c.submitDraftsOne : c.submitDrafts).replace(
+          <button class="primary-button" disabled={!draftsReviewed || !selectedDrafts.length}
+            >{(selectedDrafts.length === 1 ? c.submitDraftsOne : c.submitDrafts).replace(
               '{count}',
-              String(Math.min(openDrafts.length, batchLimit)),
+              String(selectedDrafts.length),
             )}</button
           >
         </form>
@@ -1784,6 +2031,8 @@
         action={actionUrl('createTimeBatch')}
         data-supplier-operation="createTimeBatch"
         use:formValidation
+        oninput={readSharedMinutes}
+        onchange={readSharedMinutes}
       >
         {#if currentProblem && form?.operation === 'createTimeBatch'}
           <ProblemNotice
@@ -1809,6 +2058,21 @@
             Object.fromEntries(selectedWorkerIds.map((id) => [id, workerHours[id] ?? ''])),
           )}
         />
+        {#if eligibleAssigned.length}
+          <!-- B2: fills only technicians without hours on this date; nothing is saved or sent. -->
+          <div class="copy-last-week">
+            <button
+              type="button"
+              class="secondary-button"
+              data-supplier-copy-last-week
+              onclick={copyLastWeek}>{c.copyLastWeek}</button
+            >
+            <small class="muted">{c.copyLastWeekHelp.replace('{date}', shortDate(copySourceDate))}</small>
+            {#if copyNotice}<p class="form-help" role="status" data-supplier-copy-notice>
+                {copyNotice}
+              </p>{/if}
+          </div>
+        {/if}
         <div class="batch-team">
           <!-- T34: search and bulk selection only help with a long team; a short list is ticked directly. -->
           {#if eligibleAssigned.length > shortTeamLimit || teamSearch}
@@ -1893,26 +2157,37 @@
               initialBreak={Number(value('createTimeBatch', 'breakMinutes', '0'))}
             />
             <p class="muted">{c.overnightHint}</p>
+            {#each batchDayChecks.block as check (check.workerId)}
+              <p class="cell-error" role="alert" data-supplier-day-block>
+                {dayCheckText(c.dayOver24Person, check)}
+              </p>
+            {/each}
+            {#each batchDayChecks.warn as check (check.workerId)}
+              <p class="cell-warn" data-supplier-day-warn>{dayCheckText(c.dayOver12Person, check)}</p>
+            {/each}
           </div>
         {:else}
           <div class="batch-technicians">
             {#each eligibleAssigned.filter( (technician) => selectedWorkerIds.includes(String(technician.id)), ) as technician}
-              <label data-ui="field"
-                >{technician.name} · {c.personHours}
-                <input
-                  type="text"
-                  inputmode="decimal"
-                  autocomplete="off"
-                  placeholder={data.locale === 'en' ? '7.5' : '7,5'}
-                  required
-                  aria-invalid={workerHoursRejected &&
-                  !validPersonHours(workerHours[String(technician.id)] ?? '')
-                    ? 'true'
-                    : undefined}
-                  use:personHoursValidity={workerHours[String(technician.id)] ?? ''}
-                  bind:value={workerHours[String(technician.id)]}
-                />
-              </label>
+              <!-- A3/B1: live "= 9 h 50 min" hint, H:MM after leaving the field, 12 h / 24 h day check. -->
+              <SupplierHoursField
+                label={`${technician.name} · ${c.personHours}`}
+                bind:value={workerHours[String(technician.id)]}
+                required
+                placeholder={data.locale === 'en' ? '7.5' : '7,5'}
+                invalidMessage={c.personHoursInvalid}
+                ariaInvalid={workerHoursRejected &&
+                  !validPersonHours(workerHours[String(technician.id)] ?? '')}
+                otherMinutes={supplierRecordedMinutes(
+                  dayMinutes,
+                  String(technician.id),
+                  batchWorkDate,
+                )}
+                dayWarnText={(total) =>
+                  dayCheckText(c.dayOver12Person, { workerId: String(technician.id), minutes: total })}
+                dayBlockText={(total) =>
+                  dayCheckText(c.dayOver24Person, { workerId: String(technician.id), minutes: total })}
+              />
             {/each}
           </div>
         {/if}
@@ -1920,7 +2195,9 @@
           >{c.summary}<textarea name="summary" maxlength="2000"
             >{value('createTimeBatch', 'summary')}</textarea
           ></label
-        ><button class="primary-button" disabled={selectedWorkerIds.length === 0}
+        ><button
+          class="primary-button"
+          disabled={selectedWorkerIds.length === 0 || batchDayChecks.block.length > 0}
           >{c.saveSelected}</button
         >
       </form>
@@ -2003,7 +2280,21 @@
           >
         </div>
       {/if}
-      {#each data.entries as entry}
+      {#if reportWeekTotals.length}
+        <!-- A6: totals per technician and week, like the approval queue. -->
+        <div class="week-totals" data-supplier-report-week-totals>
+          <h3>{c.weekTotals}</h3>
+          <ul>
+            {#each reportWeekTotals as total (`${total.weekStart}|${total.workerId}`)}
+              <li>
+                <span>{total.workerName} · {weekRangeLabel(total.weekStart)}</span>
+                <span>{entriesCountLabel(total.count)} · <strong>{hoursLabel(total.minutes)}</strong></span>
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+      {#each visibleReportEntries as entry (entry.id)}
         <article>
           <h3>{entry.workerName} · {shortDate(entry.workDate)}</h3>
           <p>
@@ -2086,7 +2377,7 @@
                       value={correctionValue(
                         String(entry.id),
                         'breakHours',
-                        editableDecimalHours(Number(entry.breakMinutes ?? 0)),
+                        decimalHours(Number(entry.breakMinutes ?? 0)),
                       )}
                       oninput={syncBreakHours}
                     /><input
@@ -2102,19 +2393,21 @@
                 </fieldset>
               {:else}
                 <input type="hidden" name="durationMode" value="duration" />
-                <label data-ui="field"
-                  >{c.durationHours}<input
-                    inputmode="decimal"
-                    name="durationHours"
-                    required
-                    oninput={validateCorrectionHours}
-                    value={correctionValue(
-                      String(entry.id),
-                      'durationHours',
-                      editableDecimalHours(Number(entry.minutes)),
-                    )}
-                  /></label
-                >
+                <!-- A3/B1: same hours field as Record team hours (hint, H:MM, day check). -->
+                <SupplierHoursField
+                  label={c.durationHours}
+                  name="durationHours"
+                  required
+                  value={correctionValue(
+                    String(entry.id),
+                    'durationHours',
+                    decimalHours(Number(entry.minutes)),
+                  )}
+                  invalidMessage={portalText(data.locale, 'problem.supplier.durationRange')}
+                  otherMinutes={otherDayMinutes(entry)}
+                  dayWarnText={entryDayText(c.dayOver12, entry)}
+                  dayBlockText={() => c.dayOver24}
+                />
               {/if}
               <label data-ui="field"
                 >{c.summary}<textarea name="summary"
@@ -2149,12 +2442,19 @@
                 <p class="form-help">{d.sendBackHint}</p>
                 <input type="hidden" name="id" value={String(entry.id)} />
                 <input type="hidden" name="version" value={Number(entry.version)} />
+                <!-- B10: 3 to 2000 characters, same rule and words as the review send-back note. -->
                 <label data-ui="field"
-                  >{d.sendBackNote}<textarea name="reason" required minlength="3" maxlength="2000"
+                  >{d.sendBackNote}<textarea
+                    name="reason"
+                    required
+                    minlength="3"
+                    maxlength="2000"
+                    aria-describedby={`send-back-help-${entry.id}`}
+                    oninput={validateSendBackNote}
                     >{form?.operation === 'sendBackTime' && form.values?.id === entry.id
                       ? form.values.reason
                       : ''}</textarea
-                  ></label
+                  ><small class="muted" id={`send-back-help-${entry.id}`}>{d.sendBackHelp}</small></label
                 ><button class="secondary-button" type="submit">{d.sendBackConfirm}</button>
               </form>
             </details>
@@ -2225,17 +2525,19 @@
                       ></select
                     ></label
                   >
-                  <label data-ui="field"
-                    >{c.durationHours}<input
-                      inputmode="decimal"
-                      name="durationHours"
-                      value={updateValue(
-                        String(entry.id),
-                        'durationHours',
-                        entry.startTime ? '' : editableDecimalHours(Number(entry.minutes)),
-                      )}
-                    /></label
-                  >
+                  <SupplierHoursField
+                    label={c.durationHours}
+                    name="durationHours"
+                    value={updateValue(
+                      String(entry.id),
+                      'durationHours',
+                      entry.startTime ? '' : decimalHours(Number(entry.minutes)),
+                    )}
+                    invalidMessage={portalText(data.locale, 'problem.supplier.durationRange')}
+                    otherMinutes={otherDayMinutes(entry)}
+                    dayWarnText={entryDayText(c.dayOver12, entry)}
+                    dayBlockText={() => c.dayOver24}
+                  />
                   <fieldset class="time-interval">
                     <legend>{c.interval}</legend>
                     <label data-ui="field"
@@ -2260,7 +2562,7 @@
                         value={updateValue(
                           String(entry.id),
                           'breakHours',
-                          editableDecimalHours(Number(entry.breakMinutes ?? 0)),
+                          decimalHours(Number(entry.breakMinutes ?? 0)),
                         )}
                         oninput={syncBreakHours}
                       /><input
@@ -2319,6 +2621,22 @@
           {/if}
         </article>
       {:else}<p>{c.empty}</p>{/each}
+      {#if data.entries.length > visibleReportEntries.length}
+        <!-- B12: long reports load in steps; the window stays in the URL (?limit=). -->
+        <p class="report-more" data-supplier-report-more>
+          <span class="muted"
+            >{c.shownEntries
+              .replace('{shown}', String(visibleReportEntries.length))
+              .replace('{count}', String(data.entries.length))}</span
+          >
+          <a
+            class="secondary-button"
+            href={reportMoreHref}
+            data-sveltekit-noscroll
+            data-sveltekit-replacestate>{c.showMoreEntries}</a
+          >
+        </p>
+      {/if}
     </SectionCard>
   {:else if workspaceAction === 'report' && !data.periodProblem}
     <p>{c.empty}</p>
@@ -2351,8 +2669,64 @@
     border-bottom: 1px solid var(--ja-border, #e4e7ec);
     vertical-align: top;
   }
-  .drafts-table td:nth-child(4) {
+  .drafts-table td:nth-child(5) {
     white-space: nowrap;
+  }
+  .drafts-table .drafts-pick {
+    width: 2.75rem;
+  }
+  .drafts-table .drafts-pick label {
+    min-height: 2.5rem;
+    margin: 0;
+  }
+  .drafts-all {
+    flex-basis: 100%;
+  }
+  .week-totals {
+    flex-basis: 100%;
+    margin: 0.5rem 0 1rem;
+  }
+  .week-totals h3,
+  .week-totals h4 {
+    margin: 0 0 0.35rem;
+    font-size: 1rem;
+  }
+  .week-totals ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .week-totals li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+    padding: 0.3rem 0;
+    border-bottom: 1px solid var(--ja-border, #e4e7ec);
+    overflow-wrap: anywhere;
+  }
+  .copy-last-week {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+  .copy-last-week p {
+    flex-basis: 100%;
+    margin: 0;
+  }
+  .report-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+  }
+  .cell-error {
+    color: var(--ja-danger, #b42318);
+  }
+  .cell-warn {
+    color: var(--ja-warning-text, #8a4b00);
   }
   .crew-drafts-submit {
     grid-template-columns: minmax(0, 1fr);
@@ -2384,42 +2758,48 @@
     }
     .drafts-table tr {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: auto minmax(0, 1fr) auto;
       column-gap: 0.75rem;
       padding: 0.45rem 0;
       border-bottom: 1px solid var(--ja-border, #e4e7ec);
     }
     .drafts-table td {
       display: block;
+      grid-column: 2;
       padding: 0;
       border: 0;
       min-width: 0;
       overflow-wrap: anywhere;
     }
-    .drafts-table td:nth-child(1) {
+    .drafts-table td.drafts-pick {
+      grid-column: 1;
+      grid-row: 1 / span 3;
+      width: auto;
+    }
+    .drafts-table td:nth-child(2) {
       font-weight: 600;
     }
-    .drafts-table td:nth-child(2),
-    .drafts-table td:nth-child(4) {
+    .drafts-table td:nth-child(3),
+    .drafts-table td:nth-child(5) {
+      grid-column: 3;
       text-align: right;
       white-space: nowrap;
     }
-    .drafts-table td:nth-child(3),
-    .drafts-table td:nth-child(4) {
+    .drafts-table td:nth-child(4),
+    .drafts-table td:nth-child(5) {
       color: var(--ja-text-muted, #5b6573);
     }
-    .drafts-table td:nth-child(5) {
-      grid-column: 1;
+    .drafts-table td:nth-child(6) {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       color: var(--ja-text-muted, #5b6573);
     }
-    .drafts-table td:nth-child(5):empty {
+    .drafts-table td:nth-child(6):empty {
       display: none;
     }
     .drafts-table td.drafts-edit {
-      grid-column: 2;
+      grid-column: 3;
       text-align: right;
     }
     .drafts-table td.drafts-edit a {

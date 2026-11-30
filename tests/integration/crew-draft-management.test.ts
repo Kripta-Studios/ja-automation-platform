@@ -297,6 +297,56 @@ describe('crew draft management', () => {
     );
   });
 
+  it('saves, keeps and clears start/end times on a draft edit through the canonical checks (B1)', () => {
+    const { crew, chief, id } = setup();
+    const base = { id, workDate, category: 'regular', summary: 'Shift' };
+    expect(
+      crew.updateDraft(chief, {
+        ...base,
+        version: 1,
+        minutes: 510,
+        startTime: '07:00',
+        endTime: '16:00',
+        breakMinutes: 30,
+      }),
+    ).toEqual({ id, version: 2 });
+    expect(crew.entryDetail(chief, id)).toEqual(
+      expect.objectContaining({ minutes: 510, startTime: '07:00', endTime: '16:00', breakMinutes: 30 }),
+    );
+    // Minutes must equal end - start - break (same rule as the own Time path).
+    expect(() =>
+      crew.updateDraft(chief, {
+        ...base,
+        version: 2,
+        minutes: 480,
+        startTime: '07:00',
+        endTime: '16:00',
+        breakMinutes: 30,
+      }),
+    ).toThrow(ValidationError);
+    // Start without end is refused.
+    expect(() =>
+      crew.updateDraft(chief, { ...base, version: 2, minutes: 510, startTime: '07:00', endTime: null }),
+    ).toThrow(ValidationError);
+    // Omitted times keep the stored interval.
+    crew.updateDraft(chief, { ...base, version: 2, minutes: 510, summary: 'Same shift' });
+    expect(crew.entryDetail(chief, id)).toEqual(
+      expect.objectContaining({ startTime: '07:00', endTime: '16:00', version: 3 }),
+    );
+    // Explicit null switches back to duration only.
+    crew.updateDraft(chief, {
+      ...base,
+      version: 3,
+      minutes: 420,
+      startTime: null,
+      endTime: null,
+      breakMinutes: null,
+    });
+    expect(crew.entryDetail(chief, id)).toEqual(
+      expect.objectContaining({ minutes: 420, startTime: null, endTime: null, breakMinutes: null }),
+    );
+  });
+
   it('discards an unlinked draft without erasing its provenance or audit history', () => {
     const { fixture, crew, chief, id } = setup();
     crew.discardDraft(chief, id, 1);

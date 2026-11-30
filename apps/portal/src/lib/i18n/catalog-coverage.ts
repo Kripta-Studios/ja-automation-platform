@@ -2966,6 +2966,7 @@ export const PORTAL_ACTION_KEYS = [
   'problem.time.ownerEntryRequired',
   'problem.time.sessionEnded',
   'problem.time.ownershipRequired',
+  'problem.time.othersOwnDraft',
   'problem.time.correctionDraftImmutable',
   'problem.report.recordUnavailable',
   'problem.report.readOnlyRole',

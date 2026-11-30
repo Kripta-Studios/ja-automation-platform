@@ -633,7 +633,8 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
         // The owner's capture list shows only expenses the owner entered (for
         // themselves or for someone else), never other people's own drafts.
         const createdByMe = (() => {
-          if (context.principal.role !== 'owner_admin') return null;
+          // Office review 2026-11-30: the PM's list also shows what he recorded for others.
+          if (!['owner_admin', 'project_manager'].includes(context.principal.role)) return null;
           try {
             return new Set(
               (

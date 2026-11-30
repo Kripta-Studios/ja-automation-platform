@@ -2009,6 +2009,29 @@ export const assistantTasks: readonly AssistantTask[] = [
     },
   },
   {
+    // Office review 2026-11-30: "worker pay" found nothing in search.
+    id: 'worker-pay-review',
+    title: {
+      en: 'Worker pay review',
+      es: 'Revisión de pago de trabajadores',
+      pt: 'Revisão de pagamento de colaboradores',
+    },
+    category: 'finance',
+    roles: ['owner_admin'],
+    href: '/app/manage/worker-pay',
+    actionNames: [],
+    phrases: {
+      en: ['Worker pay', 'Worker pay review', 'Pay report', 'Print pay report'],
+      es: ['Pago trabajador', 'Pago del trabajador', 'Pago trabajadores', 'Pago de trabajadores', 'Informe de pago'],
+      pt: ['Pagamento trabalhador', 'Pagamento do trabalhador', 'Pagamento de colaboradores', 'Relatório de pagamento'],
+    },
+    description: {
+      en: "Each person's hours, pay, refunds and settlements for a period; print the pay report.",
+      es: 'Horas, pago, reembolsos y liquidaciones de cada persona en un periodo; imprime el informe de pago.',
+      pt: 'Horas, pagamento, reembolsos e liquidações de cada pessoa em um período; imprima o relatório de pagamento.',
+    },
+  },
+  {
     id: 'finance-overview',
     title: {
       en: 'View finance forecast and budgets',

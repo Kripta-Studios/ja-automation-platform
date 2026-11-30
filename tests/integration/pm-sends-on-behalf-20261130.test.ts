@@ -114,6 +114,12 @@ describe('project manager sends on behalf (2026-11-30)', () => {
     expect(() => f.repository.submitTime(f.manager, own.id, own.version)).toThrow(
       AccessDeniedError,
     );
+    // Office review 2026-11-30: nor change or delete it.
+    expect(() =>
+      f.repository.updateTimeEntry(f.manager, { id: own.id, version: own.version, minutes: 30 }),
+    ).toThrow('Only the person can change their own draft');
+    expect(() => f.repository.deleteTime(f.manager, own.id, own.version)).toThrow(AccessDeniedError);
+    expect(state(f, 'time_entry', own.id)).toBe('draft');
     const ownExpense = f.repository.createExpense(f.worker, {
       projectId: f.project.id,
       spentOn: monday,

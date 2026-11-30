@@ -66,6 +66,8 @@
   const role = $derived(String(data.user.role));
   const me = $derived(String(data.user.id));
   const isOwner = $derived(role === 'owner_admin');
+  // Office review 2026-11-30: the PM also records expenses for people on his projects.
+  const canRecordForOthers = $derived(isOwner || role === 'project_manager');
   const isSupplierTechnician = $derived(
     ($page.data as { chromeUser?: { workforceProfile?: string | null } | null }).chromeUser
       ?.workforceProfile === 'external_technician',
@@ -1178,7 +1180,7 @@
       {/if}
       <input type="hidden" name="requestId" value={bulkRequestId} />
       <input type="hidden" name="rowCount" value={bulkRows.length} />
-      {#if isOwner}
+      {#if canRecordForOthers}
         <label class="xp-field">
           <span>{c('person')}</span>
           <select name="workerId" bind:value={bulkWorker}>
@@ -1438,7 +1440,7 @@
           <input type="hidden" name="timeEntryId" value={fTimeEntryId} />
           <p class="xp-muted">{c('linkedTime')}</p>
         {/if}
-        {#if isOwner}
+        {#if canRecordForOthers}
           <label class="xp-field">
             <span>{c('person')}</span>
             <select name="workerId" bind:value={fWorker}>

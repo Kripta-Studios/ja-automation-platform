@@ -366,6 +366,11 @@
     const choice = treatmentOf(row);
     const markup = Math.round(Number((choice.markup || '0').replace(',', '.')) * 100);
     const key = `expense:${row.ref.id}`;
+    // Office review 2026-11-30: -20, 99999 or "abc" were silently saved as 0 % / 100 %.
+    if (!Number.isFinite(markup) || markup < 0 || markup > 10000) {
+      errors = { ...errors, [key]: f('markupInvalid', {}) };
+      return;
+    }
     const conversion = conversions[row.ref.id] ?? { rate: '', amount: '' };
     if (row.foreign && !row.conversion && !conversion.rate.trim() && !conversion.amount.trim()) {
       errors = { ...errors, [key]: f('convertNeeded', { from: row.currency, to: currency }) };

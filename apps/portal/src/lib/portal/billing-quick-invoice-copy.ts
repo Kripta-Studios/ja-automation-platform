@@ -708,6 +708,11 @@ const copy = {
   convertChange: ['Change conversion', 'Cambiar conversión', 'Alterar conversão'],
   convertAmount: ['Amount in {to}', 'Importe en {to}', 'Valor em {to}'],
   convertRate: ['or rate: 1 {from} = ? {to}', 'o cambio: 1 {from} = ? {to}', 'ou câmbio: 1 {from} = ? {to}'],
+  markupInvalid: [
+    'Enter a markup between 0 and 100 %, for example 10 or 12.5.',
+    'Escribe un recargo entre 0 y 100 %, por ejemplo 10 o 12,5.',
+    'Digite um acréscimo entre 0 e 100 %, por exemplo 10 ou 12,5.',
+  ],
   convertNeeded: [
     'Enter the {to} amount or the exchange rate of this {from} expense, or leave it out.',
     'Escribe el importe en {to} o el cambio de este gasto en {from}, o déjalo fuera.',

@@ -7468,8 +7468,14 @@ export class V3Repository {
         billability_state: string;
       }>;
       for (const row of rows) {
+        // Office review 2026-11-30: a draft nobody sent is not "awaiting approval".
         if (!['approved', 'locked'].includes(row.approval_state))
-          reasons.push({ code: 'pending_time_approval', sourceId: row.id });
+          reasons.push({
+            code: ['draft', 'needs_changes'].includes(row.approval_state)
+              ? 'pending_time_submission'
+              : 'pending_time_approval',
+            sourceId: row.id,
+          });
         if (
           ['approved', 'locked'].includes(row.approval_state) &&
           row.billability_state === 'billable'

@@ -130,7 +130,7 @@
     paymentMoney(
       minor,
       String(currency ?? 'USD'),
-      locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-PT' : 'en-US',
+      locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-US',
     );
 </script>
 
@@ -482,7 +482,7 @@
                 ><td>{approval(row.approvalState)}</td><td
                   >{refundStateText(locale, row.reimbursementState)}</td
                 ><td>{String(row.expectedReimbursementOn ?? '—')}</td><td
-                  >{String(row.reimbursedAt ?? '—')}</td
+                  >{String(row.reimbursedAt ?? '—').slice(0, 10)}</td
                 ><td
                   >{amount(
                     row.reimbursementAmountMinor,

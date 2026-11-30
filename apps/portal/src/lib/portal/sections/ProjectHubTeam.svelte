@@ -50,6 +50,19 @@
     poNumber?: string | null;
   };
   type RatePerson = { id: string; customerRate: string | null; customerRateAmount: string; customerRateBasis: string };
+  // Office review 2026-11-30: amounts in the page's number format ("US$ 70,00", not "USD 70.00").
+  const rateMoney = (amount: string): string => {
+    const value = Number(amount);
+    if (!Number.isFinite(value)) return `${currency} ${amount}`;
+    try {
+      return new Intl.NumberFormat(locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-US', {
+        style: 'currency',
+        currency,
+      }).format(value);
+    } catch {
+      return `${currency} ${amount}`;
+    }
+  };
   type Worker = Record<string, unknown>;
 
   let {
@@ -990,7 +1003,7 @@
                 <!-- D3: management and coordinator scopes record no billable client hours. -->
                 <span class="hub-missing-text" data-hub-not-billed>{h('notBilledRole')}</span>
               {:else if rate?.customerRate !== null && rate}
-                <strong>{currency} {rate.customerRateAmount}/{rate.customerRateBasis === 'hourly' ? 'h' : rate.customerRateBasis}</strong>
+                <strong>{rateMoney(rate.customerRateAmount)}/{rate.customerRateBasis === 'hourly' ? 'h' : rate.customerRateBasis}</strong>
               {:else if canSetRates}
                 <button
                   type="button"

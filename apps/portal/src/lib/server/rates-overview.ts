@@ -145,7 +145,7 @@ export function buildRatesOverview(
     ? (
         sqlite
           .prepare(
-            `SELECT pm.id,pm.project_id,pm.user_id,u.name,u.email,pm.starts_on
+            `SELECT pm.id,pm.project_id,pm.user_id,u.name,u.email,pm.starts_on,pm.assignment_role
              FROM project_member pm JOIN user u ON u.id=pm.user_id
             WHERE pm.status='active' AND u.status='active'
               AND (pm.ends_on IS NULL OR pm.ends_on>=?)
@@ -158,6 +158,7 @@ export function buildRatesOverview(
           name: string;
           email: string | null;
           starts_on: string | null;
+          assignment_role: string | null;
         }>
       ).filter((member) => activeIds.has(member.project_id))
     : [];
@@ -187,7 +188,12 @@ export function buildRatesOverview(
         : null;
       const count = counts.get(member.project_id) ?? { people: 0, missing: 0, names: [] };
       count.people += 1;
-      if (!clientRateMinor) count.missing += 1;
+      // Office review 2026-11-30: management and coordinator assignments bill no client
+      // hours (same rule as the project Team tab), so they are never "missing" a rate.
+      const notBilled = ['project_manager', 'supplier_coordinator'].includes(
+        String(member.assignment_role ?? ''),
+      );
+      if (!clientRateMinor && !notBilled) count.missing += 1;
       count.names.push(member.name, personDisplayName(member.name, member.email));
       counts.set(member.project_id, count);
       if (member.project_id !== openProjectId) continue;

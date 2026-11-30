@@ -1329,7 +1329,12 @@ export const expenseActions = withOperationalActionNames({
       if (context.principal.role === 'auditor_read_only')
         throw new AccessDeniedError('Read-only role');
       const workerId = String(object.workerId || context.principal.userId);
-      if (context.principal.role !== 'owner_admin' && workerId !== context.principal.userId)
+      // Office review 2026-11-30: the PM records for someone on his projects too
+      // (the repository checks his project scope and the person's assignment per row).
+      if (
+        !['owner_admin', 'project_manager'].includes(context.principal.role) &&
+        workerId !== context.principal.userId
+      )
         return expenseWeekFailure(
           403,
           'workerForbidden',
@@ -1532,7 +1537,12 @@ export const expenseActions = withOperationalActionNames({
       if (context.principal.role === 'auditor_read_only')
         throw new AccessDeniedError('Read-only role');
       const workerId = String(object.workerId || context.principal.userId);
-      if (context.principal.role !== 'owner_admin' && workerId !== context.principal.userId)
+      // Office review 2026-11-30: the PM records for someone on his projects too
+      // (the repository checks his project scope and the person's assignment per row).
+      if (
+        !['owner_admin', 'project_manager'].includes(context.principal.role) &&
+        workerId !== context.principal.userId
+      )
         return expenseWeekFailure(
           403,
           'workerForbidden',

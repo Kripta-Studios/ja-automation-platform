@@ -22,7 +22,7 @@
   import { billingDateTime, billingFixText } from '../billing-fix-copy';
   import { personDisplayName } from '../display-name';
   import { page } from '$app/stores';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import type { SubmitFunction } from '@sveltejs/kit';
   import type { ControlledValueDomain } from '../../i18n/controlled-values';
   import type { PortalLocale } from '../../portal-i18n';
@@ -928,7 +928,7 @@
   );
   let settlementPeriodStart = $state('');
   let settlementPeriodEnd = $state('');
-  let settlementWorkerId = $state('');
+  let settlementWorkerId = $state(untrack(() => $page.url.searchParams.get('worker') ?? ''));
   const settlementPeriodOrderInvalid = $derived(
     Boolean(
       settlementPeriodStart && settlementPeriodEnd && settlementPeriodEnd < settlementPeriodStart,
@@ -2976,7 +2976,7 @@
                   >
                   <span
                     ><strong>{translate('Actual reimbursement')}</strong>
-                    {value(expense, 'reimbursedAt', 'reimbursed_at') ||
+                    {value(expense, 'reimbursedAt', 'reimbursed_at').slice(0, 10) ||
                       statusLabel(reimbursementState)}</span
                   >
                   <span

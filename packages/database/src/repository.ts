@@ -2299,7 +2299,7 @@ export class PortalRepository {
       scope.worker_id !== principal.userId &&
       !this.managerRecorded(principal, 'time_entry', id)
     )
-      throw new AccessDeniedError('Time entry ownership required');
+      throw new AccessDeniedError('Only the person can change their own draft');
     this.assertProjectObjectAccess(principal, scope.project_id, scope.work_date, scope.worker_id);
     if (
       !options.linkedWeekSubmission &&
@@ -2801,6 +2801,14 @@ export class PortalRepository {
       input.workDate ?? scope.work_date,
       scope.worker_id,
     );
+    // Owner decision 2026-11-30 (office review): a PM changes or deletes on someone's
+    // behalf only what he recorded for them, never the person's own draft.
+    if (
+      principal.role === 'project_manager' &&
+      scope.worker_id !== principal.userId &&
+      !this.managerRecorded(principal, 'time_entry', input.id)
+    )
+      throw new AccessDeniedError('Only the person can change their own draft');
     if (principal.role === 'owner_admin') this.assertLiveSession(principal);
     if (
       this.sqlite
@@ -16118,6 +16126,14 @@ export class PortalRepository {
       .get(timeId) as { project_id: string; worker_id: string; work_date: string } | undefined;
     if (!scope) throw new ValidationError('Time entry not found');
     this.assertProjectObjectAccess(principal, scope.project_id, scope.work_date, scope.worker_id);
+    // Owner decision 2026-11-30 (office review): a PM changes or deletes on someone's
+    // behalf only what he recorded for them, never the person's own draft.
+    if (
+      principal.role === 'project_manager' &&
+      scope.worker_id !== principal.userId &&
+      !this.managerRecorded(principal, 'time_entry', timeId)
+    )
+      throw new AccessDeniedError('Only the person can change their own draft');
     this.time.deleteTime(principal, timeId, version);
   }
 

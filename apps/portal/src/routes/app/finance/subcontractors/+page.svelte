@@ -93,9 +93,19 @@
           ? t('notHourly')
           : '';
   const rateHref = `${base}/app/finance?view=commercial&task=Worker%20compensation#finance-worker-compensation`;
-  const compensationHref = $derived(
-    `${base}/app/finance?view=economic&source=settlements&lang=${locale}#worker-payments`,
-  );
+  // Office review 2026-11-30: open the settlements of THIS person's project with the
+  // person pre-selected (the link used to land on whichever project came first).
+  const compensationHref = (detail: {
+    payee: { key: string };
+    entries: Array<{ projectId?: string }>;
+  }) => {
+    const query = new URLSearchParams({ view: 'economic', source: 'settlements', lang: locale });
+    const projectId = detail.entries.find((entry) => entry.projectId)?.projectId;
+    if (projectId) query.set('project', projectId);
+    if (detail.payee.key.startsWith('person:'))
+      query.set('worker', detail.payee.key.slice('person:'.length));
+    return `${base}/app/finance?${query}#worker-payments`;
+  };
   let saving = $state(false);
   const submit = () => {
     saving = true;
@@ -307,7 +317,7 @@
       {#if !detail.payable}
         <p class="sub__muted" data-internal-worker-help>
           {billingFixText(locale, 'internalPaidViaCompensationHelp')}
-          <a href={compensationHref}>{billingFixText(locale, 'openCompensationSettlements')}</a>
+          <a href={compensationHref(detail)}>{billingFixText(locale, 'openCompensationSettlements')}</a>
         </p>
       {/if}
 

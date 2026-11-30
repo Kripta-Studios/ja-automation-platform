@@ -911,6 +911,10 @@ const exact: Record<string, readonly [string, string]> = {
     'Tu sesión terminó. Vuelve a iniciar sesión y revisa la entrada de tiempo antes de guardarla.',
     'Sua sessão terminou. Entre novamente e revise o registro de horas antes de salvá-lo.',
   ],
+  'problem.time.othersOwnDraft': [
+    'Son horas que la persona guardó ella misma. Solo ella (o el propietario) puede cambiarlas, borrarlas o enviarlas.',
+    'São horas que a própria pessoa salvou. Só ela (ou o proprietário) pode alterá-las, excluí-las ou enviá-las.',
+  ],
   'problem.time.ownershipRequired': [
     'No puedes registrar horas de este trabajador. Contacta con la persona responsable del proyecto para revisar el acceso.',
     'Você não pode registrar horas deste trabalhador. Entre em contato com a pessoa responsável pelo projeto para revisar o acesso.',
@@ -6385,12 +6389,12 @@ const exact: Record<string, readonly [string, string]> = {
   ],
   'Approved reimbursements awaiting payment': [
     'Reembolsos aprobados pendientes de pago',
-    'Reembolsos aprovados à espera de pagamento',
+    'Reembolsos aprovados aguardando pagamento',
   ],
   'Reimbursement state': ['Estado del reembolso', 'Estado do reembolso'],
   'Unpaid reviewed settlements': [
     'Liquidaciones revisadas sin pagar',
-    'Liquidações revistas não pagas',
+    'Liquidações revisadas não pagas',
   ],
   'Worker pay review': [
     'Revisión de pagos por trabajador',
@@ -6425,7 +6429,7 @@ const exact: Record<string, readonly [string, string]> = {
   ],
   'Reviewed settlements and approved reimbursements awaiting actual payment.': [
     'Liquidaciones revisadas y reembolsos aprobados pendientes del pago efectivo.',
-    'Liquidações revistas e reembolsos aprovados à espera de pagamento efetivo.',
+    'Liquidações revisadas e reembolsos aprovados aguardando pagamento efetivo.',
   ],
   'Activity detail': ['Detalle de actividad', 'Detalhe da atividade'],
   'A reviewed settlement is not proof of payment.': [
@@ -10043,6 +10047,8 @@ const problemEnglish: Record<string, string> = {
     'Only an active owner can record time for another worker. Contact the project owner.',
   'problem.time.sessionEnded':
     'Your session ended. Sign in again, then review the time entry before saving.',
+  'problem.time.othersOwnDraft':
+    'These are hours the person saved themselves. Only they (or the owner) can change, delete or send them.',
   'problem.time.ownershipRequired':
     'You cannot record time for this worker. Contact the project owner to review access.',
   'problem.time.correctionDraftImmutable':

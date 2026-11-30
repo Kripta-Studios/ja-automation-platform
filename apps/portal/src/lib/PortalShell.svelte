@@ -5308,7 +5308,7 @@
                       )}</td
                     >
                     <td>{String(expense.expectedReimbursementOn ?? translate('Not scheduled'))}</td>
-                    <td>{String(expense.reimbursedAt ?? translate('Not reimbursed yet'))}</td>
+                    <td>{expense.reimbursedAt ? String(expense.reimbursedAt).slice(0, 10) : translate('Not reimbursed yet')}</td>
                     <td
                       >{paymentMoney(
                         expense.reimbursementAmountMinor,

@@ -167,6 +167,7 @@ const en: ReviewCopy = {
     missing_legal_entity: 'Legal entity is missing.',
     period_cutoff_mismatch: 'Selected period does not match the configured billing cadence.',
     invalid_period_configuration: 'Billing period configuration is invalid.',
+    pending_time_submission: 'Hours were saved as a draft and not sent for approval yet.',
     pending_time_approval: 'A time source is still awaiting approval.',
     pending_time_correction: 'A time correction is still open.',
     missing_client_rate: 'A client rate is missing for a source.',
@@ -292,6 +293,7 @@ const es: ReviewCopy = {
     missing_tax_profile: 'Falta el perfil fiscal.',
     missing_legal_entity: 'Falta la entidad legal.',
     period_cutoff_mismatch: 'El período no coincide con la frecuencia de facturación configurada.',
+    pending_time_submission: 'Hay horas guardadas como borrador que aún no se han enviado a aprobación.',
     pending_time_approval: 'Un registro de horas espera aprobación.',
     missing_client_rate: 'Falta la tarifa del cliente para una fuente.',
     missing_overtime_client_rate:
@@ -406,6 +408,7 @@ const pt: ReviewCopy = {
     missing_tax_profile: 'O perfil fiscal está ausente.',
     missing_legal_entity: 'A entidade legal está ausente.',
     period_cutoff_mismatch: 'O período não corresponde à cadência de faturamento configurada.',
+    pending_time_submission: 'Há horas salvas como rascunho que ainda não foram enviadas para aprovação.',
     pending_time_approval: 'Um registro de horas aguarda aprovação.',
     missing_client_rate: 'A tarifa do cliente está ausente para uma fonte.',
     missing_overtime_client_rate: 'Falta a tarifa de hora extra do cliente: seria faturada a $0.',

@@ -306,6 +306,15 @@ const timeProblems: Record<string, TimeProblem> = {
     message: 'Your session ended. Sign in again, then review the time entry before saving.',
     remedy: 'sign_in_again',
   },
+  // Office review 2026-11-30: a PM cannot change, delete or send someone's own draft.
+  'Only the person can change their own draft': {
+    status: 403,
+    code: 'TIME_OTHERS_OWN_DRAFT',
+    key: 'problem.time.othersOwnDraft',
+    message:
+      'These are hours the person saved themselves. Only they (or the owner) can change, delete or send them.',
+    remedy: 'review_week',
+  },
   'Time entry ownership required': {
     status: 403,
     code: 'TIME_OWNERSHIP_REQUIRED',

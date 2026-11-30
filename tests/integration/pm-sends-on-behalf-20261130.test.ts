@@ -85,4 +85,50 @@ describe('project manager sends on behalf (2026-11-30)', () => {
       AccessDeniedError,
     );
   });
+
+  it("never sends the person's own drafts (they may still be editing them)", () => {
+    const f = setup();
+    const own = f.repository.createTimeEntry(f.worker, {
+      projectId: f.project.id,
+      workDate: monday,
+      category: 'regular',
+      minutes: 120,
+      summary: 'Still writing this',
+    });
+    const mine = f.repository.createTimeEntry(
+      f.manager,
+      {
+        projectId: f.project.id,
+        workDate: monday,
+        category: 'travel',
+        minutes: 60,
+        summary: 'Drive',
+      },
+      f.worker.userId,
+    );
+    // The PM's view shows both drafts; only the one he recorded is sent.
+    const result = f.repository.submitTimeWeek(f.manager, f.worker.userId, monday, [own, mine]);
+    expect(result.timeSubmitted).toBe(1);
+    expect(state(f, 'time_entry', mine.id)).toBe('submitted');
+    expect(state(f, 'time_entry', own.id)).toBe('draft');
+    expect(() => f.repository.submitTime(f.manager, own.id, own.version)).toThrow(
+      AccessDeniedError,
+    );
+    const ownExpense = f.repository.createExpense(f.worker, {
+      projectId: f.project.id,
+      spentOn: monday,
+      vendor: 'Own lunch',
+      category: 'meals',
+      description: 'Lunch',
+      currency: 'EUR',
+      amountMinor: 1_500n,
+      whoPaid: 'worker',
+      clientTreatment: 'reimbursable',
+      receiptRequired: false,
+    });
+    expect(() => f.repository.submitExpense(f.manager, ownExpense.id, ownExpense.version)).toThrow(
+      AccessDeniedError,
+    );
+    expect(state(f, 'expense', ownExpense.id)).toBe('draft');
+  });
 });

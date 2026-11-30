@@ -1536,6 +1536,12 @@ export const PORTAL_LITERAL_KEYS = [
   'Password',
   // A sent-back record its correction replaced (browser review 2026-11-30).
   'Replaced by the correction (not counted)',
+  'Sent for approval.',
+  'Changes saved',
+  'Enter the amount as a number, for example 12.50 (no letters or minus sign).',
+  'Receipt split saved.',
+  '! sent back: open the day and review the outcome to correct it.',
+  'Correction draft created.',
   // Finance settlements worker picker: assignment relation shown after the name.
   'Current project assignment',
   'Past project assignment',

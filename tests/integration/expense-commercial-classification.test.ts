@@ -1194,6 +1194,8 @@ describe('Client Essential CORE-06 expense commercial classification boundary', 
         idempotencyKey: 'wp03:expense-classification:foreign-worker-block:foreign',
       }),
     ).toThrow(/exact currency conversion/u);
+    // Browser review 2026-11-30: unsent drafts are not owed, so the claim is sent first.
+    repository.submitExpense(value.worker, foreign.id, foreign.version);
     // T13: the worker's own statement still lists the unclassified claim as an
     // estimate in its own currency (never redenominated into EUR); it is not a
     // Finance reimbursement obligation until it is converted and classified.

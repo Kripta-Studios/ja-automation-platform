@@ -1220,6 +1220,17 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     'No se registró el motivo de la revisión.',
     'Não foi registrado o motivo da revisão.',
   ],
+  '! sent back: open the day and review the outcome to correct it.': [
+    '! devuelto: abre el día y revisa el resultado para corregirlo.',
+    '! devolvido: abra o dia e revise o resultado para corrigi-lo.',
+  ],
+  'Enter the amount as a number, for example 12.50 (no letters or minus sign).': [
+    'Escribe el importe como número, por ejemplo 12,50 (sin letras ni signo menos).',
+    'Digite o valor como número, por exemplo 12,50 (sem letras nem sinal de menos).',
+  ],
+  'Receipt split saved.': ['Reparto del recibo guardado.', 'Divisão do recibo salva.'],
+  'Sent for approval.': ['Enviado a aprobación.', 'Enviado para aprovação.'],
+  'Correction draft created.': ['Borrador de corrección creado.', 'Rascunho de correção criado.'],
   'Replaced by the correction (not counted)': [
     'Sustituido por la corrección (no cuenta)',
     'Substituído pela correção (não conta)',

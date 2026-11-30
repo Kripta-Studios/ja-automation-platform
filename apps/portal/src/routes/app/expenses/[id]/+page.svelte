@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownExpenseDescription } from '$lib/portal/expense-description';
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
   import { base } from '$app/paths';
@@ -692,7 +693,7 @@
         </div>
         <div>
           <dt>{t('Description')}</dt>
-          <dd>{record.description || '—'}</dd>
+          <dd>{shownExpenseDescription(record.description, record.category) || '—'}</dd>
         </div>
       </dl>
     </section>
@@ -722,7 +723,9 @@
       <div>
         <span class="portal-kicker">{t('EXPENSE · SOURCE RECORD')}</span>
         <h1>
-          {record.vendor || record.description || controlled('expenseCategory', record.category)}
+          {record.vendor ||
+            shownExpenseDescription(record.description, record.category) ||
+            controlled('expenseCategory', record.category)}
         </h1>
         <p>{record.project_number} · {record.project_name} · {record.spent_on}</p>
         <p>{t('Worker')}: {personDisplayName(record.worker_name) || '—'}</p>

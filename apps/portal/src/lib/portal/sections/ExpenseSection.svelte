@@ -1271,6 +1271,7 @@
                 autocomplete="off"
                 placeholder={minorDigitsFor(bulkCurrency) === 0 ? '0' : locale === 'en' ? '0.00' : '0,00'}
                 pattern={amountPattern(bulkCurrency)}
+                data-pattern-message="Enter the amount as a number, for example 12.50 (no letters or minus sign)."
                 aria-label={`${c('rowLabel', { n: index + 1 })} · ${c('amount')}`}
                 bind:value={row.amount}
               />
@@ -1575,6 +1576,7 @@
             inputmode="decimal"
             autocomplete="off"
             pattern={amountPattern(fCurrency)}
+                data-pattern-message="Enter the amount as a number, for example 12.50 (no letters or minus sign)."
             placeholder={minorDigitsFor(fCurrency) === 0 ? '0' : locale === 'en' ? '0.00' : '0,00'}
             data-expense-amount
             class:xp-suggested={amountSuggested}

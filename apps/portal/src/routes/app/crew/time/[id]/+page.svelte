@@ -27,6 +27,13 @@
   );
   const t = (key: string, params?: Record<string, string | number>) =>
     standaloneText(locale, key, params);
+  const detailNotice = $derived(
+    ({
+      saved: t('Changes saved'),
+      sent: t('Sent for approval.'),
+      corrected: t('Correction draft created.'),
+    } as Record<string, string>)[$page.url.searchParams.get('notice') ?? ''] ?? '',
+  );
   const record = $derived(data.record);
   const problem = $derived(form?.code && form?.messageKey ? (form as ProblemData) : null);
   const remedyLinks = $derived({
@@ -143,6 +150,9 @@
     ><DirectionIcon direction="left" /> {t('← Back to crew hours').replace(/^←\s*/u, '')}</a
   >
   <h1>{personDisplayName(record.workerName)} · {dayLabel(String(record.workDate))}</h1>
+  {#if detailNotice}
+    <p class="notice info" role="status" data-crew-detail-notice>{detailNotice}</p>
+  {/if}
   {#if problem}
     <div tabindex="-1" data-crew-time-problem>
       <ProblemNotice

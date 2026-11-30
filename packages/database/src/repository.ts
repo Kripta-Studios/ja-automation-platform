@@ -2264,6 +2264,25 @@ export class PortalRepository {
     });
   }
 
+  /**
+   * Owner decision 2026-11-30: a PM sends on someone's behalf only what HE recorded for
+   * them (audited create), never a draft the person wrote and may still be editing.
+   */
+  private managerRecorded(principal: Principal, entityType: 'time_entry' | 'expense', id: string): boolean {
+    return Boolean(
+      this.sqlite
+        .prepare(
+          'SELECT 1 FROM audit_event WHERE actor_id=? AND entity_type=? AND entity_id=? AND action=? LIMIT 1',
+        )
+        .get(
+          principal.userId,
+          entityType,
+          id,
+          entityType === 'expense' ? 'expense.create' : 'time.create',
+        ),
+    );
+  }
+
   submitTime(
     principal: Principal,
     id: string,
@@ -2275,6 +2294,12 @@ export class PortalRepository {
       .prepare('SELECT project_id,worker_id,work_date FROM time_entry WHERE id=?')
       .get(id) as { project_id: string; worker_id: string; work_date: string } | undefined;
     if (!scope) throw new ValidationError('Time entry not found');
+    if (
+      principal.role === 'project_manager' &&
+      scope.worker_id !== principal.userId &&
+      !this.managerRecorded(principal, 'time_entry', id)
+    )
+      throw new AccessDeniedError('Time entry ownership required');
     this.assertProjectObjectAccess(principal, scope.project_id, scope.work_date, scope.worker_id);
     if (
       !options.linkedWeekSubmission &&
@@ -2339,12 +2364,20 @@ export class PortalRepository {
       }>;
       // The PM sends only the drafts of his own projects (the ones his week view shows).
       const rows = managerOnBehalf
-        ? allRows.filter((row) => principal.projectIds.has(row.project_id))
+        ? allRows.filter(
+            (row) =>
+              principal.projectIds.has(row.project_id) &&
+              this.managerRecorded(principal, 'time_entry', row.id),
+          )
         : allRows;
       const versions = new Map(expected.map((row) => [row.id, row.version]));
+      // A PM's view also lists the person's own drafts, which he does not send: only the
+      // drafts he sends must match what he saw.
+      if (managerOnBehalf && rows.length === 0)
+        throw new ValidationError('Select a week with 1 to 200 draft entries');
       if (
         versions.size !== expected.length ||
-        rows.length !== expected.length ||
+        (managerOnBehalf ? false : rows.length !== expected.length) ||
         rows.some((row) => versions.get(row.id) !== row.version)
       )
         throw new ConflictError('Week changed. Refresh and review its drafts before submitting');
@@ -2690,7 +2723,11 @@ export class PortalRepository {
           .all(workerId, input.submitDay, principal.userId) as Array<{ id: string; version: number; project_id: string; linked_pair: number }>;
         // The PM sends only what his week view shows: the drafts of his own projects.
         const dayDrafts = managerDay
-          ? allDayDrafts.filter((row) => principal.projectIds.has(row.project_id))
+          ? allDayDrafts.filter(
+              (row) =>
+                principal.projectIds.has(row.project_id) &&
+                this.managerRecorded(principal, 'time_entry', row.id),
+            )
           : allDayDrafts;
         // Same stale-page rule as the week: every draft of the day must be one
         // the person saw (or one this call just wrote).
@@ -2719,7 +2756,11 @@ export class PortalRepository {
         .all(workerId, input.weekStart, weekEnd, principal.userId) as Array<{ id: string; version: number; project_id: string }>;
       // Same project filter submitTimeWeek applies for a PM sending someone's week.
       const remaining = managerWeek
-        ? allRemaining.filter((row) => principal.projectIds.has(row.project_id))
+        ? allRemaining.filter(
+            (row) =>
+              principal.projectIds.has(row.project_id) &&
+              this.managerRecorded(principal, 'time_entry', row.id),
+          )
         : allRemaining;
       // Fresh versions for rows this call changed; every other draft must be
       // one the user saw, so submitTimeWeek detects a stale page.
@@ -5785,7 +5826,9 @@ export class PortalRepository {
       // someone on his own project (same scope as recording them: PM project + active
       // assignment on that day).
       const managerOnBehalf =
-        principal.role === 'project_manager' && scope.worker_id !== principal.userId;
+        principal.role === 'project_manager' &&
+        scope.worker_id !== principal.userId &&
+        this.managerRecorded(principal, 'expense', id);
       if (managerOnBehalf)
         this.assertDelegatedWorkerAccess(
           principal,
@@ -13898,7 +13941,7 @@ export class PortalRepository {
         },
         {
           dates: 'expense' as const,
-          sql: `SELECT e.id,'expense' type,COALESCE(NULLIF(TRIM(e.vendor),''),NULLIF(TRIM(e.description),''),e.category) label,p.project_number || ' · Expense / receipt' detail,p.project_number projectNumber,e.spent_on spentOn,e.approval_state approvalState
+          sql: `SELECT e.id,'expense' type,COALESCE(NULLIF(TRIM(e.vendor),''),NULLIF(TRIM(e.description),''),e.category) label,e.category category,p.project_number || ' · Expense / receipt' detail,p.project_number projectNumber,e.spent_on spentOn,e.approval_state approvalState
                 FROM expense e JOIN project p ON p.id=e.project_id
                 WHERE SCOPE AND e.worker_id=?
                   AND EXISTS(SELECT 1 FROM project_member pm WHERE pm.project_id=e.project_id AND pm.user_id=e.worker_id
@@ -14005,7 +14048,7 @@ export class PortalRepository {
       );
     const expenses = this.sqlite
       .prepare(
-        `SELECT e.id,'expense' type,COALESCE(NULLIF(TRIM(e.vendor),''),NULLIF(TRIM(e.description),''),e.category) label,p.project_number || ' · Expense / receipt' detail,p.project_number projectNumber,e.spent_on spentOn,e.approval_state approvalState
+        `SELECT e.id,'expense' type,COALESCE(NULLIF(TRIM(e.vendor),''),NULLIF(TRIM(e.description),''),e.category) label,e.category category,p.project_number || ' · Expense / receipt' detail,p.project_number projectNumber,e.spent_on spentOn,e.approval_state approvalState
                FROM expense e JOIN project p ON p.id=e.project_id
                WHERE (e.id LIKE ? ESCAPE '\\' OR e.receipt_document_id LIKE ? ESCAPE '\\' OR e.vendor LIKE ? ESCAPE '\\' OR e.description LIKE ? ESCAPE '\\' OR p.project_number LIKE ? ESCAPE '\\')${operationalRestriction} LIMIT 50`,
       )

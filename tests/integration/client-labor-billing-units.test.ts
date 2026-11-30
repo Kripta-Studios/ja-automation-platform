@@ -148,7 +148,8 @@ describe('full worked customer billing units', () => {
       draftInvoiceTemplateSnapshot(f.repository.invoicePreview(f.finance, invoice.id), 'es'),
     ).body;
     expect(pdf).toContain('día');
-    expect(pdf).toContain('2.00 día');
+    // Review 2026-11-29 (#26): quantities use the document language's decimal comma.
+    expect(pdf).toContain('2,00 día');
     const retry = f.draft('2026-08-01', '2026-08-04');
     expect(f.total(retry.id).amount).toBe(120002);
     expect(

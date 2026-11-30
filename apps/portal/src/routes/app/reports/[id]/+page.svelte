@@ -2153,9 +2153,11 @@
               </div>
               <div>
                 <dt>{t('Uploaded')}</dt>
-                <dd>{display(attachment.created_at).replace('T', ' ').slice(0, 19)}</dd>
+                <dd>{reportWhen(attachment.created_at)}</dd>
               </div>
-              <div>
+              <!-- Browser review 2026-11-30: storage and integrity details are for the office,
+                   not for the crew member reading his own report. -->
+              {#if !fieldPerson}              <div>
                 <dt>{t('Attachment version')}</dt>
                 <dd>v{display(attachment.version) || '—'}</dd>
               </div>
@@ -2171,6 +2173,7 @@
                 <dt>{t('SHA-256')}</dt>
                 <dd><code>{display(attachment.sha256) || t('Pending')}</code></dd>
               </div>
+              {/if}
               {#if attachment.notes}
                 <div>
                   <dt>{t('Notes')}</dt>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownExpenseDescription } from '$lib/portal/expense-description';
   import { enhance } from '$app/forms';
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/stores';
@@ -646,6 +647,7 @@
         )
       : '';
     if (kind === 'discarded') return t('Crew draft discarded.');
+    if (kind === 'allocated') return '';
     if (kind === 'sent')
       return n === 1
         ? t('1 crew draft sent for approval.')
@@ -754,13 +756,22 @@
       ? problem
       : null,
   );
-  const hoursProblemText = $derived(
-    form?.values?.mode === 'individual'
-      ? t('Enter hours for each ticked member: more than 0 and up to 24, for example 7.5 or 7:30.')
-      : t('Enter the hours per member: more than 0 and up to 24, for example 7.5 or 7:30.'),
-  );
   const invalidMemberHours = (workerId: string): boolean =>
     Boolean(hoursProblem?.fieldErrors?.[`hours_${workerId}`]);
+  // Browser review 2026-11-30: say whose hours are wrong, not only that some are.
+  const invalidMemberNames = $derived(
+    Object.keys(hoursProblem?.fieldErrors ?? {})
+      .filter((key) => key.startsWith('hours_'))
+      .map((key) => personName(key.slice('hours_'.length)))
+      .filter(Boolean),
+  );
+  const hoursProblemText = $derived(
+    form?.values?.mode === 'individual'
+      ? `${t('Enter hours for each ticked member: more than 0 and up to 24, for example 7.5 or 7:30.')}${
+          invalidMemberNames.length ? ` (${invalidMemberNames.join(', ')})` : ''
+        }`
+      : t('Enter the hours per member: more than 0 and up to 24, for example 7.5 or 7:30.'),
+  );
   // CC-3: the 24 h refusal names the worker and the day as the person reads it.
   const displayedProblem = $derived(
     problem?.code === 'CREW_DAILY_CAP_EXCEEDED'
@@ -786,6 +797,22 @@
       scroller.scrollTo({ left: Math.max(0, left), behavior: 'instant' });
     });
   });
+  // Browser review 2026-11-30: hours sent back (and not yet replaced by a correction)
+  // are flagged in the week grid, where the chief looks first.
+  const weekNeedsChanges = (workerId: string, date: string): boolean =>
+    (data.weekEntries ?? []).some(
+      (entry: { workerId: string; workDate: string; approvalState: string; replaced?: boolean }) =>
+        entry.workerId === workerId &&
+        entry.workDate === date &&
+        entry.approvalState === 'needs_changes' &&
+        !entry.replaced,
+    );
+  const weekHasChanges = $derived(
+    (data.weekEntries ?? []).some(
+      (entry: { approvalState: string; replaced?: boolean }) =>
+        entry.approvalState === 'needs_changes' && !entry.replaced,
+    ),
+  );
   const weekHasDraft = (workerId: string, date: string): boolean =>
     (data.weekEntries ?? []).some(
       (entry: { workerId: string; workDate: string; approvalState: string }) =>
@@ -1318,6 +1345,10 @@
                           : '–'}{#if weekHasDraft(person.id, date)}<span
                           class="draft-mark"
                           title={t('Draft, not sent yet')}>*</span
+                        >{/if}{#if weekNeedsChanges(person.id, date)}<span
+                          class="changes-mark"
+                          title={t('Needs changes')}
+                          >!<span class="visually-hidden">{t('Needs changes')}</span></span
                         >{/if}{#if own}<span
                           class="own-hours"
                           data-crew-own-hours
@@ -1334,6 +1365,12 @@
           </table>
         </div>
         <p class="hint">{t('* draft, not sent yet. Tap a day to log or review its hours.')}</p>
+        {#if weekHasChanges}
+          <p class="hint" data-crew-changes-legend>
+            <span class="changes-mark">!</span>
+            {t('! sent back: open the day and review the outcome to correct it.')}
+          </p>
+        {/if}
         {#if hasMemberOwnHours}
           <p class="hint" data-crew-own-hours-legend>
             <span class="own-hours own-hours--legend">0:00</span>
@@ -1622,8 +1659,14 @@
       collapsible
       expanded={Boolean(allocationProblem) ||
         $page.url.searchParams.has('receipt') ||
+        $page.url.searchParams.get('notice') === 'allocated' ||
         form?.operation === 'allocateReceipt'}
     >
+      {#if $page.url.searchParams.get('notice') === 'allocated'}
+        <p class="crew-notice" role="status" data-crew-allocated-notice>
+          {t('Receipt split saved.')}
+        </p>
+      {/if}
       {#if !data.assigned.length}
         <p>
           {t(
@@ -1677,8 +1720,8 @@
           {#if currentAllocation}
             <p>
               {currentAllocation.vendor ||
-                currentAllocation.description ||
-                currentAllocation.category ||
+                shownExpenseDescription(currentAllocation.description, currentAllocation.category) ||
+                translateControlledValue(locale, 'expenseCategory', currentAllocation.category) ||
                 t('Receipt')}
               · {receiptAmountText(currentAllocation.totalMinor, currentAllocation.currency)}
             </p>
@@ -1727,7 +1770,10 @@
               <option value="">{t('Choose a saved receipt')}</option>
               {#each data.receipts as receipt}
                 <option value={receipt.id}>
-                  {receipt.vendor || receipt.description || receipt.category || t('Receipt')} · {receiptAmountText(
+                  {receipt.vendor ||
+                    shownExpenseDescription(receipt.description, receipt.category) ||
+                    translateControlledValue(locale, 'expenseCategory', receipt.category) ||
+                    t('Receipt')} · {receiptAmountText(
                     receipt.amountMinor,
                     receipt.currency,
                   )} ·
@@ -1832,8 +1878,8 @@
                 {/if}
                 <strong
                   >{receipt.vendor ||
-                    receipt.description ||
-                    receipt.category ||
+                    shownExpenseDescription(receipt.description, receipt.category) ||
+                    translateControlledValue(locale, 'expenseCategory', receipt.category) ||
                     t('Receipt')}</strong
                 >
                 ·
@@ -1950,6 +1996,11 @@
   }
   .crew-week .is-selected {
     background: #f6f1e7;
+  }
+  .changes-mark {
+    margin-left: 0.15rem;
+    color: #b3261e;
+    font-weight: 700;
   }
   .crew-week .draft-mark {
     color: #b26a00;

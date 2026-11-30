@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownExpenseDescription } from '$lib/portal/expense-description';
   import { intervalCopy, payIntervalWithSource, periodRange } from '$lib/portal/interval-copy';
   import PortalNavIcon from '$lib/PortalNavIcon.svelte';
   import { navIconPath } from '$lib/portal/nav-icons';
@@ -2544,6 +2545,9 @@
         : `${base}/app/projects?view=team&person=${encodeURIComponent(id)}`;
     return `${base}/app/`;
   };
+  // Browser review 2026-11-30: very long notes are shortened on lists (full text on the record).
+  const shortText = (text: string, max = 120): string =>
+    text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
   const isExpenseSearchRow = (row: Record<string, unknown>) => String(row.type ?? '').toLowerCase() === 'expense';
   // Browser review 2026-11-30: the server builds the detail with English words
   // ("C-0020-P-001 · Project", "· Invoice"); show each part in the page language.
@@ -2582,7 +2586,11 @@
       label:
         row.type === 'worker' || row.type === 'crew_member'
           ? personDisplayName(row.label) || String(row.detail ?? '')
-          : String(row.label ?? translate('Record')),
+          : isExpenseSearchRow(row) &&
+              (String(row.label ?? '') === String(row.category ?? '') ||
+                !shownExpenseDescription(row.label, row.category))
+            ? controlledValue('expenseCategory', row.category)
+            : shortText(String(row.label ?? translate('Record'))),
       detail: isExpenseSearchRow(row)
         ? searchResultDescription(row, group).replace(`${group} · `, '')
         : row.type === 'worker' || row.type === 'crew_member'
@@ -5122,7 +5130,9 @@
                       )}</td
                     >
                     <td>{controlledValue('category', activity.category)}</td>
-                    <td>{String(activity.activitySummary ?? '—')}</td>
+                    <td title={String(activity.activitySummary ?? '')}
+                      >{shortText(String(activity.activitySummary ?? '—'))}</td
+                    >
                     <td>
                       {#if activity.startTime && activity.endTime}
                         <strong>{String(activity.startTime)} – {String(activity.endTime)}</strong
@@ -5280,10 +5290,12 @@
                     <td>{String(expense.spentOn ?? '—')}</td>
                     <td>{String(expense.projectNumber ?? '—')}</td>
                     <td
-                      >{String(expense.vendor || expense.description || 'Expense')} · {controlledValue(
-                        'expenseCategory',
-                        expense.category,
-                      )}</td
+                      >{[
+                        expense.vendor || shownExpenseDescription(expense.description, expense.category),
+                        controlledValue('expenseCategory', expense.category),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}</td
                     >
                     <td
                       >{controlledValue(

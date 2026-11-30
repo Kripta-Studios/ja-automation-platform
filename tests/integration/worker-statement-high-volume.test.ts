@@ -166,6 +166,7 @@ function createExpense(
   index: number,
   spentOn: string,
   amountMinor = 100n,
+  sent = true,
 ) {
   const expense = value.repository.createExpense(worker, {
     projectId: value.projectId,
@@ -187,6 +188,12 @@ function createExpense(
       "UPDATE expense SET commercial_classification_state='classified',reimbursement_amount_minor=? WHERE id=?",
     )
     .run(amountMinor, expense.id);
+  // Browser review 2026-11-30: the statement lists claims the worker sent, never
+  // unsent drafts (same rule as T13), so volume fixtures are sent claims.
+  if (sent)
+    value.sqlite
+      .prepare("UPDATE expense SET approval_state='submitted',submitted_at=updated_at WHERE id=?")
+      .run(expense.id);
   return expense;
 }
 
@@ -607,7 +614,7 @@ describe('worker statement high-volume exports', () => {
       minutes: 420,
       summary: 'Historical assigned work',
     });
-    const expense = createExpense(value, value.worker, 300, '2026-08-06', 98765n);
+    const expense = createExpense(value, value.worker, 300, '2026-08-06', 98765n, false);
     // T13 (2026-11-24): "waiting for reimbursement" counts claims the worker sent, not drafts.
     value.repository.submitExpense(value.worker, expense.id, expense.version);
     const outsideAssignmentTime = value.repository.createTimeEntry(value.worker, {

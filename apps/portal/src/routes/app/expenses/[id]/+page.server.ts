@@ -326,7 +326,14 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
           context.principal.role === 'worker' ||
           // Owner decision 2026-11-30: the PM sends drafts on his own projects.
           (context.principal.role === 'project_manager' &&
-            context.principal.projectIds.has(String(record.project_id))) ||
+            context.principal.projectIds.has(String(record.project_id)) &&
+            Boolean(
+              context.sqlite
+                .prepare(
+                  "SELECT 1 FROM audit_event WHERE actor_id=? AND entity_type='expense' AND entity_id=? AND action='expense.create' LIMIT 1",
+                )
+                .get(context.principal.userId, String(record.id)),
+            )) ||
           (context.principal.role === 'finance_admin' &&
             status.correction_actor === context.principal.userId)),
     };

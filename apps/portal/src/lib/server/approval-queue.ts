@@ -1,3 +1,4 @@
+import { shownExpenseDescription } from '$lib/portal/expense-description';
 /**
  * Approvals at scale: one server function for the "to approve" numbers and the
  * paginated Approvals page. Every row comes from the authorized repository
@@ -417,7 +418,8 @@ function decorator(context: PortalContext, labels: Labels) {
             receipt_document_id: expense.receipt_document_id ?? '',
             receipt_media_type: expense.receipt_media_type ?? '',
             expense_category: expense.category,
-            expense_label: expense.vendor?.trim() || expense.description || '',
+            expense_label:
+              expense.vendor?.trim() || shownExpenseDescription(expense.description, expense.category),
             ...(!isProjectManager
               ? {
                   expense_amount_minor: String(expense.amount_minor),

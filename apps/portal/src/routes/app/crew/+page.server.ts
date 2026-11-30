@@ -500,8 +500,10 @@ export function _crewPageActionFailure(
         fieldErrors = Object.fromEntries(
           workerIds.flatMap((id) => {
             try {
-              minutesFromHours(values[`hours_${id}`] ?? '', 'Crew member hours');
-              return [];
+              // Browser review 2026-11-30: also pin a readable but impossible value
+              // (0, or more than 24 h such as "25") to that member's field.
+              const minutes = minutesFromHours(values[`hours_${id}`] ?? '', 'Crew member hours');
+              return minutes > 0 && minutes <= 24 * 60 ? [] : [[`hours_${id}`, [known.key]]];
             } catch {
               return [[`hours_${id}`, [known.key]]];
             }
@@ -948,7 +950,7 @@ function action(
     );
     const context = openPortalRepository(locals);
     let notice:
-      | { kind: 'saved' | 'savedSent' | 'sent'; n: number; minutes?: number; worker?: string }
+      | { kind: 'saved' | 'savedSent' | 'sent' | 'allocated'; n: number; minutes?: number; worker?: string }
       | undefined;
     try {
       const crew = new CrewLeaderRepository(context.sqlite);
@@ -994,6 +996,8 @@ function action(
             })),
           },
         );
+        // Browser review 2026-11-30: confirm the saved split in the receipts card.
+        notice = { kind: 'allocated', n: 1 };
       } else {
         const workerIds = formData.getAll('workerIds').map(String);
         const individual = value('mode') === 'individual';

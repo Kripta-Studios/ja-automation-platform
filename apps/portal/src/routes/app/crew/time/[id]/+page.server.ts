@@ -254,6 +254,14 @@ export const load: PageServerLoad = ({ locals, params }) => {
   }
 };
 
+/** Browser review 2026-11-30: confirm the save on the page the chief lands on. */
+function detailWithNotice(id: string, notice: string, request: Request): string {
+  const query = new URLSearchParams({ notice });
+  const language = new URL(request.url).searchParams.get('lang');
+  if (language && ['en', 'es', 'pt'].includes(language)) query.set('lang', language);
+  return `/j-aautomation/app/crew/time/${encodeURIComponent(id)}?${query}`;
+}
+
 function action(operation: 'update' | 'discard' | 'correct' | 'submit'): Actions[string] {
   return async ({ locals, params, request }) => {
     if (!locals.user) redirect(303, '/j-aautomation/app/login');
@@ -277,11 +285,11 @@ function action(operation: 'update' | 'discard' | 'correct' | 'submit'): Actions
           ...(value('endTime') ? { endTime: value('endTime') } : {}),
           ...(value('breakMinutes') ? { breakMinutes: Number(value('breakMinutes')) } : {}),
         });
-        redirect(303, `/j-aautomation/app/crew/time/${corrected.id}`);
+        redirect(303, detailWithNotice(corrected.id, 'corrected', request));
       }
       if (operation === 'submit') {
         crew.submit(context.principal, params.id, version);
-        redirect(303, `/j-aautomation/app/crew/time/${params.id}`);
+        redirect(303, detailWithNotice(params.id, 'sent', request));
       }
       if (operation === 'update') {
         crew.updateDraft(context.principal, {
@@ -292,7 +300,7 @@ function action(operation: 'update' | 'discard' | 'correct' | 'submit'): Actions
           minutes: Number(value('minutes')),
           summary: value('summary'),
         });
-        redirect(303, `/j-aautomation/app/crew/time/${params.id}`);
+        redirect(303, detailWithNotice(params.id, 'saved', request));
       }
       const record = crew.entryDetail(context.principal, params.id);
       crew.discardDraft(context.principal, params.id, version);

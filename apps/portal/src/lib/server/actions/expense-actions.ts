@@ -1106,12 +1106,21 @@ export const expenseActions = withOperationalActionNames({
           linkedTimeId: string | null;
           linkedTimeState: string | null;
         }>;
+        // The PM sends only the drafts he recorded for this person on his projects,
+        // never the person's own drafts (they may still be editing them).
+        const recordedByManager = context.sqlite.prepare(
+          "SELECT 1 FROM audit_event WHERE actor_id=? AND entity_type='expense' AND entity_id=? AND action='expense.create' LIMIT 1",
+        );
         const rows = managerOnBehalf
-          ? allRows.filter((row) => context.principal.projectIds.has(row.projectId))
+          ? allRows.filter(
+              (row) =>
+                context.principal.projectIds.has(row.projectId) &&
+                Boolean(recordedByManager.get(context.principal.userId, row.id)),
+            )
           : allRows;
         const versions = new Map(parsed.data.map((row) => [row.id, row.version]));
         if (
-          rows.length !== parsed.data.length ||
+          (managerOnBehalf ? rows.length === 0 : rows.length !== parsed.data.length) ||
           rows.some((row) => versions.get(row.id) !== row.version)
         )
           throw new ConflictError('Expense week changed before submission');

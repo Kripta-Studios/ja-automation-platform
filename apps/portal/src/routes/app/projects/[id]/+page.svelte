@@ -44,7 +44,6 @@
   } from '$lib/portal/sections/expense-status';
   import { expenseCopy } from '$lib/portal/sections/expense-copy';
   import { expenseReceiptState } from '$lib/portal/expense-evidence';
-  import { personDisplayName } from '$lib/portal/display-name';
   import ProblemNotice from '$lib/portal/ui/ProblemNotice.svelte';
   import { reportFormFieldErrors } from '$lib/portal/ui/form-validation';
   import type { ProblemData } from '$lib/problem/contract';

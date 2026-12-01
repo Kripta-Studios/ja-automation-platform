@@ -30,7 +30,6 @@ import type { RequestHandler } from './$types';
  */
 const reviewRoles = ['owner_admin', 'project_manager', 'finance_admin', 'auditor_read_only'];
 
-
 export const GET: RequestHandler = ({ locals, url, cookies }) => {
   if (!locals.user || !locals.session) error(401, 'Sign in again before downloading hours.');
   if (!reviewRoles.includes(locals.user.role ?? '')) error(403, 'Hours overview access required');
@@ -43,8 +42,12 @@ export const GET: RequestHandler = ({ locals, url, cookies }) => {
       includesArchivedProjectHistory(url.searchParams),
     );
     const format = url.searchParams.get('format') ?? 'csv';
-    if (!['csv', 'xlsx', 'pdf'].includes(format)) error(400, 'Choose PDF, Excel, or CSV for this download.');
-    const project = normalizeVisibleProjectSelection(url.searchParams.get('project'), scope.projectIds);
+    if (!['csv', 'xlsx', 'pdf'].includes(format))
+      error(400, 'Choose PDF, Excel, or CSV for this download.');
+    const project = normalizeVisibleProjectSelection(
+      url.searchParams.get('project'),
+      scope.projectIds,
+    );
     const period = overviewPeriod(url.searchParams);
     const { entries } = overviewEntries(
       visibleProjectRecords(
@@ -62,7 +65,10 @@ export const GET: RequestHandler = ({ locals, url, cookies }) => {
       cookies?.get('ja.portal.locale'),
       cookies?.get('ja.portal.locale'),
     );
-    const t = (key: Parameters<typeof timeWeekText>[1]) => timeWeekText(locale, key);
+    const t = (
+      key: Parameters<typeof timeWeekText>[1],
+      params: Record<string, string | number> = {},
+    ) => timeWeekText(locale, key, params);
     const status = (state: string) =>
       state === 'approved' || state === 'locked'
         ? t('statusApproved')
@@ -72,7 +78,13 @@ export const GET: RequestHandler = ({ locals, url, cookies }) => {
             ? t('statusNeedsChanges')
             : t('statusDraft');
     const category = (value: string) =>
-      value === 'regular' ? t('work') : value === 'travel' ? t('travel') : value === 'overtime' ? t('overtime') : value;
+      value === 'regular'
+        ? t('work')
+        : value === 'travel'
+          ? t('travel')
+          : value === 'overtime'
+            ? t('overtime')
+            : value;
     const header = [
       t('date'),
       t('ovWorker'),
@@ -85,20 +97,18 @@ export const GET: RequestHandler = ({ locals, url, cookies }) => {
       t('detailBreak'),
       t('detailNote'),
     ];
-    const lines = sortedOverviewEntries(entries).map((entry) =>
-      [
-        entry.work_date,
-        personDisplayName(entry.worker_name),
-        [entry.project_number, entry.project_name].filter(Boolean).join(' · '),
-        category(entry.category),
-        decimalHoursFromMinutes(entry.minutes),
-        status(entry.approval_state),
-        entry.start_time ?? '',
-        entry.end_time ?? '',
-        entry.start_time ? String(entry.break_minutes ?? 0) : '',
-        entry.note ?? '',
-      ],
-    );
+    const lines = sortedOverviewEntries(entries).map((entry) => [
+      entry.work_date,
+      personDisplayName(entry.worker_name),
+      [entry.project_number, entry.project_name].filter(Boolean).join(' · '),
+      category(entry.category),
+      decimalHoursFromMinutes(entry.minutes),
+      status(entry.approval_state),
+      entry.start_time ?? '',
+      entry.end_time ?? '',
+      entry.start_time ? String(entry.break_minutes ?? 0) : '',
+      entry.note ?? '',
+    ]);
     const filename = `hours-${period.from}-to-${period.to}.${format}`;
     const headers = {
       'content-disposition': `attachment; filename="${filename}"`,

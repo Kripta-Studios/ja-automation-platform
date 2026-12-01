@@ -8,7 +8,7 @@ const detail = read('apps/portal/src/routes/app/projects/[id]/+page.svelte');
 describe('standalone project detail action feedback', () => {
   it('wires successful and failed action results to the accessible toast primitive', () => {
     expect(detail).toContain(
-      'import { ResponsiveSheet, ToastRegion, formValidation, type ToastItem }',
+      'import { ResponsiveSheet, StatusBadge, ToastRegion, formValidation, type ToastItem }',
     );
     expect(detail).toContain(
       'const actionFeedback = $derived(problem ? null : standaloneActionMessage(locale, visibleForm));',

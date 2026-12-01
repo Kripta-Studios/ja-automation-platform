@@ -29,6 +29,7 @@
     formValidation,
     reportFormFieldErrors,
   } from '$lib/portal/ui';
+  import SendBackReasonField from '$lib/portal/ui/SendBackReasonField.svelte';
   import type { ProblemData } from '$lib/problem/contract';
   import { clockHoursFromMinutes } from '$lib/portal/minute-hours';
   import { browseRecords } from '$lib/portal/ui/record-browser';
@@ -68,14 +69,6 @@
     const valid = minutes !== null && minutes <= 1439;
     input.setCustomValidity(valid ? '' : c.invalidBreakHours);
     hidden.value = valid ? String(minutes) : '';
-  }
-  /** B10: the note must have 3 to 2000 characters once spaces are trimmed (as the server). */
-  function validateSendBackNote(event: Event): void {
-    const area = event.currentTarget as HTMLTextAreaElement;
-    const length = area.value.trim().length;
-    area.setCustomValidity(
-      length && length < 3 ? d.sendBackHelp : '',
-    );
   }
   const m = $derived(supplierManagementCopy[data.locale as keyof typeof supplierManagementCopy]);
   const g = $derived(supplierAccessCopy[data.locale as keyof typeof supplierAccessCopy]);
@@ -2442,20 +2435,13 @@
                 <p class="form-help">{d.sendBackHint}</p>
                 <input type="hidden" name="id" value={String(entry.id)} />
                 <input type="hidden" name="version" value={Number(entry.version)} />
-                <!-- B10: 3 to 2000 characters, same rule and words as the review send-back note. -->
-                <label data-ui="field"
-                  >{d.sendBackNote}<textarea
-                    name="reason"
-                    required
-                    minlength="3"
-                    maxlength="2000"
-                    aria-describedby={`send-back-help-${entry.id}`}
-                    oninput={validateSendBackNote}
-                    >{form?.operation === 'sendBackTime' && form.values?.id === entry.id
-                      ? form.values.reason
-                      : ''}</textarea
-                  ><small class="muted" id={`send-back-help-${entry.id}`}>{d.sendBackHelp}</small></label
-                ><button class="secondary-button" type="submit">{d.sendBackConfirm}</button>
+                <SendBackReasonField
+                  locale={data.locale}
+                  id={`send-back-reason-${entry.id}`}
+                  value={form?.operation === 'sendBackTime' && form.values?.id === entry.id
+                    ? String(form.values.reason ?? '')
+                    : ''}
+                /><button class="secondary-button" type="submit">{d.sendBackConfirm}</button>
               </form>
             </details>
           {/if}

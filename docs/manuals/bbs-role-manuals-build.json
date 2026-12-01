@@ -2718,8 +2718,8 @@
       "overflows": [],
       "instructionBlocks": 209,
       "instructionText": "PASS",
-      "bytes": 3643636,
-      "sha256": "496025f52b1488416ebeae559136986897fbbe1586040d2c1697fe128ae666fd",
+      "bytes": 3644430,
+      "sha256": "fc1a7b07552ae23780f2ba9e6819953a6343b219f3ecf66c07b4df57166e45d0",
       "figures": [
         {
           "path": "docs/evidence/bbs-readiness-20261006/owner-common/screenshots/access-activated.png",

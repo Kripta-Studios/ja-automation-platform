@@ -125,7 +125,7 @@ In **Record team hours**, select the technician and enter the real work date, ca
 
 Use **Operational report** to filter by installation and dates, read approval states, download CSV, or print/save a PDF in the browser. History remains visible; rejected, void and superseded records do not increase the effective total. This report does not certify payment or customer acceptance.
 
-An External technician sees only their own permitted operational hours, expenses and reports. Supplier coordinators additionally manage expressly authorized installations and can create and submit selected team drafts in a batch. Neither profile can access My Pay, worker statements, compensation, customer rates, project margins, financial documents or administrative exports. Supplier time requires Owner review, and operational reports never include money. Contact the Owner when an installation or technician is missing; do not record work against a substitute person or project.
+An External technician sees only their own permitted operational hours, expenses and reports. Supplier coordinators additionally manage expressly authorized installations and can create team drafts and send all unsent drafts to J&A together after checking them. Neither profile can access My Pay, worker statements, compensation, customer rates, project margins, financial documents or administrative exports. Supplier time requires Owner review, and operational reports never include money. Contact the Owner when an installation or technician is missing; do not record work against a substitute person or project.
 
 :::figure worker /app/supplier The supplier coordinator adds technicians and records team hours.
 

@@ -115,7 +115,7 @@ Use Supplier team for authorized personnel and team hours. Use Time, Expenses an
 
 1. In Personnel, verify the installation and check that the technician’s assignment covers the work date. A directory technician needs a separate account to sign in.
 2. Open Record team hours. Select the technicians, work date and category. Enter actual hours, or record start and end times. Add work performed when it helps explain the entry.
-3. Choose Save selected drafts. Inspect the saved drafts under Operational report and use Review drafts to send eligible entries to the J&A Owner.
+3. Choose Save selected drafts (one draft per technician). Under Not sent to J&A yet, check every draft, tick “I checked these hours. Send them to J&A for approval.” and choose Send N drafts to J&A. All unsent drafts go to the J&A Owner together.
 4. Open the standalone Operational report from More. Apply the exact project and date range before comparing the screen with Download CSV.
 
 ### Verify the result
@@ -277,7 +277,7 @@ Team submission is operational handoff. Supplier time is reviewed by the Owner. 
 ### Do the task
 
 1. Open the saved drafts and compare name, work date, category, duration and activity for each person.
-2. Select the intended drafts and choose Submit selected drafts. Verify the native success result and the exact sources now Submitted.
+2. Under Not sent to J&A yet, check every draft, tick “I checked these hours. Send them to J&A for approval.” and choose Send N drafts to J&A. All unsent drafts go to the J&A Owner together; discard or correct any draft that should not be sent first. Verify the success result and that each source is now Submitted.
 3. Check later review on each source. In the October 14 example Owner approved the external technician’s 0.5 h and returned the directory technician’s 0.5 h.
 
 ### Verify the result
@@ -545,7 +545,7 @@ The actual work form records completed work; it has no goal-acceptance action. A
 1. Open Supplier team. Choose BBS under Installation / project and Record team hours. Confirm each technician’s displayed assignment dates cover 2026-10-23.
 2. Choose Add visible to selection or select the intended technicians individually. Verify two selected. Set Work date 2026-10-23, Same hours for everyone, Actual hours 1 and the fictional Work performed summary.
 3. Choose Save selected drafts. Confirm Batch saved: 2 drafts and 2 team hours. Saving alone does not submit them.
-4. Set From and To to 2026-10-23 and choose Apply filters. Inspect both separate drafts, then Select up to 100 drafts. Verify the selection is exactly the intended two before Submit selected to J&A.
+4. Set From and To to 2026-10-23 and choose Apply filters. Inspect both separate drafts under Not sent to J&A yet, tick “I checked these hours. Send them to J&A for approval.” and choose Send 2 drafts to J&A.
 5. Open Operational report with the same project/date filter. Verify total two hours, individual one-hour rows and Recorded by attribution. Authorized J&A Owner review subsequently changes both sources to Approved.
 
 ### Verify the result

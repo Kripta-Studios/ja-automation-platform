@@ -12,7 +12,7 @@ Open **Supplier team**, choose the authorized installation and select **Add tech
 
 ## Record and submit team hours
 
-Under **Record team hours**, select one or more technicians. Enter the actual work date, category, minutes or permitted start/end interval, and factual work description. Save selected drafts, inspect each named subject and submit the selected drafts to J&A. The technician is the subject; your account is the recorded actor. A draft is not approved work. If **needs_changes** appears, use **Create correction draft**, edit and resubmit while the original remains in history. A rejected record needs a new draft. Supplier-origin time requires Owner review; you cannot approve it yourself.
+Under **Record team hours**, select one or more technicians. Enter the actual work date, category, minutes or permitted start/end interval, and factual work description. Save selected drafts (one per technician), check each one under **Not sent to J&A yet**, tick **I checked these hours. Send them to J&A for approval.** and choose **Send N drafts to J&A**; all unsent drafts go together. While J&A has not decided, you can return submitted hours to your technician with **Send back for changes** and a note. The technician is the subject; your account is the recorded actor. A draft is not approved work. If **needs_changes** appears, use **Create correction draft**, edit and resubmit while the original remains in history. A rejected record needs a new draft. Supplier-origin time requires Owner review; you cannot approve it yourself.
 
 ## Operational report and own records
 

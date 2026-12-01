@@ -505,7 +505,7 @@
       }`}
     >
       {#if cell.kind === 'unavailable'}
-        {'·'}
+        &middot;
       {:else}
         {hoursText(cell.originalMinutes) || '0:00'}
         {#if cell.status === 'approved'}<span aria-hidden="true" class="mark">✓</span

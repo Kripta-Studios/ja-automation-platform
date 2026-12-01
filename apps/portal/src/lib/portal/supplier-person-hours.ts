@@ -3,7 +3,6 @@ import {
   DAY_MAX_MINUTES,
   DAY_WARN_MINUTES,
   hoursHintText,
-  parseHoursText,
 } from './sections/time-hours';
 import { weekStartForDate } from './sections/time-entry-actions';
 

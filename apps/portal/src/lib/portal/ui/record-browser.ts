@@ -163,3 +163,59 @@ export function browseRecords<T extends Row>(
       );
     });
 }
+
+/**
+ * B12: a register's search / status / sort / page live in the address bar as well, so a
+ * reload, a copied link or Back from a record lands on the same view. Each register on a
+ * page gets its own short prefix (from its label and context), e.g. `?clients-q=acme`.
+ */
+export function recordBrowserParamPrefix(label: string, contextKey = ''): string {
+  const slug = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gu, '-')
+      .replace(/^-+|-+$/gu, '')
+      .slice(0, 32);
+  return [slug(label) || 'records', slug(contextKey)].filter(Boolean).join('-');
+}
+
+const URL_FIELDS = { search: 'q', status: 'status', order: 'sort', page: 'page' } as const;
+
+/** URL criteria for one register, or null when the address carries none. */
+export function readRecordBrowserUrl(
+  params: URLSearchParams,
+  prefix: string,
+): Record<string, unknown> | null {
+  const read = (field: keyof typeof URL_FIELDS) => params.get(`${prefix}-${URL_FIELDS[field]}`);
+  if (!Object.keys(URL_FIELDS).some((field) => read(field as keyof typeof URL_FIELDS) !== null))
+    return null;
+  const page = Number.parseInt(read('page') ?? '', 10);
+  return {
+    search: (read('search') ?? '').slice(0, 200),
+    status: read('status') ?? '',
+    ...(read('order') ? { order: read('order') } : {}),
+    page: Number.isSafeInteger(page) && page > 1 ? page - 1 : 0,
+  };
+}
+
+/** Same URL with this register's criteria; defaults are left out to keep links short. */
+export function writeRecordBrowserUrl(
+  url: URL,
+  prefix: string,
+  state: RecordBrowserState,
+  defaults: RecordBrowserState,
+): URL {
+  const next = new URL(url);
+  const set = (field: keyof typeof URL_FIELDS, value: string, fallback: string) => {
+    const name = `${prefix}-${URL_FIELDS[field]}`;
+    if (value && value !== fallback) next.searchParams.set(name, value);
+    else next.searchParams.delete(name);
+  };
+  set('search', state.search.trim() ? state.search : '', '');
+  set('status', state.status, defaults.status);
+  set('order', state.order, defaults.order);
+  set('page', state.page > 0 ? String(state.page + 1) : '', '');
+  return next;
+}

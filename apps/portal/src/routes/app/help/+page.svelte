@@ -92,9 +92,9 @@
     pt: 'Chefe de equipe',
   };
   const chiefPath: Record<Locale, string> = {
-    en: 'Record and send hours and expenses for the crew members delegated to you on a project, during the dates of the delegation. The owner or the project manager reviews them.',
-    es: 'Registra y envía las horas y gastos de los miembros del equipo que te delegaron en un proyecto, dentro de las fechas de la delegación. El propietario o el responsable del proyecto los revisa.',
-    pt: 'Registre e envie as horas e despesas dos membros da equipe delegados a você em um projeto, dentro das datas da delegação. O proprietário ou o gerente do projeto os revisa.',
+    en: 'Record and send hours and expenses for the crew members delegated to you on a project, during the dates of the delegation. The owner or the project manager approves them; Finance then checks approved expenses for billing and reimbursement. If a reviewer sends an entry back, it appears at the top of Crew hours with the reason: fix it and send it again.',
+    es: 'Registra y envía las horas y gastos de los miembros del equipo que te delegaron en un proyecto, dentro de las fechas de la delegación. El propietario o el responsable del proyecto los aprueba; después Finanzas revisa los gastos aprobados para facturación y reembolso. Si un revisor devuelve un registro, aparece arriba en Horas del equipo con el motivo: corrígelo y envíalo de nuevo.',
+    pt: 'Registre e envie as horas e despesas dos membros da equipe delegados a você em um projeto, dentro das datas da delegação. O proprietário ou o gerente do projeto os aprova; depois Finanças confere as despesas aprovadas para faturamento e reembolso. Se um revisor devolver um registro, ele aparece no topo de Horas da equipe com o motivo: corrija-o e envie novamente.',
   };
   const readingPaths: Record<Persona, Record<Locale, string>> = {
     worker: {

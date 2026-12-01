@@ -139,3 +139,32 @@ describe('localized help workflow labels', () => {
     },
   );
 });
+
+describe('help names the real controls (B13)', () => {
+  it.each(['en', 'es', 'pt'] as const)(
+    'uses the supplier and approvals button names in %s',
+    (locale) => {
+      const coordinator = helpWorkflows('worker', 'supplier_coordinator', locale);
+      const team = coordinator.find((topic) => topic.route === 'supplier')!;
+      expect(team.body).not.toMatch(/\{\{|\{count\}/u);
+      const expected = {
+        en: ['Save selected drafts', 'Send N drafts to J&A', 'Send back for changes'],
+        es: [
+          'Guardar borradores seleccionados',
+          'Enviar N borradores a J&A',
+          'Devolver para cambios',
+        ],
+        pt: ['Salvar rascunhos selecionados', 'Enviar N rascunhos à J&A', 'Devolver para ajustes'],
+      }[locale];
+      for (const label of expected) expect(team.body).toContain(label);
+
+      const approvals = helpWorkflows('project_manager', undefined, locale).find(
+        (topic) => topic.route === 'approvals',
+      )!;
+      expect(approvals.body).not.toMatch(/\{\{|\(N\)/u);
+      expect(approvals.body).toContain(
+        { en: 'Approve week', es: 'Aprobar semana', pt: 'Aprovar semana' }[locale],
+      );
+    },
+  );
+});

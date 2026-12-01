@@ -371,23 +371,28 @@ describe('approval action exception audit', () => {
     expect(repository.operationalApproveTime).not.toHaveBeenCalled();
   });
 
-  it('reports an overlong reason without dropping the submitted text', async () => {
-    const reason = 'x'.repeat(1001);
-    const result = await submit('approveRecord', {
-      id: expenseId,
-      type: 'expense',
-      decision: 'needs_changes',
-      reason,
-    });
-    expect(result).toMatchObject({
-      status: 400,
-      data: {
-        code: 'APPROVAL_REASON_INVALID',
-        values: { reason },
-        fieldErrors: { reason: ['problem.approval.reasonInvalid'] },
-      },
-    });
-  });
+  it.each([
+    ['too short', 'ok'],
+    ['overlong', 'x'.repeat(2001)],
+  ])(
+    'reports a %s reason (shared 3 to 2,000 rule) without dropping the text',
+    async (_label, reason) => {
+      const result = await submit('approveRecord', {
+        id: expenseId,
+        type: 'expense',
+        decision: 'needs_changes',
+        reason,
+      });
+      expect(result).toMatchObject({
+        status: 400,
+        data: {
+          code: 'APPROVAL_REASON_INVALID',
+          values: { reason },
+          fieldErrors: { reason: ['problem.approval.reasonInvalid'] },
+        },
+      });
+    },
+  );
 
   it('requires an explicit Finance treatment for approved time', async () => {
     const result = await submit('financeApprove', { id: timeId, type: 'time' });

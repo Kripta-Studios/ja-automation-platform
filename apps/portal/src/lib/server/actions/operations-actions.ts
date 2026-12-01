@@ -40,6 +40,7 @@ import {
   type PortalActionEvent,
 } from '$lib/server/action-utils';
 import { buildCorrectionPatch } from './correction-draft-fields';
+import { withAssignmentFinanceTransaction } from './assignment-finance';
 import {
   expenseActionFailure,
   saveExpenseReceipt,
@@ -1279,7 +1280,10 @@ function zonedPlanningFields(locals: App.Locals, object: Record<string, unknown>
     (key) => typeof object[key] === 'string' && LOCAL_WALL_CLOCK.test(object[key] as string),
   );
   if (!local.length) return;
-  const zone = projectTimeZone(locals, typeof object.projectId === 'string' ? object.projectId : '');
+  const zone = projectTimeZone(
+    locals,
+    typeof object.projectId === 'string' ? object.projectId : '',
+  );
   for (const key of local) object[key] = zonedLocalToUtcIso(object[key] as string, zone);
 }
 
@@ -2450,7 +2454,11 @@ export const reportActions = withOperationalActionNames({
           values,
           { workerId: ['problem.report.workerRequired'] },
         );
-      const created = context.repository.createDailyReport(context.principal, parsed.data, workerId);
+      const created = context.repository.createDailyReport(
+        context.principal,
+        parsed.data,
+        workerId,
+      );
       const ids = { reportId: created.id, reportVersion: created.version };
       if (submitNow) {
         try {
@@ -2522,7 +2530,12 @@ export const reportActions = withOperationalActionNames({
       const ids = { reportId: created.id, reportVersion: created.version };
       if (submitNow) {
         try {
-          context.repository.submitReport(context.principal, 'technical', created.id, created.version);
+          context.repository.submitReport(
+            context.principal,
+            'technical',
+            created.id,
+            created.version,
+          );
           return {
             ...actionSuccess('action.reports.submitted', {}, 'Report submitted for review'),
             ...ids,
@@ -3030,6 +3043,70 @@ export const reportActions = withOperationalActionNames({
       context?.sqlite.close();
     }
   },
+  /**
+   * B10: approve the visible reports (or one filtered week) in one transaction, exactly
+   * like approveBatch for hours. Each report carries the version the reviewer saw; any
+   * changed, missing or no-longer-submitted report rolls the whole batch back.
+   */
+  approveReportBatch: async ({ locals, request, params }: PortalActionEvent) => {
+    if (params.section !== 'approvals')
+      return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');
+    if (!locals.user)
+      return actionFail(401, 'action.error.unauthenticated', {}, 'Sign in again to continue.', {
+        code: 'APPROVAL_SIGN_IN_REQUIRED',
+        actionName: 'approveReportBatch',
+        remedies: [{ id: 'sign_in_again' }],
+      });
+    const form = await request.formData().catch(() => null);
+    const items = form ? parseReportBatchItems(form.getAll('item')) : undefined;
+    if (!items)
+      return actionFail(
+        400,
+        'problem.approval.decisionFieldsInvalid',
+        {},
+        'Review the decision fields before recording this decision.',
+        {
+          code: 'APPROVAL_DECISION_FIELDS_INVALID',
+          actionName: 'approveReportBatch',
+          remedies: [{ id: 'review_approval_queue' }],
+        },
+      );
+    let context: ReturnType<typeof openPortalRepository> | undefined;
+    let current: ReportBatchItem | undefined;
+    try {
+      context = openPortalRepository(locals);
+      const opened = context;
+      withAssignmentFinanceTransaction(opened.sqlite, () => {
+        for (const item of items) {
+          current = item;
+          const row = opened.sqlite
+            .prepare(
+              `SELECT version FROM ${item.type === 'daily' ? 'daily_report' : 'technical_report'} WHERE id=?`,
+            )
+            .get(item.id) as { version: number } | undefined;
+          if (!row) throw new ValidationError('Report not found');
+          if (Number(row.version) !== item.version)
+            throw new ConflictError('Report is not submitted');
+          opened.repository.reviewReport(opened.principal, item.type, item.id, 'approved');
+        }
+      });
+      const one = items.length === 1;
+      return actionSuccess(
+        one ? 'action.approval.batchApprovedOne' : 'action.approval.batchApproved',
+        { count: items.length },
+        one ? 'Approved 1 record.' : `Approved ${items.length} records.`,
+      );
+    } catch (error) {
+      const failed = current ?? items[0]!;
+      return approvalReviewFailure(error, 'report', failed.type, failed.id, {
+        id: failed.id,
+        type: failed.type,
+        decision: 'approved',
+      });
+    } finally {
+      context?.sqlite.close();
+    }
+  },
   reviewTechnicalChange: async ({ locals, request, params }: PortalActionEvent) => {
     if (params.section !== 'approvals')
       return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');
@@ -3136,6 +3213,31 @@ export const reportActions = withOperationalActionNames({
   },
 });
 
+const reportBatchItemPattern =
+  /^(daily|technical):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,9})$/iu;
+
+type ReportBatchItem = { type: 'daily' | 'technical'; id: string; version: number };
+
+/** Parse `daily|technical:id:version` tokens; undefined when any token is malformed or repeated. */
+export function parseReportBatchItems(values: readonly unknown[]): ReportBatchItem[] | undefined {
+  if (values.length === 0 || values.length > REPORT_BATCH_LIMIT) return undefined;
+  const seen = new Set<string>();
+  const items: ReportBatchItem[] = [];
+  for (const value of values) {
+    const match = typeof value === 'string' ? reportBatchItemPattern.exec(value.trim()) : null;
+    if (!match) return undefined;
+    const type = match[1]!.toLowerCase() as 'daily' | 'technical';
+    const id = match[2]!.toLowerCase();
+    if (seen.has(`${type}:${id}`)) return undefined;
+    seen.add(`${type}:${id}`);
+    items.push({ type, id, version: Number(match[3]) });
+  }
+  return items;
+}
+
+/** Same limit as approveBatch for hours (one transaction). */
+const REPORT_BATCH_LIMIT = 200;
+
 type ApprovalReviewAction = 'reviewReport' | 'reviewTechnicalChange' | 'reviewMilestone';
 type ApprovalReviewKind = 'report' | 'technical_change' | 'milestone';
 type ApprovalReviewProblem = Readonly<{
@@ -3164,15 +3266,15 @@ function reviewSchemaFailure(
   errors: Record<string, string[] | undefined>,
 ) {
   const reasonError = Boolean(errors.reason?.length);
-  const overlongReason = reasonError && (values.reason?.length ?? 0) > 2000;
+  const invalidReason = reasonError && (values.reason?.trim().length ?? 0) > 0;
   const messageKey: ActionMessageKey = reasonError
-    ? overlongReason
+    ? invalidReason
       ? 'problem.approval.reviewReasonInvalid'
       : 'problem.approval.reasonRequired'
     : 'problem.approval.reviewFieldsInvalid';
   const message = reasonError
-    ? overlongReason
-      ? 'Keep the review reason within 2,000 characters.'
+    ? invalidReason
+      ? 'Write a review reason of 3 to 2,000 characters.'
       : 'Enter a reason before returning or rejecting this record.'
     : 'Review the record and decision fields before recording this review.';
   const fields = Object.fromEntries(
@@ -3184,7 +3286,7 @@ function reviewSchemaFailure(
   );
   return actionFail(400, messageKey, {}, message, {
     code: reasonError
-      ? overlongReason
+      ? invalidReason
         ? 'APPROVAL_REVIEW_REASON_INVALID'
         : 'APPROVAL_REVIEW_REASON_REQUIRED'
       : 'APPROVAL_REVIEW_FIELDS_INVALID',

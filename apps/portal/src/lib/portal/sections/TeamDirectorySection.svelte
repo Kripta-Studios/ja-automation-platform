@@ -30,6 +30,7 @@
   import PersonPayPanel from './PersonPayPanel.svelte';
   import type { PersonPayIntervalView } from '../interval-copy';
   import FixNamesPanel from './FixNamesPanel.svelte';
+  import { timeOverviewHref, type OverviewPeriod } from '../review-links';
   import { normalizeSelectSearch } from '../searchable-selects';
   import {
     mailboxCopy,
@@ -1365,7 +1366,7 @@
       retry: mailboxOutcomeNeedsRetry(payload.mailboxOutcome),
     };
   });
-  const hoursPeriods: Array<{ value: string; label: TeamCopyKey }> = [
+  const hoursPeriods: Array<{ value: OverviewPeriod; label: TeamCopyKey }> = [
     { value: 'this_week', label: 'hoursThisWeek' },
     { value: 'last_week', label: 'hoursLastWeek' },
     { value: 'this_month', label: 'hoursThisMonth' },
@@ -1816,7 +1817,7 @@
                   {#each hoursPeriods as period (period.value)}
                     <a
                       class="person__link-card"
-                      href={`${base}/app/time?view=overview&rworker=${encodeURIComponent(workerId(worker))}&period=${period.value}`}
+                      href={timeOverviewHref(base, { worker: workerId(worker), period: period.value })}
                       ><strong>{tc(period.label)}</strong>
                       {#if period.value === 'this_week'}<small
                           >{tc('weekHours', {

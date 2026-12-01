@@ -2,6 +2,8 @@
   import DirectionIcon from './DirectionIcon.svelte';
   import type { Snippet } from 'svelte';
   import { onMount, untrack } from 'svelte';
+  import { get } from 'svelte/store';
+  import { afterNavigate, replaceState } from '$app/navigation';
   import { page as route } from '$app/stores';
   import {
     readOperationalRegisterState,
@@ -10,8 +12,11 @@
   import {
     browseRecords,
     focusRecordBrowser,
+    readRecordBrowserUrl,
+    recordBrowserParamPrefix,
     recordState,
     restoreRecordBrowserState,
+    writeRecordBrowserUrl,
     type RecordBrowserState,
   } from './record-browser';
   let {
@@ -76,7 +81,12 @@
   const filtered = $derived(
     controlled
       ? [...rows]
-      : browseRecords(rows, filtersEnabled ? search : '', filtersEnabled && !statusless ? status : '', order),
+      : browseRecords(
+          rows,
+          filtersEnabled ? search : '',
+          filtersEnabled && !statusless ? status : '',
+          order,
+        ),
   );
   $effect(() => {
     visible = filtered.slice(current * pageSize, (current + 1) * pageSize);
@@ -96,9 +106,30 @@
   const storageKey = $derived(
     `ja-record-browser:${$route.data.user?.id ?? $route.data.managementUser?.id ?? ''}:${$route.data.user?.role ?? $route.data.managementUser?.role ?? ''}:${$route.url.pathname}:${label}:${contextKey}`,
   );
+  // B12: criteria also live in the URL (reload, copied link, Back from a record).
+  const urlPrefix = $derived(recordBrowserParamPrefix(label, contextKey));
+  let routerReady = $state(false);
   onMount(() => {
     mounted = true;
   });
+  // The first afterNavigate runs just before the router accepts replaceState.
+  afterNavigate(() => {
+    queueMicrotask(() => {
+      routerReady = true;
+    });
+  });
+  function syncUrl(state: RecordBrowserState): void {
+    if (!routerReady) return;
+    try {
+      const url = new URL(window.location.href);
+      // Registers without search/status still keep their sort and page.
+      const shown = filtersEnabled ? state : { ...state, search: '', status: defaults.status };
+      const next = writeRecordBrowserUrl(url, urlPrefix, shown, defaults);
+      if (next.search !== url.search) replaceState(next, get(route).state);
+    } catch {
+      /* The register stays usable without the address bar. */
+    }
+  }
 
   // A SvelteKit query/context navigation can reuse this component. Restore the
   // incoming context before any writer can copy the outgoing filters into it.
@@ -108,7 +139,8 @@
     const snapshot = { search, status, order, page };
     const nextCriteria = JSON.stringify([search, status, order, pageSize]);
     if (restoredKey !== key) {
-      const saved = readOperationalRegisterState<Record<string, unknown>>(key);
+      const fromUrl = readRecordBrowserUrl(new URLSearchParams(window.location.search), urlPrefix);
+      const saved = fromUrl ?? readOperationalRegisterState<Record<string, unknown>>(key);
       const restored = restoreRecordBrowserState(saved, defaults, filtersEnabled);
       if (statusless && ['priority', 'status'].includes(restored.order))
         restored.order = preferredOrder;
@@ -128,6 +160,7 @@
       snapshot.page = 0;
     }
     writeOperationalRegisterState(key, snapshot);
+    syncUrl(snapshot);
   });
   let appliedResetKey = $state('');
   $effect(() => {
@@ -179,17 +212,17 @@
           /></label
         >
         {#if !statusless}<label
-          >{translate('Status')}<select
-            value={status}
-            onchange={(event) => {
-              if (beforeChange()) status = event.currentTarget.value;
-              else event.currentTarget.value = status;
-            }}
-            ><option value="">{translate('All')}</option>{#each statuses as item}<option
-                value={item}>{statusLabel(item)}</option
-              >{/each}</select
-          ></label
-        >{/if}
+            >{translate('Status')}<select
+              value={status}
+              onchange={(event) => {
+                if (beforeChange()) status = event.currentTarget.value;
+                else event.currentTarget.value = status;
+              }}
+              ><option value="">{translate('All')}</option>{#each statuses as item}<option
+                  value={item}>{statusLabel(item)}</option
+                >{/each}</select
+            ></label
+          >{/if}
       {/if}
       <label
         >{translate('Sort by')}<select
@@ -198,11 +231,12 @@
             if (beforeChange()) order = event.currentTarget.value;
             else event.currentTarget.value = order;
           }}
-          >{#if !statusless}<option value="priority">{translate('Needs attention first')}</option>{/if}<option
-            value="oldest">{translate('Oldest first')}</option
-          ><option value="newest">{translate('Newest first')}</option><option value="name"
-            >{translate('Name')}</option
-          >{#if !statusless}<option value="status">{translate('Status')}</option>{/if}</select
+          >{#if !statusless}<option value="priority">{translate('Needs attention first')}</option
+            >{/if}<option value="oldest">{translate('Oldest first')}</option><option value="newest"
+            >{translate('Newest first')}</option
+          ><option value="name">{translate('Name')}</option>{#if !statusless}<option value="status"
+              >{translate('Status')}</option
+            >{/if}</select
         ></label
       >
     </div>{/if}
@@ -217,7 +251,7 @@
         >{/if}
     </nav>
   {:else}
-  <nav class="record-browser__pages" aria-label={`${translate(label)}: ${translate('Pages')}`}>
+    <nav class="record-browser__pages" aria-label={`${translate(label)}: ${translate('Pages')}`}>
       {#if pages > 1}<button
           type="button"
           disabled={current === 0}
@@ -240,6 +274,8 @@
         >{/if}
     </nav>
   {/if}
-  {@render children?.(server ? filtered : filtered.slice(current * pageSize, (current + 1) * pageSize))}
+  {@render children?.(
+    server ? filtered : filtered.slice(current * pageSize, (current + 1) * pageSize),
+  )}
   {#if showEmpty && !filtered.length}<p role="status">{translate('No matching records.')}</p>{/if}
 </div>

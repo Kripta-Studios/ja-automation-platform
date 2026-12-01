@@ -36,7 +36,14 @@
   import { page } from '$app/state';
   import { onDestroy, onMount, tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { ResponsiveSheet, ToastRegion, formValidation, type ToastItem } from '$lib/portal/ui';
+  import { ResponsiveSheet, StatusBadge, ToastRegion, formValidation, type ToastItem } from '$lib/portal/ui';
+  import {
+    expenseStatusLabel,
+    expenseStatusOf,
+    expenseStatusVariant,
+  } from '$lib/portal/sections/expense-status';
+  import { expenseCopy } from '$lib/portal/sections/expense-copy';
+  import { expenseReceiptState } from '$lib/portal/expense-evidence';
   import ProblemNotice from '$lib/portal/ui/ProblemNotice.svelte';
   import { reportFormFieldErrors } from '$lib/portal/ui/form-validation';
   import type { ProblemData } from '$lib/problem/contract';
@@ -54,6 +61,11 @@
   } from '$lib/portal/billing-readiness';
   import { formatDecimalHours } from '$lib/portal/sections/time-entry-actions';
   import { decimalHoursFromMinutes } from '$lib/portal/minute-hours';
+  import {
+    expensesOverviewHref as sharedExpensesOverviewHref,
+    timeDayHref,
+    timeOverviewHref,
+  } from '$lib/portal/review-links';
   import {
     translateControlledValue,
     type ControlledValueDomain,
@@ -177,6 +189,9 @@
   let mounted = $state(false);
   let dismissedActionToastKey = $state('');
   let expenseCategoryFilter = $state('');
+  /** Expenses tab: latest five first, "Show more" adds ten at a time. */
+  const EXPENSE_LIST_STEP = 10;
+  let expenseListShown = $state(5);
   let selectedPlanningDate = $state('');
   let tabButtons = $state<Partial<Record<TabId, HTMLButtonElement>>>({});
   let personDraftStatus = $state<(() => { dirty: boolean; pending: boolean }) | null>(null);
@@ -552,10 +567,19 @@
     if (selectTab(tab)) window.scrollTo({ top: 0, behavior: 'instant' });
   }
   function hoursOverviewHref(workerId = ''): string {
-    return `${base}/app/time?view=overview&period=this_month&project=${encodeURIComponent(String(project.id))}${workerId ? `&rworker=${encodeURIComponent(workerId)}` : ''}&lang=${locale}`;
+    return timeOverviewHref(base, {
+      period: 'this_month',
+      project: String(project.id),
+      worker: workerId,
+      lang: locale,
+    });
   }
   function expensesOverviewHref(workerId = ''): string {
-    return `${base}/app/expenses?view=overview&project=${encodeURIComponent(String(project.id))}${workerId ? `&worker=${encodeURIComponent(workerId)}` : ''}&lang=${locale}`;
+    return sharedExpensesOverviewHref(base, {
+      project: String(project.id),
+      worker: workerId,
+      lang: locale,
+    });
   }
   function moneyList(list: readonly HubMoney[]): string {
     if (!list.length) return money('0', String(project.currency ?? 'USD'));
@@ -1690,7 +1714,7 @@
                 {#if role === 'worker' || role === 'project_manager'}
                   <a
                     class="secondary-button"
-                    href={`${base}/app/time?project=${encodeURIComponent(String(project.id))}&date=${encodeURIComponent(selectedPlanningDate)}&action=log-time&lang=${encodeURIComponent(locale)}`}
+                    href={timeDayHref(base, { day: selectedPlanningDate, project: String(project.id), lang: locale })}
                     >{t('Record time for this day')} <DirectionIcon /></a
                   >
                   <a
@@ -2022,7 +2046,9 @@
               </select>
             </label>
             <div class="compact-record-list">
-              {#each filteredExpenses.slice(0, 5) as expense}
+              {#each filteredExpenses.slice(0, expenseListShown) as expense (String(expense.id))}
+                {@const expenseStatus = expenseStatusOf(expense)}
+                {@const receiptState = expenseReceiptState(expense)}
                 <a
                   class="compact-record"
                   href={base + '/app/expenses/' + String(expense.id)}
@@ -2042,8 +2068,29 @@
                       >{display(expense.spent_on)} · {controlled(
                         'expenseCategory',
                         expense.category,
-                      )} · {status(expense.approval_state)}</small
-                    ></span
+                      )}{expense.worker_name
+                        ? ` · ${personDisplayName(expense.worker_name)}`
+                        : ''}</small
+                    ><span class="record-badges">
+                      <StatusBadge
+                        variant={expenseStatusVariant[expenseStatus]}
+                        text={expenseCopy(locale, expenseStatusLabel[expenseStatus])}
+                      />
+                      {#if receiptState === 'attached'}
+                        <span class="record-receipt" data-receipt="attached"
+                          >{expenseCopy(locale, 'receiptLink')}</span
+                        >
+                      {:else if receiptState === 'missing'}
+                        <span class="record-receipt is-missing" data-receipt="missing"
+                          >{expenseCopy(locale, 'noReceiptShort')}</span
+                        >
+                      {/if}
+                    </span>
+                    {#if expenseStatus === 'needs_changes' && expense.review_note}
+                      <small class="record-note" data-expense-review-note
+                        >{expenseCopy(locale, 'reviewerNote')}: {String(expense.review_note)}</small
+                      >
+                    {/if}</span
                   >
                   <span class="record-value">{expenseAmount(expense)}</span>
                 </a>
@@ -2064,9 +2111,18 @@
                 </div>
               {/each}
             </div>
-            <a
-              class="inline-link"
-              href={`${base}/app/expenses?project=${encodeURIComponent(String(project.id))}`}
+            {#if filteredExpenses.length > expenseListShown}
+              <button
+                type="button"
+                class="secondary-button expense-show-more"
+                data-expense-show-more
+                onclick={() => (expenseListShown += EXPENSE_LIST_STEP)}
+                >{h('showMoreExpenses', {
+                  count: Math.min(EXPENSE_LIST_STEP, filteredExpenses.length - expenseListShown),
+                })}</button
+              >
+            {/if}
+            <a class="inline-link" href={expensesOverviewHref()} data-expense-view-all
               >{t('View all expenses')} <DirectionIcon /></a
             >
           </section>
@@ -3996,6 +4052,27 @@
   .record-copy strong,
   .record-copy small {
     overflow-wrap: anywhere;
+  }
+  .record-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.5rem;
+  }
+  .record-receipt {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--project-muted);
+  }
+  .record-receipt.is-missing {
+    color: var(--ja-warning-text, #8a4b00);
+  }
+  .record-note {
+    color: var(--project-ink);
+  }
+  .expense-show-more {
+    justify-self: start;
+    margin-top: 0.5rem;
   }
   .record-value {
     flex: 0 0 auto;

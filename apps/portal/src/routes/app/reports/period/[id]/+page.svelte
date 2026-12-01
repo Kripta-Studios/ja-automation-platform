@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { canReviewTime, timeRangeHref } from '$lib/portal/review-links';
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
   import { base } from '$app/paths';
@@ -257,7 +258,13 @@
     {
       name: 'timeSources',
       label: t('Review source time entries'),
-      href: `${base}/app/time?project=${encodeURIComponent(String(project.id))}&from=${encodeURIComponent(String(report.periodStart))}&to=${encodeURIComponent(String(report.periodEnd))}`,
+      href: timeRangeHref(base, {
+        project: String(project.id),
+        from: String(report.periodStart),
+        to: String(report.periodEnd),
+        canReview: canReviewTime(userRole),
+        lang: locale,
+      }),
     },
     ...(['owner_admin', 'finance_admin'].includes(userRole)
       ? [

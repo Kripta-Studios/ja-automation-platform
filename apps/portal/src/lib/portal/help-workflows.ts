@@ -1,4 +1,17 @@
 import { portalText, type PortalLocale } from '../portal-i18n';
+import { approvalQueueText, type ApprovalQueueCopyKey } from './sections/approval-queue-copy';
+import { supplierCopy, supplierDraftCopy } from '../../routes/app/supplier/copy';
+
+/** A supplier page label as the coordinator sees it ("{count}" shown as N). */
+function supplierLabel(locale: PortalLocale, key: string): string {
+  const pick = (table: Record<string, unknown>) =>
+    typeof table[key] === 'string' ? (table[key] as string) : undefined;
+  const text =
+    pick(supplierCopy[locale] as Record<string, unknown>) ??
+    pick(supplierDraftCopy[locale] as Record<string, unknown>) ??
+    key;
+  return text.replace(/\s*\(\{count\}\)/u, '').replaceAll('{count}', 'N');
+}
 type Topic = { title: string; body: string; route: string };
 const topics: Record<
   string,
@@ -106,15 +119,15 @@ const topics: Record<
     route: 'approvals',
     en: [
       'What the Project Manager reviews',
-      'The Project Manager coordinates assigned projects, plans the team, checks submitted hours, receipts and reports, and approves or requests changes. The queue shows pending records before completed ones, oldest first. Project approvals reviews project milestones. Verify the resulting source state after review.',
+      'The Project Manager coordinates assigned projects, plans the team, checks submitted hours, receipts and reports, and approves or requests changes. {{Approvals}} lists only what is waiting: hours and expenses grouped by person and week, oldest week first, and reports one by one. Use {{q:approveWeek}}, {{q:approveAllVisible}} or {{q:sendBack}}; the person sees your note and can fix and resubmit. What is approved but not invoiced yet is under {{q:approvedOpen}}. Finance does not approve hours; it checks approved records for billing. {{Project approvals}} reviews project milestones.',
     ],
     es: [
       'Qué revisa el {{Project manager}}',
-      'El {{Project manager}} coordina proyectos asignados, planifica el equipo, revisa horas, recibos e informes enviados y aprueba o solicita cambios. La cola prioriza pendientes antiguos. {{Project approvals}} revisa hitos del proyecto. Verifica el estado resultante del registro tras la revisión.',
+      'El {{Project manager}} coordina proyectos asignados, planifica el equipo, revisa horas, recibos e informes enviados y aprueba o solicita cambios. {{Approvals}} muestra solo lo pendiente: horas y gastos agrupados por persona y semana, la semana más antigua primero, e informes uno a uno. Usa {{q:approveWeek}}, {{q:approveAllVisible}} o {{q:sendBack}}; la persona ve tu nota y puede corregir y reenviar. Lo aprobado aún sin facturar está en {{q:approvedOpen}}. Finanzas no aprueba horas; revisa lo aprobado para facturar. {{Project approvals}} revisa hitos del proyecto.',
     ],
     pt: [
       'O que o {{Project manager}} revisa',
-      'O {{Project manager}} coordena projetos atribuídos, planeja a equipe, revisa horas, comprovantes e relatórios enviados e aprova ou solicita correções. A fila prioriza pendências antigas. {{Project approvals}} revisa marcos. Verifique o status resultante do registro após a revisão.',
+      'O {{Project manager}} coordena projetos atribuídos, planeja a equipe, revisa horas, comprovantes e relatórios enviados e aprova ou solicita correções. {{Approvals}} mostra só o que está pendente: horas e despesas agrupadas por pessoa e semana, a semana mais antiga primeiro, e relatórios um a um. Use {{q:approveWeek}}, {{q:approveAllVisible}} ou {{q:sendBack}}; a pessoa vê sua nota e pode corrigir e reenviar. O que foi aprovado e ainda não faturado está em {{q:approvedOpen}}. Finanças não aprova horas; confere os registros aprovados para faturar. {{Project approvals}} revisa marcos.',
     ],
   },
   projects: {
@@ -248,15 +261,15 @@ const supplierTopics: Record<
     route: 'supplier',
     en: [
       'Record hours for your team',
-      'In {{My team}} › {{Record team hours}} choose the authorized project and date, select the technicians and apply shared hours or a time interval. {{Save draft}} keeps one editable draft per technician; {{Submit}} sends the selected drafts to J&A, where the owner reviews them. If J&A sends hours back, the reason is shown next to the entry: fix the draft and send it again.',
+      'In {{My team}} › {{s:time}} choose the authorized project and date, select the technicians and apply shared hours or a time interval. {{s:saveSelected}} keeps one editable draft per technician. Unsent drafts are listed under {{s:draftsTitle}}: check them, tick “{{s:reviewedConfirm}}” and press {{s:submitDrafts}}; they all go to J&A together, where the owner approves them. While J&A has not decided yet, you can send submitted hours back to your technician with {{s:sendBack}} and a note. If J&A sends hours back, the reason is shown next to the entry: fix the draft and send it again.',
     ],
     es: [
       'Registrar horas de tu equipo',
-      'En {{My team}} › {{Record team hours}} elige el proyecto autorizado y la fecha, selecciona los técnicos y aplica horas comunes o un intervalo. {{Save draft}} guarda un borrador editable por técnico; {{Submit}} envía los borradores seleccionados a J&A, donde los revisa el propietario. Si J&A devuelve horas, el motivo aparece junto al registro: corrige el borrador y envíalo de nuevo.',
+      'En {{My team}} › {{s:time}} elige el proyecto autorizado y la fecha, selecciona los técnicos y aplica horas comunes o un intervalo. {{s:saveSelected}} guarda un borrador editable por técnico. Los borradores sin enviar aparecen en {{s:draftsTitle}}: revísalos, marca «{{s:reviewedConfirm}}» y pulsa {{s:submitDrafts}}; se envían todos juntos a J&A, donde los aprueba el propietario. Mientras J&A no haya decidido, puedes devolver a tu técnico las horas enviadas con {{s:sendBack}} y una nota. Si J&A devuelve horas, el motivo aparece junto al registro: corrige el borrador y envíalo de nuevo.',
     ],
     pt: [
       'Registrar horas da sua equipe',
-      'Em {{My team}} › {{Record team hours}} escolha o projeto autorizado e a data, selecione os técnicos e aplique horas comuns ou um intervalo. {{Save draft}} salva um rascunho editável por técnico; {{Submit}} envia os rascunhos selecionados à J&A, onde o proprietário os revisa. Se a J&A devolver horas, o motivo aparece junto ao registro: corrija o rascunho e envie novamente.',
+      'Em {{My team}} › {{s:time}} escolha o projeto autorizado e a data, selecione os técnicos e aplique horas comuns ou um intervalo. {{s:saveSelected}} salva um rascunho editável por técnico. Os rascunhos não enviados aparecem em {{s:draftsTitle}}: confira-os, marque “{{s:reviewedConfirm}}” e clique em {{s:submitDrafts}}; todos vão juntos à J&A, onde o proprietário os aprova. Enquanto a J&A não decidir, você pode devolver ao seu técnico as horas enviadas com {{s:sendBack}} e uma nota. Se a J&A devolver horas, o motivo aparece junto ao registro: corrija o rascunho e envie novamente.',
     ],
   },
   // D3: the coordinator records his team's hours (topic "team"), never his own.
@@ -265,15 +278,15 @@ const supplierTopics: Record<
     route: 'time',
     en: [
       'Record and send your hours',
-      'In {{Time}} record the actual hours on the authorized project and date. {{Save draft}} keeps an editable draft; {{Submit}} sends it to J&A, where the owner reviews it. If J&A sends it back, the reason is shown on the entry: fix the draft and send it again.',
+      'In {{Time}} record the actual hours on the authorized project and date. {{Save draft}} keeps an editable draft; {{Submit}} sends it to J&A, where the owner reviews it. If J&A or your coordinator sends it back, the reason is shown on the entry: fix the draft and send it again.',
     ],
     es: [
       'Registrar y enviar tus horas',
-      'En {{Time}} registra las horas reales en el proyecto autorizado y la fecha. {{Save draft}} guarda un borrador editable; {{Submit}} lo envía a J&A, donde lo revisa el propietario. Si J&A lo devuelve, el motivo aparece en el registro: corrige el borrador y envíalo de nuevo.',
+      'En {{Time}} registra las horas reales en el proyecto autorizado y la fecha. {{Save draft}} guarda un borrador editable; {{Submit}} lo envía a J&A, donde lo revisa el propietario. Si J&A o tu coordinador lo devuelven, el motivo aparece en el registro: corrige el borrador y envíalo de nuevo.',
     ],
     pt: [
       'Registrar e enviar suas horas',
-      'Em {{Time}} registre as horas reais no projeto autorizado e na data. {{Save draft}} salva um rascunho editável; {{Submit}} envia à J&A, onde o proprietário o revisa. Se a J&A devolver, o motivo aparece no registro: corrija o rascunho e envie novamente.',
+      'Em {{Time}} registre as horas reais no projeto autorizado e na data. {{Save draft}} salva um rascunho editável; {{Submit}} envia à J&A, onde o proprietário o revisa. Se a J&A ou seu coordenador devolver, o motivo aparece no registro: corrija o rascunho e envie novamente.',
     ],
   },
   expenses: {
@@ -319,8 +332,17 @@ export function helpWorkflows(
   locale: PortalLocale,
 ): Topic[] {
   const effectiveRole = profile || role;
+  // {{q:key}} = Approvals button label, {{s:key}} = supplier page label, so help names the
+  // exact controls (B13); {{Label}} = portal catalog.
   const render = (text: string) =>
-    text.replace(/\{\{([^}]+)\}\}/g, (_placeholder, key: string) => portalText(locale, key));
+    text.replace(/\{\{([^}]+)\}\}/g, (_placeholder, key: string) => {
+      if (key.startsWith('q:'))
+        return approvalQueueText(locale, key.slice(2) as ApprovalQueueCopyKey, { count: 'N' })
+          .replace(/\s*\(N\)$/u, '')
+          .trim();
+      if (key.startsWith('s:')) return supplierLabel(locale, key.slice(2));
+      return portalText(locale, key);
+    });
   const toTopic = (topic: {
     route: string;
     en: [string, string];

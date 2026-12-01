@@ -12,6 +12,7 @@ import {
 import { actionFail, actionFailure, actionSuccess } from '$lib/server/actions/action-message';
 import { formObject } from '$lib/server/action-utils';
 import { openPortalRepository } from '$lib/server/portal-repository';
+import { SEND_BACK_REASON_MIN } from '$lib/portal/send-back-reason';
 import { resolvePortalLocalePreference } from '$lib/i18n/context';
 import type { ProblemData } from '$lib/problem/contract';
 import type { Actions, PageServerLoad } from './$types';
@@ -701,6 +702,14 @@ export const actions: Actions = {
         nextFollowUpOn: z.string().trim().max(10).optional(),
       })
       .strict()
+      // Returned / disputed follow-ups follow the shared send-back rule: 3 to 2,000 characters.
+      .superRefine((value, context) => {
+        if (
+          (value.eventType === 'returned' || value.eventType === 'disputed') &&
+          (value.reason?.length ?? 0) < SEND_BACK_REASON_MIN
+        )
+          context.addIssue({ code: 'custom', path: ['reason'], message: 'Reason too short' });
+      })
       .safeParse({
         ...object,
         expectedLatestEventId: object.expectedLatestEventId ?? '',

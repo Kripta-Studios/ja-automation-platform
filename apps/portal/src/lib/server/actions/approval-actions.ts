@@ -27,7 +27,7 @@ function decisionFieldErrors(
       if (!messages?.length) return [];
       const key =
         field === 'reason'
-          ? (values.reason?.length ?? 0) > 1000
+          ? (values.reason?.trim().length ?? 0) > 0
             ? 'problem.approval.reasonInvalid'
             : 'problem.approval.reasonRequired'
           : finance && field === 'billable'
@@ -291,7 +291,7 @@ export const approvalActions = {
         reasonError === 'problem.approval.reasonRequired'
           ? 'Enter a reason before returning or rejecting this record.'
           : reasonError === 'problem.approval.reasonInvalid'
-            ? 'Keep the review reason within 1,000 characters.'
+            ? 'Write a review reason of 3 to 2,000 characters.'
             : 'Review the decision fields before recording this decision.',
         {
           code:

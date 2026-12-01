@@ -1,5 +1,6 @@
 <script lang="ts">
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
+  import SendBackReasonField from '$lib/portal/ui/SendBackReasonField.svelte';
   import { base } from '$app/paths';
   import { afterNavigate, beforeNavigate } from '$app/navigation';
   import { page } from '$app/stores';
@@ -878,20 +879,15 @@
                             required={isSignatoryEvent(report.reportId)}
                           />
                         </Field>
-                        <Field
+                        <SendBackReasonField
+                          locale={locale as PortalLocale}
                           id={`reason-${report.reportId}`}
                           label={copy.reason}
-                          help={isReturnEvent(report.reportId) ? copy.requiredForReturn : undefined}
-                        >
-                          <textarea
-                            id={`reason-${report.reportId}`}
-                            name="reason"
-                            maxlength="2000"
-                            rows="3"
-                            required={isReturnEvent(report.reportId)}
-                            >{submittedValue(report.reportId, 'reason')}</textarea
-                          >
-                        </Field>
+                          hint={isReturnEvent(report.reportId) ? copy.requiredForReturn : ''}
+                          required={isReturnEvent(report.reportId)}
+                          rows={3}
+                          value={submittedValue(report.reportId, 'reason')}
+                        />
                       </FieldGroup>
                       <p class="review-help">{copy.exactBinding}</p>
                       <p class="review-help">{copy.pdfRequired}</p>

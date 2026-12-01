@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  approvalQueueHref,
   filterQueueRows,
   groupQueueRows,
   parseApprovalQueueQuery,
@@ -95,5 +96,39 @@ describe('approval queue page shaping', () => {
       expenseCount: 1,
       expenseTotals: [{ currency: 'EUR', minor: '1250' }],
     });
+  });
+});
+
+describe('approvalQueueHref (B11)', () => {
+  it('uses only params the queue reads and lands on the record week', () => {
+    const href = approvalQueueHref('/base', {
+      type: 'time',
+      projectId: 'p1',
+      workerId: 'w1',
+      date: '2026-11-26',
+      state: 'submitted',
+      lang: 'es',
+    });
+    expect(href).toBe('/base/app/approvals?tab=time&project=p1&worker=w1&week=2026-11-23&lang=es');
+    const query = parseApprovalQueueQuery(new URL(href, 'http://x').searchParams);
+    expect(query).toMatchObject({ tab: 'time', project: 'p1', worker: 'w1', week: '2026-11-23' });
+    expect(href).not.toMatch(/status=|[?&]q=/u);
+  });
+
+  it('opens the approved list for decided hours and expenses, not for reports or Finance', () => {
+    expect(approvalQueueHref('', { type: 'expense', projectId: 'p2', state: 'approved' })).toBe(
+      '/app/approvals?tab=expenses&project=p2&view=approved',
+    );
+    expect(
+      approvalQueueHref('', {
+        type: 'expense',
+        projectId: 'p2',
+        state: 'approved',
+        financeReview: true,
+      }),
+    ).toBe('/app/approvals?tab=expenses&project=p2');
+    expect(approvalQueueHref('', { type: 'daily', projectId: 'p2', state: 'approved' })).toBe(
+      '/app/approvals?tab=reports&project=p2',
+    );
   });
 });

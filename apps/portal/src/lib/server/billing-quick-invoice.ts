@@ -2751,6 +2751,8 @@ type CreateInput = QuickInvoiceInput & {
   expectedSplit?: string | null;
   /** The separate expense invoice total the user saw (absent: no expense invoice). */
   expectedCompanionTotalMinor?: string | null;
+  /** Time lines one row per worker (default) or one row per time entry ('detailed'). */
+  lineGrouping?: 'worker' | 'detailed';
 };
 
 /**
@@ -2802,9 +2804,12 @@ export function quickInvoiceCreate(context: Context, input: CreateInput): QuickI
       if (!created.ok) return fail('amount_changed');
       companion = { invoiceId: created.result.invoiceId, totalMinor: created.result.totalMinor };
     }
+    const ids = [...(main.result.invoiceIds ?? [main.result.invoiceId]), ...(companion ? [companion.invoiceId] : [])];
+    // The line layout chosen on New invoice is saved on every draft of this action.
+    for (const invoiceId of ids)
+      context.repository.setInvoiceDraftLineGrouping(context.principal, invoiceId, input.lineGrouping ?? 'worker');
     sqlite.exec('COMMIT');
     committed = true;
-    const ids = [...(main.result.invoiceIds ?? [main.result.invoiceId]), ...(companion ? [companion.invoiceId] : [])];
     return {
       ...main.result,
       ...(ids.length > 1 ? { invoiceIds: ids } : {}),

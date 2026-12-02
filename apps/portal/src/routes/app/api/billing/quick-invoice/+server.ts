@@ -138,6 +138,8 @@ const splitGuard = z.string().max(8000).nullable().optional();
 /** Separate expense invoice: the total the user saw (absent/null = no expense invoice). */
 const companionGuard = z.string().regex(/^\d{1,18}$/u).nullable().optional();
 const requestKey = z.string().trim().min(8).max(200);
+/** Time lines one row per worker (default) or one row per time entry. */
+const lineGrouping = z.enum(['worker', 'detailed']).optional();
 const refSchema = z
   .object({ type: z.enum(['time', 'expense']), id: z.string().min(1).max(200), version: z.number().int().positive() })
   .strict();
@@ -150,6 +152,7 @@ const createSchema = z
     expectedSplit: splitGuard,
     expectedCompanionTotalMinor: companionGuard,
     replacesInvoiceId: idSchema.optional(),
+    lineGrouping,
   })
   .strict();
 /** One request per fix; every write re-checks scope server side and returns the new preview. */
@@ -163,6 +166,7 @@ const operationSchema = z.discriminatedUnion('operation', [
       expectedSplit: splitGuard,
       expectedCompanionTotalMinor: companionGuard,
       replacesInvoiceId: idSchema.optional(),
+      lineGrouping,
     })
     .strict(),
   z
@@ -176,6 +180,7 @@ const operationSchema = z.discriminatedUnion('operation', [
       expectedSplit: splitGuard,
       expectedCompanionTotalMinor: companionGuard,
       replacesInvoiceId: idSchema.optional(),
+      lineGrouping,
     })
     .strict(),
   z.object({ operation: z.literal('includePending'), ...scopeFields, sources: z.array(refSchema).min(1).max(1000), requestKey }).strict(),
@@ -430,6 +435,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
         requestKey: command.requestKey,
         expectedSplit: command.expectedSplit ?? null,
         expectedCompanionTotalMinor: command.expectedCompanionTotalMinor ?? null,
+        ...(command.lineGrouping ? { lineGrouping: command.lineGrouping } : {}),
       });
       if (result.ok && command.replacesInvoiceId)
         linkReplacement(context, command.projectId, result.invoiceId, command.replacesInvoiceId);
@@ -445,6 +451,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
         expectedSplit: command.expectedSplit ?? null,
         expectedCompanionTotalMinor: command.expectedCompanionTotalMinor ?? null,
         replacesInvoiceId: command.replacesInvoiceId ?? null,
+        ...(command.lineGrouping ? { lineGrouping: command.lineGrouping } : {}),
       });
       return json({ success: result.ok, ...result }, { status: result.ok ? 200 : 409, headers });
     }

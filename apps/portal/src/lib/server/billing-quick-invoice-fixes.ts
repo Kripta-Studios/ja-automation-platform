@@ -700,6 +700,7 @@ export function quickInvoiceIssue(
     expectedSplit?: string | null;
     expectedCompanionTotalMinor?: string | null;
     replacesInvoiceId?: string | null;
+    lineGrouping?: 'worker' | 'detailed';
   },
 ): QuickInvoiceIssueResult {
   authorize(context);

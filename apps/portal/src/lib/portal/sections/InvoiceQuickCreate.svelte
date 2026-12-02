@@ -19,6 +19,7 @@
   import { base } from '$app/paths';
   import { extrasText, type AssignmentExtrasCopyKey } from '$lib/portal/assignment-extras-copy';
   import { expenseInvoiceSummary, expenseInvoiceText, type ExpenseInvoiceCopyKey } from '$lib/portal/expense-invoice-copy';
+  import { invoiceLineGroupingText, type InvoiceLineGroupingCopyKey } from '$lib/portal/invoice-line-grouping-copy';
   import { goto, invalidateAll } from '$app/navigation';
   import {
     lastCompletePeriodForCadence,
@@ -300,6 +301,9 @@
   let expenseInvoice = $state<'setting' | 'same' | 'separate'>('setting');
   const e = (key: ExpenseInvoiceCopyKey, params: Record<string, string | number> = {}) =>
     expenseInvoiceText(locale, key, params);
+  /** Time lines one row per worker (default) or one row per day and worker. */
+  let groupByWorker = $state(true);
+  const lg = (key: InvoiceLineGroupingCopyKey) => invoiceLineGroupingText(locale, key);
   const noOverrides = (): Overrides => ({ people: [], tax: null, purchaseNo: null });
   let overrides = $state<Overrides>(noOverrides());
   /** People whose hours / expenses are left out of this invoice (they stay open). */
@@ -683,6 +687,7 @@
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
           ...splitGuard(),
           ...(replacesInvoiceId ? { replacesInvoiceId } : {}),
+          lineGrouping: groupByWorker ? 'worker' : 'detailed',
           requestKey,
         }),
       });
@@ -845,6 +850,7 @@
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
           ...splitGuard(),
           ...(replacesInvoiceId ? { replacesInvoiceId } : {}),
+          lineGrouping: groupByWorker ? 'worker' : 'detailed',
           requestKey,
           locale: locale === 'es' ? 'es' : locale === 'pt' ? 'pt' : 'en',
         }),
@@ -1796,6 +1802,16 @@
                 {#if choice.stayOpen && choice.openCount}
                   <p class="quick-invoice__amber">{e('choiceOpen', { count: choice.openCount })}</p>
                 {/if}
+              </fieldset>
+            {/if}
+            {#if shown && labor.length}
+              <fieldset class="quick-invoice__expchoice" data-quick-invoice-line-grouping disabled={creating || issuing}>
+                <legend>{lg('title')}</legend>
+                <label class="quick-invoice__expchoice-toggle"
+                  ><input type="checkbox" bind:checked={groupByWorker} data-quick-invoice-group-by-worker /><span
+                    ><strong>{lg('label')}</strong><small>{lg(groupByWorker ? 'groupedHelp' : 'detailedHelp')}</small></span
+                  ></label
+                >
               </fieldset>
             {/if}
             {#if companionReady && shown}

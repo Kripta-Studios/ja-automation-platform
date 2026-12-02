@@ -115,6 +115,8 @@ export function draftInvoiceTemplateSnapshot(
       taxMinor: minor(invoice.tax_minor).toString(),
       totalMinor: minor(invoice.total_minor).toString(),
     },
+    // Time lines one row per worker unless this draft asked for one row per entry.
+    lineGrouping: invoice.line_grouping === 'detailed' ? 'detailed' : 'worker',
     lines,
   };
 }
@@ -185,6 +187,8 @@ export function invoiceDocumentSnapshot(
     discountMinor: frozen.discountMinor ?? '0',
     // Older issued invoices keep exactly the header their PDF was rendered with.
     documentHeaderVersion: frozen.documentHeaderVersion,
+    // Issued invoices print the line layout frozen with them (older ones: one row per entry).
+    ...(frozen.lineGrouping === 'worker' ? { lineGrouping: 'worker' } : {}),
     ...(frozen.documentKind === 'expenses' ? { documentKind: 'expenses' } : {}),
     // Corrected issued invoices (migration 0092) show their version number.
     ...(frozen.version && typeof frozen.version === 'object' ? { version: frozen.version } : {}),

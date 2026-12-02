@@ -29,6 +29,15 @@ export function invoicePresentationObject(value: unknown): Row {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Row) : {};
 }
 
+/**
+ * Time lines printed one row per worker ('worker') or one row per time entry ('detailed');
+ * null when the snapshot does not say (older drafts and issued invoices).
+ */
+export function invoiceLineGroupingOf(value: unknown): 'worker' | 'detailed' | null {
+  const grouping = invoicePresentationObject(value).lineGrouping;
+  return grouping === 'worker' || grouping === 'detailed' ? grouping : null;
+}
+
 export function invoiceBusinessDates(snapshot: Row, createdAt: unknown, paymentTermsDays: unknown) {
   const invoiceDate = String(snapshot.invoiceDate ?? snapshot.issueDate ?? createdAt ?? '').slice(
     0,

@@ -160,6 +160,7 @@ import { discardOwnerInvoice } from './domains/owner/owner-invoice-management.ts
 import {
   updateInvoiceDraftDetails,
   invoicePresentationObject,
+  invoiceLineGroupingOf,
   invoiceBusinessDates,
 } from './domains/billing/invoice-draft-details.ts';
 import {
@@ -8745,6 +8746,48 @@ export class PortalRepository {
   }
 
   /**
+   * Time lines of an unissued draft printed one row per worker ('worker', the default) or one
+   * row per time entry ('detailed'). Presentation only: lines, amounts and sources stay as
+   * they are. The choice is frozen with the invoice when it is issued.
+   */
+  setInvoiceDraftLineGrouping(
+    principal: Principal,
+    invoiceId: string,
+    grouping: 'worker' | 'detailed',
+  ): { id: string; lineGrouping: 'worker' | 'detailed'; changed: boolean } {
+    this.assertActive(principal);
+    if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
+    if (grouping !== 'worker' && grouping !== 'detailed')
+      throw new ValidationError('Line grouping must be worker or detailed');
+    return this.transaction(() => {
+      const invoice = this.sqlite
+        .prepare('SELECT id,state,project_id,snapshot_json FROM invoice WHERE id=?')
+        .get(invoiceId) as
+        | { id: string; state: string; project_id: string; snapshot_json: string | null }
+        | undefined;
+      if (!invoice) throw new ValidationError('Invoice not found');
+      if (invoice.state !== 'draft') throw new ConflictError('Only an unissued draft can change its layout');
+      const stored = invoiceLineGroupingOf(invoice.snapshot_json);
+      const before = stored ?? 'worker';
+      if (stored === grouping) return { id: invoice.id, lineGrouping: grouping, changed: false };
+      const snapshot = { ...invoicePresentationObject(invoice.snapshot_json), lineGrouping: grouping };
+      const updated = this.sqlite
+        .prepare(
+          "UPDATE invoice SET snapshot_json=?,updated_at=?,version=version+1 WHERE id=? AND state='draft' AND invoice_number IS NULL AND issued_at IS NULL",
+        )
+        .run(JSON.stringify(snapshot), now(), invoice.id);
+      if (updated.changes !== 1) throw new ConflictError('Invoice changed. Reload before saving.');
+      this.audit(principal, 'invoice.draft_details_update', 'invoice', invoice.id, {
+        projectId: invoice.project_id,
+        field: 'lineGrouping',
+        before: { lineGrouping: before },
+        after: { lineGrouping: grouping },
+      });
+      return { id: invoice.id, lineGrouping: grouping, changed: before !== grouping };
+    });
+  }
+
+  /**
    * Read-only invoice estimate. Runs the canonical draft engine (the exact code path
    * `createInvoiceDraft` / `createSelectedInvoiceDraft` use) inside a savepoint that is
    * always rolled back, so the shown amount is the amount the draft will carry and no
@@ -8963,6 +9006,16 @@ export class PortalRepository {
           return { id: existing.id, created: false, refreshed: false, existingState: 'draft' };
       }
       let refreshed = false;
+      // The worker / per-entry line layout chosen for a draft survives its rebuild.
+      const keptLineGrouping = existing?.state === 'draft'
+        ? invoiceLineGroupingOf(
+            (
+              this.sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(existing.id) as
+                | { snapshot_json: string | null }
+                | undefined
+            )?.snapshot_json,
+          )
+        : null;
       const linkedReplacement = refreshInvoiceId
         ? true
         : existing?.state === 'draft'
@@ -9609,6 +9662,7 @@ export class PortalRepository {
             ...(overrides && hasInvoiceOverrides(overrides)
               ? { invoiceOverrides: describeInvoiceOverrides(overrides) }
               : {}),
+            lineGrouping: keptLineGrouping ?? 'worker',
             termsAndInstructions: {
               ...presentation.termsAndInstructions,
               pastDueNotice: rule.past_due_notice,
@@ -11519,6 +11573,8 @@ export class PortalRepository {
         },
         // New documents print client number/code, project and cost center in the header.
         documentHeaderVersion: 2,
+        // Time lines: one row per worker unless the draft asked for one row per entry.
+        lineGrouping: invoiceLineGroupingOf(invoice.snapshot_json) ?? 'worker',
         // Expenses on a separate invoice print as an expense invoice (owner request 2026-11-26),
         // and so does an invoice to a supplier for recharged expenses.
         ...((invoice.stream_type === 'expense' ||
@@ -12815,6 +12871,9 @@ export class PortalRepository {
       },
       issuer_settings_version: issuerSettings.version,
       issuer_document_settings: issuerSettings,
+      // Issued invoices without the field keep their per-entry rows; drafts default to by worker.
+      line_grouping:
+        invoiceLineGroupingOf(customSnapshot) ?? (frozenInvoice ? 'detailed' : 'worker'),
       purchase_no_source:
         typeof invoice.po_number_override === 'string' && invoice.po_number_override.trim()
           ? 'billing_stream'
@@ -13268,7 +13327,7 @@ export class PortalRepository {
           Array.isArray(kept.draftOnlyOverrides) ? (kept.draftOnlyOverrides as string[]) : [],
         );
         const merged: Record<string, unknown> = { ...fresh };
-        for (const key of ['presentationOverrides', 'lineDescriptions', 'dueDateOverride'])
+        for (const key of ['presentationOverrides', 'lineDescriptions', 'dueDateOverride', 'lineGrouping'])
           if (kept[key] !== undefined) merged[key] = kept[key];
         if (kept.invoiceDate !== undefined) merged.invoiceDate = kept.invoiceDate;
         if (draftOnly.has('purchaseNo')) merged.purchaseNo = kept.purchaseNo;

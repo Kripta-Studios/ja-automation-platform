@@ -1455,6 +1455,167 @@ export type RenderedInvoiceTemplate = Readonly<{
   totalsBody: string;
 }>;
 
+/** How time lines are printed: one row per worker (default for new invoices) or one per entry. */
+export type InvoiceLineGrouping = 'worker' | 'detailed';
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/u;
+
+const gcd = (a: bigint, b: bigint): bigint => {
+  let x = a < 0n ? -a : a;
+  let y = b < 0n ? -b : b;
+  while (y) [x, y] = [y, x % y];
+  return x || 1n;
+};
+
+const lineFraction = (line: Readonly<Record<string, unknown>>): [bigint, bigint] | null => {
+  const nested = nestedLineSnapshot(line);
+  const num = line.quantity_numerator ?? line.quantityNumerator ?? nested.quantity_numerator;
+  const den = line.quantity_denominator ?? line.quantityDenominator ?? nested.quantity_denominator;
+  if (num === undefined || num === null || den === undefined || den === null) return null;
+  if (!/^-?\d+$/u.test(String(num)) || !/^\d+$/u.test(String(den)) || BigInt(String(den)) === 0n)
+    return null;
+  return [BigInt(String(num)), BigInt(String(den))];
+};
+
+const dayRangeText = (days: readonly string[], locale: InvoiceLanguage): string => {
+  const sorted = [...new Set(days)].sort();
+  if (!sorted.length) return '';
+  const first = extraUnitText(sorted[0]!, locale);
+  const last = extraUnitText(sorted.at(-1)!, locale);
+  const noun =
+    locale === 'es'
+      ? ['día', 'días']
+      : locale === 'pt'
+        ? ['dia', 'dias']
+        : ['day', 'days'];
+  return `${sorted.length} ${noun[sorted.length === 1 ? 0 : 1]} (${first === last ? first : `${first} – ${last}`})`;
+};
+
+/**
+ * Presentation-only grouping (owner request 2026-12-02): the time lines of one worker are
+ * printed as one row per worker, commercial category, billing unit and unit price, with the
+ * quantities and amounts added up exactly. The stored lines (one per time entry) are not
+ * changed, so totals, sources and audit stay the same. Lines whose amount was reallocated by
+ * a PO cap, or a worker with a single line, are printed unchanged.
+ */
+export function groupInvoiceLinesByWorker(
+  lines: readonly Readonly<Record<string, unknown>>[],
+  locale: InvoiceLocale = 'en',
+): Readonly<Record<string, unknown>>[] {
+  const language = normalizeInvoiceLocale(locale);
+  type Group = {
+    index: number;
+    members: Readonly<Record<string, unknown>>[];
+    label: string;
+    days: string[];
+    unit: string;
+    unitPrice: unknown;
+    kind: 'time' | 'minimum';
+  };
+  const groups = new Map<string, Group>();
+  const names = new Map<string, string>();
+  const output: Array<Readonly<Record<string, unknown>> | Group> = [];
+  const typeOf = (line: Readonly<Record<string, unknown>>) =>
+    String(line.source_type ?? line.sourceType ?? '');
+  for (const line of lines) {
+    const nested = nestedLineSnapshot(line);
+    const worker = lineValue(line, 'worker_id', 'workerId');
+    const price = lineValue(line, 'unit_price_minor', 'unitPriceMinor');
+    const description = String(lineDisplayValue(line, 'description') ?? '');
+    const capped = nested.capApplied === true || line.capApplied === true;
+    const fraction = lineFraction(line);
+    const subtotal = exactMinorUnits(lineValue(line, 'subtotal_minor', 'subtotalMinor'));
+    const type = typeOf(line);
+    const groupable =
+      !capped && worker !== undefined && price !== undefined && fraction && subtotal !== undefined;
+    if (type === 'time' && groupable) {
+      const parts = description.split(' · ');
+      const day = String(lineValue(line, 'work_date', 'workDate') ?? '');
+      if (parts.length > 1 && ISO_DAY.test(parts[0]!)) parts.shift();
+      const summary = String(nested.activity_summary ?? line.activity_summary ?? '').trim();
+      if (summary && parts.length > 1 && parts.at(-1)!.trim() === summary) parts.pop();
+      const label = parts.join(' · ');
+      if (label && !names.has(String(worker))) names.set(String(worker), parts[0]!);
+      const category = String(lineValue(line, 'commercialCategory', 'category') ?? 'regular');
+      const unit = billedUnit(line) ?? 'hourly';
+      const key = `time|${String(worker)}|${category}|${unit}|${String(price)}|${label}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = { index: output.length, members: [], label, days: [], unit, unitPrice: price, kind: 'time' };
+        groups.set(key, group);
+        output.push(group);
+      }
+      group.members.push(line);
+      if (ISO_DAY.test(day)) group.days.push(day);
+      continue;
+    }
+    // Contractual daily-minimum top-ups of the same worker and rate become one row too.
+    if (
+      type === 'billing_adjustment' &&
+      groupable &&
+      nested.minimumMinutes !== undefined &&
+      nested.extraKind === undefined
+    ) {
+      const day = String(nested.workDate ?? '');
+      const key = `minimum|${String(worker)}|${String(price)}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = {
+          index: output.length,
+          members: [],
+          label: description.replace(/^\d{4}-\d{2}-\d{2} · /u, ''),
+          days: [],
+          unit: 'hourly',
+          unitPrice: price,
+          kind: 'minimum',
+        };
+        groups.set(key, group);
+        output.push(group);
+      }
+      group.members.push(line);
+      if (ISO_DAY.test(day)) group.days.push(day);
+      continue;
+    }
+    output.push(line);
+  }
+  return output.map((entry) => {
+    if (!('members' in entry && 'kind' in entry && Array.isArray(entry.members))) return entry;
+    const group = entry as Group;
+    if (group.members.length === 1) return group.members[0]!;
+    let num = 0n;
+    let den = 1n;
+    let subtotal = 0n;
+    for (const member of group.members) {
+      const [n, d] = lineFraction(member)!;
+      num = num * d + n * den;
+      den *= d;
+      const divisor = gcd(num, den);
+      num /= divisor;
+      den /= divisor;
+      subtotal += exactMinorUnits(lineValue(member, 'subtotal_minor', 'subtotalMinor'))!;
+    }
+    const first = group.members[0]!;
+    const worker = String(lineValue(first, 'worker_id', 'workerId'));
+    const label =
+      group.kind === 'minimum'
+        ? [names.get(worker), group.label].filter(Boolean).join(' · ')
+        : group.label;
+    const range = dayRangeText(group.days, language);
+    return {
+      source_type: typeOf(first),
+      source_id: '',
+      description: [label, range].filter(Boolean).join(' · '),
+      quantity_numerator: num.toString(),
+      quantity_denominator: den.toString(),
+      unit_price_minor: String(group.unitPrice),
+      subtotal_minor: subtotal.toString(),
+      customerBillingUnit: group.kind === 'time' ? group.unit : undefined,
+      worker_id: worker,
+      groupedLineCount: group.members.length,
+    };
+  });
+}
+
 /** Render the selected registry contract without recalculating source values. */
 export function renderInvoiceTemplate(snapshot: InvoiceTemplateSnapshot): RenderedInvoiceTemplate {
   const definition = resolveInvoiceTemplate(snapshot.template);
@@ -1473,17 +1634,26 @@ export function renderInvoiceTemplate(snapshot: InvoiceTemplateSnapshot): Render
   const expenseLines = lines.filter(
     (line) => line.source_type === 'expense' || line.sourceType === 'expense',
   );
+  // Only snapshots that ask for it are grouped: older issued invoices keep their rows.
+  const byWorker = snapshot.lineGrouping === 'worker';
+  const shownLabor = byWorker ? groupInvoiceLinesByWorker(laborLines, locale) : laborLines;
   const combined =
     (definition.id === 'labor-detailed' || definition.id === 'labor-summary') &&
     laborLines.length > 0 &&
     expenseLines.length > 0;
   const currency = calculationCurrency(snapshot);
   const combinedBody = combined
-    ? `${(definition.id === 'labor-summary' ? renderLaborSummary : renderLaborDetailed)({ ...snapshot, lines: laborLines }, localized, locale)}
+    ? `${(definition.id === 'labor-summary' ? renderLaborSummary : renderLaborDetailed)({ ...snapshot, lines: shownLabor }, localized, locale)}
        <div class="invoice-section-subtotal"><strong>${escape(localized.laborSubtotal)}</strong> ${escape(formatMinorUnits(currency, lineSubtotalMinorSum(laborLines, snapshot), locale))}</div>
        ${renderExpensesDetailed({ ...snapshot, lines: expenseLines }, localized, locale)}
        <div class="invoice-section-subtotal"><strong>${escape(localized.expenseSubtotal)}</strong> ${escape(formatMinorUnits(currency, lineSubtotalMinorSum(expenseLines, snapshot), locale))}</div>`
-    : renderers[definition.id](snapshot, localized, locale);
+    : renderers[definition.id](
+        byWorker && laborLines.length
+          ? { ...snapshot, lines: groupInvoiceLinesByWorker(lines, locale) }
+          : snapshot,
+        localized,
+        locale,
+      );
   return {
     definition,
     locale,

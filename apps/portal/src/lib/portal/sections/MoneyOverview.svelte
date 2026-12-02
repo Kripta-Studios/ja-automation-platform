@@ -9,6 +9,7 @@
   import type { MoneyOverview } from '../money-overview-types';
   import { moneyPeriodKeys } from '../money-overview-types';
   import { moneyText, type MoneyCopyKey } from '../money-copy';
+  import { readyToInvoiceHoursHref } from '../ready-to-invoice-link';
 
   let {
     overview,
@@ -286,7 +287,11 @@
                     >{/if}</td
                 >
                 <td class="num" data-label={t('readyToInvoice')}
-                  >{money(project.readyToInvoiceMinor, project.currency)}
+                  >{#if big(project.readyToInvoiceMinor) > 0n}<a
+                      class="money__ready-link"
+                      href={readyToInvoiceHoursHref(base, project.projectId, locale)}
+                      data-money-ready-hours={project.projectId}>{money(project.readyToInvoiceMinor, project.currency)}</a
+                    >{:else}{money(project.readyToInvoiceMinor, project.currency)}{/if}
                   {#if big(project.inDraftMinor) > 0n}<small class="money__draft"
                       >{t('inDraft', {
                         amount: money(project.inDraftMinor, project.currency),
@@ -341,6 +346,12 @@
 </section>
 
 <style>
+  .money__ready-link {
+    color: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
   /* The portal header already shows the page title. */
   .page-title-hidden {
     position: absolute;

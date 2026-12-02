@@ -273,6 +273,9 @@
         {#each statuses as status (status)}
           <option value={status}>{statusLabel(status)}</option>
         {/each}
+        {#if ['owner_admin', 'finance_admin'].includes(String(data.user.role))}
+          <option value="unbilled">{t('statusUnbilled')}</option>
+        {/if}
       </select>
     </label>
     </div>

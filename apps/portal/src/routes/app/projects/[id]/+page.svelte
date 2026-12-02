@@ -1,5 +1,6 @@
 <script lang="ts">
   import { intervalLabel } from '$lib/portal/interval-copy';
+  import { readyToInvoiceHoursHref } from '$lib/portal/ready-to-invoice-link';
   import { formatPortalBps } from '$lib/i18n/format';
   import { minorDigitsFor } from '$lib/portal/payment-money';
   import ProjectInvoiceComposer from '$lib/portal/sections/ProjectInvoiceComposer.svelte';
@@ -1442,7 +1443,11 @@
       <a
         class="hub-figure"
         class:hub-figure--attention={hub.finance.unbilledMinutes > 0}
-        href={canWriteFinance ? quickInvoiceHref : tabHref('invoices')}
+        href={canWriteFinance && hub.finance.unbilledMinutes > 0
+          ? readyToInvoiceHoursHref(base, String(project.id), locale)
+          : canWriteFinance
+            ? quickInvoiceHref
+            : tabHref('invoices')}
       >
         <span>{h('figUnbilled')}</span>
         <strong data-hub-fig-unbilled

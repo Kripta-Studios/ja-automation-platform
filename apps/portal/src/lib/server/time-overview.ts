@@ -180,8 +180,17 @@ export function overviewEntries(
     const workerName = personName(row.worker_name ?? row.worker_id ?? '');
     workers.set(String(row.worker_id), workerName);
     if (filters.workerId && String(row.worker_id) !== filters.workerId) continue;
+    // "Ready to invoice": approved, billable and on no invoice yet (Owner/Finance see invoice_id).
+    if (
+      filters.status === 'unbilled' &&
+      (!settled(row.approval_state) ||
+        String(row.billability_state) !== 'billable' ||
+        (row.invoice_id !== null && row.invoice_id !== undefined && row.invoice_id !== ''))
+    )
+      continue;
     if (
       filters.status &&
+      filters.status !== 'unbilled' &&
       String(row.approval_state) !== filters.status &&
       !(filters.status === 'approved' && String(row.approval_state) === 'locked')
     )

@@ -331,6 +331,7 @@ const REVIEWED_B5_MIGRATION_NAMES: Readonly<Record<number, string>> = {
   96: 'expense_invoice_settings',
   97: 'supplier_expense_carrier',
   98: 'supplier_recovery_invoice',
+  99: 'owner_test_data_purge',
 };
 
 const MIGRATION_CONTRACT_VERSION = 'ja-migration-contract-v1';
@@ -339,7 +340,7 @@ const MIGRATION_CONTRACT_MANIFEST_RELATIVE_PATH = 'contracts/ja-b5-migration-con
 // startup.  The manifest is a release artifact: changing it without changing
 // this constant fails closed before any migration SQL can run.
 export const MIGRATION_CONTRACT_MANIFEST_SHA256 =
-  '1c4707541c8c312aefd0bce65951ea6ece75e26e8eae97dc92170ea32a9f3660';
+  '107287325b3ea741a1c56b9af4f898ab6d4e0c67d92906af4d60c1d6023891b9';
 
 type MigrationContractEntry = Readonly<{
   version: number;
@@ -1279,6 +1280,12 @@ export {
 } from './domains/owner/owner-record-management.ts';
 
 export { OwnerCatalogManagement, ownerCatalogs } from './domains/owner/owner-catalog-management.ts';
+export {
+  OwnerTestDataPurge,
+  withGuardsSuspended,
+  type TestDataPlan,
+  type TestDataTarget,
+} from './domains/owner/owner-test-data-purge.ts';
 
 export * from './domains/commercial/project-person-defaults.ts';
 export { withCommercialRuleSnapshot } from './domains/commercial/assignment-commercial-terms.ts';

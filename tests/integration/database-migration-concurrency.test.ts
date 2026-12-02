@@ -122,12 +122,12 @@ describe('SQLite migration concurrency', () => {
     try {
       expect(integrityCheck(second)).toBe('ok');
       expect(second.prepare('SELECT max(version) AS version FROM schema_migration').get()).toEqual({
-        version: 98,
+        version: 99,
       });
-      // 19..85 and 90..98 carry reviewed metadata (86-89 are left free).
+      // 19..85 and 90..99 carry reviewed metadata (86-89 are left free).
       expect(
         second.prepare('SELECT count(*) AS count FROM migration_contract_metadata').get(),
-      ).toEqual({ count: 76 });
+      ).toEqual({ count: 77 });
     } finally {
       second.close();
     }
@@ -143,11 +143,11 @@ describe('SQLite migration concurrency', () => {
       expect(integrityCheck(final)).toBe('ok');
       expect(final.prepare('PRAGMA foreign_key_check').all()).toHaveLength(0);
       expect(final.prepare('SELECT count(*) AS count FROM schema_migration').get()).toEqual({
-        count: 94,
+        count: 95,
       });
       expect(
         final.prepare('SELECT count(*) AS count FROM migration_contract_metadata').get(),
-      ).toEqual({ count: 76 });
+      ).toEqual({ count: 77 });
     } finally {
       final.close();
     }
@@ -175,21 +175,21 @@ describe('SQLite migration concurrency', () => {
       expect(integrityCheck(final)).toBe('ok');
       expect(final.prepare('PRAGMA foreign_key_check').all()).toHaveLength(0);
       expect(final.prepare('SELECT max(version) AS version FROM schema_migration').get()).toEqual({
-        version: 98,
+        version: 99,
       });
-      // 62..85 and 90..98 (86-89 are left free for parallel work packets).
+      // 62..85 and 90..99 (86-89 are left free for parallel work packets).
       expect(
         final
-          .prepare('SELECT count(*) AS count FROM schema_migration WHERE version BETWEEN 62 AND 98')
+          .prepare('SELECT count(*) AS count FROM schema_migration WHERE version BETWEEN 62 AND 99')
           .get(),
-      ).toEqual({ count: 33 });
+      ).toEqual({ count: 34 });
       expect(
         final
           .prepare(
-            'SELECT count(*) AS count FROM migration_contract_metadata WHERE migration_version BETWEEN 62 AND 98',
+            'SELECT count(*) AS count FROM migration_contract_metadata WHERE migration_version BETWEEN 62 AND 99',
           )
           .get(),
-      ).toEqual({ count: 33 });
+      ).toEqual({ count: 34 });
     } finally {
       final.close();
     }

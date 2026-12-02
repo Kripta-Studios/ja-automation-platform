@@ -5,6 +5,7 @@
   import { beforeNavigate, invalidateAll, goto } from '$app/navigation';
   import { enhance } from '$app/forms';
   import { base } from '$app/paths';
+  import OwnerTestDataDelete from '$lib/portal/OwnerTestDataDelete.svelte';
   import { page } from '$app/stores';
   import { onMount, tick } from 'svelte';
   import {
@@ -1695,6 +1696,14 @@
       </div>
       <p class="invoice-lifecycle__help">{q('voidHelp')}</p>
     </section>
+  {/if}
+  {#if isOwner}
+    <OwnerTestDataDelete
+      kind="invoice"
+      id={invoiceId}
+      {locale}
+      returnHref={`${base}/app/billing?lang=${encodeURIComponent(locale)}`}
+    />
   {/if}
   {#if hasDraftPreview}
     <section class="invoice-pdf-panel no-print" aria-labelledby="invoice-pdf-heading">

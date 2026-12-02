@@ -3,6 +3,7 @@
   import { approvalQueueHref } from '$lib/portal/approval-queue-page';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
   import { base } from '$app/paths';
+  import OwnerTestDataDelete from '$lib/portal/OwnerTestDataDelete.svelte';
   import { page } from '$app/stores';
   import { onMount, tick } from 'svelte';
   import {
@@ -768,6 +769,14 @@
         >{t('View project reports')}</a
       >
     </section>
+    {#if data.user?.role === 'owner_admin'}
+      <OwnerTestDataDelete
+        kind="time_entry"
+        id={String(record.id)}
+        {locale}
+        returnHref={`${base}/app/time?lang=${encodeURIComponent(locale)}`}
+      />
+    {/if}
   </main>
 {/if}
 

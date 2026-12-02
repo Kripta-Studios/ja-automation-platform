@@ -4,6 +4,7 @@
   import { approvalQueueHref } from '$lib/portal/approval-queue-page';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
   import { base } from '$app/paths';
+  import OwnerTestDataDelete from '$lib/portal/OwnerTestDataDelete.svelte';
   import { personDisplayName } from '$lib/portal/display-name';
   import { enhance } from '$app/forms';
   import type { SubmitFunction } from '@sveltejs/kit';
@@ -1303,6 +1304,15 @@
         {/if}
       {/if}
     </section>
+    {#if data.user?.role === 'owner_admin'}
+      <OwnerTestDataDelete
+        kind="expense"
+        id={String(record.id)}
+        {locale}
+        returnHref={`${base}/app/expenses?lang=${encodeURIComponent(locale)}`}
+      reimbursed={record.reimbursement_state === 'reimbursed' || Boolean(record.reimbursed_at)}
+      />
+    {/if}
   </main>
 {/if}
 

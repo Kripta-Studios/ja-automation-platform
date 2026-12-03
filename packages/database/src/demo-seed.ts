@@ -320,8 +320,12 @@ repository.createClientContact(owner, {
   role: 'Finance Contact',
   isBillingContact: true,
 });
+// Fixed start: the demo work, assignments and planned end dates are fixed dates, so a
+// start of "today" would put the planned end before the start once the calendar passes it.
+const DEMO_PROJECT_START = '2026-07-01';
 const line = repository.createProject(owner, {
   costCenterCode: 'QA-DEMO-SEED-1',
+  startDate: DEMO_PROJECT_START,
   clientId: automotive.id,
   name: 'Body Shop Line 4 Controls Upgrade · Demo',
   timezone: 'America/Detroit',
@@ -335,6 +339,7 @@ const line = repository.createProject(owner, {
 });
 const palletizer = repository.createProject(owner, {
   costCenterCode: 'QA-DEMO-SEED-2',
+  startDate: DEMO_PROJECT_START,
   clientId: packaging.id,
   name: 'High-Speed Palletizer Commissioning · Demo',
   timezone: 'America/New_York',
@@ -347,6 +352,7 @@ const palletizer = repository.createProject(owner, {
 });
 const recovery = repository.createProject(owner, {
   costCenterCode: 'QA-DEMO-SEED-3',
+  startDate: DEMO_PROJECT_START,
   clientId: processClient.id,
   name: 'Caustic Recovery Skid Integration · Demo',
   timezone: 'America/Chicago',
@@ -359,6 +365,7 @@ const recovery = repository.createProject(owner, {
 });
 const support = repository.createProject(owner, {
   costCenterCode: 'QA-DEMO-SEED-4',
+  startDate: DEMO_PROJECT_START,
   clientId: automotive.id,
   name: 'Remote Controls Support Retainer · Demo',
   timezone: 'America/Detroit',

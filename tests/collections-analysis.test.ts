@@ -26,8 +26,8 @@ describe('Receivable aging and shared register/export filters', () => {
   it('registers the new management labels in the actual runtime catalog', () => {
     expect(translate('es', 'Receivable aging')).toBe('Antigüedad de saldos pendientes');
     expect(translate('pt', 'Receivable aging')).toBe('Antiguidade dos saldos a receber');
-    expect(translate('es', 'Required receipt missing')).toBe('Falta el justificante obligatorio');
-    expect(translate('pt', 'Required receipt missing')).toBe('Falta o comprovante obrigatório');
+    expect(translate('es', 'Required receipt missing')).toBe('Falta el recibo obligatorio');
+    expect(translate('pt', 'Required receipt missing')).toBe('Falta o recibo obrigatório');
   });
   it.each([
     ['2026-09-19', 'current', 0],

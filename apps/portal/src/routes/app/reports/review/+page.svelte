@@ -1320,11 +1320,6 @@
     font: inherit;
   }
 
-  :global(.followup-form) textarea {
-    min-height: 5.75rem;
-    resize: vertical;
-  }
-
   .readiness-card header p,
   .invoice-section p {
     margin: 0.3rem 0 0;

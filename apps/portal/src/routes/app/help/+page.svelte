@@ -578,9 +578,6 @@
     padding: 1rem 1.25rem;
     margin-bottom: 1.25rem;
   }
-  .notice h2 {
-    margin-bottom: 0.45rem;
-  }
   .manual-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));

@@ -185,10 +185,6 @@
     max-width: 82rem;
     margin-bottom: 1.5rem;
   }
-  .payments h2 {
-    margin: 0;
-    font-size: clamp(1.6rem, 3vw, 2.1rem);
-  }
   .payments h3 {
     margin: 0.4rem 0 0;
     font-size: 1.15rem;

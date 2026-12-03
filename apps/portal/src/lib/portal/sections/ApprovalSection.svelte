@@ -2482,10 +2482,6 @@
     gap: 0.25rem;
     font-weight: 600;
   }
-  .aq-sendback small {
-    color: var(--ja-steel, #5b6573);
-    font-weight: 400;
-  }
   .aq-sendback-actions {
     display: flex;
     flex-wrap: wrap;

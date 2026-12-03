@@ -1,4 +1,3 @@
-import type { PortalRow as Row } from '../portal-data';
 import type { ExpenseCopyKey } from './expense-copy';
 
 /** One plain-language status per expense, shared by capture and overview. */
@@ -11,7 +10,8 @@ export type ExpenseStatus =
   | 'reimbursed'
   | 'withdrawn';
 
-export function expenseStatusOf(row: Row): ExpenseStatus {
+/** Reads only the status fields, so any loader row (PortalRow, page-local rows) fits. */
+export function expenseStatusOf(row: Readonly<Record<string, unknown>>): ExpenseStatus {
   const state = String(row.approval_state ?? '');
   if (
     ['approved', 'locked'].includes(state) &&

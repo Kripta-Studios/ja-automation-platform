@@ -3064,13 +3064,6 @@
   .batch-submit :global([data-ui='problem-notice']) {
     flex-basis: 100%;
   }
-  .crew-draft-list {
-    flex-basis: 100%;
-    margin: 0;
-    padding-left: 1.1rem;
-    display: grid;
-    gap: 0.25rem;
-  }
   .batch-technicians {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
@@ -3086,8 +3079,7 @@
     color: var(--ja-muted, #66707a);
     font-style: italic;
   }
-  .batch-technician,
-  .draft-selector {
+  .batch-technician {
     display: flex;
     grid-template-columns: auto 1fr;
     align-items: center;

@@ -189,7 +189,7 @@
             <h4>{w('expenses')} · {plan.expenses.length}</h4>
             <ul class="owner-test-data__compact">
               {#each plan.expenses.slice(0, 12) as expense (expense.id)}
-                <li>{expense.spentOn} · {expense.worker} · {money(expense.amountMinor, expense.currency)}{#if expense.reimbursed} · {w('reimbursed')}{/if}</li>
+                <li>{expense.spentOn} · {expense.worker} · {money(expense.amountMinor, expense.currency)}{#if expense.reimbursed}{' '}· {w('reimbursed')}{/if}</li>
               {/each}
               {#if plan.expenses.length > 12}<li>… +{plan.expenses.length - 12}</li>{/if}
             </ul>

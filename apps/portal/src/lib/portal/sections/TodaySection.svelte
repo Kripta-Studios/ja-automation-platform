@@ -510,16 +510,18 @@
         {week ? h('thisWeek', { range: weekRange }) : h('workerTitle')}
       </h2>
       {#if week?.returned && week.returned.time + week.returned.expenses > 0}
-        <a
-          class="worker-home-returned"
-          role="status"
-          href={week.returned.time > 0
-            ? link('time', week.returned.firstTimeDate ? { day: week.returned.firstTimeDate } : {})
-            : link('expenses')}
-          data-home-returned
-          >{h('returnedRecords', { count: week.returned.time + week.returned.expenses })}
-          <strong>{h('returnedOpen')} <DirectionIcon /></strong></a
-        >
+        <!-- The live region wraps the link: a link with role="status" is no longer a link. -->
+        <div role="status">
+          <a
+            class="worker-home-returned"
+            href={week.returned.time > 0
+              ? link('time', week.returned.firstTimeDate ? { day: week.returned.firstTimeDate } : {})
+              : link('expenses')}
+            data-home-returned
+            >{h('returnedRecords', { count: week.returned.time + week.returned.expenses })}
+            <strong>{h('returnedOpen')} <DirectionIcon /></strong></a
+          >
+        </div>
       {/if}
       <div class="worker-home-actions">
         <a

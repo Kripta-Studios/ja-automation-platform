@@ -46,6 +46,12 @@ test('worker keeps the linked project and day through single and bulk capture', 
   await expect(page.locator('[data-expense-primary-cta]')).toBeVisible();
   await page.waitForLoadState('networkidle');
   const date = daysAgo(3);
+  // The worker is shared across viewports and duplicate detection spans projects.
+  const width = info.project.use.viewport?.width ?? 0;
+  const singleMinor = 10_000 + width;
+  const batchMinor = 20_000 + width;
+  const singleAmount = (singleMinor / 100).toFixed(2);
+  const batchAmount = (batchMinor / 100).toFixed(2);
   const expensePath = new URL(portal('/expenses')).pathname;
   const params = new URLSearchParams({ lang: 'en', action: 'record-expense', project: projectId, date });
   // Follow a normal client-side link while the expense register is already mounted.
@@ -63,12 +69,12 @@ test('worker keeps the linked project and day through single and bulk capture', 
   await expect(single.locator('[name="projectId"]')).toHaveValue(projectId);
   await expect(single.locator('[name="spentOn"]')).toHaveValue(date);
   await single.locator('[name="spentOn"]').fill(daysAgo(10));
-  await single.locator('[name="amount"]').fill('11.27');
+  await single.locator('[name="amount"]').fill(singleAmount);
   await single.locator('[data-expense-save-draft]').click();
   await expect(single.getByRole('alert')).toContainText(/no longer have access|assignment/i);
   const recovery = page.locator('dialog[data-ui="guided-recovery"]');
   await recovery.getByRole('button', { name: 'Cancel' }).click();
-  await expect(single.locator('[name="amount"]')).toHaveValue('11.27');
+  await expect(single.locator('[name="amount"]')).toHaveValue(singleAmount);
 
   await single.locator('[name="spentOn"]').fill(date);
   await single.locator('[data-expense-save-draft]').click();
@@ -83,11 +89,11 @@ test('worker keeps the linked project and day through single and bulk capture', 
   await expect(bulk.locator('[name="projectId"]')).toHaveValue(projectId);
   await expect(bulk.locator('[name="spentOn_0"]')).toHaveValue(date);
   await bulk.locator('[data-bulk-category]').first().selectOption('meals');
-  await bulk.locator('[name="amount_0"]').fill('12.37');
+  await bulk.locator('[name="amount_0"]').fill(batchAmount);
   await bulk.locator('[data-expense-bulk-save]').click();
   await expect(bulk).toBeHidden();
 
-  const week = page.locator('.xp-week').filter({ hasText: '11.27' });
+  const week = page.locator('.xp-week').filter({ hasText: singleAmount });
   await week.locator('[data-expense-submit-week]').click();
   const submit = page.locator('form[action="?/submitExpenseWeek"]');
   await submit.locator('button[type=submit]').click();
@@ -99,8 +105,8 @@ test('worker keeps the linked project and day through single and bulk capture', 
       'SELECT spent_on,amount_minor,approval_state FROM expense WHERE project_id=? AND worker_id=? ORDER BY amount_minor',
     ).all(projectId, workerId);
     expect(rows).toEqual([
-      { spent_on: date, amount_minor: 1127, approval_state: 'submitted' },
-      { spent_on: date, amount_minor: 1237, approval_state: 'submitted' },
+      { spent_on: date, amount_minor: singleMinor, approval_state: 'submitted' },
+      { spent_on: date, amount_minor: batchMinor, approval_state: 'submitted' },
     ]);
   } finally {
     persisted.sqlite.close();

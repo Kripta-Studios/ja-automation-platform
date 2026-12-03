@@ -18,6 +18,7 @@
   import { assignmentText, type AssignmentEditCopyKey } from '$lib/portal/assignment-edit-copy';
   import AssignmentEndPanel from './AssignmentEndPanel.svelte';
   import AssignmentDatesPanel from './AssignmentDatesPanel.svelte';
+  import { isoDateInZone } from './time-hours';
 
   let {
     personId,
@@ -43,9 +44,16 @@
     teamCopy(locale, key, params);
   const text = (row: PortalRow, key: string) => String(row[key] ?? '').trim();
 
+  const assignmentToday = (row: PortalRow) => {
+    const zone = text(row, 'project_timezone');
+    return zone ? isoDateInZone(zone) : today;
+  };
+
   const current = $derived(
     assignments.filter(
-      (row) => text(row, 'status') === 'active' && (!text(row, 'ends_on') || text(row, 'ends_on') >= today),
+      (row) =>
+        text(row, 'status') === 'active' &&
+        (!text(row, 'ends_on') || text(row, 'ends_on') >= assignmentToday(row)),
     ),
   );
   const past = $derived(assignments.filter((row) => !current.includes(row)));
@@ -91,7 +99,9 @@
   $effect(() => {
     // Default start: today, or the project start when it begins later.
     const start = selectedProject ? text(selectedProject, 'start_date') : '';
-    startsOn = start && start > today ? start : today;
+    const zone = selectedProject ? text(selectedProject, 'timezone') : '';
+    const localToday = zone ? isoDateInZone(zone) : today;
+    startsOn = start && start > localToday ? start : localToday;
   });
 
   let endingId = $state<string | null>(null);
@@ -190,7 +200,7 @@
                   >{c('since', {
                     from: text(row, 'starts_on') || '—',
                     to: text(row, 'ends_on') || c('openEnded'),
-                  })} · {text(row, 'po_number') ? c('poShort', { po: text(row, 'po_number') }) : c('poProject')}{text(row, 'starts_on') > today ? ` · ${a('upcoming')}` : ''}</small
+                  })} · {text(row, 'po_number') ? c('poShort', { po: text(row, 'po_number') }) : c('poProject')}{text(row, 'starts_on') > assignmentToday(row) ? ` · ${a('upcoming')}` : ''}</small
                 >
               </span>
               {#if isOwner && poFor !== text(row, 'id')}
@@ -254,7 +264,7 @@
                 name={projectLabel(row)}
                 title={c('endTitle', { project: text(row, 'project_name') })}
                 {locale}
-                {today}
+                today={assignmentToday(row)}
                 defaultReason={c('reasonDefault')}
                 allowDelete
                 describe={failureMessage}

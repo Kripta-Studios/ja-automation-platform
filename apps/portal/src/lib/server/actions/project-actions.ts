@@ -2402,7 +2402,12 @@ export const projectActions = {
           after &&
           (before.starts_on !== after.starts_on || before.ends_on !== after.ends_on)
         ) {
-          if (!assignmentStartWithinProjectDates(context.sqlite, after.project_id, after.starts_on))
+          // Rescheduling a project can leave valid assignment history outside its new dates.
+          // An end-date edit must not require rewriting that historical start.
+          if (
+            before.starts_on !== after.starts_on &&
+            !assignmentStartWithinProjectDates(context.sqlite, after.project_id, after.starts_on)
+          )
             throw new ValidationError('Worker assignment start date must be within project dates');
           // T19: shortening an assignment never needs new finance rules; only
           // dates that reach outside the old interval must be covered.

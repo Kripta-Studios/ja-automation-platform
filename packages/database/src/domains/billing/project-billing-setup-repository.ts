@@ -6,6 +6,7 @@ import { currencyMinorDigits, formatMinorPlain, isCurrency, type Currency } from
 import { clientRecordIdSchema } from '@ja/schemas';
 import { assertActiveAccount, assertLiveSession } from '../../core/authorization.ts';
 import { recordAuditEvent } from '../../core/audit.ts';
+import { projectCalendarDate } from '../../core/project-calendar.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { resolveAssignmentCommercialTerms } from '../commercial/assignment-commercial-terms.ts';
 import { V3Repository } from '../../v3-repository.ts';
@@ -21,6 +22,8 @@ import {
   ValidationError,
   type PortalRepository,
 } from '../../repository.ts';
+
+export { projectCalendarDate } from '../../core/project-calendar.ts';
 
 export type ProjectBillingArrangement = 'combined' | 'separate';
 export type ProjectBillingSetupInput = Readonly<{
@@ -156,17 +159,6 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 const storedBillingIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const previousDay = (date: string): string =>
   new Date(Date.parse(`${date}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-export function projectCalendarDate(timezone: string, instant = new Date()): string {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(instant);
-  const value = (kind: 'year' | 'month' | 'day') =>
-    parts.find((part) => part.type === kind)?.value ?? '';
-  return `${value('year')}-${value('month')}-${value('day')}`;
-}
 const stamp = (): string => new Date().toISOString();
 
 function validate(input: ProjectBillingSetupInput): void {

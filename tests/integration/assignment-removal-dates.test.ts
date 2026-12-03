@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AccessDeniedError,
   closeB5LifecycleSecurityFixture,
@@ -6,6 +6,7 @@ import {
   stepUpB5Principal,
   type B5LifecycleSecurityFixture,
 } from '../fixtures/b5-lifecycle-security-fixture.js';
+import { projectCalendarDate } from '@ja/database';
 
 /**
  * Easier removal and date changes (owner request 2026-11-25): the team screen
@@ -13,7 +14,7 @@ import {
  * and every write keeps the existing server rules.
  */
 const fixtures: B5LifecycleSecurityFixture[] = [];
-const today = new Date().toISOString().slice(0, 10);
+const today = projectCalendarDate('Europe/Madrid');
 const shift = (days: number) => {
   const date = new Date(`${today}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);
@@ -22,6 +23,7 @@ const shift = (days: number) => {
 
 afterEach(() => {
   for (const fixture of fixtures.splice(0)) closeB5LifecycleSecurityFixture(fixture);
+  vi.useRealTimers();
 });
 
 function setup() {
@@ -198,6 +200,41 @@ describe('changing assignment dates at any time', () => {
     });
     expect(assignment()).toMatchObject({ status: 'active', ends_on: shift(-2) });
   });
+
+  it.each([
+    { zone: 'Europe/Madrid', instant: '2026-12-03T23:30:00Z', localDay: '2026-12-04' },
+    { zone: 'America/New_York', instant: '2026-12-04T01:30:00Z', localDay: '2026-12-03' },
+  ])(
+    'uses the project calendar when ending and reopening in $zone',
+    ({ zone, instant, localDay }) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(instant));
+      const { fixture, assignment } = setup();
+      fixture.sqlite
+        .prepare('UPDATE project SET timezone=? WHERE id=?')
+        .run(zone, fixture.project.id);
+      const before = assignment();
+
+      expect(
+        fixture.repository.previewAssignmentRemoval(fixture.owner, before.id, { endsOn: localDay }),
+      ).toMatchObject({ endsOn: localDay, cancelBeforeStart: false });
+      fixture.repository.removeAssignment(fixture.owner, before.id, {
+        reason: 'Finish on the project day',
+        version: before.version,
+      });
+      const ended = assignment();
+      expect(ended).toMatchObject({ status: 'inactive', ends_on: localDay });
+
+      expect(
+        fixture.repository.previewAssignmentDates(fixture.owner, ended.id, { endsOn: localDay }),
+      ).toMatchObject({ reopens: true, blockedByRecords: false });
+      fixture.repository.updateAssignment(fixture.owner, ended.id, {
+        endsOn: localDay,
+        version: ended.version,
+      });
+      expect(assignment()).toMatchObject({ status: 'active', ends_on: localDay });
+    },
+  );
 
   it('resolves unapproved hours left outside new dates in the same step', () => {
     const { fixture, assignment, hours, state } = setup();

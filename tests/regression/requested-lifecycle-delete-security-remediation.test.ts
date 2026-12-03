@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { projectCalendarDate } from '@ja/database';
 import {
   AccessDeniedError,
   ConflictError,
@@ -34,8 +35,8 @@ describe('requested lifecycle delete and workforce write boundaries', () => {
     const value = fixture();
 
     const now = new Date();
-    const today = now.toISOString().slice(0, 10);
-    const futureStart = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+    const today = projectCalendarDate('Europe/Madrid', now);
+    const futureStart = projectCalendarDate('Europe/Madrid', new Date(now.getTime() + 86_400_000));
     const provisional = value.repository.assignWorker(value.owner, {
       projectId: value.project.id,
       workerId: 'b5-outsider',

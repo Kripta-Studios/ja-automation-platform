@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { projectCalendarDate } from '@ja/database';
 import {
   AccessDeniedError,
   SupplierWorkforceRepository,
@@ -330,7 +331,7 @@ describe('ending an assignment with later unapproved hours (T19) and supplier st
     ).toEqual({ reason: 'Assignment ended: Installation finished early' });
     expect(
       fixture.sqlite.prepare('SELECT status,ends_on FROM project_member WHERE id=?').get(assignment.id),
-    ).toEqual({ status: 'inactive', ends_on: today });
+    ).toEqual({ status: 'inactive', ends_on: projectCalendarDate('Europe/Madrid') });
   });
 
   it('lets no project manager end or change a supplier technician assignment (D5)', () => {

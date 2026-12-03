@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { projectCalendarDate } from '@ja/database';
 import {
   AccessDeniedError,
   ConflictError,
@@ -777,7 +778,8 @@ describe('Client Essential CORE-02 clients, projects and assignments', () => {
         .get(assignment.id),
     ).toEqual({ planned_minutes: 60, version: assignment.version + 1, status: 'active' });
 
-    const tomorrow = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+    const today = projectCalendarDate('Europe/Madrid');
+    const tomorrow = new Date(`${today}T00:00:00.000Z`);
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
     const tomorrowIso = tomorrow.toISOString().slice(0, 10);
     expect(() =>
@@ -793,7 +795,7 @@ describe('Client Essential CORE-02 clients, projects and assignments', () => {
         .get(assignment.id),
     ).toEqual({ status: 'active', version: assignment.version + 1 });
 
-    const futureStartDate = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+    const futureStartDate = new Date(`${today}T00:00:00.000Z`);
     futureStartDate.setUTCDate(futureStartDate.getUTCDate() + 2);
     const futureStart = futureStartDate.toISOString().slice(0, 10);
     const futureAssignment = value.repository.assignWorker(value.owner, {
@@ -801,7 +803,6 @@ describe('Client Essential CORE-02 clients, projects and assignments', () => {
       workerId: 'b5-outsider',
       startsOn: futureStart,
     }) as { id: string };
-    const today = new Date().toISOString().slice(0, 10);
     expect(() =>
       value.repository.removeAssignment(value.owner, futureAssignment.id, {
         endsOn: today,

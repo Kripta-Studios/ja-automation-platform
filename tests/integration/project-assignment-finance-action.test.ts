@@ -255,6 +255,61 @@ describe('worker assignment finance terms', () => {
     });
   });
 
+  it('changes and clears the end date of an existing assignment whose start predates the project', async () => {
+    const value = fixture();
+    value.sqlite
+      .prepare('UPDATE project SET start_date=? WHERE id=?')
+      .run('2026-02-01', value.project.id);
+
+    const row = () =>
+      value.sqlite
+        .prepare(
+          'SELECT id,version,starts_on,ends_on FROM project_member WHERE project_id=? AND user_id=?',
+        )
+        .get(value.project.id, 'b5-worker') as {
+        id: string;
+        version: number;
+        starts_on: string;
+        ends_on: string | null;
+      };
+    const before = row();
+    const update = (startsOn: string, endsOn: string) =>
+      projectActions.updateAssignment(
+        event({
+          assignmentId: before.id,
+          version: String(row().version),
+          startsOn,
+          endsOn,
+        }),
+      );
+
+    expect(await update('2026-01-15', '2026-12-31')).toMatchObject({
+      status: 400,
+      data: { code: 'ASSIGNMENT_START_OUTSIDE_PROJECT_DATES' },
+    });
+    expect(row()).toEqual(before);
+
+    expect(await update(before.starts_on, '2026-12-31')).toMatchObject({ success: true });
+    expect(row()).toEqual({ ...before, version: before.version + 1, ends_on: '2026-12-31' });
+
+    expect(await update(before.starts_on, '')).toMatchObject({ success: true });
+    expect(row()).toEqual({ ...before, version: before.version + 2, ends_on: null });
+
+    expect(await update('2026-02-02', '2026-02-01')).toMatchObject({
+      status: 400,
+      data: { code: 'ASSIGNMENT_DATE_RANGE_INVALID' },
+    });
+    expect(row()).toEqual({ ...before, version: before.version + 2, ends_on: null });
+
+    expect(await update('2026-02-02', '2026-12-31')).toMatchObject({ success: true });
+    expect(row()).toEqual({
+      ...before,
+      version: before.version + 3,
+      starts_on: '2026-02-02',
+      ends_on: '2026-12-31',
+    });
+  });
+
   it('updates the assignment role from the edit form and explains a refused role', async () => {
     const value = fixture();
     const row = (userId: string) =>

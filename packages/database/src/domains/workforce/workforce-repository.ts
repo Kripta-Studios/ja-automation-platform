@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { assertOperationalProject } from '../../core/project-access.ts';
+import { projectCalendarDate } from '../../core/project-calendar.ts';
 import { canManageAssignments, newId, roles, type Principal } from '@ja/domain';
 
 type ErrorFactory = (message: string) => never;
@@ -100,6 +101,18 @@ export class WorkforceRepository {
 
   private today(): string {
     return this.deps.now().slice(0, 10);
+  }
+
+  private todayForProject(projectId: string): string {
+    const instant = new Date(this.deps.now());
+    const project = this.deps.sqlite
+      .prepare('SELECT timezone FROM project WHERE id=?')
+      .get(projectId) as { timezone: string } | undefined;
+    try {
+      return projectCalendarDate(project?.timezone ?? 'UTC', instant);
+    } catch {
+      return instant.toISOString().slice(0, 10);
+    }
   }
 
   /**
@@ -1078,7 +1091,7 @@ export class WorkforceRepository {
           )
         : null;
       this.assertAssignmentSourceDates(existing, startsOn, endsOn);
-      const today = this.today();
+      const today = this.todayForProject(existing.project_id);
       const status =
         existing.status === 'inactive' && (!endsOn || endsOn >= today) ? 'active' : existing.status;
       const overlap = this.deps.sqlite
@@ -1232,7 +1245,9 @@ export class WorkforceRepository {
       blockedByRecords: this.sourceOutsideDates(existing, startsOn, endsOn, true, true),
       /** Approved/invoiced records that stay paid and billed at the previous terms. */
       keptApprovedRecords: this.keptRecordsOutside(existing, startsOn, endsOn).length,
-      reopens: existing.status === 'inactive' && (!endsOn || endsOn >= this.today()),
+      reopens:
+        existing.status === 'inactive' &&
+        (!endsOn || endsOn >= this.todayForProject(existing.project_id)),
       overlap: overlap
         ? {
             assignmentId: overlap.id,
@@ -1327,7 +1342,7 @@ export class WorkforceRepository {
     if (principal.role === 'project_manager' && isSupplierStaff(this.deps.sqlite, existing.user_id))
       throw this.deps.errors.accessDenied('Supplier staff assignments are managed by the owner');
 
-    const today = this.today();
+    const today = this.todayForProject(existing.project_id);
     const requestedEnd = endsOn?.trim() || null;
     const startsBeforeToday = existing.starts_on <= today;
     if (requestedEnd) {
@@ -1594,7 +1609,7 @@ export class WorkforceRepository {
         `SELECT pm.id,pm.project_id,pm.user_id,pm.assignment_role,pm.starts_on,pm.ends_on,
                 pm.planned_minutes,pm.can_review,pm.status,pm.version,
                 ${this.poColumn() ? 'pm.po_number' : 'NULL po_number'},
-                p.project_number,p.name project_name,u.name worker_name,u.email worker_email,
+                p.project_number,p.name project_name,p.timezone project_timezone,u.name worker_name,u.email worker_email,
                 u.role worker_account_role
          FROM project_member pm
          JOIN project p ON p.id=pm.project_id

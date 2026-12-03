@@ -9,10 +9,6 @@ import {
   stepUpB5Principal,
   type B5LifecycleSecurityFixture,
 } from '../fixtures/b5-lifecycle-security-fixture';
-import {
-  quickInvoiceCreate,
-  quickInvoicePreview,
-} from '../../apps/portal/src/lib/server/billing-quick-invoice.ts';
 
 const directories: string[] = [];
 const fixtures: B5LifecycleSecurityFixture[] = [];
@@ -24,85 +20,75 @@ afterEach(() => {
   else process.env.JA_MIGRATIONS_PATH = original;
 });
 
-function setup() {
-  const f = createB5LifecycleSecurityFixture();
-  fixtures.push(f);
-  const finance = stepUpB5Principal(f.sqlite, f.finance, 'quick-invoice');
-  const worker = stepUpB5Principal(f.sqlite, f.worker, 'quick-invoice');
-  const owner = stepUpB5Principal(f.sqlite, f.owner, 'quick-invoice');
-  f.v3.createClientLaborRate(finance, {
-    projectId: f.project.id,
-    workerId: f.worker.userId,
-    currency: 'EUR',
-    hourlyRateMinor: 12345n,
-    overtimeMethod: 'NONE',
-    effectiveFrom: '2026-08-01',
+function seedVoidedInvoice(f: B5LifecycleSecurityFixture) {
+  const { sqlite, repository, project } = f;
+  const worker = stepUpB5Principal(sqlite, f.worker, 'migration78-worker');
+  const finance = stepUpB5Principal(sqlite, f.finance, 'migration78-finance');
+  const time = repository.createTimeEntry(worker, {
+    projectId: project.id,
+    workDate: '2026-08-20',
+    category: 'regular',
+    minutes: 60,
+    summary: 'Labor invoiced before upgrade',
   });
-  const entity = f.repository.createLegalEntity(owner, {
-    code: 'QUICK',
-    legalName: 'Quick issuer',
-    currency: 'EUR',
-    billingAddress: 'Madrid test address',
-    companyIdentifiers: 'QUICK-ISSUER',
-  });
-  const revision = f.v3.createCanonicalLegalEntityRevision(finance, {
-    legacyLegalEntityId: entity.id,
-    effectiveFrom: '2026-01-01',
-    legalName: 'Quick issuer',
-    taxIdentifier: 'QUICK-ISSUER',
-    addressLine1: 'Madrid test address',
-    locality: 'Madrid',
-    postalCode: '28001',
-    countryCode: 'ES',
-    baseCurrency: 'EUR',
-    timezone: 'Europe/Madrid',
-    reason: 'Quick invoice fixture authority',
-    idempotencyKey: 'quick-issuer-revision',
-  });
-  f.v3.assignCanonicalLegalEntityToProject(finance, {
-    projectId: f.project.id,
-    legalEntityRevisionId: revision.revisionId,
-    effectiveFrom: '2026-01-01',
-    reason: 'Quick invoice fixture authority',
-    idempotencyKey: 'quick-issuer-assignment',
-  });
-  f.repository.createInvoiceNumberPolicy(owner, {
-    legalEntityId: entity.id,
-    prefix: 'QUICK',
-    digits: 6,
-    effectiveFrom: '2026-01-01',
-    accountantApprovedAt: '2026-01-01T00:00:00Z',
-  });
-  f.repository.createBillingRule(finance, {
-    projectId: f.project.id,
-    legalEntityId: entity.id,
-    streamType: 'labor',
-    cadenceType: 'custom',
-    currency: 'EUR',
-    effectiveFrom: '2026-08-01',
-  });
-  const time = (date: string, minutes: number, approve = true) => {
-    const row = f.repository.createTimeEntry(worker, {
-      projectId: f.project.id,
-      workDate: date,
-      category: 'regular',
-      minutes,
-      summary: 'Quick invoice labor',
-    });
-    if (!approve) return row.id;
-    f.repository.submitTime(worker, row.id, row.version);
-    f.repository.operationalApproveTime(f.manager, row.id, 'approved');
-    f.repository.financeApproveTime(finance, row.id, true);
-    return row.id;
-  };
-  const context = (principal: typeof finance) =>
-    ({ sqlite: f.sqlite, repository: f.repository, v3: f.v3, principal }) as unknown as Parameters<
-      typeof quickInvoicePreview
-    >[0];
-  return { f, finance, owner, worker, time, context };
-}
+  repository.submitTime(worker, time.id, time.version);
+  repository.operationalApproveTime(f.manager, time.id, 'approved');
+  repository.financeApproveTime(finance, time.id, true);
 
-const period = { periodStart: '2026-08-01', periodEnd: '2026-08-31' };
+  const invoiceId = 'void-invoice-77';
+  const lineId = 'void-line-77';
+  const issuedAt = '2026-09-01T10:00:00.000Z';
+  const voidedAt = '2026-09-02T10:00:00.000Z';
+  const snapshot = JSON.stringify({ workDate: '2026-08-20', minutes: 60, totalMinor: 12345 });
+  // Seed the fields and lifecycle of schema 77 directly. Current invoice generation
+  // requires later schema columns that do not exist on the database being upgraded.
+  sqlite
+    .prepare(
+      `INSERT INTO invoice(
+         id,project_id,stream_type,state,currency,subtotal_minor,total_minor,
+         period_start,period_end,created_at,updated_at
+       ) VALUES(?,?,'labor','draft','EUR',12345,12345,'2026-08-01','2026-08-31',?,?)`,
+    )
+    .run(invoiceId, project.id, issuedAt, issuedAt);
+  sqlite
+    .prepare(
+      `INSERT INTO invoice_line(
+         id,invoice_id,description,quantity_numerator,quantity_denominator,
+         unit_price_minor,subtotal_minor,source_type,source_id,snapshot_json
+       ) VALUES(?,?,'Labor invoiced before upgrade',1,1,12345,12345,'time',?,?)`,
+    )
+    .run(lineId, invoiceId, time.id, snapshot);
+  sqlite
+    .prepare(
+      `INSERT INTO invoice_source(
+         source_link_id,invoice_id,invoice_line_id,source_type,source_id,source_version,locked_at,
+         allocated_net_minor,allocated_tax_minor,allocated_gross_minor,created_at
+       ) VALUES('void-link-77',?,?,'time',?,(SELECT version FROM time_entry WHERE id=?),?,12345,0,12345,?)`,
+    )
+    .run(invoiceId, lineId, time.id, time.id, issuedAt, issuedAt);
+  sqlite
+    .prepare("UPDATE time_entry SET invoice_id=?,billing_status='locked' WHERE id=?")
+    .run(invoiceId, time.id);
+  sqlite
+    .prepare(
+      `UPDATE invoice SET state='issued',invoice_number='OLD-0001',issued_at=?,snapshot_json=?
+       WHERE id=?`,
+    )
+    .run(issuedAt, snapshot, invoiceId);
+  // A void in schema 77 retains the live source link and the lock.
+  sqlite
+    .prepare(
+      `INSERT INTO invoice_event(id,invoice_id,event_type,reason,actor_id,occurred_at,idempotency_key)
+       VALUES('void-event-77',?,'void','Voided before upgrade',?,?,'void-before-78')`,
+    )
+    .run(invoiceId, f.owner.userId, voidedAt);
+  sqlite
+    .prepare(
+      "UPDATE invoice SET state='void',voided_at=?,updated_at=?,version=version+1 WHERE id=?",
+    )
+    .run(voidedAt, voidedAt, invoiceId);
+  return { invoiceId, timeId: time.id };
+}
 
 describe('void invoice source release migration78', () => {
   it('releases sources of invoices voided before the upgrade and keeps their history', () => {
@@ -115,56 +101,52 @@ describe('void invoice source release migration78', () => {
       )
         cpSync(join(resolve('migrations'), entry), join(prior, entry), { recursive: true });
     process.env.JA_MIGRATIONS_PATH = prior;
-    const s = setup();
-    const { f, finance, owner, time, context } = s;
+    const f = createB5LifecycleSecurityFixture();
+    fixtures.push(f);
     expect(f.sqlite.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
       version: 77,
     });
-    const t1 = time('2026-08-20', 60);
-    const preview = quickInvoicePreview(context(finance), { projectId: f.project.id, ...period });
-    const created = quickInvoiceCreate(context(finance), {
-      projectId: f.project.id,
-      ...period,
-      expectedTotalMinor: preview.totalMinor,
-      requestKey: 'migration78-original',
-    });
-    if (!created.ok) throw new Error('draft expected');
-    f.repository.issueReviewedInvoice(finance, created.invoiceId, preview.totalMinor);
-    // Schema 77 semantics of a void: only the event and the state change.
-    const voidedAt = new Date().toISOString();
-    f.sqlite
-      .prepare(
-        "INSERT INTO invoice_event(id,invoice_id,event_type,reason,actor_id,occurred_at,idempotency_key) VALUES('void-event-77',?,'void','Voided before upgrade',?,?,'void-before-78')",
-      )
-      .run(created.invoiceId, owner.userId, voidedAt);
-    f.sqlite
-      .prepare("UPDATE invoice SET state='void',voided_at=?,updated_at=?,version=version+1 WHERE id=?")
-      .run(voidedAt, voidedAt, created.invoiceId);
-    // Schema 77: the void invoice still holds its hours.
-    expect(f.sqlite.prepare('SELECT invoice_id FROM time_entry WHERE id=?').get(t1)).toEqual({
-      invoice_id: created.invoiceId,
-    });
+    const { invoiceId, timeId } = seedVoidedInvoice(f);
+    const loadTime = () =>
+      f.sqlite.prepare('SELECT invoice_id,billing_status FROM time_entry WHERE id=?').get(timeId);
+    expect(loadTime()).toEqual({ invoice_id: invoiceId, billing_status: 'locked' });
+    const loadInvoice = () => f.sqlite.prepare('SELECT * FROM invoice WHERE id=?').get(invoiceId);
+    const loadLines = () =>
+      f.sqlite.prepare('SELECT * FROM invoice_line WHERE invoice_id=?').all(invoiceId);
+    const invoiceBefore = loadInvoice();
+    const linesBefore = loadLines();
+    const sourceColumns =
+      'source_link_id,invoice_id,invoice_line_id,source_type,source_id,source_version,locked_at,allocated_net_minor,allocated_tax_minor,allocated_gross_minor,created_at';
     const links = f.sqlite
-      .prepare('SELECT source_link_id,source_type,source_id FROM invoice_source WHERE invoice_id=? ORDER BY 1')
-      .all(created.invoiceId);
-    const invoiceBefore = f.sqlite.prepare('SELECT * FROM invoice WHERE id=?').get(created.invoiceId);
+      .prepare(`SELECT ${sourceColumns} FROM invoice_source WHERE invoice_id=? ORDER BY 1`)
+      .all(invoiceId);
+    expect(links).toHaveLength(1);
     f.sqlite.close();
     process.env.JA_MIGRATIONS_PATH = resolve('migrations');
     f.sqlite = createDatabase(join(f.directory, 'app.db')).sqlite;
     expect(f.sqlite.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
       version: 100,
     });
-    expect(f.sqlite.prepare('SELECT * FROM invoice WHERE id=?').get(created.invoiceId)).toEqual(invoiceBefore);
+    expect(loadInvoice()).toEqual(invoiceBefore);
+    expect(loadLines()).toEqual(linesBefore);
     expect(
       f.sqlite
-        .prepare('SELECT source_link_id,source_type,source_id FROM invoice_void_source_release WHERE invoice_id=? ORDER BY 1')
-        .all(created.invoiceId),
+        .prepare(
+          `SELECT ${sourceColumns} FROM invoice_void_source_release WHERE invoice_id=? ORDER BY 1`,
+        )
+        .all(invoiceId),
     ).toEqual(links);
-    expect(f.sqlite.prepare('SELECT COUNT(*) n FROM invoice_source WHERE invoice_id=?').get(created.invoiceId)).toEqual({ n: 0 });
-    expect(f.sqlite.prepare('SELECT invoice_id,billing_status FROM time_entry WHERE id=?').get(t1)).toEqual({
-      invoice_id: null,
-      billing_status: 'unlocked',
-    });
+    expect(
+      f.sqlite
+        .prepare(
+          'SELECT void_event_id,actor_id,legacy_pointer FROM invoice_void_source_release WHERE invoice_id=?',
+        )
+        .get(invoiceId),
+    ).toEqual({ void_event_id: 'void-event-77', actor_id: f.owner.userId, legacy_pointer: 0 });
+    expect(
+      f.sqlite.prepare('SELECT COUNT(*) n FROM invoice_source WHERE invoice_id=?').get(invoiceId),
+    ).toEqual({ n: 0 });
+    expect(loadTime()).toEqual({ invoice_id: null, billing_status: 'unlocked' });
     expect(f.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     expect(integrityCheck(f.sqlite)).toBe('ok');
   }, 60_000);

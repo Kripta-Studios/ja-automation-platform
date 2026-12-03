@@ -768,10 +768,17 @@ const localizedLineText = (
   const parts = description.split(' · ');
   if (type === 'time') {
     const overtime = locale === 'es' ? 'horas extra' : locale === 'pt' ? 'horas extras' : 'overtime';
+    // Premium weekday hours (project overtime rules, e.g. every Friday hour).
+    const doubleTime =
+      locale === 'es' ? 'horas dobles' : locale === 'pt' ? 'horas em dobro' : 'double time';
     return parts
       .filter((part, index) => index === 0 || part !== 'regular')
       .map((part, index) =>
-        index > 0 && (part === 'overtime' || part === 'regular → overtime') ? overtime : part,
+        index > 0 && (part === 'overtime' || part === 'regular → overtime')
+          ? overtime
+          : index > 0 && /^[a-z_]+ → double time$/u.test(part)
+            ? doubleTime
+            : part,
       )
       .join(' · ');
   }

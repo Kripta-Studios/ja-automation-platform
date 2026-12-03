@@ -62,7 +62,7 @@ const overridesSchema = z
           .object({
             workerId: idSchema,
             // per_diem / allowance (and overtime) with billed 0: left out of this invoice.
-            category: z.enum(['regular', 'overtime', 'per_diem', 'allowance']).nullable().optional(),
+            category: z.enum(['regular', 'overtime', 'double_time', 'per_diem', 'allowance']).nullable().optional(),
             rate: decimal.optional(),
             rateMinor: z.string().regex(/^\d{1,12}$/u).nullable().optional(),
             billedHours: decimal.optional(),

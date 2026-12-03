@@ -202,9 +202,9 @@ const copy = {
     'Rascunho atualizado com as horas, tarifas e configurações atuais.',
   ],
   fix_overtime_rate: [
-    'Set the overtime rate (Team › Extras)',
-    'Fijar la tarifa de horas extra (Equipo › Extras)',
-    'Definir a tarifa de hora extra (Equipe › Extras)',
+    'Set the overtime price (Settings › Overtime, or per person in Team › Extras)',
+    'Fijar el precio de horas extra (Ajustes › Horas extra, o por persona en Equipo › Extras)',
+    'Definir o preço de hora extra (Configurações › Horas extras, ou por pessoa em Equipe › Extras)',
   ],
   createdNotice: [
     'Invoice draft created. Check it below, then issue it.',

@@ -1298,8 +1298,9 @@
       case 'rates':
         return `${portal}/projects/${project}?tab=billing&billingStep=people&${lang}#project-person-conditions`;
       case 'overtime':
-        // The overtime rate is set per person: Team tab › Extras.
-        return `${portal}/projects/${project}?tab=team&${lang}#hub-team-title`;
+        // The project's Overtime card (Settings › Overtime) sets the project-wide price; a
+        // person's own price stays in Team › Extras (owner request 2026-12-03).
+        return `${portal}/projects/${project}?tab=settings&group=overtime&${lang}#project-overtime`;
       case 'finance':
         return `${portal}/finance?view=commercial&project=${project}&${lang}`;
       case 'issuer_authority':

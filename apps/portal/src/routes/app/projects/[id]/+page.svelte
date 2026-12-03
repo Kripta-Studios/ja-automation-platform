@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ProjectOvertimeCard from '$lib/portal/sections/ProjectOvertimeCard.svelte';
+  import { projectOvertimeText } from '$lib/portal/project-overtime-copy';
   import { intervalLabel } from '$lib/portal/interval-copy';
   import { readyToInvoiceHoursHref } from '$lib/portal/ready-to-invoice-link';
   import { formatPortalBps } from '$lib/i18n/format';
@@ -2707,6 +2709,15 @@
             />
           {/key}
         {/if}
+            </div>
+          </details>
+        {/if}
+        {#if canViewCommercial}
+          <!-- Owner request 2026-12-03 (KHS): project-wide overtime rules and price. -->
+          <details class="hub-group" open={settingsGroup === 'overtime'} data-hub-group="overtime">
+            <summary>{projectOvertimeText(locale, 'title')}</summary>
+            <div class="hub-group__body">
+              <ProjectOvertimeCard projectId={String(project.id)} {locale} />
             </div>
           </details>
         {/if}

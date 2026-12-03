@@ -831,6 +831,7 @@ const generatedCoverageLiterals: Record<string, readonly [string, string]> = {
   'Other direct cost': ['Other directo coste', 'Other direto custo'],
   Outstanding: ['Pendiente de cobro', 'Em aberto'],
   Overtime: ['Horas extra', 'Hora extra'],
+  'Double time': ['Horas dobles', 'Horas em dobro'],
   'Overtime method': ['Método de horas extra', 'Método de hora extra'],
   'Overtime multiplier (bps)': [
     'Multiplicador de horas extra (puntos básicos)',

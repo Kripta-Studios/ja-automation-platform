@@ -4090,6 +4090,7 @@ export const PORTAL_CONTROLLED_KEYS = [
   'Regular time',
   'Commissioning',
   'Overtime',
+  'Double time',
   'Standby / waiting',
   'Weekend / holiday',
   'Travel',

@@ -4,6 +4,7 @@
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
   import { base } from '$app/paths';
   import OwnerTestDataDelete from '$lib/portal/OwnerTestDataDelete.svelte';
+  import TimeSplitOvertime from '$lib/portal/TimeSplitOvertime.svelte';
   import { page } from '$app/stores';
   import { onMount, tick } from 'svelte';
   import {
@@ -769,6 +770,16 @@
         >{t('View project reports')}</a
       >
     </section>
+    {#if ['owner_admin', 'finance_admin'].includes(String(data.user?.role)) && ['regular', 'commissioning'].includes(String(record.category)) && ((record.approval_state === 'draft' && !record.submitted_at) || record.approval_state === 'approved') && !record.invoice_id && !record.active_correction_id && Number(record.minutes) > 1 && record.version}
+      <TimeSplitOvertime
+        id={String(record.id)}
+        version={Number(record.version)}
+        minutes={Number(record.minutes)}
+        approvalState={String(record.approval_state)}
+        role={String(data.user?.role)}
+        {locale}
+      />
+    {/if}
     {#if data.user?.role === 'owner_admin'}
       <OwnerTestDataDelete
         kind="time_entry"

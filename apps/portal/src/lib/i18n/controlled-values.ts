@@ -102,6 +102,8 @@ const controlledKeys: Record<ControlledValueDomain, Record<string, string>> = {
     regular_time: 'Work',
     commissioning: 'Commissioning',
     overtime: 'Overtime',
+    // Premium weekday hours (project overtime rules, owner request 2026-12-03).
+    double_time: 'Double time',
     standby: 'Standby / waiting',
     weekend_holiday: 'Weekend / holiday',
     travel: 'Travel',
@@ -132,6 +134,8 @@ const controlledKeys: Record<ControlledValueDomain, Record<string, string>> = {
     regular_time: 'Work',
     commissioning: 'Commissioning',
     overtime: 'Overtime',
+    // Premium weekday hours (project overtime rules, owner request 2026-12-03).
+    double_time: 'Double time',
     standby: 'Standby / waiting',
     weekend_holiday: 'Weekend / holiday',
     travel: 'Travel',

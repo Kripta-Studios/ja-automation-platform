@@ -293,9 +293,9 @@
           label: 'fix_signoff',
         },
         // D12: never bill overtime at $0 silently: set the overtime rate first.
-        // The overtime rate is set per person on the project's Team tab › Extras.
+        // The project's Overtime card (Settings › Overtime); a person's own price is in Team › Extras.
         missing_overtime_client_rate: {
-          href: `${base}/app/projects/${encodeURIComponent(String(invoice.project_id ?? ''))}?tab=team&lang=${locale}#hub-team-title`,
+          href: `${base}/app/projects/${encodeURIComponent(String(invoice.project_id ?? ''))}?tab=settings&group=overtime&lang=${locale}#project-overtime`,
           label: 'fix_overtime_rate',
         },
         missing_client_rate: { href: financeHref, label: 'fix_invoice' },

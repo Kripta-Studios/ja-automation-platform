@@ -142,6 +142,16 @@ export const projectCommercialPolicies = sqliteTable(
       .references(() => users.id, { onUpdate: 'restrict', onDelete: 'restrict' }),
     createdAt: text('created_at').notNull(),
     version: integer('version').notNull(),
+    // Project overtime rules (migration 0100).
+    weeklyOvertimeThresholdMinutes: integer('weekly_overtime_threshold_minutes'),
+    weekStartDay: integer('week_start_day').notNull().default(1),
+    doubleTimeWeekdays: integer('double_time_weekdays').notNull().default(0),
+    doubleTimeMultiplierBps: integer('double_time_multiplier_bps'),
+    clientOvertimeMethod: text('client_overtime_method').notNull().default('rate_card'),
+    clientOvertimeMultiplierBps: integer('client_overtime_multiplier_bps'),
+    clientOvertimeRateMinor: integer('client_overtime_rate_minor'),
+    workerOvertimePay: text('worker_overtime_pay').notNull().default('flat'),
+    workerOvertimeMultiplierBps: integer('worker_overtime_multiplier_bps'),
   },
   (table) => [
     index('project_commercial_policy_lookup_idx').on(

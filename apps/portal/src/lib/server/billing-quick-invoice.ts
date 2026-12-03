@@ -2380,7 +2380,7 @@ function personComponents(
         hours: { available: has('time') || hoursOut.has(workerId), included: !hoursOut.has(workerId) },
         overtime: {
           available:
-            group((candidate) => candidate.kind === 'labor' && candidate.category === 'overtime') ||
+            group((candidate) => candidate.kind === 'labor' && (candidate.category === 'overtime' || candidate.category === 'double_time')) ||
             leftOut.has(`${workerId}:overtime`),
           included: !leftOut.has(`${workerId}:overtime`) && !hoursOut.has(workerId),
         },

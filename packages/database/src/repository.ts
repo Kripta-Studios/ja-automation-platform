@@ -124,6 +124,11 @@ import {
   type ProjectCommercialPolicyInput,
 } from './domains/commercial/project-commercial-policy-repository.ts';
 import { deriveTimeCommercialSlices } from './domains/commercial/time-commercial-slices.ts';
+import {
+  applyWeeklyOvertimeRules,
+  hasWeeklyRules,
+  isoDateMinusDays,
+} from './domains/commercial/weekly-overtime.ts';
 import { resolveClientLaborRule } from './domains/commercial/assignment-commercial-terms.ts';
 import {
   ClientLaborChargeAllocator,
@@ -370,11 +375,19 @@ type EffectiveBillingTimePolicy = Readonly<{
   overtimeEnabled: boolean;
   overtimeThresholdMinutes: number | null;
   travelClientBillable: boolean;
+  /** Project overtime rules (migration 0100): weekly limit, double-time weekdays, prices. */
+  weeklyThresholdMinutes: number | null;
+  weekStartDay: number;
+  doubleTimeWeekdays: number;
+  doubleTimeMultiplierBps: number | null;
+  clientOvertimeMethod: 'rate_card' | 'multiplier' | 'fixed_rate';
+  clientOvertimeMultiplierBps: number | null;
+  clientOvertimeRateMinor: number | null;
 }>;
 
 type BillingTimeSlice = Readonly<{
   row: BillingTimeRow;
-  category: 'regular' | 'overtime';
+  category: 'regular' | 'overtime' | 'double_time';
   minutes: number;
   clientBillable: boolean;
   policyId: string | null;
@@ -6751,7 +6764,10 @@ export class PortalRepository {
   ): EffectiveBillingTimePolicy | null {
     const row = this.sqlite
       .prepare(
-        `SELECT id,overtime_enabled,overtime_threshold_minutes,travel_client_billable
+        `SELECT id,overtime_enabled,overtime_threshold_minutes,travel_client_billable,
+                weekly_overtime_threshold_minutes,week_start_day,double_time_weekdays,
+                double_time_multiplier_bps,client_overtime_method,client_overtime_multiplier_bps,
+                client_overtime_rate_minor
          FROM project_commercial_policy
          WHERE project_id=? AND effective_from<=?
            AND (effective_to IS NULL OR effective_to>=?)
@@ -6763,6 +6779,13 @@ export class PortalRepository {
           overtime_enabled: number;
           overtime_threshold_minutes: number | null;
           travel_client_billable: number;
+          weekly_overtime_threshold_minutes: number | null;
+          week_start_day: number;
+          double_time_weekdays: number;
+          double_time_multiplier_bps: number | null;
+          client_overtime_method: 'rate_card' | 'multiplier' | 'fixed_rate';
+          client_overtime_multiplier_bps: number | null;
+          client_overtime_rate_minor: number | null;
         }
       | undefined;
     return row
@@ -6771,8 +6794,24 @@ export class PortalRepository {
           overtimeEnabled: row.overtime_enabled === 1,
           overtimeThresholdMinutes: row.overtime_threshold_minutes,
           travelClientBillable: row.travel_client_billable === 1,
+          weeklyThresholdMinutes: row.weekly_overtime_threshold_minutes,
+          weekStartDay: row.week_start_day,
+          doubleTimeWeekdays: row.double_time_weekdays,
+          doubleTimeMultiplierBps: row.double_time_multiplier_bps,
+          clientOvertimeMethod: row.client_overtime_method,
+          clientOvertimeMultiplierBps: row.client_overtime_multiplier_bps,
+          clientOvertimeRateMinor: row.client_overtime_rate_minor,
         }
       : null;
+  }
+
+  /** Policy lookups are per date; one billing pass reads each date once. */
+  private billingTimePolicyCache(projectId: string) {
+    const cache = new Map<string, EffectiveBillingTimePolicy | null>();
+    return (workDate: string) => {
+      if (!cache.has(workDate)) cache.set(workDate, this.effectiveBillingTimePolicy(projectId, workDate));
+      return cache.get(workDate) ?? null;
+    };
   }
 
   /**
@@ -6810,11 +6849,14 @@ export class PortalRepository {
            )
          ORDER BY work_date,worker_id,COALESCE(start_time,created_at),id`,
       )
-      .all(projectId, periodStart, periodEnd) as BillingTimeRow[];
+      // A weekly overtime limit counts the whole week: the days of the first week before
+      // the period are read for the count only and never returned (owner request 2026-12-03).
+      .all(projectId, isoDateMinusDays(periodStart, 6), periodEnd) as BillingTimeRow[];
     const slicesBySource = new Map<string, BillingTimeSlice[]>();
     const policyByDate = new Map<string, EffectiveBillingTimePolicy | null>();
+    const policyOn = this.billingTimePolicyCache(projectId);
     for (const workDate of new Set(rows.map((row) => row.work_date))) {
-      const policy = this.effectiveBillingTimePolicy(projectId, workDate);
+      const policy = policyOn(workDate);
       policyByDate.set(workDate, policy);
       if (!policy) continue;
       const eligible = rows
@@ -6847,24 +6889,78 @@ export class PortalRepository {
         slicesBySource.set(row.id, existing);
       }
     }
-    return rows
-      .filter((row) => invoiceSourceSelected(selection, 'time', row.id))
-      .flatMap((row) => {
-        const derived = slicesBySource.get(row.id);
-        if (derived && derived.length > 0) return derived;
-        const policy = policyByDate.get(row.work_date) ?? null;
-        return [
-          {
-            row,
-            category: row.category === 'overtime' ? 'overtime' : 'regular',
-            minutes: row.minutes,
-            clientBillable:
-              row.category === 'travel' ? (policy?.travelClientBillable ?? true) : true,
-            policyId: policy?.id ?? null,
-            sliceIndex: 0,
-          },
-        ];
-      });
+    const daily = rows.flatMap((row): BillingTimeSlice[] => {
+      const derived = slicesBySource.get(row.id);
+      if (derived && derived.length > 0) return derived;
+      const policy = policyByDate.get(row.work_date) ?? null;
+      return [
+        {
+          row,
+          category: row.category === 'overtime' ? 'overtime' : 'regular',
+          minutes: row.minutes,
+          clientBillable:
+            row.category === 'travel' ? (policy?.travelClientBillable ?? true) : true,
+          policyId: policy?.id ?? null,
+          sliceIndex: 0,
+        },
+      ];
+    });
+    const weekly = [...policyByDate.values()].some((policy) => hasWeeklyRules(policy))
+      ? this.applyWeeklyBillingRules(daily, policyOn)
+      : daily;
+    return weekly.filter(
+      (slice) =>
+        slice.row.work_date >= periodStart &&
+        invoiceSourceSelected(selection, 'time', slice.row.id),
+    );
+  }
+
+  /**
+   * Weekly limit and double-time weekdays on top of the daily slices (see weekly-overtime.ts
+   * for the precedence). Rejected/void rows were already left out; a row of the week that is
+   * already invoiced still counts toward the weekly limit.
+   */
+  private applyWeeklyBillingRules(
+    daily: readonly BillingTimeSlice[],
+    policyOn: (workDate: string) => EffectiveBillingTimePolicy | null,
+  ): BillingTimeSlice[] {
+    const ordered = [...daily].sort(
+      (left, right) =>
+        left.row.worker_id.localeCompare(right.row.worker_id) ||
+        left.row.work_date.localeCompare(right.row.work_date),
+    );
+    const reclassified = applyWeeklyOvertimeRules(
+      ordered.map((slice) => ({
+        workerId: slice.row.worker_id,
+        workDate: slice.row.work_date,
+        category: slice.category === 'overtime' ? ('overtime' as const) : ('regular' as const),
+        minutes: slice.minutes,
+        eligible:
+          slice.clientBillable &&
+          ['regular', 'commissioning', 'overtime'].includes(slice.row.category),
+        payload: slice,
+      })),
+      policyOn,
+    );
+    const indexBySource = new Map<string, number>();
+    const bySource = new Map<string, BillingTimeSlice[]>();
+    for (const item of reclassified) {
+      const source = item.payload.row.id;
+      const index = indexBySource.get(source) ?? 0;
+      indexBySource.set(source, index + 1);
+      const list = bySource.get(source) ?? [];
+      list.push({ ...item.payload, category: item.category, minutes: item.minutes, sliceIndex: index });
+      bySource.set(source, list);
+    }
+    // Keep the original source order (work date, worker, start time) for the invoice lines.
+    const seen = new Set<string>();
+    const output: BillingTimeSlice[] = [];
+    for (const slice of daily) {
+      if (seen.has(slice.row.id)) continue;
+      seen.add(slice.row.id);
+      output.push(...(bySource.get(slice.row.id) ?? []));
+    }
+    return output;
   }
 
   private billingSliceClientUnit(projectId: string, slice: BillingTimeSlice) {
@@ -6997,12 +7093,15 @@ export class PortalRepository {
       slice.category,
     );
     if (invoiceRate !== null) return invoiceRate;
-    // Overtime left out of this invoice is not charged: it needs no overtime rate.
+    // Overtime left out of this invoice is not charged: it needs no overtime rate. Double
+    // time is premium time too and follows the person's overtime switch.
     if (
-      slice.category === 'overtime' &&
+      (slice.category === 'overtime' || slice.category === 'double_time') &&
       componentLeftOut(this.invoiceOverrideScope?.value ?? null, row.worker_id, 'overtime')
     )
       return 0n;
+    if (slice.category === 'double_time')
+      return this.doubleTimeSliceClientRate(principal, projectId, slice, execution, billingRuleId);
     if (slice.category === 'overtime') {
       // Assignment extras (owner request 2026-11-25): an overtime rate or multiplier set for
       // this person on this project wins over the project rules. A multiplier needs the
@@ -7028,6 +7127,16 @@ export class PortalRepository {
               )
             : null,
         );
+      // Project overtime price (Overtime card, owner request 2026-12-03): a multiplier of the
+      // person's regular client rate, or one fixed rate, instead of the rate card's method.
+      const projectPrice = this.projectOvertimeClientRate(
+        principal,
+        projectId,
+        slice,
+        execution,
+        billingRuleId,
+      );
+      if (projectPrice !== undefined) return projectPrice;
       const priced = this.overtimeSliceClientRate(principal, projectId, slice, execution, billingRuleId);
       // Decision D12: overtime is never billed silently at $0 while regular work has a price.
       // A zero overtime price on a priced project is a missing overtime rate (a blocker).
@@ -7060,6 +7169,74 @@ export class PortalRepository {
     );
   }
 
+  /** The person's regular client rate for the work of this slice (hourly rate or unit rate). */
+  private regularSliceClientRate(
+    principal: Principal | null,
+    projectId: string,
+    slice: BillingTimeSlice,
+    execution?: FencedJobExecution,
+    billingRuleId?: string,
+  ): bigint | null {
+    const row = slice.row;
+    return this.findClientRateMinor(
+      principal,
+      projectId,
+      row.worker_id,
+      row.category === 'overtime' ? 'regular' : row.category,
+      row.work_date,
+      row.activity_code,
+      'regular',
+      execution,
+      billingRuleId,
+    );
+  }
+
+  /**
+   * Project-wide client overtime price, or undefined when the project leaves overtime to the
+   * rate card. A multiplier needs the regular rate: without one the overtime rate is missing
+   * (null, D12), never $0. A day/week/unit rate is not multiplied.
+   */
+  private projectOvertimeClientRate(
+    principal: Principal | null,
+    projectId: string,
+    slice: BillingTimeSlice,
+    execution?: FencedJobExecution,
+    billingRuleId?: string,
+  ): bigint | null | undefined {
+    const policy = this.effectiveBillingTimePolicy(projectId, slice.row.work_date);
+    if (!policy || policy.clientOvertimeMethod === 'rate_card') return undefined;
+    if (policy.clientOvertimeMethod === 'fixed_rate')
+      return policy.clientOvertimeRateMinor === null ? null : BigInt(policy.clientOvertimeRateMinor);
+    const regular = this.regularSliceClientRate(principal, projectId, slice, execution, billingRuleId);
+    if (regular === null || policy.clientOvertimeMultiplierBps === null) return null;
+    if (this.billingSliceClientUnit(projectId, slice) !== 'hourly') return regular;
+    return overtimeRate(regular, 'BASE_RATE_MULTIPLIER', {
+      multiplierBps: policy.clientOvertimeMultiplierBps,
+    });
+  }
+
+  /**
+   * Double time (a premium weekday of the project, e.g. Friday): the person's regular client
+   * rate × the project's double-time multiplier. Without a regular rate the premium rate is
+   * missing (null); a day/week/unit rate is not multiplied.
+   */
+  private doubleTimeSliceClientRate(
+    principal: Principal | null,
+    projectId: string,
+    slice: BillingTimeSlice,
+    execution?: FencedJobExecution,
+    billingRuleId?: string,
+  ): bigint | null {
+    const policy = this.effectiveBillingTimePolicy(projectId, slice.row.work_date);
+    const regular = this.regularSliceClientRate(principal, projectId, slice, execution, billingRuleId);
+    if (regular === null) return null;
+    if (!policy?.doubleTimeMultiplierBps) return null;
+    if (this.billingSliceClientUnit(projectId, slice) !== 'hourly') return regular;
+    return overtimeRate(regular, 'BASE_RATE_MULTIPLIER', {
+      multiplierBps: policy.doubleTimeMultiplierBps,
+    });
+  }
+
   /** Price of an overtime slice: its own overtime rate, else the category rate's overtime method. */
   private overtimeSliceClientRate(
     principal: Principal | null,
@@ -7076,7 +7253,7 @@ export class PortalRepository {
       'overtime',
       row.work_date,
       row.activity_code,
-      slice.category,
+      'overtime',
       execution,
       billingRuleId,
     );
@@ -7088,7 +7265,7 @@ export class PortalRepository {
       row.category,
       row.work_date,
       row.activity_code,
-      slice.category,
+      'overtime',
       execution,
       billingRuleId,
     );
@@ -7187,7 +7364,7 @@ export class PortalRepository {
         );
         const overrideRate = overrideRateFor(overrides, row.worker_id, slice.category);
         if (
-          slice.category === 'overtime' &&
+          (slice.category === 'overtime' || slice.category === 'double_time') &&
           overrideRate === null &&
           componentLeftOut(overrides, row.worker_id, 'overtime')
         ) {
@@ -7631,7 +7808,8 @@ export class PortalRepository {
           ) === null
         ) {
           missingRateSources.add(row.id);
-          if (slice.category === 'overtime') missingOvertimeRateSources.add(row.id);
+          if (slice.category === 'overtime' || slice.category === 'double_time')
+            missingOvertimeRateSources.add(row.id);
         }
       }
       includedSourceCount = [...eligibleSourceIds].filter(
@@ -8396,6 +8574,259 @@ export class PortalRepository {
           requestKey: input.requestKey,
         });
       return { approved, skipped, replayed: false };
+    });
+  }
+
+  /**
+   * "Split into overtime" (owner request 2026-12-03): move part of one entry's hours to
+   * overtime in one action, e.g. 10:30 → 8:00 work + 2:30 overtime. Owner and Finance only.
+   * - Draft: the draft keeps the regular hours and a second draft holds the overtime.
+   * - Approved: the existing append-only correction replaces the entry with the regular
+   *   hours, and a new overtime entry holds the rest. The Owner's split is approved at once
+   *   (same audited steps as "Approve & include"); Finance's waits for the Owner/PM approval.
+   * Timed entries keep their clock: the overtime part is the end of the shift. One audit row
+   * (time.split_overtime) links the entries; a repeated request key replays.
+   */
+  splitTimeIntoOvertime(
+    principal: Principal,
+    input: Readonly<{
+      timeEntryId: string;
+      version: number;
+      overtimeMinutes: number;
+      reason: string;
+      requestKey: string;
+    }>,
+  ): {
+    regularEntryId: string;
+    overtimeEntryId: string;
+    regularMinutes: number;
+    overtimeMinutes: number;
+    state: 'draft' | 'submitted' | 'approved';
+    replayed: boolean;
+  } {
+    this.assertActive(principal);
+    if (!['owner_admin', 'finance_admin'].includes(principal.role))
+      throw new AccessDeniedError('Owner or Finance required');
+    this.assertLiveSession(principal);
+    const reason = assertText(input.reason, 'Reason', 2000);
+    if (reason.length < 3) throw new ValidationError('Give a reason for the split');
+    if (!/^[A-Za-z0-9:._-]{8,200}$/u.test(input.requestKey))
+      throw new ValidationError('A valid request key is required');
+    if (!Number.isSafeInteger(input.overtimeMinutes) || input.overtimeMinutes < 1)
+      throw new ValidationError('Overtime must be more than 0');
+    return this.transaction(() => {
+      const prior = this.sqlite
+        .prepare(
+          `SELECT metadata_json FROM audit_event WHERE action='time.split_overtime' AND entity_type='time_entry'
+             AND entity_id=? AND json_extract(metadata_json,'$.requestKey')=? LIMIT 1`,
+        )
+        .get(input.timeEntryId, input.requestKey) as { metadata_json: string } | undefined;
+      if (prior) {
+        const done = JSON.parse(prior.metadata_json) as Record<string, unknown>;
+        return {
+          regularEntryId: String(done.regularEntryId),
+          overtimeEntryId: String(done.overtimeEntryId),
+          regularMinutes: Number(done.regularMinutes),
+          overtimeMinutes: Number(done.overtimeMinutes),
+          state: done.state as 'draft' | 'submitted' | 'approved',
+          replayed: true,
+        };
+      }
+      const row = this.sqlite
+        .prepare(
+          `SELECT id,project_id,worker_id,work_date,category,activity_code,minutes,project_timezone,
+                  activity_summary,site,start_time,end_time,break_minutes,approval_state,submitted_at,
+                  billability_state,version,invoice_id,billing_status,billing_lock_id,locked_at
+             FROM time_entry WHERE id=?`,
+        )
+        .get(input.timeEntryId) as
+        | {
+            id: string;
+            project_id: string;
+            worker_id: string;
+            work_date: string;
+            category: string;
+            activity_code: string | null;
+            minutes: number;
+            project_timezone: string;
+            activity_summary: string;
+            site: string | null;
+            start_time: string | null;
+            end_time: string | null;
+            break_minutes: number | null;
+            approval_state: string;
+            submitted_at: string | null;
+            billability_state: string;
+            version: number;
+            invoice_id: string | null;
+            billing_status: string;
+            billing_lock_id: string | null;
+            locked_at: string | null;
+          }
+        | undefined;
+      if (!row) throw new ValidationError('Time entry not found');
+      if (row.version !== input.version)
+        throw new ConflictError('This entry changed. Reload before splitting it.');
+      if (!['regular', 'commissioning'].includes(row.category))
+        throw new ValidationError('Only work hours can be split into overtime');
+      if (!['draft', 'approved'].includes(row.approval_state) || (row.approval_state === 'draft' && row.submitted_at))
+        throw new ConflictError('Only draft or approved hours can be split');
+      if (
+        row.invoice_id ||
+        row.billing_status !== 'unlocked' ||
+        row.billing_lock_id ||
+        row.locked_at ||
+        this.sqlite
+          .prepare(
+            `SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
+              WHERE source.source_type='time' AND source.source_id=? AND invoice.state NOT IN ('void','cancelled','superseded') LIMIT 1`,
+          )
+          .get(row.id)
+      )
+        throw new ConflictError('This entry is already on an invoice');
+      if (
+        this.sqlite
+          .prepare(
+            `SELECT 1 FROM record_correction_link rcl JOIN time_entry correction ON correction.id=rcl.correction_id
+              WHERE rcl.record_type='time_entry' AND rcl.original_id=? AND correction.approval_state NOT IN ('rejected','void') LIMIT 1`,
+          )
+          .get(row.id)
+      )
+        throw new ConflictError('This entry already has a correction in progress');
+      if (input.overtimeMinutes >= row.minutes)
+        throw new ValidationError('Overtime must be less than the hours of the entry');
+      const regularMinutes = row.minutes - input.overtimeMinutes;
+      // Clock: the regular part keeps the start and the break; overtime is the end of the shift.
+      const timed = row.start_time !== null && row.end_time !== null;
+      const clock = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+      const format = (value: number) => {
+        const minutes = ((value % 1440) + 1440) % 1440;
+        return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+      };
+      const splitAt = timed
+        ? format(clock(row.start_time!) + regularMinutes + (row.break_minutes ?? 0))
+        : null;
+      const overtimeInterval = timed
+        ? { startTime: splitAt, endTime: row.end_time, breakMinutes: 0 }
+        : { startTime: null, endTime: null, breakMinutes: row.break_minutes === null ? null : 0 };
+      const timestamp = now();
+      let regularEntryId = row.id;
+      let state: 'draft' | 'submitted' | 'approved' = 'draft';
+      if (row.approval_state === 'draft') {
+        const changed = this.sqlite
+          .prepare(
+            `UPDATE time_entry SET minutes=?,end_time=?,updated_at=?,version=version+1
+              WHERE id=? AND version=? AND approval_state='draft' AND submitted_at IS NULL
+                AND invoice_id IS NULL AND billing_status='unlocked'`,
+          )
+          .run(regularMinutes, timed ? splitAt : row.end_time, timestamp, row.id, row.version);
+        if (changed.changes !== 1) throw new ConflictError('This entry changed. Reload before splitting it.');
+        validateEffectiveTimeEntry(this.sqlite, (message) => {
+          throw new ValidationError(message);
+        }, {
+          id: row.id,
+          workerId: row.worker_id,
+          workDate: row.work_date,
+          minutes: regularMinutes,
+          startTime: row.start_time,
+          endTime: timed ? splitAt : row.end_time,
+          breakMinutes: row.break_minutes,
+        });
+      } else {
+        const correctionInput = {
+          recordType: 'time_entry' as const,
+          originalId: row.id,
+          requestId: `split-overtime-${input.requestKey}`,
+          reason,
+          patch: { minutes: regularMinutes, ...(timed ? { endTime: splitAt } : {}) },
+        };
+        const correction =
+          principal.role === 'owner_admin'
+            ? this.ownerOverrideCorrectionDraft(principal, correctionInput)
+            : this.createCorrectionDraft(principal, correctionInput);
+        regularEntryId = String(correction.correctionId);
+      }
+      const overtimeEntryId = newId();
+      this.sqlite
+        .prepare(
+          `INSERT INTO time_entry(id,project_id,worker_id,work_date,category,activity_code,minutes,project_timezone,
+             activity_summary,site,start_time,end_time,break_minutes,approval_state,billability_state,created_at,updated_at)
+           VALUES(?,?,?,?,'overtime',?,?,?,?,?,?,?,?,'draft',?,?,?)`,
+        )
+        .run(
+          overtimeEntryId,
+          row.project_id,
+          row.worker_id,
+          row.work_date,
+          row.activity_code,
+          input.overtimeMinutes,
+          row.project_timezone,
+          row.activity_summary,
+          row.site,
+          overtimeInterval.startTime,
+          overtimeInterval.endTime,
+          overtimeInterval.breakMinutes,
+          row.billability_state === 'non_billable' ? 'non_billable' : 'pending',
+          timestamp,
+          timestamp,
+        );
+      validateEffectiveTimeEntry(this.sqlite, (message) => {
+          throw new ValidationError(message);
+        }, {
+        id: overtimeEntryId,
+        workerId: row.worker_id,
+        workDate: row.work_date,
+        minutes: input.overtimeMinutes,
+        startTime: overtimeInterval.startTime,
+        endTime: overtimeInterval.endTime,
+        breakMinutes: overtimeInterval.breakMinutes,
+      });
+      this.audit(principal, 'time.create', 'time_entry', overtimeEntryId, {
+        projectId: row.project_id,
+        workerId: row.worker_id,
+        minutes: input.overtimeMinutes,
+        origin: 'split_overtime',
+        splitFromId: row.id,
+      });
+      if (row.approval_state === 'approved') {
+        const versionOf = (id: string) =>
+          Number(
+            (this.sqlite.prepare('SELECT version FROM time_entry WHERE id=?').get(id) as
+              | { version: number }
+              | undefined)?.version ?? 1,
+          );
+        if (principal.role === 'owner_admin') {
+          for (const id of [regularEntryId, overtimeEntryId])
+            this.approveSourceForInvoice(principal, { type: 'time', id, version: versionOf(id) });
+          state = 'approved';
+        } else {
+          // D6: Finance does not take the operational approval step; both wait for it.
+          this.submitTime(principal, regularEntryId, versionOf(regularEntryId));
+          this.submitTime(principal, overtimeEntryId, versionOf(overtimeEntryId), {
+            onBehalfForInvoice: true,
+          });
+          state = 'submitted';
+        }
+      }
+      const result = {
+        regularEntryId,
+        overtimeEntryId,
+        regularMinutes,
+        overtimeMinutes: input.overtimeMinutes,
+        state,
+      };
+      this.audit(principal, 'time.split_overtime', 'time_entry', row.id, {
+        projectId: row.project_id,
+        workerId: row.worker_id,
+        workDate: row.work_date,
+        fromMinutes: row.minutes,
+        fromState: row.approval_state,
+        ...result,
+        reason,
+        actorRole: principal.role,
+        requestKey: input.requestKey,
+      });
+      return { ...result, replayed: false };
     });
   }
 
@@ -9245,7 +9676,7 @@ export class PortalRepository {
             throw new ReadinessError([
               {
                 code:
-                  slice.category === 'overtime'
+                  slice.category === 'overtime' || slice.category === 'double_time'
                     ? 'missing_overtime_client_rate'
                     : 'missing_client_rate',
                 sourceId: row.id,
@@ -9306,7 +9737,10 @@ export class PortalRepository {
             labels.laborDescription({
               workerId: row.worker_id,
               workDate: row.work_date,
-              category: `${row.category}${slice.category === 'overtime' && row.category !== 'overtime' ? ' → overtime' : ''}`,
+              category:
+                slice.category === 'double_time'
+                  ? `${row.category} → double time`
+                  : `${row.category}${slice.category === 'overtime' && row.category !== 'overtime' ? ' → overtime' : ''}`,
               summary: row.activity_summary,
             }),
             charge.numerator,
@@ -14422,7 +14856,7 @@ export class PortalRepository {
   timeDetail(principal: Principal, id: string) {
     this.assertReadable(principal);
     const privateFields = this.canSeeFinanceFields(principal)
-      ? ',t.billable_minutes,t.client_rate_minor,t.compensation_amount_minor,t.internal_cost_minor,t.billing_status,t.locked_at'
+      ? ',t.billable_minutes,t.client_rate_minor,t.compensation_amount_minor,t.internal_cost_minor,t.billing_status,t.locked_at,t.invoice_id,t.version'
       : '';
     const row = this.sqlite
       .prepare(

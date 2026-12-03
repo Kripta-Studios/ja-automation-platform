@@ -55,6 +55,7 @@
     includeExpenses: boolean;
     currency: string;
     taxProfileName: string | null;
+    groupingMode?: string | null;
     nextStart?: string | null;
     nextEnd?: string | null;
   };
@@ -303,6 +304,18 @@
     expenseInvoiceText(locale, key, params);
   /** Time lines one row per worker (default) or one row per day and worker. */
   let groupByWorker = $state(true);
+  /**
+   * The stream's grouping setting is the checkbox default: "detail" and "by_day" print one row
+   * per day and worker; any other setting (or none) one row per worker. Applied once per stream,
+   * so a change made here stays while only the dates change.
+   */
+  let groupingDefaultFor = '';
+  $effect(() => {
+    const stream = preview?.stream;
+    if (!stream || stream.id === groupingDefaultFor) return;
+    groupingDefaultFor = stream.id;
+    groupByWorker = !['detail', 'by_day'].includes(stream.groupingMode ?? '');
+  });
   const lg = (key: InvoiceLineGroupingCopyKey) => invoiceLineGroupingText(locale, key);
   const noOverrides = (): Overrides => ({ people: [], tax: null, purchaseNo: null });
   let overrides = $state<Overrides>(noOverrides());

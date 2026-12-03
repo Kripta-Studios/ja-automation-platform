@@ -45,6 +45,8 @@ export type QuickInvoiceStream = {
   includeExpenses: boolean;
   currency: string;
   taxProfileName: string | null;
+  /** The stream's line grouping setting (detail, summary, by_worker, by_day, by_category). */
+  groupingMode: string | null;
   /** The period the next invoice of this stream covers (owner request 2026-11-25). */
   nextStart?: string | null;
   nextEnd?: string | null;
@@ -451,6 +453,7 @@ function streamDto(row: Row): QuickInvoiceStream {
     includeExpenses: Number(row.include_expenses) === 1,
     currency: String(row.currency),
     taxProfileName: row.tax_profile_name ? String(row.tax_profile_name) : null,
+    groupingMode: row.grouping_mode ? String(row.grouping_mode) : null,
   };
 }
 

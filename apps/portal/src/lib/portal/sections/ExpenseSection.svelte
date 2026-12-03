@@ -13,8 +13,8 @@
   import { base } from '$app/paths';
   import { enhance } from '$app/forms';
   import { personDisplayName } from '../display-name';
-  import { goto } from '$app/navigation';
-  import { onMount, tick, untrack } from 'svelte';
+  import { afterNavigate, goto } from '$app/navigation';
+  import { tick, untrack } from 'svelte';
   import type { SubmitFunction } from '@sveltejs/kit';
   import { useAssistantSurfaceRequest } from '../assistant/surface-request.svelte';
   import { dirtyFormGuard } from '../dirty-form-guard';
@@ -482,18 +482,30 @@
       });
   }
 
-  function openCreate(): void {
-    if (!canRecord) return;
-    const url = typeof window === 'undefined' ? $page.url : new URL(window.location.href);
-    const requestedDate = url.searchParams.get('date') ?? '';
-    const requestedProject = url.searchParams.get('project') ?? '';
-    const requestedWorker = url.searchParams.get('worker') ?? '';
-    fDate = /^\d{4}-\d{2}-\d{2}$/u.test(requestedDate) ? requestedDate : localToday();
-    fProject = projects.some((p) => text(p, 'id') === requestedProject)
+  function captureDefaults(params: URLSearchParams): { date: string; project: string } {
+    const requestedDate = params.get('date') ?? '';
+    const parsedDate = new Date(`${requestedDate}T00:00:00Z`);
+    const date =
+      /^\d{4}-\d{2}-\d{2}$/u.test(requestedDate) &&
+      Number.isFinite(parsedDate.getTime()) &&
+      parsedDate.toISOString().slice(0, 10) === requestedDate
+        ? requestedDate
+        : localToday();
+    const requestedProject = params.get('project') ?? '';
+    const project = projects.some((p) => text(p, 'id') === requestedProject)
       ? requestedProject
       : projects.length === 1
         ? text(projects[0], 'id')
         : rememberedProject();
+    return { date, project };
+  }
+  function openCreate(): void {
+    if (!canRecord || projects.length === 0) return;
+    const params = new URL(window.location.href).searchParams;
+    const defaults = captureDefaults(params);
+    fDate = defaults.date;
+    fProject = defaults.project;
+    const requestedWorker = params.get('worker') ?? '';
     // T20: never leave Person blank. The owner starts on the requested person (or
     // "me" = ''); a crew chief starts on the requested crew member, else himself.
     // The crew list loads after the form opens; the effect below falls back to "me"
@@ -508,7 +520,7 @@
     fAmount = '';
     fCurrency = projectCurrency(fProject);
     fNote = fVendor = fWhoPaid = fPaymentMethod = '';
-    fTimeEntryId = url.searchParams.get('timeEntry') ?? '';
+    fTimeEntryId = params.get('timeEntry') ?? '';
     requestId = crypto.randomUUID();
     savedAnother = false;
     amountTouched = false;
@@ -688,12 +700,33 @@
       if (mode === 'create') closeForm();
     },
   });
-  onMount(() => {
-    const url = $page.url.searchParams;
-    const editId = url.get('edit');
+  let handledEntryRequest = '';
+  afterNavigate(({ to }) => {
+    const params = to?.url.searchParams;
+    if (!params) return;
+    const editId = params.get('edit');
     const editRow = editId ? records.find((row) => text(row, 'id') === editId) : undefined;
-    if (editRow && canEdit(editRow)) openEdit(editRow);
-    else if (/^record/u.test(url.get('action') ?? '') || url.get('timeEntry')) openCreate();
+    const edit = editRow && canEdit(editRow) ? editRow : undefined;
+    const action = params.get('action') ?? '';
+    const timeEntry = params.get('timeEntry');
+    const create = /^record/u.test(action) || Boolean(timeEntry);
+    const request = edit
+      ? `edit:${editId}`
+      : create
+        ? JSON.stringify([
+            action,
+            timeEntry,
+            params.get('project'),
+            params.get('date'),
+            params.get('worker'),
+          ])
+        : '';
+    if (request === handledEntryRequest) return;
+    handledEntryRequest = request;
+    bulkOpen = false;
+    if (edit) openEdit(edit);
+    else if (create) openCreate();
+    else closeForm();
   });
 
   /* -------------------------------------------------------- bulk entry */
@@ -753,12 +786,12 @@
   });
   function openBulk(): void {
     if (!canRecord) return;
-    mode = null;
-    bulkProject = projects.length === 1 ? text(projects[0], 'id') : rememberedProject();
+    closeForm();
+    const defaults = captureDefaults(new URL(window.location.href).searchParams);
+    bulkProject = defaults.project;
     bulkCurrency = projectCurrency(bulkProject);
     bulkWorker = '';
-    const today = localToday();
-    bulkRows = [blankRow(today), blankRow(today), blankRow(today)];
+    bulkRows = [blankRow(defaults.date), blankRow(defaults.date), blankRow(defaults.date)];
     bulkRequestId = crypto.randomUUID();
     bulkError = '';
     bulkErrorRow = null;

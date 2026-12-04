@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { NOT_BILLED_TIME_ENTRY_SQL } from '../commercial/bill-to-client.ts';
 
 /** Diagnostic truth stays visible while a proposed correction blocks billing.
  * Count the original until its replacement is approved; never add both.
@@ -30,6 +31,8 @@ export function billingTimeReadinessRecords(
           AND ((link.original_id=time_entry.id AND correction.approval_state IN ('approved','locked'))
             OR (link.correction_id=time_entry.id AND correction.approval_state NOT IN ('approved','locked')))
       )
+      -- A person "Not billed to the client" is not invoice material (item 30).
+      AND NOT (invoice_id IS NULL AND ${NOT_BILLED_TIME_ENTRY_SQL})
     ORDER BY work_date,id
   `,
     )
@@ -57,7 +60,7 @@ export function nearbyBillingTimeDates(
     SELECT work_date workDate,SUM(minutes) minutes FROM time_entry
     WHERE project_id=? AND (work_date<? OR work_date>?)
       AND approval_state IN ('approved','locked') AND invoice_id IS NULL
-      AND billability_state IN ('pending','billable')
+      AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
       AND NOT EXISTS (
         SELECT 1 FROM record_correction_link link
         JOIN time_entry correction ON correction.id=link.correction_id

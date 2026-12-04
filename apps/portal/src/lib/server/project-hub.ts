@@ -7,7 +7,12 @@
  * further by role: workers see their own rows, money from invoices and the
  * all-time finance projection is returned only to finance-visible roles.
  */
-import { isSupplierTimeEntry, projectCalendarDate, projectWeekFor } from '@ja/database';
+import {
+  NOT_BILLED_TIME_ENTRY_SQL,
+  isSupplierTimeEntry,
+  projectCalendarDate,
+  projectWeekFor,
+} from '@ja/database';
 import { personDisplayName } from '$lib/portal/display-name';
 import type { openPortalRepository } from './portal-repository';
 import { invoiceOpenBalance, netOutstandingByInvoice } from './invoice-balance';
@@ -72,6 +77,11 @@ export type HubAssignment = {
   endsOn: string | null;
   /** Assignment PO (migration 0081); null: the project PO applies. */
   poNumber: string | null;
+  /**
+   * "Billed to the client" (migration 0104, item 30). Finance-visible roles only: the key is
+   * absent for project managers, auditors without finance and workers.
+   */
+  billToClient?: boolean;
 };
 export type ProjectHubData = {
   today: string;
@@ -299,14 +309,18 @@ export function projectHubData(
                          WHEN sp.profile IS NOT NULL THEN sp.profile
                          ELSE pm.assignment_role END role,
                     pm.starts_on startsOn,pm.ends_on endsOn,
-                    ${sqlite.prepare("SELECT 1 FROM pragma_table_info('project_member') WHERE name='po_number'").get() ? 'pm.po_number' : 'NULL'} poNumber
+                    ${sqlite.prepare("SELECT 1 FROM pragma_table_info('project_member') WHERE name='po_number'").get() ? 'pm.po_number' : 'NULL'} poNumber,
+                    pm.bill_to_client billToClientRaw
                FROM project_member pm JOIN user u ON u.id=pm.user_id
                LEFT JOIN supplier_user_profile sp ON sp.user_id=u.id
               WHERE pm.project_id=? AND ${where} ORDER BY u.name`,
           )
-          .all(projectId) as Array<HubAssignment & { email?: string | null }>
-      ).map(({ email, ...row }) => ({
+          .all(projectId) as Array<
+          Omit<HubAssignment, 'billToClient'> & { email: string | null; billToClientRaw: number }
+        >
+      ).map(({ email, billToClientRaw, ...row }) => ({
         ...row,
+        ...(options.financeVisible ? { billToClient: Number(billToClientRaw ?? 1) === 1 } : {}),
         // Display name, never the login (F6/P3).
         name: personDisplayName(row.name, email),
         id: String(row.id),
@@ -384,7 +398,7 @@ export function projectHubData(
       .prepare(
         `SELECT COALESCE(SUM(minutes),0) minutes FROM time_entry
           WHERE project_id=? AND approval_state IN ('approved','locked') AND invoice_id IS NULL
-            AND billability_state IN ('pending','billable')
+            AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
             AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
                    WHERE source.source_type='time' AND source.source_id=time_entry.id
                      AND invoice.state NOT IN ('void','cancelled','superseded'))

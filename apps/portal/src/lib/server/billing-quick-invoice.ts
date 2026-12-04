@@ -28,7 +28,7 @@ import {
 import { periodForCadence, type BillingCadence } from '@ja/billing-engine';
 import type { openPortalRepository } from './portal-repository';
 import { personDisplayName } from '../portal/display-name';
-import { InvoiceLineLabels, nextInvoicePeriod } from '@ja/database';
+import { InvoiceLineLabels, NOT_BILLED_TIME_ENTRY_SQL, nextInvoicePeriod } from '@ja/database';
 import { clientBillingIssues } from '../portal/client-billing-issues';
 
 type Context = ReturnType<typeof openPortalRepository>;
@@ -487,7 +487,7 @@ function unbilledExtrasFrom(context: Context): Map<string, string> {
   const days = context.sqlite.prepare(
     `SELECT DISTINCT worker_id workerId,work_date date FROM time_entry
       WHERE project_id=? AND approval_state IN ('approved','locked') AND minutes>0
-        AND billability_state IN ('pending','billable')`,
+        AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}`,
   );
   for (const projectId of projectIds) {
     try {
@@ -526,7 +526,7 @@ export function quickInvoiceProjects(context: Context): QuickInvoiceProject[] {
         .prepare(
           `SELECT project_id projectId,SUM(minutes) minutes,MIN(work_date) firstDate FROM time_entry
             WHERE approval_state IN ('approved','locked') AND invoice_id IS NULL
-              AND billability_state IN ('pending','billable')
+              AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
               AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
                      WHERE source.source_type='time' AND source.source_id=time_entry.id
                        AND invoice.state NOT IN ('void','cancelled','superseded'))
@@ -549,7 +549,7 @@ export function quickInvoiceProjects(context: Context): QuickInvoiceProject[] {
                   MIN(CASE WHEN approval_state IN ('submitted','approved','locked') OR worker_id=? THEN work_date END) sentFrom
              FROM time_entry
             WHERE approval_state IN ('draft','submitted','needs_changes','approved','locked') AND invoice_id IS NULL
-              AND billability_state IN ('pending','billable')
+              AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
               AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
                      WHERE source.source_type='time' AND source.source_id=time_entry.id
                        AND invoice.state NOT IN ('void','cancelled','superseded'))
@@ -1088,7 +1088,7 @@ function nearbyApprovedDates(
         WHERE project_id=? AND (work_date<? OR work_date>?)
           AND (approval_state IN ('submitted','approved','locked')
             OR (approval_state IN ('draft','needs_changes') AND worker_id=?)) AND invoice_id IS NULL
-          AND billability_state IN ('pending','billable')
+          AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
           AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
                  WHERE source.source_type='time' AND source.source_id=time_entry.id
                    AND invoice.state NOT IN ('void','cancelled','superseded'))
@@ -1138,7 +1138,7 @@ function openStreamCounts(
       `SELECT
          (SELECT COUNT(*) FROM time_entry WHERE project_id=? AND work_date BETWEEN ? AND ?
             AND approval_state IN ('submitted','approved') AND invoice_id IS NULL
-            AND billability_state IN ('pending','billable') AND ${live('time', 'time_entry')}) time,
+            AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL} AND ${live('time', 'time_entry')}) time,
          (SELECT COUNT(*) FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ?
             AND approval_state IN ('submitted','approved') AND invoice_id IS NULL
             AND ${live('expense', 'expense')}) expense`,
@@ -1250,7 +1250,7 @@ function lateWork(context: Context, projectId: string, before: string): QuickInv
       `SELECT COALESCE(SUM(minutes),0) minutes,MIN(work_date) first,MAX(work_date) last FROM time_entry
         WHERE project_id=? AND work_date<?
           AND approval_state IN ('draft','submitted','needs_changes','approved','locked') AND invoice_id IS NULL
-          AND billability_state IN ('pending','billable')
+          AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
           AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
                  WHERE source.source_type='time' AND source.source_id=time_entry.id
                    AND invoice.state NOT IN ('void','cancelled','superseded'))

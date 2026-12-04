@@ -67,6 +67,10 @@ import {
   type ExtraCharge,
 } from './domains/commercial/assignment-extras.ts';
 import {
+  NOT_BILLED_TIME_ENTRY_SQL,
+  notBilledUninvoicedTimeIds,
+} from './domains/commercial/bill-to-client.ts';
+import {
   executePurge,
   planPurge,
   type PurgeSummary,
@@ -7153,6 +7157,7 @@ export class PortalRepository {
     periodStart: string,
     periodEnd: string,
     selection?: readonly InvoiceCompositionSourceRef[],
+    options: Readonly<{ includeNotBilled?: boolean }> = {},
   ): readonly BillingTimeSlice[] {
     const rows = this.sqlite
       .prepare(
@@ -7237,9 +7242,16 @@ export class PortalRepository {
     const weekly = [...policyByDate.values()].some((policy) => hasWeeklyRules(policy))
       ? this.applyWeeklyBillingRules(daily, policyOn)
       : daily;
+    // "Not billed to the client" (item 30): the person's un-invoiced slices leave here, so the
+    // draft, preview, readiness, fingerprints and per diem days all agree. The weekly limit was
+    // counted per person above, so nobody else's split changes. Already invoiced rows stay.
+    const notBilled = options.includeNotBilled
+      ? new Set<string>()
+      : notBilledUninvoicedTimeIds(this.sqlite, projectId, periodStart, periodEnd);
     return weekly.filter(
       (slice) =>
         slice.row.work_date >= periodStart &&
+        !notBilled.has(slice.row.id) &&
         invoiceSourceSelected(selection, 'time', slice.row.id),
     );
   }
@@ -7333,7 +7345,10 @@ export class PortalRepository {
       let rules: EffectiveBillingTimePolicy | null = null;
       for (let offset = 0; offset < 7 && !rules; offset += 1)
         rules = policyOn(isoDateMinusDays(week.weekStart, -offset));
-      const slices = this.billingTimeSlices(week.projectId, week.weekStart, week.weekEnd);
+      // Hours of a person not billed to the client still show in his weekly view.
+      const slices = this.billingTimeSlices(week.projectId, week.weekStart, week.weekEnd, undefined, {
+        includeNotBilled: true,
+      });
       for (const item of classifyWeeklySlices(slices, week, rules, week.workers))
         output.push(commercial ? item : neutralWeeklyHours(item));
     }
@@ -8121,7 +8136,8 @@ export class PortalRepository {
       const eligibleSourceIds = new Set<string>();
       const pending = this.sqlite
         .prepare(
-          "SELECT id,approval_state FROM time_entry WHERE project_id=? AND work_date BETWEEN ? AND ? AND approval_state NOT IN ('approved','locked','rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl WHERE rcl.record_type='time_entry' AND rcl.original_id=time_entry.id)",
+          // Unsent hours of a person "Not billed to the client" never block an invoice.
+          `SELECT id,approval_state FROM time_entry WHERE project_id=? AND work_date BETWEEN ? AND ? AND approval_state NOT IN ('approved','locked','rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl WHERE rcl.record_type='time_entry' AND rcl.original_id=time_entry.id) AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}`,
         )
         .all(rule.project_id, periodStart, periodEnd) as Array<{
         id: string;
@@ -11223,7 +11239,8 @@ export class PortalRepository {
     const seen = new Set<string>();
     const workedDays: Array<{ workerId: string; date: string }> = [];
     // Hours marked "invoiced outside the system" were billed outside: their days carry no
-    // per diem/allowance here. Ordinary non-billable hours still count as worked days.
+    // per diem/allowance here. Ordinary non-billable hours still count as worked days; a
+    // person "Not billed to the client" has no slices here, so no client per diem either.
     const invoicedOutside = new Set(
       (
         this.sqlite

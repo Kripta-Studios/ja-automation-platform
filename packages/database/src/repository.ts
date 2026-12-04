@@ -228,6 +228,12 @@ const NOT_RECOVERED_FROM_SUPPLIER_SQL = `NOT EXISTS (SELECT 1 FROM supplier_expe
     JOIN invoice ser_invoice ON ser_invoice.id=ser.invoice_id
    WHERE ser.expense_id=expense.id AND ser_invoice.state NOT IN ('void','cancelled','superseded'))
   AND NOT EXISTS (SELECT 1 FROM supplier_expense_recharge sed WHERE sed.expense_id=expense.id)`;
+/**
+ * New expenses are saved `internal_non_billable` + `unclassified` until Finance
+ * classifies them, so readiness must not read that placeholder treatment as a
+ * decision: once submitted/approved, an unclassified expense blocks the period.
+ */
+const UNCLASSIFIED_REVIEWED_EXPENSE_SQL = `(commercial_classification_state='unclassified' AND approval_state IN ('submitted','approved'))`;
 /** Expense fields a supplier user may receive (SUP-7). Keep it an allowlist. */
 const SUPPLIER_EXPENSE_KEYS = new Set([
   'id',
@@ -8045,7 +8051,8 @@ export class PortalRepository {
             WHERE project_id=? AND spent_on BETWEEN ? AND ?
               AND approval_state NOT IN ('rejected','void')
               AND billing_state IN ('unlocked','locked')
-              AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem')
+              AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem'
+                OR ${UNCLASSIFIED_REVIEWED_EXPENSE_SQL})
               AND NOT EXISTS (
                 SELECT 1 FROM record_correction_link rcl
                 JOIN expense correction ON correction.id=rcl.correction_id
@@ -8080,7 +8087,7 @@ export class PortalRepository {
       );
       const pending = this.sqlite
         .prepare(
-          `SELECT id FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ? AND invoice_id IS NULL AND approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem')) AND (approval_state!='approved' OR finance_approved_at IS NULL) AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL}`,
+          `SELECT id FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ? AND invoice_id IS NULL AND approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem') OR ${UNCLASSIFIED_REVIEWED_EXPENSE_SQL}) AND (approval_state!='approved' OR finance_approved_at IS NULL) AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL}`,
         )
         .all(rule.project_id, periodStart, periodEnd) as Array<{ id: string }>;
       reasons.push(

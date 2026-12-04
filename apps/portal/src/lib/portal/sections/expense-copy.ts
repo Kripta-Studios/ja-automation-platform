@@ -146,7 +146,10 @@ const en = {
   noReceiptHint: 'No receipt? Fill in the details below. A note is optional.',
   pickReceipts: 'Choose several receipt photos — one row each',
   duplicateReceipt: 'This file cannot be used as a receipt. Attach another photo of the receipt.',
-  ownerExtendSave: 'Extend/create the assignment and save',
+  ownerExtendTitle: '{name} has no assignment on {project} on {day}.',
+  ownerExtendHelp:
+    'As the owner you can extend the nearest assignment to this day (or create a one-day assignment) and save the expense in one step. The person is notified.',
+  ownerExtendSave: 'Extend the assignment to this day and save',
   possibleDuplicate:
     'This looks like a duplicate of your {category} expense of {amount} on {date}. Save anyway?',
   saveAnyway: 'Save anyway',
@@ -333,7 +336,10 @@ const es: Copy = {
   noReceiptHint: '¿Sin ticket? Rellena los datos. La nota es opcional.',
   pickReceipts: 'Elige varias fotos de tickets: una fila por cada una',
   duplicateReceipt: 'Este archivo no se puede usar como ticket. Adjunta otra foto del ticket.',
-  ownerExtendSave: 'Ampliar/crear la asignación y guardar',
+  ownerExtendTitle: '{name} no tiene asignación en {project} el {day}.',
+  ownerExtendHelp:
+    'Como propietario puedes ampliar la asignación más cercana hasta este día (o crear una de un día) y guardar el gasto en un solo paso. Se avisa a la persona.',
+  ownerExtendSave: 'Ampliar la asignación a este día y guardar',
   possibleDuplicate:
     'Parece un duplicado de tu gasto de {category} de {amount} del {date}. ¿Guardarlo de todos modos?',
   saveAnyway: 'Guardar de todos modos',
@@ -519,7 +525,10 @@ const pt: Copy = {
   noReceiptHint: 'Sem recibo? Preencha os dados. A observação é opcional.',
   pickReceipts: 'Escolha várias fotos de recibos — uma linha para cada',
   duplicateReceipt: 'Este arquivo não pode ser usado como recibo. Anexe outra foto do recibo.',
-  ownerExtendSave: 'Estender/criar a atribuição e salvar',
+  ownerExtendTitle: '{name} não tem atribuição em {project} em {day}.',
+  ownerExtendHelp:
+    'Como proprietário, você pode estender a atribuição mais próxima até este dia (ou criar uma de um dia) e salvar a despesa em um só passo. A pessoa é avisada.',
+  ownerExtendSave: 'Estender a atribuição a este dia e salvar',
   possibleDuplicate:
     'Parece uma duplicata da sua despesa de {category} de {amount} em {date}. Salvar mesmo assim?',
   saveAnyway: 'Salvar mesmo assim',

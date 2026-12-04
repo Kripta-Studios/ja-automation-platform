@@ -166,16 +166,28 @@ function project(row: ExtraRow): AssignmentExtras {
     allowanceBasis: row.allowance_basis,
     allowanceClientMinor: row.allowance_client_minor,
     allowanceWorkerMinor: row.allowance_worker_minor,
-    overtimeClient: row.overtime_client_method
-      ? { method: row.overtime_client_method, value: String(row.overtime_client_value) }
-      : null,
-    overtimeWorker: row.overtime_worker_method
-      ? { method: row.overtime_worker_method, value: String(row.overtime_worker_value) }
-      : null,
+    overtimeClient: savedOvertime(row.overtime_client_method, row.overtime_client_value),
+    overtimeWorker: savedOvertime(row.overtime_worker_method, row.overtime_worker_value),
     reason: row.reason,
     effectiveFrom: row.effective_from ?? null,
     createdAt: row.created_at,
   };
+}
+
+/**
+ * A saved overtime extra, or null when it sets nothing. Owner report 2026-12-04: a rate of 0
+ * typed in the form was saved and then overrode the project overtime price (invoice at 0/h,
+ * worker paid 0 for overtime). A zero or missing value means "not set" on every read, so rows
+ * saved that way fall back to the project rules without editing their history.
+ */
+function savedOvertime(
+  method: OvertimeExtraMethod | null,
+  value: string | null,
+): OvertimeExtra | null {
+  if (!method || value === null || value === undefined) return null;
+  const text = String(value).trim();
+  if (!/^\d+$/u.test(text) || BigInt(text) <= 0n) return null;
+  return { method, value: text };
 }
 
 /** The extras in force for one assignment (null: none set, or nothing left set). */
@@ -564,7 +576,8 @@ function overtime(value: OvertimeExtra | null | undefined, field: string): Overt
   if (value.method !== 'multiplier' && value.method !== 'rate')
     throw new ValidationError(`${field} must be a rate or a multiplier`);
   const amount = minor(value.value, field);
-  if (amount === null) return null;
+  // 0 sets nothing: the project overtime rules keep applying (owner report 2026-12-04).
+  if (amount === null || BigInt(amount) === 0n) return null;
   if (
     value.method === 'multiplier' &&
     (BigInt(amount) < MIN_MULTIPLIER_BPS || BigInt(amount) > MAX_MULTIPLIER_BPS)

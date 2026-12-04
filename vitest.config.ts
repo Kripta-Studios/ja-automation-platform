@@ -10,6 +10,8 @@ export default defineConfig({
       'apps/portal/src/lib/portal/assistant/**/*.test.ts',
     ],
     testTimeout: 30_000,
+    // Fixture setup builds a migrated database; under CI load it can pass the 10 s default.
+    hookTimeout: 30_000,
     coverage: { reporter: ['text', 'json'] },
   },
   resolve: {

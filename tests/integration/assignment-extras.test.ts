@@ -586,6 +586,36 @@ describe('assignment extras', () => {
     );
   });
 
+  it('treats an overtime rate of 0 as not set, on save and for rows already saved', () => {
+    const f = setup();
+    // Owner report 2026-12-04: "0" typed as the overtime rate overrode the project price.
+    const saved = f.extras.set(f.owner, {
+      projectMemberId: f.member,
+      expectedVersion: 0,
+      perDiemClientMinor: '5000',
+      overtimeClient: { method: 'rate', value: '0' },
+      overtimeWorker: { method: 'rate', value: '0' },
+    });
+    expect(saved.extras).toMatchObject({ overtimeClient: null, overtimeWorker: null });
+    // A row saved before this fix (as in production) is read as "not set" too.
+    f.sqlite
+      .prepare(
+        `INSERT INTO assignment_extra(id,project_member_id,version,currency,per_diem_client_minor,
+           overtime_client_method,overtime_client_value,overtime_worker_method,overtime_worker_value,
+           created_by,created_at)
+         VALUES('legacy-zero-overtime',?,2,'EUR',5000,'rate',0,'rate',0,?,?)`,
+      )
+      .run(f.member, f.owner.userId, new Date().toISOString());
+    const current = f.extras.get(f.owner, f.member).extras;
+    expect(current).toMatchObject({ version: 2, overtimeClient: null, overtimeWorker: null });
+    // Overtime is then priced by the client rate card, never at 0.
+    f.time('2026-08-03', 120, 'overtime');
+    const draft = f.dryRun('2026-08-01', '2026-08-15');
+    const overtime = draft.lines.filter((line) => line.sourceType === 'time');
+    expect(overtime.length).toBeGreaterThan(0);
+    expect(overtime.every((line) => BigInt(line.subtotalMinor) > 0n)).toBe(true);
+  });
+
   it('shows the per diem check per day and finds days before the extras start', () => {
     const f = setup();
     // Owner report 2026-12-04: extras saved later than the work started price nothing earlier.

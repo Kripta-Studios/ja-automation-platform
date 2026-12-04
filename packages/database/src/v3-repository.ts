@@ -127,6 +127,7 @@ import { validateEffectiveTimeEntry } from './domains/time/time-entry-repository
 import { ProjectCompensationAllocator } from './domains/compensation/project-compensation-allocator.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from './domains/owner/owner-time-controls.ts';
 import { receiptsAppendixOfSnapshot } from './domains/invoices/invoice-receipts-snapshot.ts';
+import { NOT_BILLED_TIME_ENTRY_SQL, notBilledTimeSql } from './domains/commercial/bill-to-client.ts';
 
 export class V3AccessDeniedError extends Error {}
 export class V3ConflictError extends Error {}
@@ -4557,7 +4558,12 @@ export class V3Repository {
     const time = this.sqlite
       .prepare(
         `SELECT t.id,t.project_id,t.worker_id,u.name worker_name,t.work_date,t.category,t.activity_code,
-                t.minutes,t.approval_state,t.billability_state,t.billing_status,t.invoice_id,t.version,
+                t.minutes,t.approval_state,
+                -- "Not billed to the client" (item 30): his un-invoiced hours read as not
+                -- billable here (no revenue, not ready to invoice); cost and pay are unchanged.
+                CASE WHEN t.invoice_id IS NULL AND ${notBilledTimeSql('t')} THEN 'non_billable'
+                     ELSE t.billability_state END billability_state,
+                t.billing_status,t.invoice_id,t.version,
                 p.currency project_currency,
                 EXISTS (
                   SELECT 1 FROM record_correction_link pcl
@@ -7459,7 +7465,7 @@ export class V3Repository {
           `SELECT id,worker_id,category,activity_code,work_date,approval_state,billability_state
            FROM time_entry
            WHERE project_id=? AND work_date BETWEEN ? AND ? AND invoice_id IS NULL
-             AND approval_state NOT IN ('rejected','void')
+             AND approval_state NOT IN ('rejected','void') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
              AND NOT EXISTS (
                SELECT 1
                  FROM record_correction_link rcl
@@ -7771,7 +7777,7 @@ export class V3Repository {
              SET billing_status='locked',locked_at=?,locked_by=?,billing_lock_id=?,updated_at=?,version=version+1
              WHERE project_id=? AND work_date BETWEEN ? AND ?
                AND approval_state IN ('approved','locked') AND billability_state='billable'
-               AND invoice_id IS NULL
+               AND invoice_id IS NULL AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
                AND NOT EXISTS (
                  SELECT 1
                    FROM record_correction_link rcl

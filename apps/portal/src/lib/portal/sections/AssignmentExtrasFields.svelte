@@ -22,6 +22,7 @@
     minDate = '',
     maxDate = '',
     supplierProjectCarrier = null,
+    clientDisabledNote = '',
   }: {
     values: ExtrasValues;
     currency: string;
@@ -34,7 +35,13 @@
     maxDate?: string;
     /** D4: the project rule for external technicians (null: not set). */
     supplierProjectCarrier?: string | null;
+    /**
+     * Item 30: the person is "Not billed to the client". The client boxes are greyed with this
+     * line; their saved values are kept (switching back uses them again).
+     */
+    clientDisabledNote?: string;
   } = $props();
+  const clientDisabled = $derived(Boolean(clientDisabledNote));
 
   const t = (key: AssignmentExtrasCopyKey, params: Record<string, string | number> = {}) =>
     extrasText(locale, key, params);
@@ -55,6 +62,7 @@
 
 <div class="extras-fields" data-extras-fields={idPrefix}>
   <p class="extras-help">{t('extrasHelp')}</p>
+  {#if clientDisabled}<p class="extras-help" data-extras-client-not-billed>{clientDisabledNote}</p>{/if}
 
   {#if showEffectiveFrom}
     <div class="extras-group extras-from">
@@ -124,6 +132,7 @@
           autocomplete="off"
           placeholder="0.00"
           bind:value={values.perDiemClient}
+          disabled={clientDisabled}
           data-extras-per-diem-client
         /></label
       >
@@ -158,6 +167,7 @@
             autocomplete="off"
             placeholder={multiplier ? '1.5' : '0.00'}
             bind:value={values.overtimeClient}
+            disabled={clientDisabled}
             data-extras-overtime-client
           /></label
         >
@@ -205,6 +215,7 @@
           oninput={() => {
             if (!values.allowanceBasis) values.allowanceBasis = 'day';
           }}
+          disabled={clientDisabled}
           data-extras-allowance-client
         /></label
       >

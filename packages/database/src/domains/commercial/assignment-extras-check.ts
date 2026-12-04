@@ -100,9 +100,14 @@ function invoicedUnits(sqlite: DatabaseSync, projectId: string, workerId: string
 
 export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: string): ExtrasCheck {
   const member = sqlite
-    .prepare('SELECT id,project_id,user_id,starts_on,ends_on FROM project_member WHERE id=?')
-    .get(projectMemberId) as Member | undefined;
+    .prepare(
+      'SELECT id,project_id,user_id,starts_on,ends_on,bill_to_client FROM project_member WHERE id=?',
+    )
+    .get(projectMemberId) as (Member & { bill_to_client?: number }) | undefined;
   if (!member) throw new Error('Project assignment not found');
+  // "Not billed to the client" (item 30): no client per diem / allowance for his days, except
+  // what an issued or draft invoice already holds (history never changes). Worker side unchanged.
+  const billed = Number(member.bill_to_client ?? 1) === 1;
   const entries = sqlite
     .prepare(
       `SELECT work_date,minutes,approval_state FROM time_entry
@@ -160,15 +165,19 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
       basis === 'day' ||
       (basis === 'month' && dayStatus === 'approved' && !monthAllowanceShown.has(month));
     if (basis === 'month' && allowanceHere) monthAllowanceShown.add(month);
-    const clientPerDiem = extras?.perDiemClientMinor ?? null;
     const workerPerDiem = extras?.perDiemWorkerMinor ?? null;
-    const clientAllowance = allowanceHere ? (extras?.allowanceClientMinor ?? null) : null;
     const workerAllowance = allowanceHere ? (extras?.allowanceWorkerMinor ?? null) : null;
     const allowanceUnit = basis === 'month' ? month : date;
     const invoicedPerDiem = invoiced.get(`per_diem:day:${date}`) ?? null;
     const invoicedAllowance = basis
       ? (invoiced.get(`allowance:${basis}:${allowanceUnit}`) ?? null)
       : null;
+    const clientPerDiem =
+      billed || invoicedPerDiem ? (extras?.perDiemClientMinor ?? null) : null;
+    const clientAllowance =
+      allowanceHere && (billed || invoicedAllowance)
+        ? (extras?.allowanceClientMinor ?? null)
+        : null;
     const clientDay = BigInt(clientPerDiem ?? 0) + BigInt(clientAllowance ?? 0);
     const workerDay = BigInt(workerPerDiem ?? 0) + BigInt(workerAllowance ?? 0);
     if (dayStatus === 'approved') {

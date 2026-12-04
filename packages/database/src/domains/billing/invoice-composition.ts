@@ -11,6 +11,7 @@ import {
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { clientBillingUnit } from '../commercial/client-labor-charge.ts';
 import { resolveClientLaborRule } from '../commercial/assignment-commercial-terms.ts';
+import { notBilledTimeSql } from '../commercial/bill-to-client.ts';
 
 export type InvoiceCompositionSourceRef = Readonly<{
   type: 'time' | 'expense';
@@ -201,6 +202,7 @@ export class InvoiceCompositionService {
       ${time ? 'r.activity_summary' : 'r.description'} summary,${time ? 'p.currency' : 'r.currency'} currency
       FROM ${table} r JOIN user u ON u.id=r.worker_id JOIN project p ON p.id=r.project_id
       WHERE r.project_id=? ${start ? `AND r.${date} BETWEEN ? AND ?` : ''}
+      ${time ? `AND NOT (r.invoice_id IS NULL AND ${notBilledTimeSql('r')})` : ''}
       ORDER BY r.${date},r.worker_id,r.id`,
       )
       .all(...(start ? [projectId, start, end!] : [projectId])) as SourceRow[];

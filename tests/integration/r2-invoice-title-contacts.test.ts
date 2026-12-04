@@ -33,22 +33,6 @@ afterEach(() => {
 
 type Row = Record<string, unknown>;
 
-/** The schema part of the R2 migration this packet needs (reported for 0103). */
-function applyContactArchiveSchema(sqlite: ReturnType<typeof setupInvoiceNumbering>['sqlite']) {
-  sqlite.exec(`
-ALTER TABLE client_contact ADD COLUMN archived_at TEXT;
-DROP TRIGGER audit_action_registry_manifest_guard;
-INSERT INTO audit_action_registry(contract_version,action,entity_type,actor_kind,owner_packet,data_classification) VALUES
- ('B5-R4','client_contact.archive','client_contact','user','OWNER_TIME','confidential'),
- ('B5-R4','client_contact.restore','client_contact','user','OWNER_TIME','confidential');
-CREATE TRIGGER audit_action_registry_manifest_guard BEFORE INSERT ON audit_action_registry WHEN NOT EXISTS(
- SELECT 1 FROM audit_action_registry reviewed WHERE reviewed.contract_version=NEW.contract_version
- AND reviewed.action=NEW.action AND reviewed.entity_type=NEW.entity_type AND reviewed.actor_kind=NEW.actor_kind
- AND reviewed.owner_packet=NEW.owner_packet AND reviewed.data_classification=NEW.data_classification
-)
-BEGIN SELECT RAISE(ABORT,'audit action is not in the reviewed manifest'); END;`);
-}
-
 function setup() {
   const f = setupInvoiceNumbering('client_project_sequence');
   const p = f.project('001');
@@ -262,7 +246,7 @@ describe('R2 delete for good with payments (owner decision 2026-12-04)', () => {
 });
 
 describe('R2 contacts archive and send form', () => {
-  it('refuses to archive before the R2 schema and never deletes the row after it', () => {
+  it('archives instead of deleting (migration 0103 provides archived_at) and restores on Undo', () => {
     const f = setup();
     const contact = f.repository.createClientContact(f.owner, {
       clientId: f.client.id,
@@ -271,10 +255,7 @@ describe('R2 contacts archive and send form', () => {
       isBillingContact: true,
       isPrimary: true,
     });
-    expect(clientContactArchiveSupported(f.sqlite)).toBe(false);
-    expect(() => archiveClientContact(f.sqlite, f.owner, contact.id)).toThrow(ConflictError);
-
-    applyContactArchiveSchema(f.sqlite);
+    expect(clientContactArchiveSupported(f.sqlite)).toBe(true);
     const archived = archiveClientContact(f.sqlite, f.owner, contact.id);
     expect(archived).toMatchObject({ archived: true, contact: { isBillingContact: false, isPrimary: false } });
     expect(f.sqlite.prepare('SELECT COUNT(*) n FROM client_contact WHERE id=?').get(contact.id)).toEqual({ n: 1 });
@@ -299,7 +280,6 @@ describe('R2 contacts archive and send form', () => {
 
   it('prefills Send to in the plan order, never offers an archived contact and queues To and CC in one step', () => {
     const f = setup();
-    applyContactArchiveSchema(f.sqlite);
     const clarissa = f.repository.createClientContact(f.owner, {
       clientId: f.client.id,
       name: 'Clarissa',

@@ -46,6 +46,17 @@ const NEW_ACTIONS = [
   'project.extra_defaults_set',
   'expense.claim_cover_choice',
 ];
+// Reviewed actions 0103 (owner R2 fixes) adds after this migration on a full upgrade.
+const LATER_ACTIONS = [
+  'time.owner_edit_approve',
+  'expense.owner_edit',
+  'expense.owner_edit_approve',
+  'expense.external_invoice_mark',
+  'expense.external_invoice_revert',
+  'invoice.draft_source_release',
+  'client_contact.archive',
+  'client_contact.restore',
+];
 const orderOf = (name: string) => (name === 'audit_action_registry' ? '1,2,3,4' : 'rowid');
 const NEW_COLUMNS: Record<string, string[]> = {
   project_member: ['pay_currency'],
@@ -170,8 +181,9 @@ describe('pay currency and named extras migration102', { timeout: 180_000 }, () 
   it('upgrades a populated schema 101 additively and keeps every row (U1, U7)', () => {
     const { f, before, metadata101 } = upgradedFrom101();
     const s = f.sqlite;
+    // 0103 (owner R2 fixes) runs after 0102 on a full upgrade.
     expect(s.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
-      version: 102,
+      version: 103,
     });
     expect(
       s
@@ -195,7 +207,11 @@ describe('pay currency and named extras migration102', { timeout: 180_000 }, () 
       >[];
       if (name === 'audit_action_registry') {
         expect(
-          rows.filter((row) => !NEW_ACTIONS.includes(String(row.action))),
+          rows.filter(
+            (row) =>
+              !NEW_ACTIONS.includes(String(row.action)) &&
+              !LATER_ACTIONS.includes(String(row.action)),
+          ),
           name,
         ).toEqual(before[name]);
         continue;

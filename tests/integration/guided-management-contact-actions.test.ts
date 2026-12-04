@@ -132,7 +132,7 @@ describe('guided contact action recovery', () => {
     },
   );
 
-  it('never deletes a contact: the old delete action archives, and before the R2 schema it refuses and keeps everything', async () => {
+  it('never deletes a contact: the old delete action archives it and keeps the row and the project link', async () => {
     const { fixture, contact } = setup();
     fixture.sqlite
       .prepare('UPDATE project SET onsite_contact_id=? WHERE id=?')
@@ -151,11 +151,13 @@ describe('guided contact action recovery', () => {
       status?: number;
       data?: Record<string, unknown>;
     };
-    expect(result.status, JSON.stringify(result.data)).toBe(409);
-    expect(result.data).toMatchObject({ actionName: 'deleteClientContact' });
+    expect(result.status, JSON.stringify(result.data)).toBeUndefined();
+    expect(result).toMatchObject({ archived: true });
     expect(
-      fixture.sqlite.prepare('SELECT id FROM client_contact WHERE id=?').get(contact.id),
-    ).toEqual({ id: contact.id });
+      fixture.sqlite
+        .prepare('SELECT id,archived_at IS NOT NULL archived FROM client_contact WHERE id=?')
+        .get(contact.id),
+    ).toEqual({ id: contact.id, archived: 1 });
     expect(
       fixture.sqlite
         .prepare('SELECT onsite_contact_id FROM project WHERE id=?')

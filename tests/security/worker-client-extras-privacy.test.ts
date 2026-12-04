@@ -26,7 +26,7 @@ vi.mock('$lib/server/mail-directory', () => ({ listMailboxAccounts: vi.fn(() => 
 const { sectionLoad } = await import('../../apps/portal/src/routes/app/[section]/section-load.ts');
 const { buildWorkerStatementSnapshot } =
   await import('../../apps/portal/src/routes/app/api/worker-statement/worker-statement-api.ts');
-const { OWN_REFUND_MONEY_KEYS } =
+const { OWN_REFUND_MONEY_KEYS, ownPayView } =
   await import('../../apps/portal/src/lib/server/worker-pay-visibility.ts');
 
 const fixtures: B5LifecycleSecurityFixture[] = [];
@@ -372,7 +372,7 @@ describe('item 23: no client-side amount reaches a worker or crew leader', () =>
       // Key snapshot of what an extra may carry.
       for (const extra of data.pay.extras ?? [])
         expect(Object.keys(extra).sort()).toEqual(
-          ['basis', 'currency', 'kind', 'projectId', 'state', 'units'].sort(),
+          ['basis', 'kind', 'projectId', 'state', 'units'].sort(),
         );
     }
     const workerPay = (await page(
@@ -388,7 +388,6 @@ describe('item 23: no client-side amount reaches a worker or crew leader', () =>
         kind: 'per_diem',
         basis: 'day',
         units: 2,
-        currency: 'EUR',
       },
     ]);
     // The owner-entered J&A-paid charge is no refund owed to the worker.
@@ -505,5 +504,116 @@ describe('item 23: no client-side amount reaches a worker or crew leader', () =>
     expectNoClientSide('list:crew', base.repository.listExpensesForScope(crewMember));
     // Hours rows the chief reads for his crew carry no pay or client rate either.
     expectNoClientSide('time:chief', base.repository.listTimeForScope(worker));
+  });
+});
+
+describe('N4 (plan 00 §5.3, plan 02 §12.2): extras rows on worker surfaces', () => {
+  it('a client-only allowance (worker amount empty or 0) builds no row and no day count upstream', () => {
+    const value = seeded();
+    // Unfiltered owner-side workerPay: addUnit already skips worker NULL and worker 0.
+    for (const principal of [value.worker, value.crewMember]) {
+      const full = value.base.v3.workerPay(principal, '2026-08-01', '2026-08-31') as {
+        extras?: Array<{ kind: string; units: number }>;
+      };
+      expect(
+        (full.extras ?? []).filter((row) => row.kind === 'allowance'),
+        `allowance rows for ${principal.userId}`,
+      ).toEqual([]);
+    }
+    // Worker NULL allowance: only the per diem counts the two days.
+    const workerFull = value.base.v3.workerPay(value.worker, '2026-08-01', '2026-08-31') as {
+      extras: Array<{ kind: string; units: number }>;
+    };
+    expect(workerFull.extras.map((row) => [row.kind, row.units])).toEqual([['per_diem', 2]]);
+    // Worker 0 allowance and no per diem: nothing at all.
+    const crewFull = value.base.v3.workerPay(value.crewMember, '2026-08-01', '2026-08-31') as {
+      extras?: unknown[];
+    };
+    expect(crewFull.extras ?? []).toEqual([]);
+  });
+
+  it('no extras row, unit count or project currency in any worker payload for client-only items', async () => {
+    const value = seeded();
+    // Crew member: only a client-only allowance with worker 0 -> no extras, on every surface.
+    const crewPay = (await page(
+      value,
+      value.crewMember,
+      'pay',
+      '?start=2026-08-01&end=2026-08-31',
+    )) as { pay: Record<string, unknown> };
+    expect(crewPay.pay.extras ?? []).toEqual([]);
+    for (const principal of [value.worker, value.crewMember]) {
+      const surfaces: Array<[string, unknown]> = [
+        ['pay', await page(value, principal, 'pay', '?start=2026-08-01&end=2026-08-31')],
+        ['expenses', await page(value, principal, 'expenses', '?week=2026-08-03&weeks=520')],
+        ['reports', await page(value, principal, 'reports', '?week=2026-08-03&weeks=520')],
+        [
+          'statement',
+          buildWorkerStatementSnapshot(
+            {
+              principal,
+              sqlite: value.base.sqlite,
+              v3: value.base.v3,
+              repository: value.base.repository,
+            } as never,
+            { id: principal.userId, name: 'Worker' },
+            '2026-08-01',
+            '2026-08-31',
+          ),
+        ],
+      ];
+      for (const [label, data] of surfaces) {
+        const json = JSON.stringify(data);
+        expect(json, `${label}:${principal.userId}`).not.toMatch(/allowance/iu);
+        expect(json, `${label}:${principal.userId}`).not.toContain(ALLOWANCE_CLIENT);
+        expect(json, `${label}:${principal.userId}`).not.toContain(HOTEL_CLIENT);
+      }
+    }
+  });
+
+  it('the own per diem row carries kind, basis and day count only: no currency, no amount', async () => {
+    const value = seeded();
+    const data = (await page(value, value.worker, 'pay', '?start=2026-08-01&end=2026-08-31')) as {
+      pay: { extras: Array<Record<string, unknown>> };
+    };
+    expect(data.pay.extras).toHaveLength(1);
+    const [row] = data.pay.extras;
+    expect(row).toEqual({
+      projectId: value.base.project.id,
+      state: 'approved',
+      kind: 'per_diem',
+      basis: 'day',
+      units: 2,
+    });
+    expect(row).not.toHaveProperty('currency');
+    expect(row).not.toHaveProperty('amountMinor');
+    expect(row).not.toHaveProperty('rateMinor');
+  });
+
+  it('ownPayView drops currency, rate and amount even if the repository adds them to an extra', () => {
+    const view = ownPayView({
+      currency: 'USD',
+      projectIds: ['p1'],
+      approvedMinutes: 0,
+      pendingMinutes: 0,
+      approvedReimbursementMinor: '0',
+      pendingReimbursementMinor: '0',
+      extras: [
+        {
+          projectId: 'p1',
+          state: 'approved',
+          kind: 'per_diem',
+          basis: 'day',
+          units: 3,
+          currency: 'EUR',
+          rateMinor: '4000',
+          amountMinor: '12000',
+          payCurrency: 'USD',
+        },
+      ],
+    });
+    expect(view.extras).toEqual([
+      { projectId: 'p1', state: 'approved', kind: 'per_diem', basis: 'day', units: 3 },
+    ]);
   });
 });

@@ -56,8 +56,11 @@ const PROGRESS_KEYS = [
   'pendingMinutes',
   'hoursRemaining',
 ] as const;
-// Allowances / per diem keep their count (days, months), never a rate or amount.
-const EXTRA_KEYS = ['projectId', 'state', 'kind', 'basis', 'units', 'currency'] as const;
+// Allowances / per diem keep their count (days, months), never a rate or amount. No
+// `currency` either: on an extra it is the PROJECT (client) currency, not the worker's pay
+// currency (plan 02 §12.2, R0). A client-only item (worker amount empty or 0) never becomes
+// a row upstream (`addUnit` in assignment-extras.ts), so it is not even named here.
+const EXTRA_KEYS = ['projectId', 'state', 'kind', 'basis', 'units'] as const;
 const SETTLEMENT_KEYS = [
   'id',
   'projectId',
@@ -94,7 +97,6 @@ export type OwnPayView = Readonly<{
     kind: string;
     basis: string;
     units: number;
-    currency: string;
   }>;
 }>;
 

@@ -162,7 +162,8 @@ export type RecoveryExpense = Readonly<{
  * The expenses that may be put on an invoice to this supplier, re-read from the database
  * (never from the browser): approved, of one of the supplier's technicians, paid by J&A and
  * carried by the supplier on the expense day, with an exact amount in the project currency,
- * not deducted from a settlement and not on a live invoice to the supplier.
+ * not deducted from a settlement, not on a live invoice to the supplier and not already on a
+ * live client invoice.
  */
 export function recoverableSupplierExpenses(
   sqlite: DatabaseSync,
@@ -191,6 +192,12 @@ export function recoverableSupplierExpenses(
           AND NOT EXISTS (SELECT 1 FROM supplier_expense_recharge d WHERE d.expense_id=e.id)
           AND NOT EXISTS (SELECT 1 FROM supplier_expense_recovery r JOIN invoice i ON i.id=r.invoice_id
                            WHERE r.expense_id=e.id AND ${LIVE_RECOVERY_INVOICE_SQL})
+          -- Already recharged to the client: recovering it from the supplier too
+          -- would collect the same cost twice.
+          AND e.invoice_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM invoice_source s JOIN invoice i ON i.id=s.invoice_id
+                           WHERE s.source_type='expense' AND s.source_id=e.id
+                             AND ${LIVE_RECOVERY_INVOICE_SQL})
           AND NOT EXISTS (
             SELECT 1 FROM record_correction_link rcl
             JOIN expense correction ON correction.id=rcl.correction_id

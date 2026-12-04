@@ -70,6 +70,19 @@ describe('expense edit action input', () => {
     expect(result.data.timeEntryId).toBeNull();
   });
 
+  it('scales the amount by the stored currency, never by the browser amountCurrency field', () => {
+    // A forged USD scale on a JPY expense must not turn 1000 yen into 100000.
+    const forged = parseExpenseUpdateForm(
+      { ...baseForm, amount: '1000', amountCurrency: 'USD' },
+      'JPY',
+    );
+    expect(forged.success).toBe(true);
+    if (forged.success) expect(forged.data.amountMinor).toBe(1000n);
+    const usd = parseExpenseUpdateForm({ ...baseForm, amountCurrency: 'JPY' }, 'USD');
+    expect(usd.success).toBe(true);
+    if (usd.success) expect(usd.data.amountMinor).toBe(1234n);
+  });
+
   it('accepts an empty vendor as an explicit draft edit', () => {
     const result = parseExpenseUpdateForm({ ...baseForm, vendor: '' });
     expect(result.success).toBe(true);

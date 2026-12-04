@@ -1427,3 +1427,124 @@ describe('Client Essential CORE-06 expense commercial classification boundary', 
     expect(financeRow).toHaveProperty('billing_state', 'collected');
   });
 });
+
+describe('billing readiness and unclassified expenses', () => {
+  function expenseRule(value: ExpenseFixture, finance: Principal) {
+    const entity = value.repository.createLegalEntity(value.owner, {
+      code: 'EXP-UNCLASSIFIED',
+      legalName: 'Unclassified Expense Entity S.L.',
+      currency: 'EUR',
+      billingAddress: 'Calle Sin Clasificar 1, Madrid',
+      companyIdentifiers: 'ESB99887766',
+    });
+    const tax = value.repository.createTaxProfile(finance, {
+      name: 'Unclassified expense no tax',
+      currency: 'EUR',
+      effectiveFrom: '2026-01-01',
+      components: [{ name: 'No tax', basisPoints: 0 }],
+    });
+    return value.repository.createBillingRule(finance, {
+      projectId: value.project.id,
+      legalEntityId: entity.id,
+      streamType: 'expense',
+      cadenceType: 'monthly',
+      taxProfileId: tax.id,
+      currency: 'EUR',
+      effectiveFrom: '2026-01-01',
+    });
+  }
+
+  it('does not report ready while a submitted or approved expense still awaits classification', () => {
+    const value = expenseFixture();
+    const repository = expenseContract(value);
+    const finance = authenticatedFinance(value);
+    const rule = expenseRule(value, finance);
+    // New expenses are stored internal_non_billable + unclassified until Finance decides.
+    const approved = repository.createExpense(value.worker, operationalExpenseInput(value));
+    repository.submitExpense(value.worker, approved.id, approved.version);
+    repository.operationalApproveExpense(value.manager, approved.id, 'approved');
+    // Production holds approved + finance-approved rows that are still unclassified.
+    value.sqlite
+      .prepare('UPDATE expense SET finance_approved_at=?,finance_approved_by=? WHERE id=?')
+      .run(new Date().toISOString(), finance.userId, approved.id);
+    const submitted = repository.createExpense(value.worker, {
+      ...operationalExpenseInput(value),
+      spentOn: '2026-08-21',
+    });
+    repository.submitExpense(value.worker, submitted.id, submitted.version);
+    // A worker's unsent draft does not block the period.
+    repository.createExpense(value.worker, {
+      ...operationalExpenseInput(value),
+      spentOn: '2026-08-22',
+    });
+    expect(
+      value.sqlite
+        .prepare('SELECT DISTINCT billing_treatment,commercial_classification_state FROM expense')
+        .all(),
+    ).toEqual([
+      {
+        billing_treatment: 'internal_non_billable',
+        commercial_classification_state: 'unclassified',
+      },
+    ]);
+
+    const legacy = value.repository.billingReadiness(finance, rule.id, '2026-08-01', '2026-08-31');
+    expect(legacy.state).toBe('incomplete');
+    expect(legacy.reasons).toEqual(
+      expect.arrayContaining([
+        { code: 'missing_expense_classification', sourceId: approved.id },
+        { code: 'missing_expense_classification', sourceId: submitted.id },
+        { code: 'pending_expense_approval', sourceId: submitted.id },
+      ]),
+    );
+    expect(legacy.reasons).toHaveLength(3);
+    const v3 = value.v3.billingReadiness(finance, rule.id, '2026-08-01', '2026-08-31');
+    expect(v3.state).toBe('incomplete');
+    expect(v3.reasons).toEqual(
+      expect.arrayContaining([
+        { code: 'missing_expense_classification', sourceId: approved.id },
+        { code: 'missing_expense_classification', sourceId: submitted.id },
+        { code: 'pending_expense_approval', sourceId: submitted.id },
+      ]),
+    );
+    expect(value.v3.closeBillingPeriod(finance, rule.id, '2026-08-01', '2026-08-31')).toMatchObject(
+      { closed: false, state: 'incomplete' },
+    );
+    expect(() =>
+      value.repository.createInvoiceDraft(finance, rule.id, '2026-08-01', '2026-08-31'),
+    ).toThrow(ReadinessError);
+  });
+
+  it('keeps classified non-billable expenses out of readiness', () => {
+    const value = expenseFixture();
+    const repository = expenseContract(value);
+    const finance = authenticatedFinance(value);
+    canonicalAuthority(value, finance, 'expense-readiness:non-billable');
+    const rule = expenseRule(value, finance);
+    const created = repository.createExpense(value.worker, operationalExpenseInput(value));
+    const classified = repository.classifyExpenseCommercially(finance, {
+      expenseId: created.id,
+      expectedVersion: created.version,
+      clientTreatment: 'non_billable',
+      billingTreatment: 'internal_non_billable',
+      markupBps: 0,
+      taxBps: 0,
+      overrideExpensePolicy: true,
+      reason: 'Internal cost, never recharged',
+      idempotencyKey: 'expense-readiness:non-billable:v1',
+    });
+    repository.submitExpense(value.worker, created.id, classified.version);
+    repository.operationalApproveExpense(value.manager, created.id, 'approved');
+    value.repository.financeApproveExpense(finance, created.id);
+
+    for (const readiness of [
+      value.repository.billingReadiness(finance, rule.id, '2026-08-01', '2026-08-31'),
+      value.v3.billingReadiness(finance, rule.id, '2026-08-01', '2026-08-31'),
+    ])
+      expect(
+        (readiness.reasons as Array<{ sourceId?: string }>).filter(
+          (reason) => reason.sourceId === created.id,
+        ),
+      ).toEqual([]);
+  });
+});

@@ -256,12 +256,20 @@ const expenseUpdateSchema = versionedRecordSchema
   })
   .strict();
 
-/** Normalize the browser's decimal controls into the exact minor-unit update contract. */
-export function parseExpenseUpdateForm(object: Record<string, unknown>) {
+/**
+ * Normalize the browser's decimal controls into the exact minor-unit update contract.
+ * The amount is scaled by the expense's stored currency (the currency cannot be edited);
+ * the browser's `amountCurrency` field is display-only and never trusted, so a forged
+ * value cannot rescale a JPY amount by 100.
+ */
+export function parseExpenseUpdateForm(
+  object: Record<string, unknown>,
+  storedCurrency?: string,
+) {
   const payload = { ...object };
   const amountMinor = decimalToMinor(
-    normalizeExpenseAmount(payload.amount, payload.amountCurrency),
-    payload.amountCurrency,
+    normalizeExpenseAmount(payload.amount, storedCurrency),
+    storedCurrency,
   );
   payload.amountMinor = amountMinor ?? payload.amount;
   delete payload.amount;
@@ -1944,9 +1952,18 @@ export const expenseActions = withOperationalActionNames({
     delete object.submitNow;
     // The shared form also posts the create-only "ensureAssignment" field.
     delete object.ensureAssignment;
-    const parsed = parseExpenseUpdateForm(object);
-    if (!parsed.success) return expenseSchemaFailure(parsed.error, values);
     const context = openPortalRepository(locals);
+    const stored =
+      typeof object.id === 'string'
+        ? (context.sqlite.prepare('SELECT currency FROM expense WHERE id=?').get(object.id) as
+            | { currency: string }
+            | undefined)
+        : undefined;
+    const parsed = parseExpenseUpdateForm(object, stored?.currency);
+    if (!parsed.success) {
+      context.sqlite.close();
+      return expenseSchemaFailure(parsed.error, values);
+    }
     let uploaded: Awaited<ReturnType<typeof saveExpenseReceipt>> | undefined;
     try {
       if (receiptFile) {

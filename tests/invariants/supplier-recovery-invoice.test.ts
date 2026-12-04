@@ -484,4 +484,50 @@ describe('invoice to the supplier for what is still to recover', () => {
       deducted: false,
     });
   });
+
+  it('never recovers from the supplier an expense already on a live client invoice', () => {
+    const { f, expense, finance } = setup();
+    const linked = expense('2026-11-17', 90000);
+    const sourced = expense('2026-11-17', 40000);
+    const released = expense('2026-11-17', 10000);
+    const clientInvoice = (id: string) =>
+      f.sqlite
+        .prepare(
+          `INSERT INTO invoice(id,project_id,stream_type,state,currency,subtotal_minor,tax_minor,total_minor,period_start,period_end,created_at,updated_at)
+           VALUES(?,?,'expense','draft','EUR',0,0,0,'2026-11-01','2026-11-30',?,?)`,
+        )
+        .run(id, f.project.id, stamp, stamp);
+    clientInvoice('client-live');
+    clientInvoice('client-void');
+    f.sqlite.prepare("UPDATE expense SET invoice_id='client-live' WHERE id=?").run(linked);
+    const source = f.sqlite.prepare(
+      `INSERT INTO invoice_source(source_link_id,invoice_id,source_type,source_id,source_version)
+       VALUES(?,?,'expense',?,1)`,
+    );
+    source.run('src-live', 'client-live', sourced);
+    source.run('src-void', 'client-void', released);
+    f.sqlite
+      .prepare(
+        "UPDATE invoice SET state='void',invoice_number='INV-VOID',issued_at=?,snapshot_json='{}' WHERE id='client-void'",
+      )
+      .run(stamp);
+    const supplierAccount = {
+      supplierId: 'sup-d4',
+      billing,
+    };
+    for (const id of [linked, sourced])
+      expect(() =>
+        f.repository.createSupplierRecoveryInvoices(finance, {
+          ...supplierAccount,
+          expenseIds: [id],
+        }),
+      ).toThrow(/Nothing is left to invoice/u);
+    // A void client invoice released its source: the supplier may be invoiced.
+    expect(
+      f.repository.createSupplierRecoveryInvoices(finance, {
+        ...supplierAccount,
+        expenseIds: [released],
+      }).invoices,
+    ).toEqual([expect.objectContaining({ totalMinor: '10000', expenseCount: 1 })]);
+  });
 });

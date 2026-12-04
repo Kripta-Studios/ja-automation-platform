@@ -172,7 +172,10 @@ export type PortalData = {
   timeReviewers?: Record<string, string>;
   recordsTotal?: number;
   timeDay?: string;
-  timeView?: 'capture' | 'overview';
+  timeView?: 'capture' | 'overview' | 'missing';
+  /** R5 "Missing" tab (owner, finance, back office, PM on his projects). */
+  missingList?: import('./missing-list-types').MissingList;
+  canSeeMissing?: boolean;
   canReviewTime?: boolean;
   overview?: TimeOverviewData;
   contacts?: PortalRow[];

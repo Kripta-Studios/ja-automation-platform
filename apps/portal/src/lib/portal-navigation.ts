@@ -293,6 +293,11 @@ const grouped = (group: NavGroup, entry: NavItem): NavItem => ({ ...entry, group
 export type PortalNavigationOptions = Readonly<{
   /** The worker holds an active crew-chief delegation today. */
   crewChief?: boolean;
+  /**
+   * R5: a finance_admin with the back-office capability (plan 10, 8.1). Still a projection:
+   * the server decides access. Pay destinations only with "sees worker pay" on.
+   */
+  backOffice?: Readonly<{ seesWorkerPay: boolean }> | null;
 }>;
 
 export function portalNavigationForRole(
@@ -381,7 +386,40 @@ export function portalNavigationForRole(
         mobile: [home, approve, time, projects],
       };
     }
-    case 'finance_admin':
+    case 'finance_admin': {
+      if (options.backOffice) {
+        // R5 back office: the finance menu with Time and Expenses, because he edits them.
+        // Finance cannot approve, so the approval page is "Waiting for approval" (8.4).
+        const home = item('today', 'Home', '⌂');
+        const time = item('time', 'Time', '◷');
+        const expenses = item('expenses', 'Expenses', '◇');
+        const invoices = item('billing', 'Invoices', '◫');
+        const pay = options.backOffice.seesWorkerPay;
+        return {
+          primary: [home, time, expenses, item('projects', 'Projects', '▦'), invoices, item('ledger', 'Payments', '▤')],
+          secondary: [
+            item('approvals', 'Waiting for approval', '✓'),
+            grouped('finance', item('finance', 'Money', '↗', route('finance', 'overview'))),
+            grouped('finance', item('finance', 'Cash calendar', '▥', route('finance/cash'))),
+            grouped('finance', item('finance', 'Currency conversions', '↔', route('finance/conversions'))),
+            ...(pay
+              ? [
+                  grouped('finance', item('finance', 'Rates', '⚙', route('finance', 'commercial'))),
+                  grouped(
+                    'finance',
+                    item('finance', 'Subcontractor settlement', '▤', route('finance/subcontractors')),
+                  ),
+                  grouped('finance', item('accounting', 'Accounting', '▥')),
+                ]
+              : []),
+            item('documents', 'Documents', '▧'),
+            item('profile', 'Profile', '◎'),
+          ],
+          admin: [],
+          security: [],
+          mobile: [home, time, expenses, invoices],
+        };
+      }
       return {
         primary: [
           item('today', 'Home', '⌂'),
@@ -391,7 +429,8 @@ export function portalNavigationForRole(
           item('ledger', 'Payments', '▤'),
         ],
         secondary: [
-          item('approvals', 'Approve', '✓'),
+          // Finance cannot approve (operationalApproverRoles): same page, honest label (8.4).
+          item('approvals', 'Waiting for approval', '✓'),
           grouped('finance', item('finance', 'Cash calendar', '▥', route('finance/cash'))),
           grouped(
             'finance',
@@ -406,6 +445,7 @@ export function portalNavigationForRole(
         admin: [],
         security: [],
       };
+    }
     case 'owner_admin': {
       // Five daily jobs (Time and Expenses stay separate screens) and one
       // "More" with two plain headings. Nothing is removed: every former

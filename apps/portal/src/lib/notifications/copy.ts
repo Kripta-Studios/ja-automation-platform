@@ -11,6 +11,37 @@ type CopyPair = Readonly<{
 }>;
 
 const copy: Readonly<Record<string, Readonly<Record<NotificationLocale, CopyPair>>>> = {
+  // R5 (plan 10, 5.3): a typed message from the owner or the back office. The inbox and Home
+  // render the full text from @ja/domain workerMessage* (same text as the e-mail copy).
+  worker_message: {
+    en: {
+      subject: 'New message',
+      body: 'Open the app to answer by sending what is missing.',
+    },
+    es: {
+      subject: 'Mensaje nuevo',
+      body: 'Abre la app para responder enviando lo que falta.',
+    },
+    pt: {
+      subject: 'Nova mensagem',
+      body: 'Abra o app para responder enviando o que falta.',
+    },
+  },
+  // R5 (plan 10, 4.2, switch off): owner only.
+  back_office_change: {
+    en: {
+      subject: 'The back office changed approved hours',
+      body: 'Open the record to see what changed, who changed it and why.',
+    },
+    es: {
+      subject: 'El back office cambió horas aprobadas',
+      body: 'Abre el registro para ver qué cambió, quién lo cambió y por qué.',
+    },
+    pt: {
+      subject: 'O back office alterou horas aprovadas',
+      body: 'Abra o registro para ver o que mudou, quem mudou e por quê.',
+    },
+  },
   digital_work_followup: {
     en: {
       subject: 'Work item follow-up due',

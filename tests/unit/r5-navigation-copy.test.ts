@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import {
+  mobilePrimaryNavigationFor,
+  portalNavigationForRole,
+} from '../../apps/portal/src/lib/portal-navigation.ts';
+import { translate } from '../../apps/portal/src/lib/i18n/catalog.ts';
+import {
+  BACK_OFFICE_COPY_KEYS,
+  backOfficeText,
+} from '../../apps/portal/src/lib/portal/back-office-copy.ts';
+import {
+  WORKER_MESSAGES_COPY_KEYS,
+  workerMessagesText,
+} from '../../apps/portal/src/lib/portal/worker-messages-copy.ts';
+import { approvalQueueText } from '../../apps/portal/src/lib/portal/sections/approval-queue-copy.ts';
+import { notificationCopy } from '../../apps/portal/src/lib/notifications/copy.ts';
+import { WORKER_MESSAGE_COPY_KEYS, workerMessageText } from '@ja/domain';
+
+/** R5 navigation (plan 10, 8.1 and 8.4; plan 16 NV1 = V1-V3) and the new copy modules. */
+const labels = (nav: ReturnType<typeof portalNavigationForRole>) =>
+  [...nav.primary, ...nav.secondary, ...nav.admin, ...nav.security].map((item) => item.label);
+
+describe('navigation (V1, V2)', () => {
+  it('finance reads the approval page as "Waiting for approval"; approvers keep "Approve"', () => {
+    expect(labels(portalNavigationForRole('', 'finance_admin'))).toContain('Waiting for approval');
+    expect(labels(portalNavigationForRole('', 'finance_admin'))).not.toContain('Approve');
+    expect(labels(portalNavigationForRole('', 'owner_admin'))).toContain('Approve');
+    expect(labels(portalNavigationForRole('', 'project_manager'))).toContain('Approve');
+  });
+
+  it('back office: finance menu with Time and Expenses; pay items only with "sees worker pay"', () => {
+    const off = portalNavigationForRole('', 'finance_admin', undefined, {
+      backOffice: { seesWorkerPay: false },
+    });
+    expect(off.primary.map((item) => item.label)).toEqual([
+      'Home',
+      'Time',
+      'Expenses',
+      'Projects',
+      'Invoices',
+      'Payments',
+    ]);
+    expect(mobilePrimaryNavigationFor(off).map((item) => item.label)).toEqual([
+      'Home',
+      'Time',
+      'Expenses',
+      'Invoices',
+    ]);
+    for (const hidden of ['Rates', 'Subcontractor settlement', 'Accounting', 'Approve', 'Audit', 'Data management'])
+      expect(labels(off)).not.toContain(hidden);
+    expect(labels(off)).toContain('Waiting for approval');
+    const on = portalNavigationForRole('', 'finance_admin', undefined, {
+      backOffice: { seesWorkerPay: true },
+    });
+    for (const shown of ['Rates', 'Subcontractor settlement', 'Accounting'])
+      expect(labels(on)).toContain(shown);
+  });
+
+  it('every new menu label is translated', () => {
+    for (const locale of ['es', 'pt'] as const)
+      expect(translate(locale, 'Waiting for approval')).not.toBe('Waiting for approval');
+    expect(translate('es', 'Waiting for approval')).toBe('Pendiente de aprobar');
+    expect(translate('pt', 'Waiting for approval')).toBe('Aguardando aprovação');
+  });
+});
+
+describe('copy modules (en/es/pt, plan 12 4.18 and 4.19)', () => {
+  it('every key has three non-empty texts', () => {
+    for (const locale of ['en', 'es', 'pt'] as const) {
+      for (const key of BACK_OFFICE_COPY_KEYS)
+        expect(backOfficeText(locale, key).trim(), `${locale}:${key}`).not.toBe('');
+      for (const key of WORKER_MESSAGES_COPY_KEYS)
+        expect(workerMessagesText(locale, key).trim(), `${locale}:${key}`).not.toBe('');
+      for (const key of WORKER_MESSAGE_COPY_KEYS)
+        expect(workerMessageText(locale, key).trim(), `${locale}:${key}`).not.toBe('');
+    }
+  });
+
+  it('uses the catalogue wording', () => {
+    expect(backOfficeText('en', 'needApproval')).toBe('Changes to approved records need my approval');
+    expect(backOfficeText('es', 'seePay')).toBe('Puede ver el pago de los trabajadores');
+    expect(backOfficeText('pt', 'offConfirm', { name: 'Pedro' })).toBe(
+      'Deixar Pedro alterar registros aprovados sem consultar você?',
+    );
+    expect(workerMessagesText('en', 'missingHours', { days: '25 Nov' })).toBe('No hours for 25 Nov');
+    expect(workerMessagesText('es', 'sendMany', { count: 4 })).toBe('Escribir a 4 personas');
+    expect(workerMessagesText('pt', 'alsoEmail')).toBe('Enviar também por e-mail');
+    expect(workerMessageText('es', 'title', { sender: 'Antonny' })).toBe('Mensaje de Antonny');
+    expect(approvalQueueText('en', 'helpBackOffice')).toBe(
+      'Only the owner approves. You can open, fix and send back.',
+    );
+  });
+
+  it('the two R5 notification kinds have their own subject in each language', () => {
+    for (const kind of ['worker_message', 'back_office_change'])
+      for (const locale of ['en', 'es', 'pt'] as const)
+        expect(notificationCopy(kind, locale).subject).not.toBe(notificationCopy('unknown_kind', locale).subject);
+  });
+});

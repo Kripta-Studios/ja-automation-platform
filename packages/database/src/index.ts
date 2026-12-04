@@ -1418,6 +1418,11 @@ export {
   type WorkerMessageSkipCode,
 } from './domains/notifications/worker-message-repository.ts';
 export { resolveWorkerMessages } from './domains/notifications/worker-message-resolve.ts';
+export {
+  expectedWorkDays,
+  type ExpectedWorkDay,
+  type ExpectedWorkQuery,
+} from './domains/notifications/expected-work.ts';
 
 export {
   BackOfficeChanges,

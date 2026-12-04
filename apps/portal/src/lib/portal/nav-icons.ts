@@ -42,6 +42,7 @@ export const navIconPaths: Readonly<Record<string, string>> = {
 const extra: Readonly<Record<string, string>> = {
   'My team': navIconPaths.Team ?? '',
   'Cash calendar': navIconPaths.Planning ?? '',
+  'Waiting for approval': navIconPaths.Approve ?? '',
   'Subcontractor settlement': navIconPaths.Billing ?? '',
   'Currency conversions': 'M4 8h13l-3-3M20 16H7l3 3',
   Payments: navIconPaths['Collections / Ledger'] ?? '',

@@ -7,6 +7,7 @@
   import { planningAgenda, planningInterval, type AgendaAssignment } from '../planning-agenda';
   import OwnerFinanceDashboard from './OwnerFinanceDashboard.svelte';
   import FinanceMonthPanel from './FinanceMonthPanel.svelte';
+  import HomeWorkerMessages from './HomeWorkerMessages.svelte';
   import { homeText, type HomeCopyKey } from './home-copy';
   import type { CurrencyTotal } from '../home-inbox';
   import type { PortalData, PortalRow } from '../portal-data';
@@ -401,6 +402,7 @@
   });
 </script>
 
+<HomeWorkerMessages {base} {locale} />
 {#if data.dashboard}
   <section id="dashboard-overview" class="home-inbox" aria-labelledby="home-inbox-title">
     <h2 id="home-inbox-title">{h('inboxTitle')}</h2>

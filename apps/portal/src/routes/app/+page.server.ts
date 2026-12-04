@@ -5,6 +5,7 @@ import { moneyFinanceSummary } from '$lib/server/finance-engine-api';
 import { redirect } from '@sveltejs/kit';
 import { base } from '$app/paths';
 import { openPortalRepository } from '$lib/server/portal-repository';
+import { WorkerMessageRepository, type WorkerMessageRow } from '@ja/database';
 import {
   projectManagerDashboardProjection,
   projectManagerSearchProjection,
@@ -60,6 +61,27 @@ export const load: PageServerLoad = ({ locals, url }) => {
       ? projectManagerSearchSuggestionsProjection(repositorySearchSuggestions)
       : repositorySearchSuggestions;
     const visible = projectVisibility(context.repository.listAssignedProjects(context.principal));
+    // R5: open typed messages for this person (recipient only), closed lazily when answered.
+    const workerMessages = (): Array<Pick<WorkerMessageRow, 'id' | 'topic' | 'projectName' | 'dateFrom' | 'dateTo' | 'body' | 'senderName' | 'status' | 'createdAt'>> => {
+      if (!['worker', 'project_manager'].includes(context.principal.role)) return [];
+      try {
+        return new WorkerMessageRepository(context.sqlite)
+          .listOwn(context.principal, { openOnly: true })
+          .map((row) => ({
+            id: row.id,
+            topic: row.topic,
+            projectName: row.projectName,
+            dateFrom: row.dateFrom,
+            dateTo: row.dateTo,
+            body: row.body,
+            senderName: row.senderName,
+            status: row.status,
+            createdAt: row.createdAt,
+          }));
+      } catch {
+        return [];
+      }
+    };
     if (context.principal.role === 'worker') {
       // Home shows the worker's own week next to "Log hours" / "Add expense".
       const today = new Date().toISOString().slice(0, 10);
@@ -106,6 +128,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
       };
       return {
         workerWeek,
+        workerMessages: workerMessages(),
         user: { ...locals.user, canonicalOwner: assistantCanonicalOwner(locals.user) },
         section: 'today',
         searchQuery,
@@ -325,6 +348,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
     };
     return {
       homeInbox,
+      workerMessages: workerMessages(),
       user: { ...locals.user, canonicalOwner: assistantCanonicalOwner(locals.user) },
       section: 'today',
       searchQuery,

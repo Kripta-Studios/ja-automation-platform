@@ -34,6 +34,8 @@
     shiftMinutes,
   } from './time-hours';
   import TimeOverview from './TimeOverview.svelte';
+  import MissingList from './MissingList.svelte';
+  import { workerMessagesText } from '../worker-messages-copy';
   import WeeklyHoursMarker from './WeeklyHoursMarker.svelte';
   import { weekCopyPlan } from './time-copy-week';
   import { timeOwnerControlsText } from '../time-owner-controls-copy';
@@ -1205,17 +1207,26 @@
 {#if data.canReviewTime && !isAuditor}
   <nav class="view-tabs" aria-label={t('title')}>
     <a
-      href={sheetHref({ view: 'capture' })}
-      aria-current={data.timeView !== 'overview' ? 'page' : undefined}
+      href={sheetHref({ view: 'capture', reports: null, show: null })}
+      aria-current={data.timeView === 'capture' || !data.timeView ? 'page' : undefined}
       onclick={leaveGuard}
       data-testid="time-tab-capture">{t('tabCapture')}</a
     >
     <a
-      href={sheetHref({ view: 'overview' })}
+      href={sheetHref({ view: 'overview', reports: null, show: null })}
       aria-current={data.timeView === 'overview' ? 'page' : undefined}
       onclick={leaveGuard}
       data-testid="time-tab-overview">{t('tabOverview')}</a
     >
+    {#if data.canSeeMissing}
+      <!-- R5 (plan 10, 6.2): schedule-aware "Missing" list. -->
+      <a
+        href={sheetHref({ view: 'missing' })}
+        aria-current={data.timeView === 'missing' ? 'page' : undefined}
+        onclick={leaveGuard}
+        data-testid="time-tab-missing">{workerMessagesText(locale, 'missing')}</a
+      >
+    {/if}
   </nav>
 {/if}
 
@@ -1226,7 +1237,9 @@
     {timeOwnerControlsText(locale, 'deletedNotice')}
   </p>
 {/if}
-{#if data.timeView === 'overview' && data.overview}
+{#if data.timeView === 'missing' && data.missingList}
+  <MissingList list={data.missingList} {locale} />
+{:else if data.timeView === 'overview' && data.overview}
   <TimeOverview {locale} {data} {controlledValue} />
 {:else}
 <section class="time-week" aria-labelledby="time-week-title" data-testid="time-week">

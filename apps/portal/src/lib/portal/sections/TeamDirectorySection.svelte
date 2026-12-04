@@ -32,6 +32,9 @@
   import { teamCopy, type TeamCopyKey } from '../team-ux-copy';
   import PersonProjectsPanel from './PersonProjectsPanel.svelte';
   import PersonPayPanel from './PersonPayPanel.svelte';
+  import BackOfficeCard from './BackOfficeCard.svelte';
+  import WorkerMessageSheet from './WorkerMessageSheet.svelte';
+  import { workerMessagesText } from '../worker-messages-copy';
   import type { PersonPayIntervalView } from '../interval-copy';
   import FixNamesPanel from './FixNamesPanel.svelte';
   import { timeOverviewHref, type OverviewPeriod } from '../review-links';
@@ -176,6 +179,13 @@
     locale = 'en',
   }: TeamDirectoryProps = $props();
 
+  // R5: the owner and the back office write to workers (server re-checks every send).
+  const canMessageWorkers = $derived(
+    viewerRole === 'owner_admin' ||
+      (viewerRole === 'finance_admin' &&
+        Boolean(($page.data as { backOffice?: unknown }).backOffice)),
+  );
+  let messageFor = $state<{ id: string; name: string } | null>(null);
   const problemPayload = $derived.by(() => {
     const candidate = form as unknown as Record<string, unknown> | null | undefined;
     if (!candidate) return null;
@@ -1752,6 +1762,19 @@
                 {/if}
               </div>
             </header>
+            {#if canMessageWorkers && ['worker', 'project_manager'].includes(role) && value(worker, 'status') === 'active' && workerId(worker) !== currentUserId}
+              <!-- R5: typed message to this person (owner and back office; plan 10, 5.1). -->
+              <p class="person__message">
+                <button
+                  type="button"
+                  class="secondary-button"
+                  data-person-message
+                  onclick={() =>
+                    (messageFor = { id: workerId(worker), name: personName(worker) })}
+                  >{workerMessagesText(locale, 'send')}</button
+                >
+              </p>
+            {/if}
 
             <nav class="person__tabs" aria-label={personName(worker)} use:revealActiveTab={personTab}>
               {#each personTabs as tab (tab)}
@@ -2177,6 +2200,10 @@
                       {/if}
                     </section>
                   </div>
+                {/if}
+                {#if viewerRole === 'owner_admin' && role === 'finance_admin' && !protectedOwner}
+                  <!-- R5: owner-only back-office card for a finance person (plan 10, 2.2). -->
+                  <BackOfficeCard personId={workerId(worker)} personName={personName(worker)} {locale} />
                 {/if}
                 <details class="person__more">
                   <summary>{tc('moreSettings')}</summary>
@@ -3786,6 +3813,16 @@
     onclose={() => (invitationEmail = null)}
   />
 </div>
+
+{#if messageFor}
+  <WorkerMessageSheet
+    recipients={[messageFor]}
+    projects={projects.map((project) => ({ id: String(project.id), name: String(project.name ?? project.id) }))}
+    topic="hours"
+    {locale}
+    onclose={() => (messageFor = null)}
+  />
+{/if}
 
 <style>
   .person__confirm {

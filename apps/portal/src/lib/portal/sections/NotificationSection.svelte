@@ -14,6 +14,8 @@
   import type { ProblemData } from '$lib/problem/contract';
   import type { PortalActionResult, PortalRow } from '../portal-data';
   import { scaleCopy, scaleLocaleTag } from './scale-shell-copy';
+  import WorkerMessageLines from './WorkerMessageLines.svelte';
+  import { workerMessageAction, workerMessageText, type WorkerMessageTopic } from '@ja/domain';
 
   let {
     records,
@@ -113,6 +115,20 @@
     const words = quickWords[locale] ?? quickWords.en;
     const kind = String(row.kind ?? '');
     const date = String(row.record_date ?? '');
+    if (kind === 'worker_message' && row.worker_message && row.source_unavailable !== true) {
+      // R5: "Message from {sender}" with the one button that opens the right screen.
+      const message = row.worker_message as unknown as {
+        topic: WorkerMessageTopic;
+        dateFrom: string | null;
+        senderName: string;
+      };
+      const action = workerMessageAction(message.topic, message.dateFrom);
+      return {
+        title: workerMessageText(locale, 'title', { sender: message.senderName }),
+        cta: workerMessageText(locale, action.key),
+        href: `${base}${action.target}${action.target.includes('?') ? '&' : '?'}lang=${locale}`,
+      };
+    }
     if (kind === 'missing_time') {
       const day = /(\d{4}-\d{2}-\d{2})$/u.exec(String(row.subject_id ?? ''))?.[1] ?? '';
       if (!day) return null;
@@ -465,7 +481,9 @@
               {/if}
               <time datetime={String(row.created_at)}>{timestamp(row.created_at)}</time>
             </small>
-            {#if row.record_date}<span>{translate('Record date')}: {longDate(String(row.record_date))}</span
+            {#if row.kind === 'worker_message' && row.worker_message && !removed}
+              <WorkerMessageLines message={row.worker_message as never} {locale} />
+            {:else if row.record_date}<span>{translate('Record date')}: {longDate(String(row.record_date))}</span
               >{/if}
             {#if Array.isArray(row.owner_changes) && row.owner_changes.length}
               {@const lines = ownerChangeLines(locale, row.owner_changes, row.owner_changes_currency)}
@@ -489,6 +507,9 @@
           <div class="inbox-row-actions">
             <span class="state-tag">{row.read_at ? translate('read') : translate('new')}</span>
             <a class="inbox-detail" data-sveltekit-preload-data="off" href={detailHref}>{translate('Notification details')}</a>
+            {#if row.kind === 'worker_message' && row.worker_message && !removed}
+              <WorkerMessageLines message={row.worker_message as never} {locale} doneButton />
+            {/if}
             {#if !row.read_at}
               <form
                 method="POST"

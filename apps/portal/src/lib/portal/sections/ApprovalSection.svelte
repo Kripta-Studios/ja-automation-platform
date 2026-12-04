@@ -60,7 +60,13 @@
   const role = $derived(String(data.user.role));
   const userId = $derived(String(data.user.id));
   const ownerApprovalIncludesFinance = $derived(role === 'owner_admin');
-  const canDecide = $derived(!isAuditor);
+  // R5 (plan 10, 8.4): only an approver sees Approve, Approve all and the tick boxes; the
+  // server refuses the rest anyway (canDecideOperationalApproval).
+  const canDecide = $derived(!isAuditor && ['owner_admin', 'project_manager'].includes(role));
+  const isBackOfficeViewer = $derived(
+    role === 'finance_admin' &&
+      Boolean(($page.data as { backOffice?: unknown }).backOffice),
+  );
 
   type Item = {
     row: Row;
@@ -933,7 +939,9 @@
   <p class="aq-help">
     {ownerApprovalIncludesFinance
       ? t('helpOwner')
-      : role === 'finance_admin'
+      : isBackOfficeViewer
+        ? t('helpBackOffice')
+        : role === 'finance_admin'
         ? t('helpFinance')
         : t('help')}
   </p>

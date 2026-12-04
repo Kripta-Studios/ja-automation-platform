@@ -7,6 +7,7 @@ import { shownExpenseDescription } from '$lib/portal/expense-description';
  * Project managers never receive expense money.
  */
 import type { openPortalRepository } from './portal-repository';
+import { canDecideOperationalApproval } from '@ja/domain';
 import {
   AssignmentExpensePolicyRepository,
   isSupplierTimeEntry,
@@ -127,6 +128,8 @@ export type PendingApprovals = {
 
 /** Whether the viewer may decide this pending row (presentation; the server re-checks). */
 export function viewerCanDecide(context: PortalContext, row: Row): boolean {
+  // R5 (plan 10, 8.4): finance and the back office never decide; no button that fails later.
+  if (!canDecideOperationalApproval(context.principal)) return false;
   if (context.principal.role === 'owner_admin') return true;
   if (text(row.worker_id) === context.principal.userId) return false;
   if (
@@ -526,12 +529,15 @@ export function loadApprovalQueuePage(
   // decide. A reviewer's own hours/expenses (never self-approvable) are listed
   // apart, collapsed, so the list total matches the tab badge.
   const splitOwn = !isOwner && query.tab !== 'reports';
-  const matchingTab = splitOwn
-    ? matchingAll.filter((row) => viewerCanDecide(context, row))
-    : matchingAll;
+  // A viewer who cannot approve (finance, back office) reads the queue: only his own
+  // records are listed apart; everyone else's stay in the main list, without buttons.
+  const approver = canDecideOperationalApproval(context.principal);
+  const listed = (row: Row): boolean =>
+    approver ? viewerCanDecide(context, row) : text(row.worker_id) !== context.principal.userId;
+  const matchingTab = splitOwn ? matchingAll.filter(listed) : matchingAll;
   const ownTab = splitOwn
     ? matchingAll
-        .filter((row) => !viewerCanDecide(context, row))
+        .filter((row) => !listed(row))
         .sort((a, b) => text(b.date).localeCompare(text(a.date)))
     : [];
 

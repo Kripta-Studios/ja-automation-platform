@@ -12,6 +12,8 @@ declare global {
         mfaEnrolled?: boolean;
         mfaRequired?: boolean;
         workforceProfile?: 'external_technician' | 'supplier_coordinator';
+        /** R5: present only for a finance_admin with the active back-office capability. */
+        backOffice?: { approvedEditsNeedOwner: boolean; seesWorkerPay: boolean };
       } | null;
     }
   }

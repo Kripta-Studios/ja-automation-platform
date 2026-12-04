@@ -92,6 +92,7 @@ import {
   reportWindowLimit,
 } from '$lib/portal/sections/report-window';
 import { browseRecords } from '$lib/portal/ui/record-browser';
+import { buildMissingList, canSeeMissingList, type MissingList } from '$lib/server/missing-list';
 import { isSystemAccount } from '$lib/portal/system-accounts';
 
 /** Own recent hours and last daily report, used to prefill a new daily report. */
@@ -418,12 +419,27 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           context.principal.role,
         );
         // The read-only auditor never logs hours: Time always opens the overview.
-        const timeView =
-          canReview &&
-          (context.principal.role === 'auditor_read_only' ||
-            reviewViewRequested(context, url, ['owner_admin', 'finance_admin']))
+        // R5 (plan 10, 6.2): the "Missing" tab, /app/time?view=missing[&project=][&reports=1].
+        const missingRequested =
+          url.searchParams.get('view') === 'missing' && canSeeMissingList(context.principal);
+        const timeView: 'capture' | 'overview' | 'missing' = missingRequested
+          ? 'missing'
+          : canReview &&
+              (context.principal.role === 'auditor_read_only' ||
+                reviewViewRequested(context, url, ['owner_admin', 'finance_admin']))
             ? 'overview'
             : 'capture';
+        let missingList: MissingList | undefined;
+        if (timeView === 'missing') {
+          const activeIds = timeScope.projects
+            .filter((project) => String(project.status) === 'active')
+            .map((project) => String(project.id));
+          missingList = buildMissingList(context.sqlite, context.principal, {
+            visibleProjectIds: activeIds,
+            projectId: url.searchParams.get('project'),
+            reports: url.searchParams.get('reports') === '1',
+          });
+        }
         let overview: TimeOverviewData | undefined;
         if (timeView === 'overview') {
           const ovWindow = overviewPeriod(
@@ -611,6 +627,8 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           timeWorkerId,
           timeDay,
           timeView,
+          ...(missingList ? { missingList } : {}),
+          canSeeMissing: canSeeMissingList(context.principal),
           canReviewTime: canReview,
           weekEntries: weekEntries.map((row) =>
             recorders.has(String(row.id))

@@ -529,6 +529,8 @@
   const roleNavigation = $derived(
     portalNavigationForRole(base, data.user.role, data.user.workforceProfile, {
       crewChief: isCrewChief,
+      backOffice:
+        ($page.data as { backOffice?: { seesWorkerPay: boolean } | null }).backOffice ?? null,
     }),
   );
   const canUseGlobalSearch = $derived(

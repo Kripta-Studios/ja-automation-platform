@@ -149,7 +149,7 @@ describe('portal role navigation contract', () => {
       'Projects',
       'Invoices',
       'Payments',
-      'Approve',
+      'Waiting for approval',
       // Former orphan finance pages now have entries (audit T72).
       'Cash calendar',
       'Subcontractor settlement',

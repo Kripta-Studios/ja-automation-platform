@@ -51,6 +51,7 @@
   const navigation = $derived(
     portalNavigationForRole(base, data.chromeUser?.role, data.chromeUser?.workforceProfile, {
       crewChief: data.crewChief === true,
+      backOffice: data.backOffice ?? null,
     }),
   );
   // Supplier and management routes already provide their own role-aware chrome

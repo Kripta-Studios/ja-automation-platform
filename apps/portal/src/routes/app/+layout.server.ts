@@ -120,4 +120,8 @@ export const load: LayoutServerLoad = ({ locals }) => ({
   ownerContact: ownerContact(locals),
   unreadNotificationCount: unreadNotificationCount(locals),
   crewChief: activeCrewChief(locals),
+  // R5: the back-office switches (menu projection only; the server decides access).
+  backOffice: locals.user?.backOffice
+    ? { seesWorkerPay: locals.user.backOffice.seesWorkerPay }
+    : null,
 });

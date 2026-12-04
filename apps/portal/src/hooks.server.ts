@@ -5,7 +5,7 @@ import {
   withTemporaryOwnerLogin,
   revokeExpiredTemporaryOwnerSessions,
 } from '$lib/server/temporary-owner-login';
-import { createDatabase, logDatabaseBusyRetry } from '@ja/database';
+import { createDatabase, logDatabaseBusyRetry, readBackOffice } from '@ja/database';
 import type { DatabaseSync } from 'node:sqlite';
 import { createRateLimitStore } from '$lib/server/auth-rate-limit-store';
 import { supplierRouteAllowed } from '$lib/server/supplier-route-access';
@@ -561,6 +561,10 @@ export const handle: Handle = async ({ event, resolve }) => {
     if (currentUser) {
       const { sqlite } = createDatabase();
       try {
+        // R5: the back-office switches, read live on every request (revoke = next request).
+        const backOffice =
+          currentUser.role === 'finance_admin' ? readBackOffice(sqlite, currentUser.id) : undefined;
+        if (backOffice) event.locals.user!.backOffice = backOffice;
         const profile = sqlite
           .prepare('SELECT profile FROM supplier_user_profile WHERE user_id=?')
           .get(currentUser.id) as

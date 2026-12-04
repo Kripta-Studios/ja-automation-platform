@@ -404,6 +404,21 @@ type EffectiveTimeCommercialPolicy = Readonly<{
   travelClientBillable: boolean;
 }>;
 
+/**
+ * One "Rounding up" line of a pay settlement (plan 02 §8.3): one pay line = worker + project +
+ * pay rule + hour type + pay rate within the period. `paidMinutes` is the next full hour.
+ */
+export type PayRoundingLine = Readonly<{
+  ruleId: string;
+  hourType: string;
+  currency: V3Currency;
+  rateMinor: string;
+  minutes: number;
+  paidMinutes: number;
+  roundingMinutes: number;
+  amountMinor: string;
+}>;
+
 type CompensationRuleRow = {
   id: string;
   worker_id: string;
@@ -2648,7 +2663,6 @@ export class V3Repository {
     clientRate: LaborRateRow | null,
   ): bigint {
     if (!rule) return 0n;
-    const minutes = row.minutes;
     if (rule.rule_type === 'PercentageOfEligibleClientLabor') {
       if (
         !clientRate ||
@@ -2663,6 +2677,28 @@ export class V3Repository {
         percentageBps: rule.percentage_bps ?? 0,
       }).minorUnits;
     }
+    const rate = this.compensationHourlyRate(row, rule);
+    if (rate === 'client_overtime_percentage') {
+      if (!clientRate) return 0n;
+      const clientAmount = this.clientRevenueForSource(row, clientRate);
+      return applyBasisPoints(money(row.project_currency, clientAmount), rule.percentage_bps ?? 0)
+        .minorUnits;
+    }
+    if (rate === null) return 0n;
+    return hourlyRateForMinutes(money(rule.currency, rate), row.minutes).minorUnits;
+  }
+
+  /**
+   * The hourly pay rate (minor units per hour) that compensationAmount applies to one entry's
+   * minutes, or null when the entry is not paid per minute (daily, fixed, "not paid" modifiers).
+   * 'client_overtime_percentage' marks overtime paid as a share of the client overtime.
+   * Percentage-of-client-labor rules are handled by the caller.
+   */
+  private compensationHourlyRate(
+    row: TimeRow,
+    rule: CompensationRuleRow,
+  ): bigint | null | 'client_overtime_percentage' {
+    if (rule.rule_type === 'PercentageOfEligibleClientLabor') return null;
     let rate = BigInt(rule.rate_minor);
     // Assignment extras: the worker's own overtime rate or multiplier on this project
     // (hourly pay only; a multiplier applies to the person's regular pay rate).
@@ -2680,16 +2716,11 @@ export class V3Repository {
         regular && regular.rule_type === 'Hourly' && regular.rate_basis !== 'daily'
           ? BigInt(regular.rate_minor)
           : BigInt(rule.rate_minor);
-      rate = overtimeRateFromExtra(overtimeExtra, regularRate) ?? regularRate;
-      return hourlyRateForMinutes(money(rule.currency, rate), minutes).minorUnits;
+      return overtimeRateFromExtra(overtimeExtra, regularRate) ?? regularRate;
     }
     if (row.category === 'overtime') {
-      if (rule.overtime_method === 'PERCENTAGE_OF_ELIGIBLE_CLIENT_OVERTIME') {
-        if (!clientRate) return 0n;
-        const clientAmount = this.clientRevenueForSource(row, clientRate);
-        return applyBasisPoints(money(row.project_currency, clientAmount), rule.percentage_bps ?? 0)
-          .minorUnits;
-      }
+      if (rule.overtime_method === 'PERCENTAGE_OF_ELIGIBLE_CLIENT_OVERTIME')
+        return 'client_overtime_percentage';
       rate = overtimeRate(rate, rule.overtime_method, {
         multiplierBps: rule.overtime_multiplier_bps ?? undefined,
         fixedRateMinor:
@@ -2713,7 +2744,7 @@ export class V3Repository {
           : weekend
             ? rule.weekend_method
             : 'BASE';
-    if (modifier === 'NONE') return 0n;
+    if (modifier === 'NONE') return null;
     if (modifier && modifier !== 'BASE')
       rate = overtimeRate(rate, modifier as OvertimeMethod, {
         multiplierBps: rule.overtime_multiplier_bps ?? undefined,
@@ -2726,14 +2757,98 @@ export class V3Repository {
             ? BigInt(rule.overtime_rate_minor)
             : undefined,
       });
-    if (rule.rate_basis === 'daily' || rule.rule_type === 'Daily') return 0n;
+    if (rule.rate_basis === 'daily' || rule.rule_type === 'Daily') return null;
     if (
       rule.rule_type === 'FixedPerBillingPeriod' ||
       rule.rule_type === 'FixedProjectAmount' ||
       rule.rule_type === 'CustomApprovedAdjustment'
     )
-      return 0n;
-    return hourlyRateForMinutes(money(rule.currency, rate), minutes).minorUnits;
+      return null;
+    return rate;
+  }
+
+  /** "Also round up the hours you pay" as last saved in the project's billing setup (default off). */
+  private projectRoundsPaidHoursUp(projectId: string): boolean {
+    const row = this.sqlite
+      .prepare(
+        `SELECT json_extract(config_json,'$.roundPaidHoursUp') roundPaidHoursUp
+           FROM project_billing_setup_revision WHERE project_id=? ORDER BY version DESC LIMIT 1`,
+      )
+      .get(projectId) as { roundPaidHoursUp: number | null } | undefined;
+    return row?.roundPaidHoursUp === 1;
+  }
+
+  /**
+   * Pay rounding (plan 02 §8.3): the approved minutes of each pay line (rule + hour type + pay
+   * rate) of one worker, project and period go up to the next full hour. The line amount is
+   * exactly rounded hours x rate minus the exact per-entry pay of that line, so the settlement
+   * pays "33 h x rate", never "32:57 x rate". Hourly daily-guarantee top-ups count as paid
+   * regular minutes. Stored time entries and compensationAmount stay exact. Computed whether or
+   * not the project switch is on; the caller decides whether to apply it.
+   */
+  private payRoundingLines(rows: readonly TimeRow[]): PayRoundingLine[] {
+    const lines = new Map<
+      string,
+      { rule: CompensationRuleRow; hourType: string; rate: bigint; minutes: number; exact: bigint }
+    >();
+    const add = (
+      rule: CompensationRuleRow,
+      hourType: string,
+      rate: bigint,
+      minutes: number,
+    ) => {
+      const key = JSON.stringify([rule.id, hourType, rate.toString()]);
+      const line = lines.get(key) ?? { rule, hourType, rate, minutes: 0, exact: 0n };
+      line.minutes += minutes;
+      line.exact += hourlyRateForMinutes(money(rule.currency, rate), minutes).minorUnits;
+      lines.set(key, line);
+    };
+    const guaranteeDays = new Map<string, { rule: CompensationRuleRow; actual: number }>();
+    for (const row of rows) {
+      if (row.minutes <= 0) continue;
+      const rule = this.compensationRuleFor(
+        row.project_id,
+        row.worker_id,
+        row.category,
+        row.work_date,
+        row.activity_code,
+      );
+      if (!rule || rule.currency !== row.project_currency) continue;
+      if (rule.rule_type === 'Hourly' && rule.rate_basis !== 'daily' && rule.daily_guarantee_minutes) {
+        const key = `${rule.id}:${row.work_date}`;
+        const day = guaranteeDays.get(key) ?? { rule, actual: 0 };
+        day.actual += row.minutes;
+        guaranteeDays.set(key, day);
+      }
+      const rate = this.compensationHourlyRate(row, rule);
+      if (typeof rate !== 'bigint' || rate <= 0n) continue;
+      add(rule, row.category, rate, row.minutes);
+    }
+    for (const { rule, actual } of guaranteeDays.values()) {
+      const topUp = Math.max(0, (rule.daily_guarantee_minutes ?? 0) - actual);
+      if (topUp > 0 && BigInt(rule.rate_minor) > 0n)
+        add(rule, 'regular', BigInt(rule.rate_minor), topUp);
+    }
+    const result: PayRoundingLine[] = [];
+    for (const line of lines.values()) {
+      const paidMinutes = Math.ceil(line.minutes / 60) * 60;
+      if (paidMinutes === line.minutes) continue;
+      const amount =
+        hourlyRateForMinutes(money(line.rule.currency, line.rate), paidMinutes).minorUnits -
+        line.exact;
+      if (amount <= 0n) continue;
+      result.push({
+        ruleId: line.rule.id,
+        hourType: line.hourType,
+        currency: line.rule.currency,
+        rateMinor: line.rate.toString(),
+        minutes: line.minutes,
+        paidMinutes,
+        roundingMinutes: paidMinutes - line.minutes,
+        amountMinor: amount.toString(),
+      });
+    }
+    return result;
   }
 
   /**
@@ -2811,32 +2926,7 @@ export class V3Repository {
         throw new V3ConflictError(
           `These hours are already settled in ${overlapping.period_start} to ${overlapping.period_end} (settlement ${overlapping.id})`,
         );
-      const sourceRows = this.sqlite
-        .prepare(
-          `SELECT t.id,t.project_id,t.worker_id,t.work_date,t.category,t.activity_code,t.minutes,
-                t.approval_state,t.billability_state,p.currency project_currency
-         FROM time_entry t JOIN project p ON p.id=t.project_id
-         WHERE t.project_id=? AND t.worker_id=? AND t.work_date BETWEEN ? AND ?
-           AND t.approval_state IN ('approved','locked')
-           AND NOT EXISTS (
-             SELECT 1
-               FROM record_correction_link rcl
-               JOIN time_entry correction ON correction.id=rcl.correction_id
-              WHERE rcl.record_type='time_entry' AND rcl.original_id=t.id
-                AND correction.approval_state IN ('draft','submitted','needs_changes')
-           )
-           AND NOT EXISTS (
-             SELECT 1
-               FROM record_correction_link rcl
-               JOIN time_entry correction ON correction.id=rcl.correction_id
-              WHERE rcl.record_type='time_entry'
-                AND ((rcl.original_id=t.id AND correction.approval_state='approved')
-                  OR (rcl.correction_id=t.id AND correction.approval_state<>'approved'
-                    AND NOT EXISTS (SELECT 1 FROM time_entry superseded WHERE superseded.id=rcl.original_id AND superseded.approval_state IN ('rejected','void'))))
-           )
-         ORDER BY t.work_date,t.id`,
-        )
-        .all(input.projectId, input.workerId, input.periodStart, input.periodEnd) as TimeRow[];
+      const sourceRows = this.settlementSourceRows(input);
       const rows = this.canonicalEconomicTimeRows(sourceRows);
       const byRule = new Map<
         string,
@@ -3015,6 +3105,18 @@ export class V3Repository {
           throw new V3ValidationError('Assignment extras currency does not match the pay rule');
         target.amount += extraTotal;
       }
+      // "Also round up the hours you pay" (plan 02 §8.3): one visible "Rounding up" line per pay
+      // line, frozen into the settlement amount (and the audit event). Source minutes stay exact.
+      const roundPaid = this.projectRoundsPaidHoursUp(input.projectId);
+      const roundingLines = this.payRoundingLines(rows).filter((line) =>
+        consolidated.has(line.ruleId),
+      );
+      const roundingFor = (ruleId: string) =>
+        roundingLines
+          .filter((line) => line.ruleId === ruleId)
+          .reduce((sum, line) => sum + BigInt(line.amountMinor), 0n);
+      if (roundPaid)
+        for (const [ruleId, value] of consolidated) value.amount += roundingFor(ruleId);
       const now = timestamp();
       const settlements = [] as Array<{
         id: string;
@@ -3023,8 +3125,11 @@ export class V3Repository {
         sourceAmountMinor: string;
         currency: V3Currency;
         state: string;
+        payRounding: PayRoundingLine[];
       }>;
       for (const [ruleId, value] of consolidated) {
+        const ruleRounding = roundingFor(ruleId);
+        const ruleRoundingLines = roundingLines.filter((line) => line.ruleId === ruleId);
         const existing = this.sqlite
           .prepare(
             `SELECT id,source_basis,CAST(source_amount_minor AS TEXT) source_amount_minor,
@@ -3046,11 +3151,16 @@ export class V3Repository {
         const sourceBasis = value.rule.percentage_basis ?? 'APPROVED_TIME';
         const percentageBps = value.rule.percentage_bps ?? null;
         if (existing?.state === 'settled') {
+          // A settled period keeps the rounding it was settled with: turning the switch on or
+          // off later neither changes it nor turns a retry into a conflict.
+          const otherAmount = roundPaid ? value.amount - ruleRounding : value.amount + ruleRounding;
+          const sameAmount = existing.amount_minor === value.amount.toString();
+          const frozenOther = ruleRounding > 0n && existing.amount_minor === otherAmount.toString();
           const semanticallyIdentical =
             existing.source_basis === sourceBasis &&
             existing.source_amount_minor === value.sourceAmount.toString() &&
             existing.percentage_bps === percentageBps &&
-            existing.amount_minor === value.amount.toString() &&
+            (sameAmount || frozenOther) &&
             existing.currency === value.currency;
           if (!semanticallyIdentical)
             throw new V3ConflictError(
@@ -3065,6 +3175,7 @@ export class V3Repository {
             sourceAmountMinor: existing.source_amount_minor,
             currency: existing.currency,
             state: existing.state,
+            payRounding: (sameAmount ? roundPaid : !roundPaid) ? ruleRoundingLines : [],
           });
           continue;
         }
@@ -3106,8 +3217,10 @@ export class V3Repository {
           sourceAmountMinor: value.sourceAmount.toString(),
           currency: value.currency,
           state: 'settled',
+          payRounding: roundPaid ? ruleRoundingLines : [],
         });
       }
+      const payRounding = settlements.flatMap((settlement) => settlement.payRounding);
       this.audit(principal, 'compensation.settle', 'project', input.projectId, {
         workerId: input.workerId,
         periodStart: input.periodStart,
@@ -3129,9 +3242,43 @@ export class V3Repository {
               })),
             }
           : {}),
+        // Only present when rounding was paid, so earlier audit payloads keep their shape.
+        ...(payRounding.length ? { payRounding } : {}),
       });
       return settlements;
     });
+  }
+
+  /** Approved time of one worker, project and period as settleCompensation reads it. */
+  private settlementSourceRows(
+    input: Readonly<{ workerId: string; projectId: string; periodStart: string; periodEnd: string }>,
+  ): TimeRow[] {
+    return this.sqlite
+      .prepare(
+        `SELECT t.id,t.project_id,t.worker_id,t.work_date,t.category,t.activity_code,t.minutes,
+              t.approval_state,t.billability_state,p.currency project_currency
+       FROM time_entry t JOIN project p ON p.id=t.project_id
+       WHERE t.project_id=? AND t.worker_id=? AND t.work_date BETWEEN ? AND ?
+         AND t.approval_state IN ('approved','locked')
+         AND NOT EXISTS (
+           SELECT 1
+             FROM record_correction_link rcl
+             JOIN time_entry correction ON correction.id=rcl.correction_id
+            WHERE rcl.record_type='time_entry' AND rcl.original_id=t.id
+              AND correction.approval_state IN ('draft','submitted','needs_changes')
+         )
+         AND NOT EXISTS (
+           SELECT 1
+             FROM record_correction_link rcl
+             JOIN time_entry correction ON correction.id=rcl.correction_id
+            WHERE rcl.record_type='time_entry'
+              AND ((rcl.original_id=t.id AND correction.approval_state='approved')
+                OR (rcl.correction_id=t.id AND correction.approval_state<>'approved'
+                  AND NOT EXISTS (SELECT 1 FROM time_entry superseded WHERE superseded.id=rcl.original_id AND superseded.approval_state IN ('rejected','void'))))
+         )
+       ORDER BY t.work_date,t.id`,
+      )
+      .all(input.projectId, input.workerId, input.periodStart, input.periodEnd) as TimeRow[];
   }
 
   /** Worker-side extras of one settlement period (see settleCompensation). */
@@ -4132,6 +4279,75 @@ export class V3Repository {
       );
       if (charges.length)
         result.push({ workerId: group.workerId, projectId: group.projectId, charges });
+    }
+    return result;
+  }
+
+  /**
+   * "Rounding up" lines of a subcontractor settlement period, per worker and project (Money →
+   * Subcontractors). A period already settled shows the lines frozen with its settlement (none
+   * when it was settled without rounding); otherwise the lines that settling now would add,
+   * only while the project's "Also round up the hours you pay" is on.
+   */
+  subcontractorSettlementRounding(
+    principal: Principal,
+    input: Readonly<{ workerIds: readonly string[]; periodStart: string; periodEnd: string }>,
+  ): Array<{ workerId: string; projectId: string; settled: boolean; lines: PayRoundingLine[] }> {
+    this.assertFinance(principal);
+    this.assertLiveSession(principal);
+    requireOrderedDateRange(input.periodStart, input.periodEnd);
+    const pairs = new Map<string, { workerId: string; projectId: string }>();
+    for (const entry of this.subcontractorSettlementPreview(principal, input))
+      pairs.set(`${entry.workerId}|${entry.projectId}`, {
+        workerId: entry.workerId,
+        projectId: entry.projectId,
+      });
+    const result: Array<{
+      workerId: string;
+      projectId: string;
+      settled: boolean;
+      lines: PayRoundingLine[];
+    }> = [];
+    for (const group of pairs.values()) {
+      const settled = this.sqlite
+        .prepare(
+          `SELECT 1 FROM compensation_settlement WHERE worker_id=? AND project_id=?
+              AND period_start=? AND period_end=? AND state='settled' LIMIT 1`,
+        )
+        .get(group.workerId, group.projectId, input.periodStart, input.periodEnd);
+      if (settled) {
+        const frozen = this.sqlite
+          .prepare(
+            `SELECT json_extract(details_json,'$.payRounding') pay_rounding FROM audit_event
+              WHERE action='compensation.settle' AND entity_type='project' AND entity_id=?
+                AND json_extract(details_json,'$.workerId')=?
+                AND json_extract(details_json,'$.periodStart')=?
+                AND json_extract(details_json,'$.periodEnd')=?
+              ORDER BY rowid DESC LIMIT 1`,
+          )
+          .get(group.projectId, group.workerId, input.periodStart, input.periodEnd) as
+          | { pay_rounding: string | null }
+          | undefined;
+        const lines = frozen?.pay_rounding
+          ? (JSON.parse(frozen.pay_rounding) as PayRoundingLine[])
+          : [];
+        if (lines.length)
+          result.push({ workerId: group.workerId, projectId: group.projectId, settled: true, lines });
+        continue;
+      }
+      if (!this.projectRoundsPaidHoursUp(group.projectId)) continue;
+      const lines = this.payRoundingLines(
+        this.canonicalEconomicTimeRows(
+          this.settlementSourceRows({
+            workerId: group.workerId,
+            projectId: group.projectId,
+            periodStart: input.periodStart,
+            periodEnd: input.periodEnd,
+          }),
+        ),
+      );
+      if (lines.length)
+        result.push({ workerId: group.workerId, projectId: group.projectId, settled: false, lines });
     }
     return result;
   }

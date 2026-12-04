@@ -42,7 +42,16 @@ describe('invoice inline overrides migration79', () => {
     f.sqlite = createDatabase(join(f.directory, 'app.db')).sqlite;
     expect(f.sqlite.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({ version: 104 });
     for (const name of names)
-      expect(f.sqlite.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all(), name).toEqual(before[name]);
+      expect(
+        (f.sqlite.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all() as Record<string, unknown>[]).map(
+          // Migration 0104 adds project.client_office_id (NULL = no office, as before).
+          ({ client_office_id, ...row }) => {
+            expect(client_office_id ?? null).toBeNull();
+            return name === 'project' ? row : { ...row, ...(client_office_id === undefined ? {} : { client_office_id }) };
+          },
+        ),
+        name,
+      ).toEqual(before[name]);
     expect(
       (f.sqlite.prepare('SELECT * FROM client ORDER BY id').all() as Record<string, unknown>[]).map(({ tax_id, ...row }) => {
         expect(tax_id).toBeNull();

@@ -332,7 +332,11 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
                 .all(...timeProjectIds)
             : []
         ) as Array<Record<string, unknown>>;
-        const delegating = ['owner_admin', 'project_manager'].includes(context.principal.role);
+        // R5: the back office records hours for a person on his assignment ("Add hours for
+        // this person" on the Missing list); the repository checks the live capability.
+        const delegating =
+          ['owner_admin', 'project_manager'].includes(context.principal.role) ||
+          Boolean(context.principal.backOffice);
         const assignedWorkerIds = new Set(allAssignments.map((row) => String(row.worker_id)));
         // Picker: the viewer first ("Myself"), then everyone else once, by name.
         // D3/D5 (round 2): a supplier coordinator never logs billable hours, and supplier

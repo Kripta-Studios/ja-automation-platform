@@ -135,3 +135,53 @@ describe('Missing list access (L4)', () => {
     );
   });
 });
+
+describe('"Add hours for this person" (plan 10, 6.2)', () => {
+  it('owner and back office get the action; the back office records a draft for an assigned day only', () => {
+    const { f, owner, list } = setup();
+    const finance = stepUpB5Principal(f.sqlite, f.finance, 'missing-add-finance');
+    expect(list(owner).canAddHours).toBe(true);
+    expect(list(finance).canAddHours).toBe(false);
+    const input = {
+      projectId: f.project.id,
+      workDate: '2026-11-16',
+      category: 'regular',
+      minutes: 480,
+      summary: 'Added from Missing',
+    };
+    // Plain finance never records for another person.
+    expect(() => f.repository.createTimeEntry(finance, input, f.worker.userId)).toThrow(
+      /Owner administration required/u,
+    );
+    new BackOfficeAccess(f.sqlite).set(owner, {
+      userId: f.finance.userId,
+      enabled: true,
+      approvedEditsNeedOwner: true,
+      seesWorkerPay: false,
+      expectedVersion: null,
+    });
+    const backOffice = f.repository.principalFor(f.finance.userId, finance.sessionId);
+    expect(list(backOffice).canAddHours).toBe(true);
+    const created = f.repository.createTimeEntry(backOffice, input, f.worker.userId);
+    expect(
+      f.sqlite
+        .prepare('SELECT worker_id,approval_state,minutes FROM time_entry WHERE id=?')
+        .get(created.id),
+    ).toEqual({ worker_id: f.worker.userId, approval_state: 'draft', minutes: 480 });
+    // Outside the assignment is the owner's power, not the back office's.
+    const start = (
+      f.sqlite
+        .prepare('SELECT starts_on FROM project_member WHERE project_id=? AND user_id=?')
+        .get(f.project.id, f.worker.userId) as { starts_on: string }
+    ).starts_on;
+    const before = new Date(`${start}T00:00:00Z`);
+    before.setUTCDate(before.getUTCDate() - 3);
+    expect(() =>
+      f.repository.createTimeEntry(
+        backOffice,
+        { ...input, workDate: before.toISOString().slice(0, 10) },
+        f.worker.userId,
+      ),
+    ).toThrow(/assignment/iu);
+  });
+});

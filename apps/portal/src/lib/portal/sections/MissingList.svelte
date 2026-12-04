@@ -49,6 +49,19 @@
     return `${url.pathname}${url.search}`;
   }
 
+  /** The hours entry of Time for this person, on the project and the oldest missing day. */
+  function addHoursHref(row: MissingRow): string {
+    const params = new URLSearchParams({
+      worker: row.workerId,
+      project: row.projectId,
+      day: row.hoursDays[0] ?? '',
+      focus: 'hours',
+    });
+    const lang = page.url.searchParams.get('lang');
+    if (lang) params.set('lang', lang);
+    return `${base}/app/time?${params}`;
+  }
+
   let ticked = $state<string[]>([]);
   type Sheet = {
     recipients: Array<{ id: string; name: string }>;
@@ -136,11 +149,20 @@
               <span class="ml-asked">{t('asked', { date: shortDate(row.askedOn) })}</span>
             {/if}
           </div>
-          {#if list.canMessage}
+          {#if list.canMessage || (list.canAddHours && row.hoursDays.length)}
             <div class="ml-actions">
-              <button type="button" class="ml-secondary" onclick={() => openFor([row])}
-                >{t('send')}</button
-              >
+              {#if list.canMessage}
+                <button type="button" class="ml-secondary" onclick={() => openFor([row])}
+                  >{t('send')}</button
+                >
+              {/if}
+              {#if list.canAddHours && row.hoursDays.length}
+                <a
+                  class="ml-secondary"
+                  data-missing-add-hours
+                  href={addHoursHref(row)}>{t('addHours')}</a
+                >
+              {/if}
             </div>
           {/if}
         </li>
@@ -300,8 +322,16 @@
     border: 1px solid var(--portal-border, #d6dce1);
     background: transparent;
   }
+  a.ml-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: inherit;
+    text-decoration: none;
+  }
   @media (max-width: 480px) {
     .ml-actions > button,
+    .ml-actions > a,
     .ml-bulk > button {
       flex: 1 1 100%;
     }

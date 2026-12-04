@@ -163,6 +163,12 @@ const copy = {
     'El correo cambió desde que lo revisaste. Revísalo otra vez antes de enviar.',
     'O e-mail mudou desde que você conferiu. Confira de novo antes de enviar.',
   ],
+  // Plan 12, 4.19 `add for him`: opens the hours entry for that person, project and day.
+  addHours: [
+    'Add hours for this person',
+    'Añadir horas por esta persona',
+    'Adicionar horas por esta pessoa',
+  ],
 } as const satisfies Record<string, Triple>;
 
 export type WorkerMessagesCopyKey = keyof typeof copy;

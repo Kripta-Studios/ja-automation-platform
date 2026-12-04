@@ -1018,7 +1018,9 @@ export class PortalRepository {
         else this.assertSupplierCoordinatorOperationalAccess(principal, projectId, workDate);
       },
       assertDelegatedTimeAccess: (principal, workerId, projectId, workDate) =>
-        this.assertDelegatedWorkerAccess(principal, workerId, projectId, workDate),
+        this.recordsForAsBackOffice(principal)
+          ? this.assertBackOfficeRecordsFor(principal, workerId, projectId, workDate)
+          : this.assertDelegatedWorkerAccess(principal, workerId, projectId, workDate),
       audit: (principal, action, entityType, entityId, details) =>
         this.audit(principal, action, entityType, entityId, details),
       assertDate,
@@ -2101,6 +2103,38 @@ export class PortalRepository {
     return this.workforce.assignWorker(principal, input);
   }
 
+  /** R5: a finance_admin whose back-office capability is live right now (read from SQLite). */
+  private recordsForAsBackOffice(principal: Principal): boolean {
+    return principal.role === 'finance_admin' && Boolean(readBackOffice(this.sqlite, principal.userId));
+  }
+
+  /**
+   * R5 (plan 10, 6.2 "Add hours for this person"): the back office records hours for a person
+   * on a day his assignment covers. Never outside the assignment (that stays the owner's
+   * power), never for supplier staff (their coordinator records them). The entry is the
+   * person's draft: it still goes through sending and the owner's approval.
+   */
+  private assertBackOfficeRecordsFor(
+    principal: Principal,
+    workerId: string,
+    projectId: string,
+    date: string,
+  ): void {
+    if (!this.recordsForAsBackOffice(principal))
+      throw new AccessDeniedError('Owner administration required to record for another worker');
+    this.assertLiveSession(principal);
+    if (this.sqlite.prepare('SELECT 1 FROM supplier_user_profile WHERE user_id=?').get(workerId))
+      throw new AccessDeniedError('Supplier staff hours are recorded by their coordinator');
+    if (
+      !this.sqlite
+        .prepare(
+          "SELECT 1 FROM project_member pm JOIN user u ON u.id=pm.user_id JOIN project p ON p.id=pm.project_id WHERE pm.project_id=? AND pm.user_id=? AND pm.status='active' AND u.status='active' AND u.role IN ('worker','project_manager') AND p.status IN ('active','planned','paused') AND pm.starts_on<=? AND (pm.ends_on IS NULL OR pm.ends_on>=?)",
+        )
+        .get(projectId, workerId, date, date)
+    )
+      throw new AccessDeniedError('Active worker assignment required');
+  }
+
   private assertOwnerSubject(
     principal: Principal,
     workerId: string,
@@ -2108,6 +2142,10 @@ export class PortalRepository {
     date: string,
   ): void {
     if (workerId === principal.userId) return;
+    if (this.recordsForAsBackOffice(principal)) {
+      this.assertBackOfficeRecordsFor(principal, workerId, projectId, date);
+      return;
+    }
     if (principal.role === 'project_manager') {
       this.assertDelegatedWorkerAccess(principal, workerId, projectId, date);
       return;
@@ -2252,9 +2290,11 @@ export class PortalRepository {
         });
     }
     this.assertOwnerSubject(principal, workerId, input.projectId, input.workDate);
+    const backOfficeForOther =
+      workerId !== principal.userId && this.recordsForAsBackOffice(principal);
     if (principal.role === 'worker')
       this.assertProjectObjectAccess(principal, input.projectId, input.workDate, workerId);
-    else if (principal.role !== 'owner_admin')
+    else if (principal.role !== 'owner_admin' && !backOfficeForOther)
       this.assertProjectMembership(principal, input.projectId, input.workDate);
     return this.time.createTimeEntryForWorker(principal, workerId, input, {
       allowExactDuplicate: options.allowExactDuplicate,

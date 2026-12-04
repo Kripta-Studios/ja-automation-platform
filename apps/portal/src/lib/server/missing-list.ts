@@ -70,6 +70,8 @@ export function buildMissingList(
   const canMessage =
     (principal.role === 'owner_admin' || Boolean(principal.backOffice)) &&
     workerMessageSchemaReady(sqlite);
+  // The owner records for anyone; the back office for a person on his assignment (repository).
+  const canAddHours = principal.role === 'owner_admin' || Boolean(principal.backOffice);
   const empty = (projectId: string | null): MissingList => ({
     from,
     to,
@@ -77,6 +79,7 @@ export function buildMissingList(
     reports,
     rows: [],
     canMessage,
+    canAddHours,
   });
   if (!canSeeMissingList(principal)) return empty(null);
   const visible = new Set(options.visibleProjectIds.map(String));
@@ -165,7 +168,7 @@ export function buildMissingList(
       a.projectName.localeCompare(b.projectName) ||
       a.key.localeCompare(b.key),
   );
-  return { from, to, projectId: requested, reports, rows, canMessage };
+  return { from, to, projectId: requested, reports, rows, canMessage, canAddHours };
 }
 
 /** Count of people with at least one missing day (Home tile for the back office). */

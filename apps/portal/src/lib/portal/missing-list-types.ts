@@ -21,5 +21,7 @@ export type MissingList = Readonly<{
   rows: readonly MissingRow[];
   /** Messages can be sent from the list (owner or back office, and the R5 schema exists). */
   canMessage: boolean;
+  /** "Add hours for this person" (owner and back office; plan 10, 6.2). */
+  canAddHours: boolean;
 }>;
 

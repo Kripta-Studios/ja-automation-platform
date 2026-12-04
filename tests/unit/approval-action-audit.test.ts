@@ -60,6 +60,7 @@ async function submit(actionName: keyof typeof approvalActions, values: Record<s
 
 beforeEach(() => {
   vi.resetAllMocks();
+  repository.operationalApproveExpense.mockReturnValue({ ownerClassification: null });
   vi.mocked(openPortalRepository).mockReturnValue({
     repository,
     principal: { userId: 'reviewer-1', role: 'owner_admin' },
@@ -88,6 +89,27 @@ describe('approval action exception audit', () => {
       expect(repository.financeApproveExpense).not.toHaveBeenCalled();
     },
   );
+
+  it('says when an Owner-approved foreign expense still needs an ECB rate', async () => {
+    repository.operationalApproveExpense.mockReturnValueOnce({
+      ownerClassification: {
+        state: 'needs_rate',
+        sourceCurrency: 'USD',
+        projectCurrency: 'EUR',
+        spentOn: '2026-11-09',
+      },
+    });
+    const result = await submit('approveRecord', {
+      id: expenseId,
+      type: 'expense',
+      decision: 'approved',
+    });
+    expect(result).toMatchObject({
+      success: true,
+      messageKey: 'action.approval.ownerExpenseNeedsRate',
+      messageParams: { from: 'USD', to: 'EUR', date: '2026-11-09' },
+    });
+  });
 
   it('keeps PM success within operational review scope', async () => {
     vi.mocked(openPortalRepository).mockReturnValueOnce({

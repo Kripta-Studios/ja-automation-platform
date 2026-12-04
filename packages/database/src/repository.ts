@@ -222,6 +222,10 @@ import {
   ownerTimeFinanceConfigurationReasons,
 } from './domains/approval/owner-finance-approval.ts';
 import {
+  classifyOnOwnerApproval,
+  type OwnerApprovalClassificationOutcome,
+} from './domains/expenses/policy-auto-classification.ts';
+import {
   billingTimeReadinessRecords,
   nearbyBillingTimeDates,
 } from './domains/billing/time-readiness-records.ts';
@@ -6182,9 +6186,9 @@ export class PortalRepository {
     id: string,
     decision: 'approved' | 'needs_changes' | 'rejected',
     reason?: string,
-  ) {
+  ): { ownerClassification: OwnerApprovalClassificationOutcome | null } {
     this.assertOperationalApprovalRole(principal);
-    this.decideOperationalExpense(principal, id, decision, reason);
+    return this.decideOperationalExpense(principal, id, decision, reason);
   }
 
   private decideOperationalExpense(
@@ -6192,11 +6196,11 @@ export class PortalRepository {
     id: string,
     decision: 'approved' | 'needs_changes' | 'rejected',
     reason?: string,
-  ) {
+  ): { ownerClassification: OwnerApprovalClassificationOutcome | null } {
     this.assertActive(principal);
     const reviewReason = reason?.trim() || undefined;
     if (decision !== 'approved' && !reviewReason) throw new ValidationError('A reason is required');
-    this.transaction(() => {
+    return this.transaction(() => {
       if (principal.role === 'owner_admin' && decision === 'approved')
         this.assertCombinedApprovalOwner(principal);
       const row = this.sqlite
@@ -6236,12 +6240,30 @@ export class PortalRepository {
       this.audit(principal, `expense.${decision}`, 'expense', id, {
         reason: reviewReason ?? null,
       });
+      if (principal.role !== 'owner_admin' || decision !== 'approved')
+        return { ownerClassification: null };
+      // Owner approval is also the financial review (call 2026-12-04, items 8 and 10): the
+      // expense is classified from the person's expense policy in this same transaction,
+      // converted at the stored ECB rate when foreign. It never blocks the approval.
+      const ownerClassification = classifyOnOwnerApproval(
+        this.sqlite,
+        principal,
+        id,
+        (actor, input) => this.classifyExpenseCommercially(actor, input),
+      );
       if (
-        principal.role === 'owner_admin' &&
-        decision === 'approved' &&
-        !acceptOwnerFinanceApproval(this.sqlite, principal, 'expense', id, 'operational_approval')
+        !acceptOwnerFinanceApproval(
+          this.sqlite,
+          principal,
+          'expense',
+          id,
+          'operational_approval',
+          principal.userId,
+          ownerClassification,
+        )
       )
         throw new ConflictError('Approved, classified, unlocked expense required');
+      return { ownerClassification };
     });
   }
 

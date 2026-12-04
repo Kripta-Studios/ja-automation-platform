@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import {
   AccessDeniedError,
-  AssignmentExpensePolicyRepository,
   ConflictError,
   ValidationError,
+  ensureEcbExpenseConversion,
+  policyClassificationPlan,
 } from '@ja/database';
 import type { openPortalRepository } from './portal-repository';
 import { withAssignmentFinanceTransaction } from './actions/assignment-finance';
@@ -12,6 +13,8 @@ import { withAssignmentFinanceTransaction } from './actions/assignment-finance';
  * One-click "apply the project's expense conditions" for one expense, shared by the
  * advanced invoice composer and the one-screen invoice. Idempotent on the request key.
  */
+const REASON = 'Apply configured project expense conditions from invoice preparation';
+
 export function applyProjectExpenseConditions(
   current: ReturnType<typeof openPortalRepository>,
   input: { projectId: string; source: { id: string; version: number }; requestKey: string },
@@ -47,7 +50,7 @@ export function applyProjectExpenseConditions(
         prior.expense_id !== input.source.id ||
         prior.project_id !== input.projectId ||
         prior.expected_version !== input.source.version ||
-        prior.reason !== 'Apply configured project expense conditions from invoice preparation'
+        !String(prior.reason ?? '').startsWith(REASON)
       )
         throw new ConflictError(
           'Expense condition request key was already used for another operation',
@@ -56,33 +59,53 @@ export function applyProjectExpenseConditions(
     }
     if (row.version !== input.source.version)
       throw new ConflictError('Selected expense changed. Reload before continuing.');
-    const policy = new AssignmentExpensePolicyRepository(current.sqlite).preview(
-      current.principal,
-      input.source.id,
-    );
-    if (
-      policy.issues.length ||
-      !policy.policy ||
-      !policy.clientTreatment ||
-      !policy.billingTreatment ||
-      policy.markupBps == null
-    )
+    // Same plan as owner approval: the dated person policy, with the per diem rule (a meals
+    // claim on a day the client per diem in Extras covers is not recharged to the client).
+    const { plan } = policyClassificationPlan(current.sqlite, input.source.id);
+    if (!plan)
       throw new ValidationError(
-        'Configure the dated assignment expense policy and exact currency conversion before applying it.',
+        'Configure the dated assignment expense policy before applying it.',
       );
     if (row.tax_bps == null && Number(row.tax_amount_minor ?? 0) !== 0)
       throw new ValidationError(
         'Review the existing expense tax classification in Finance before applying project conditions.',
       );
+    // A foreign receipt is converted at the stored official ECB rate of the expense date
+    // (or keeps the audited conversion it already has).
+    const conversion = ensureEcbExpenseConversion(
+      current.sqlite,
+      current.principal,
+      input.source.id,
+      {
+        idempotencyKey: `apply-conditions-conversion:${input.requestKey}`,
+        note: 'Official ECB rate applied with the project expense conditions',
+      },
+    );
+    if (conversion.status === 'no_rate')
+      throw new ValidationError(
+        `No ECB rate is stored for ${conversion.sourceCurrency} to ${conversion.projectCurrency} on ${conversion.spentOn}. Enter the conversion in Money > Currency conversions, then apply the conditions.`,
+      );
+    // Recording a conversion re-projects an already classified expense (version + 1).
+    const expectedVersion =
+      conversion.status === 'created'
+        ? Number(
+            (
+              current.sqlite
+                .prepare('SELECT version FROM expense WHERE id=?')
+                .get(input.source.id) as { version: number }
+            ).version,
+          )
+        : input.source.version;
     return current.repository.classifyExpenseCommercially(current.principal, {
       expenseId: input.source.id,
-      expectedVersion: input.source.version,
-      clientTreatment: policy.clientTreatment,
-      billingTreatment: policy.billingTreatment,
-      markupBps: policy.markupBps,
+      expectedVersion,
+      clientTreatment: plan.clientTreatment,
+      billingTreatment: plan.billingTreatment,
+      markupBps: plan.markupBps,
       taxBps: Number(row.tax_bps ?? 0),
-      reason: 'Apply configured project expense conditions from invoice preparation',
+      reason: plan.overrideReason ? `${REASON}. ${plan.overrideReason}` : REASON,
       idempotencyKey: input.requestKey,
+      overrideExpensePolicy: plan.overrideReason !== null,
     });
   });
 }

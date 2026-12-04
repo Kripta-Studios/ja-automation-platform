@@ -2340,6 +2340,7 @@ export const PORTAL_ACTION_KEYS = [
   'action.projects.clientDeletedPermanently',
   'action.projects.projectDeletedPermanently',
   'action.approval.ownerDecisionRecorded',
+  'action.approval.ownerExpenseNeedsRate',
   'action.billing.invoiceSourcesUpdated',
   'action.billing.invoiceDraftDetailsSaved',
   'action.billing.invoiceVersionSaved',

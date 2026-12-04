@@ -318,13 +318,25 @@ export const approvalActions = {
           parsed.data.decision,
           parsed.data.reason,
         );
-      else
-        context.repository.operationalApproveExpense(
+      else {
+        const { ownerClassification } = context.repository.operationalApproveExpense(
           context.principal,
           parsed.data.id,
           parsed.data.decision,
           parsed.data.reason,
         );
+        // Approved, but a foreign receipt without a stored ECB rate stays unclassified.
+        if (ownerClassification?.state === 'needs_rate')
+          return actionSuccess(
+            'action.approval.ownerExpenseNeedsRate',
+            {
+              from: ownerClassification.sourceCurrency,
+              to: ownerClassification.projectCurrency,
+              date: ownerClassification.spentOn,
+            },
+            `Approved. The expense is not billed yet: no ECB rate is stored for ${ownerClassification.sourceCurrency} to ${ownerClassification.projectCurrency} on ${ownerClassification.spentOn}. Enter the conversion in Money › Currency conversions.`,
+          );
+      }
       if (parsed.data.decision === 'needs_changes')
         return actionSuccess(
           'action.approval.sentBack',

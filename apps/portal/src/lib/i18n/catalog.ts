@@ -82,6 +82,8 @@ const en = {
   'action.approval.rejected': 'Rejected. The worker can see your reason.',
   'problem.approval.ownRecord':
     'You cannot approve your own time or expenses. Another reviewer must decide it.',
+  'action.approval.ownerExpenseNeedsRate':
+    'Approved. The expense is not billed yet: no ECB rate is stored for {from} to {to} on {date}. Enter the conversion in Money › Currency conversions.',
   'action.approval.ownerDecisionRecorded':
     'Owner approval recorded, including financial review. Sale rates and expense classification still follow Finance configuration.',
   'problem.warning.ownerApprovalIncludesFinance':
@@ -813,6 +815,8 @@ const esBase: Record<keyof typeof en, string> = {
   'action.approval.rejected': 'Rechazado. El trabajador puede ver tu motivo.',
   'problem.approval.ownRecord':
     'No puedes aprobar tus propias horas o gastos. Debe decidirlo otro revisor.',
+  'action.approval.ownerExpenseNeedsRate':
+    'Aprobado. El gasto aún no se factura: no hay tipo del BCE guardado de {from} a {to} para el {date}. Introduce la conversión en Dinero › Conversiones de moneda.',
   'action.approval.ownerDecisionRecorded':
     'Aprobación del propietario registrada, incluida la revisión financiera. Las tarifas de venta y la clasificación de gastos siguen la configuración de Finanzas.',
   'problem.warning.ownerApprovalIncludesFinance':
@@ -1545,6 +1549,8 @@ const ptBase: Record<keyof typeof en, string> = {
   'action.approval.rejected': 'Rejeitado. O trabalhador pode ver o seu motivo.',
   'problem.approval.ownRecord':
     'Você não pode aprovar suas próprias horas ou despesas. Outro revisor deve decidir.',
+  'action.approval.ownerExpenseNeedsRate':
+    'Aprovado. A despesa ainda não é faturada: não há taxa do BCE guardada de {from} para {to} em {date}. Informe a conversão em Dinheiro › Conversões de moeda.',
   'action.approval.ownerDecisionRecorded':
     'Aprovação do proprietário registrada, incluindo a revisão financeira. As tarifas de venda e a classificação de despesas seguem a configuração de Finanças.',
   'problem.warning.ownerApprovalIncludesFinance':

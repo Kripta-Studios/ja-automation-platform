@@ -74,7 +74,8 @@ beforeEach(() => {
     sqlite.exec(`CREATE TABLE ${table}(id TEXT PRIMARY KEY)`);
   close = vi.spyOn(sqlite, 'close').mockImplementation(() => {});
   vi.spyOn(OwnerRecordManagement.prototype, 'assertOwner').mockImplementation(() => {});
-  vi.spyOn(OwnerRecordManagement.prototype, 'list').mockReturnValue([
+  // R2: /app/manage pages records on the server (listPage); the scope filter is SQL there.
+  const records = [
     {
       id: 'current-expense',
       project_id: 'current',
@@ -93,7 +94,13 @@ beforeEach(() => {
       version: 1,
       managementBlock: null,
     },
-  ]);
+  ];
+  vi.spyOn(OwnerRecordManagement.prototype, 'listPage').mockImplementation(
+    (_principal, _type, options) => {
+      const rows = records.filter((row) => options.projectIds.includes(row.project_id));
+      return { rows, total: rows.length, page: 1, pageSize: options.pageSize ?? 50 };
+    },
+  );
   vi.mocked(openPortalRepository).mockReturnValue({
     sqlite,
     principal: {

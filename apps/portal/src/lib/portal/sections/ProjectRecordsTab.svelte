@@ -232,7 +232,7 @@
       {#if records.totals.length}
         <p class="prt-totals" aria-label={rc('totalsLabel')} data-project-record-totals>
           {#each records.totals as total, index (total.key)}
-            {#if index}<span aria-hidden="true"> · </span>{/if}
+            {#if index}<span aria-hidden="true">{' '}· </span>{/if}
             {#if kind === 'hours'}
               <span>{categoryLabel(total.key)} {clockHoursFromMinutes(total.value)} h</span>
             {:else}

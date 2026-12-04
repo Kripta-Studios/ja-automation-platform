@@ -167,7 +167,7 @@ describe('project overtime rules (weekly limit, double-time weekday)', () => {
       [300, '9000'],
     ]);
     expect(result.lines.find((line) => line.description.startsWith('2026-08-07'))?.description).toContain(
-      'regular → double time',
+      ' · DT Hours · ',
     );
   });
 
@@ -192,8 +192,9 @@ describe('project overtime rules (weekly limit, double-time weekday)', () => {
       ['9000', '45000'],
       ['12000', '60000'],
     ]);
-    expect(String(grouped[1]!.description)).toContain('overtime');
-    expect(String(grouped[2]!.description)).toContain('double time');
+    expect(String(grouped[0]!.description)).toContain('Regular Hours');
+    expect(String(grouped[1]!.description)).toContain('OT Hours');
+    expect(String(grouped[2]!.description)).toContain('DT Hours');
   });
 
   it('keeps worker pay flat: the client premiums never reach the worker', () => {

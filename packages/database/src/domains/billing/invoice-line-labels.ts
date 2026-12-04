@@ -44,6 +44,36 @@ export function meaningfulText(value: unknown): string {
   return PLACEHOLDER_TEXT.has(text.toLocaleLowerCase()) ? '' : text;
 }
 
+/**
+ * Hour types printed on invoice hours lines (owner request 2026-12-04: "Regular Hours",
+ * "OT Hours", "DT Hours", "Travel Hours"). The key is stored in the line snapshot
+ * (`hoursLabel`); the PDF translates the English label. Issued invoices keep their text.
+ */
+export const INVOICE_HOURS_LABELS = {
+  regular: 'Regular Hours',
+  overtime: 'OT Hours',
+  double_time: 'DT Hours',
+  travel: 'Travel Hours',
+  standby: 'Standby Hours',
+} as const;
+export type InvoiceHoursLabelKey = keyof typeof INVOICE_HOURS_LABELS;
+
+/**
+ * The commercial category (how the slice is priced) wins: overtime and double-time slices are
+ * OT / DT hours whatever was logged. Otherwise the logged time category names travel and
+ * standby hours; everything else (regular, commissioning, ...) is regular hours.
+ */
+export function invoiceHoursLabelKey(
+  timeCategory: string | null | undefined,
+  commercialCategory: string | null | undefined,
+): InvoiceHoursLabelKey {
+  if (commercialCategory === 'double_time') return 'double_time';
+  if (commercialCategory === 'overtime' || timeCategory === 'overtime') return 'overtime';
+  if (timeCategory === 'travel') return 'travel';
+  if (timeCategory === 'standby') return 'standby';
+  return 'regular';
+}
+
 /** Client-facing names of the canonical expense categories (printed on invoice lines). */
 const EXPENSE_CATEGORY_LABELS: Readonly<Record<string, string>> = {
   hotel: 'Hotel',
@@ -147,13 +177,13 @@ export class InvoiceLineLabels {
   }
 
   /**
-   * "2026-11-02 · Maico Lubawski · PO 1722812 · Commissioning"; other categories stay named
-   * ("… · overtime · …"). Regular hours need no word (owner review 2026-11-29).
+   * "2026-11-16 · Leonardo · PO 1722812 · Regular Hours · Commissioning": every hours line names
+   * its hour type from the fixed vocabulary (owner request 2026-12-04).
    */
   laborDescription(input: {
     workerId: string;
     workDate: string;
-    category: string;
+    hoursLabel: InvoiceHoursLabelKey;
     summary: string | null | undefined;
   }): string {
     const po = this.po(input.workerId, input.workDate);
@@ -161,7 +191,7 @@ export class InvoiceLineLabels {
       input.workDate,
       this.name(input.workerId) || null,
       po ? `PO ${po}` : null,
-      input.category === 'regular' ? null : input.category,
+      INVOICE_HOURS_LABELS[input.hoursLabel],
       input.summary?.trim() || null,
     ]
       .filter((part): part is string => Boolean(part))

@@ -141,7 +141,7 @@ import {
   ClientLaborChargeAllocator,
   clientBillingUnit,
 } from './domains/commercial/client-labor-charge.ts';
-import { InvoiceLineLabels } from './domains/billing/invoice-line-labels.ts';
+import { InvoiceLineLabels, invoiceHoursLabelKey } from './domains/billing/invoice-line-labels.ts';
 import { CanonicalProjectLegalEntityRepository } from './domains/finance/canonical-project-legal-entity-repository.ts';
 import {
   ExpenseCommercialClassificationRepository,
@@ -7749,6 +7749,11 @@ export class PortalRepository {
           ...(extraCharges.length
             ? { assignmentExtras: extraCharges.map((charge) => extraChargeSnapshot(charge, projectId)) }
             : {}),
+          // Present only where the project rounds invoice hours up, so other fingerprints stay
+          // byte-for-byte the same; switching it makes an open draft stale.
+          ...(rule.stream_type === 'labor' && this.projectRoundsInvoiceHoursUp(projectId)
+            ? { invoiceHoursRounding: 'up_per_invoice_row' }
+            : {}),
           // Absent for invoices without overrides, so their fingerprints are unchanged.
           ...(overrides && hasInvoiceOverrides(overrides)
             ? { invoiceOverrides: describeInvoiceOverrides(overrides) }
@@ -9966,15 +9971,13 @@ export class PortalRepository {
           day.rate = day.rate > rate ? day.rate : rate;
           day.sourceIds.add(row.id);
           if (unit === 'hourly') daily.set(workerDayKey, day);
+          const hoursLabel = invoiceHoursLabelKey(row.category, slice.category);
           this.insertInvoiceLine(
             id,
             labels.laborDescription({
               workerId: row.worker_id,
               workDate: row.work_date,
-              category:
-                slice.category === 'double_time'
-                  ? `${row.category} → double time`
-                  : `${row.category}${slice.category === 'overtime' && row.category !== 'overtime' ? ' → overtime' : ''}`,
+              hoursLabel,
               summary: row.activity_summary,
             }),
             charge.numerator,
@@ -9995,6 +9998,7 @@ export class PortalRepository {
               commercialBilledMinutes: billableMinutes,
               commercialPolicyId: slice.policyId,
               commercialSliceIndex: slice.sliceIndex,
+              hoursLabel,
               ...(overrideRate !== null ? { overrideRateMinor: overrideRate.toString() } : {}),
               ...(overrideMinutes !== undefined
                 ? { workedMinutes: slice.minutes, overrideBilledMinutes: overrideMinutes }
@@ -10002,6 +10006,11 @@ export class PortalRepository {
             },
           );
         }
+        if (this.projectRoundsInvoiceHoursUp(rule.project_id))
+          subtotal = add(
+            subtotal,
+            money(rule.currency, this.roundInvoiceHoursUp(id, rule.currency, overrides)),
+          );
         const minimum = this.sqlite
           .prepare('SELECT client_daily_minimum_minutes FROM project WHERE id=?')
           .get(rule.project_id) as { client_daily_minimum_minutes: number | null } | undefined;
@@ -10236,6 +10245,21 @@ export class PortalRepository {
           { code: coveredUnit ? 'no_new_client_unit_charges' : 'no_billable_sources' },
         ]);
       }
+      const components = this.sqlite
+        .prepare(
+          'SELECT basis_points,compound FROM tax_component WHERE tax_profile_id=? ORDER BY calculation_order,id',
+        )
+        .all(taxProfileId) as Array<{ basis_points: number; compound: number }>;
+      // Tax is charged on the hours only (owner decision 2026-12-04), and carried by those
+      // lines so the per-source allocation adds up exactly to the invoice tax.
+      const tax = this.allocateInvoiceHoursTax(
+        id,
+        rule.currency,
+        components.map((component) => ({
+          basisPoints: component.basis_points,
+          compound: component.compound === 1,
+        })),
+      );
       this.rebuildInvoiceCommercialManifest(id, rule.billing_model, timestamp);
       if (this.invoiceOverrideScope) {
         const actor =
@@ -10269,18 +10293,6 @@ export class PortalRepository {
             superseded: changes.superseded,
           });
       }
-      const components = this.sqlite
-        .prepare(
-          'SELECT basis_points,compound FROM tax_component WHERE tax_profile_id=? ORDER BY calculation_order,id',
-        )
-        .all(taxProfileId) as Array<{ basis_points: number; compound: number }>;
-      const tax = calculateTaxComponents(
-        subtotal,
-        components.map((component) => ({
-          basisPoints: component.basis_points,
-          compound: component.compound === 1,
-        })),
-      ).total;
       const total = add(subtotal, tax);
       const provenance = this.billingCalculationProvenance(
         id,
@@ -11082,6 +11094,155 @@ export class PortalRepository {
     return clientExtraCharges(this.sqlite, { projectId, invoiceId, workedDays }).filter(
       (charge) => !componentLeftOut(overrides, charge.workerId, charge.kind),
     );
+  }
+
+  /** "Round hours up on invoices" of the project's billing setup (owner decision 2026-12-04). */
+  private projectRoundsInvoiceHoursUp(projectId: string): boolean {
+    const row = this.sqlite
+      .prepare(
+        `SELECT json_extract(config_json,'$.roundHoursUp') roundHoursUp
+           FROM project_billing_setup_revision WHERE project_id=? ORDER BY version DESC LIMIT 1`,
+      )
+      .get(projectId) as { roundHoursUp: number | null } | undefined;
+    return row?.roundHoursUp === 1;
+  }
+
+  /**
+   * Client invoice hours always round UP to the next full hour (owner decision 2026-12-04):
+   * per invoice hours row as the invoice shows it, i.e. per worker, hour type, PO and rate
+   * (32:57 → 33:00). The missing minutes are added to the last line of the row and the row
+   * amount becomes exactly rounded hours × rate; the snapshot keeps the minutes before
+   * rounding (`roundingMinutes`). Billed hours set for this invoice are final and are not
+   * rounded. Worker pay never reads invoice lines, so it stays exact. Returns the amount added.
+   */
+  private roundInvoiceHoursUp(
+    invoiceId: string,
+    currency: Currency,
+    overrides: ResolvedInvoiceOverrides | null,
+  ): bigint {
+    const lines = this.sqlite
+      .prepare(
+        `SELECT id,description,quantity_numerator,quantity_denominator,
+                CAST(unit_price_minor AS TEXT) unit_price_minor,
+                CAST(subtotal_minor AS TEXT) subtotal_minor,snapshot_json
+           FROM invoice_line WHERE invoice_id=? AND source_type='time' ORDER BY rowid`,
+      )
+      .all(invoiceId) as Array<{
+      id: string;
+      description: string;
+      quantity_numerator: number;
+      quantity_denominator: number;
+      unit_price_minor: string;
+      subtotal_minor: string;
+      snapshot_json: string;
+    }>;
+    const groups = new Map<string, Array<{ line: (typeof lines)[number]; snapshot: Record<string, unknown> }>>();
+    for (const line of lines) {
+      const snapshot = JSON.parse(line.snapshot_json) as Record<string, unknown>;
+      if (snapshot.customerBillingUnit !== 'hourly' || line.quantity_denominator !== 60) continue;
+      if (line.quantity_numerator <= 0) continue;
+      const workerId = String(snapshot.worker_id ?? '');
+      if (
+        overrides?.people.some(
+          (person) =>
+            person.workerId === workerId &&
+            person.billedMinutes !== null &&
+            !isExtraComponentOverride(person),
+        )
+      )
+        continue;
+      // The row label as printed: the description without its date and activity summary.
+      const parts = line.description.split(' · ').slice(1);
+      const summary = typeof snapshot.activity_summary === 'string' ? snapshot.activity_summary.trim() : '';
+      if (summary && parts.length > 1 && parts.at(-1)!.trim() === summary) parts.pop();
+      const key = JSON.stringify([workerId, line.unit_price_minor, parts.join(' · ')]);
+      const group = groups.get(key) ?? [];
+      group.push({ line, snapshot });
+      groups.set(key, group);
+    }
+    let added = 0n;
+    const update = this.sqlite.prepare(
+      'UPDATE invoice_line SET quantity_numerator=?,subtotal_minor=?,snapshot_json=? WHERE id=?',
+    );
+    for (const group of groups.values()) {
+      const minutes = group.reduce((sum, item) => sum + item.line.quantity_numerator, 0);
+      const rounded = Math.ceil(minutes / 60) * 60;
+      if (rounded === minutes) continue;
+      const rate = money(currency, BigInt(group[0]!.line.unit_price_minor));
+      const target = hourlyRateForMinutes(rate, rounded).minorUnits;
+      const current = group.reduce((sum, item) => sum + BigInt(item.line.subtotal_minor), 0n);
+      const last = group.at(-1)!;
+      const extra = rounded - minutes;
+      const subtotal = BigInt(last.line.subtotal_minor) + target - current;
+      update.run(
+        last.line.quantity_numerator + extra,
+        safeInteger(subtotal),
+        JSON.stringify({
+          ...last.snapshot,
+          roundingMinutes: extra,
+          roundedFromMinutes: last.line.quantity_numerator,
+          invoiceHoursRounding: 'up_per_invoice_row',
+        }),
+        last.line.id,
+      );
+      added += target - current;
+    }
+    return added;
+  }
+
+  /**
+   * Taxable lines of a draft: hours (time lines) and their contractual daily-minimum top-ups.
+   * Expenses, per diem / allowances and other adjustments carry no tax.
+   */
+  private static isTaxableHoursLine(line: { source_type: string; source_id: string }): boolean {
+    return (
+      line.source_type === 'time' ||
+      (line.source_type === 'billing_adjustment' && line.source_id.endsWith(':daily-minimum'))
+    );
+  }
+
+  /**
+   * Tax of a draft computed on its hours lines only, written onto those lines (largest
+   * remainder, exact minor units) so the lines and the per-source allocation add up to it.
+   * Without a tax profile nothing is written and the tax is zero.
+   */
+  private allocateInvoiceHoursTax(
+    invoiceId: string,
+    currency: Currency,
+    components: readonly { basisPoints: number; compound: boolean }[],
+  ): Money {
+    if (!components.length) return money(currency, 0n);
+    const lines = (
+      this.sqlite
+        .prepare(
+          `SELECT id,source_type,source_id,CAST(subtotal_minor AS TEXT) subtotal_minor
+             FROM invoice_line WHERE invoice_id=? ORDER BY rowid`,
+        )
+        .all(invoiceId) as Array<{
+        id: string;
+        source_type: string;
+        source_id: string;
+        subtotal_minor: string;
+      }>
+    ).filter((line) => PortalRepository.isTaxableHoursLine(line));
+    const base = lines.reduce((sum, line) => sum + BigInt(line.subtotal_minor), 0n);
+    if (base <= 0n) return money(currency, 0n);
+    const tax = calculateTaxComponents(money(currency, base), components).total;
+    const shares = lines.map((line, index) => {
+      const product = tax.minorUnits * BigInt(line.subtotal_minor);
+      return { id: line.id, index, share: product / base, remainder: product % base };
+    });
+    let left = tax.minorUnits - shares.reduce((sum, item) => sum + item.share, 0n);
+    for (const item of [...shares].sort((a, b) =>
+      a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1,
+    )) {
+      if (left <= 0n) break;
+      item.share += 1n;
+      left -= 1n;
+    }
+    const update = this.sqlite.prepare('UPDATE invoice_line SET tax_minor=? WHERE id=?');
+    for (const item of shares) update.run(safeInteger(item.share), item.id);
+    return tax;
   }
 
   private insertInvoiceLine(
@@ -12633,6 +12794,21 @@ export class PortalRepository {
         throw new ConflictError(
           `Invoice source ${manifest.source_type}:${manifest.source_id} hash mismatch`,
         );
+    }
+
+    // Drafts that carry their tax on the lines (hours-only tax, 2026-12-04) must still add up:
+    // only hours lines are taxed and the line taxes equal the invoice tax exactly.
+    const lineTax = (line: InvoiceIssueLine) => line.tax_amount_minor ?? line.tax_minor;
+    if (lines.some((line) => lineTax(line) !== null)) {
+      let sum = 0n;
+      for (const line of lines) {
+        const value = BigInt(lineTax(line) ?? 0);
+        if (value !== 0n && !PortalRepository.isTaxableHoursLine(line))
+          throw new ConflictError(`Invoice line ${line.id} is taxed but is not an hours line`);
+        sum += value;
+      }
+      if (sum !== BigInt(invoice.tax_minor))
+        throw new ConflictError('Invoice line taxes do not add up to the invoice tax');
     }
 
     for (const source of sourceRows) {

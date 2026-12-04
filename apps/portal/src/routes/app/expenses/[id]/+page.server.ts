@@ -277,6 +277,11 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
         context.principal.role === 'finance_admin' ||
         context.principal.role === 'project_manager' ||
         context.principal.role === 'worker');
+    const paybackVisible =
+      context.principal.role === 'owner_admin' ||
+      context.principal.role === 'finance_admin' ||
+      context.principal.role === 'auditor_read_only' ||
+      String(record.worker_id) === context.principal.userId;
     return {
       user: locals.user,
       reviewOnly: false,
@@ -328,8 +333,10 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
         (String(record.worker_id) === context.principal.userId ||
           status.crew_recorded_by === context.principal.userId ||
           context.principal.role === 'owner_admin'),
-      reimbursementState: status.reimbursement_state,
-      reimbursedAt: status.reimbursed_at,
+      // Worker-private payback (apps/portal/AGENTS.md): only Owner/Finance/Auditor and the
+      // expense's own worker see it; a PM or a crew chief recording for someone never does.
+      reimbursementState: paybackVisible ? status.reimbursement_state : null,
+      reimbursedAt: paybackVisible ? status.reimbursed_at : null,
       canSubmitDraft:
         record.approval_state === 'draft' &&
         !status.linked_pair_time_id &&

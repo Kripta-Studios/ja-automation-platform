@@ -9,7 +9,6 @@ import {
   V3AccessDeniedError,
   V3ConflictError,
   V3ValidationError,
-  queueInvoiceEmail,
   issuerPayeeFields,
   ISSUER_PAYEE_OWNER_REQUIRED,
   INVOICE_DRAFT_ISSUER_FIELDS_COMPANY_WIDE,
@@ -37,6 +36,7 @@ import {
   voidInvoiceSchema,
 } from '@ja/schemas';
 import { openPortalRepository } from '$lib/server/portal-repository';
+import { queueInvoiceEmailFromDialog } from '$lib/server/invoice-email-form';
 import { actionFail, actionFailure, actionSuccess, type ActionMessageKey } from './action-message';
 import { createInvoiceDraftResolvingPeriod } from '../invoice-draft';
 import {
@@ -2624,14 +2624,15 @@ export const billingActions = {
         return billingInputFailure('invoiceId', 'emailInvoice', object, {
           invoiceId: invoiceId.error.issues.map((issue) => issue.message),
         });
-      // Only the "Send email" button of the preview dialog sends these two fields;
-      // the database refuses the request unless they match the exact email shown.
-      const result = queueInvoiceEmail(context.sqlite, context.principal, {
-        invoiceId: invoiceId.data,
-        recipient: String(object.recipient ?? ''),
-        emailConfirmed: object.emailConfirmed === 'true',
-        emailFingerprint: String(object.emailFingerprint ?? ''),
-      });
+      // Only the "Send email" button of the preview dialog sends emailConfirmed and
+      // emailFingerprint; the database refuses the request unless they match the exact
+      // email shown (one recipient, or the send form's To / CC lists).
+      const result = queueInvoiceEmailFromDialog(
+        context.sqlite,
+        context.principal,
+        invoiceId.data,
+        object,
+      );
       if (result.status === 'uncertain')
         return actionFail(
           409,

@@ -24,10 +24,21 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
       ['owner_admin', 'finance_admin'].includes(context.principal.role)
     )
       await ensureInvoiceRevisionPdf(context, invoiceId, Number(latest!.n)).catch(() => undefined);
-    const preview = previewInvoiceEmail(context.sqlite, context.principal, {
-      invoiceId,
-      recipient,
-    });
+    // The send form previews its To / CC lists (repeated `to` / `cc`, `copyMe=1`);
+    // the billing list and corrected invoice preview one `recipient`.
+    const to = url.searchParams.getAll('to');
+    const preview = previewInvoiceEmail(
+      context.sqlite,
+      context.principal,
+      to.length
+        ? {
+            invoiceId,
+            to,
+            cc: url.searchParams.getAll('cc'),
+            copyMe: url.searchParams.get('copyMe') === '1',
+          }
+        : { invoiceId, recipient },
+    );
     return json(
       {
         to: preview.to,

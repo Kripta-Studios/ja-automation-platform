@@ -6,10 +6,9 @@ import { recordAuditEvent } from '../../core/audit.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { activeClientContactSql, clientContactArchiveSupported } from './client-contact-archive-schema.ts';
 import {
-  assertInvoiceEmailConfirmed,
   invoiceEmailRecipient,
   normalizeInvoiceEmailRecipients,
-  queueConfirmedInvoiceEmail,
+  queueConfirmedInvoiceEmailRecipients,
 } from './invoice-email.ts';
 import { INVOICE_RECIPIENTS_MAX, invoiceRecipientsOf } from './invoice-snapshot-presentation.ts';
 
@@ -361,9 +360,10 @@ export type InvoiceSendResult = Readonly<{
 
 /**
  * Sends the current version of an issued invoice to 1..5 "To" and 0..5 "CC" addresses, only
- * after the confirmation dialog: `emailConfirmed: true` plus the `fingerprint` of
- * `invoiceEmailPreview` for exactly these recipients (owner rule 2026-12-04: the app never
- * sends an e-mail on its own). A missing or different fingerprint queues nothing.
+ * after the confirmation dialog: `emailConfirmed: true` plus the `emailFingerprint` of
+ * `previewInvoiceEmail` for exactly these recipients (owner rule 2026-12-04: the app never
+ * sends an e-mail on its own; core/email-preview.ts). A missing or different fingerprint
+ * queues nothing.
  *
  * Each address is queued as its own delivery (one `invoice.send` audit each, de-duplicated
  * on invoice + address + PDF hash), all in one transaction: either every address is queued
@@ -379,7 +379,7 @@ export function queueInvoiceEmailToRecipients(
     cc?: unknown;
     copyMe?: boolean;
     emailConfirmed?: boolean;
-    contentFingerprint?: unknown;
+    emailFingerprint?: unknown;
   }>,
 ): InvoiceSendResult {
   authorizeBilling(sqlite, principal);
@@ -387,23 +387,15 @@ export function queueInvoiceEmailToRecipients(
   const { to, cc } = normalizeInvoiceEmailRecipients(sqlite, principal, input);
   return runImmediateTransaction(sqlite, 'invoice-email-recipients', () => {
     authorizeBilling(sqlite, principal);
-    const fingerprint = assertInvoiceEmailConfirmed(sqlite, input, to, cc);
+    const deliveries = queueConfirmedInvoiceEmailRecipients(sqlite, principal, {
+      invoiceId: input.invoiceId,
+      to,
+      cc,
+      emailConfirmed: input.emailConfirmed,
+      emailFingerprint: input.emailFingerprint,
+    });
     const invoice = invoiceContext(sqlite, input.invoiceId);
     const contacts = activeContacts(sqlite, String(invoice.client_id));
-    const deliveries: InvoiceSendResult['deliveries'] = [];
-    for (const [kind, addresses] of [
-      ['to', to],
-      ['cc', cc],
-    ] as const)
-      for (const recipient of addresses) {
-        const queued = queueConfirmedInvoiceEmail(sqlite, principal, {
-          invoiceId: input.invoiceId,
-          recipient,
-          fingerprint,
-          kind,
-        });
-        deliveries.push({ id: queued.id, recipient: queued.recipient, kind, status: queued.status });
-      }
     const first = to[0]!;
     return {
       deliveries,

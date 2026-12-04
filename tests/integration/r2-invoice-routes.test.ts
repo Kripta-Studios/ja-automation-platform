@@ -38,7 +38,6 @@ const writes: Array<[string, Handler, string[]]> = [
   ['delete-for-good POST', deleteForGood.POST as Handler, ['owner_admin']],
   ['fix POST', fix.POST as Handler, ['owner_admin']],
   ['draft-presentation PATCH', presentation.PATCH as Handler, ['owner_admin', 'finance_admin']],
-  ['send POST', send.POST as Handler, ['owner_admin', 'finance_admin']],
   ['contacts POST', addContact.POST as Handler, ['owner_admin', 'finance_admin']],
   ['contact archive POST', contact.POST as Handler, ['owner_admin', 'finance_admin']],
 ];

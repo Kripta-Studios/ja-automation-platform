@@ -125,7 +125,6 @@ describe('components', () => {
       'ContactArchiveButton.svelte',
       'ContactUndoToast.svelte',
       'ArchivedContactsList.svelte',
-      'InvoiceSendConfirmDialog.svelte',
       'InvoiceDeleteForGood.svelte',
     ]) {
       const source = read(`${dir}/${file}`);
@@ -142,35 +141,29 @@ describe('components', () => {
     const route = read('apps/portal/src/routes/app/api/invoices/[id]/send/+server.ts');
     expect(route).toContain('export const GET');
     expect(route).toContain('FINANCE_ROLES');
-    expect(route).toContain('emailConfirmed: z.literal(true)');
+    // Read only: sending goes through the shared email-preview endpoint and dialog.
+    expect(route).not.toContain('export const POST');
     for (const key of ['own:', 'contacts:', 'clientBillingEmail:', 'clientId:', 'myEmail:', 'canAddContact:'])
       expect(route).toContain(key);
   });
 });
 
 describe('no e-mail without the confirmation dialog (Álvaro, 2026-12-04)', () => {
-  it('the send form only opens the dialog; the dialog previews first and confirms with the fingerprint', () => {
+  it('the send form previews through the shared endpoint and confirms in EmailConfirmDialog', () => {
     const form = read(`${dir}/InvoiceSendForm.svelte`);
-    expect(form).toContain('<InvoiceSendConfirmDialog');
-    expect(form).toContain('confirmOpen = true');
-    expect(form).not.toMatch(/fetch\(/u);
-    expect(form).not.toContain('emailInvoice');
-    const dialog = read(`${dir}/InvoiceSendConfirmDialog.svelte`);
-    expect(dialog).toContain('post(sendPreviewBody(lists))');
-    expect(dialog).toContain('post(sendConfirmBody(shown))');
-    // The confirm button is disabled until a full preview is on screen.
-    expect(dialog).toContain('disabled={!preview || loading || sending}');
-    expect(dialog).toContain('if (!preview || sending || loading) return;');
-    for (const shown of [
-      'data-invoice-send-confirm-subject',
-      'data-invoice-send-confirm-text',
-      'data-invoice-send-confirm-attachments',
-      'data-invoice-send-confirm-to',
-      'data-invoice-send-confirm-cc',
-    ])
-      expect(dialog).toContain(shown);
-    expect(dialog).toContain("t('sendNo')");
+    expect(existsSync(resolve(process.cwd(), `${dir}/InvoiceSendConfirmDialog.svelte`))).toBe(false);
+    expect(form).toContain('<EmailConfirmDialog');
+    expect(form).toContain('fetchEmailPreview(invoiceEmailPreviewUrl(base, invoiceId, current))');
+    expect(form).toContain('action="?/emailInvoice"');
+    // The dialog posts exactly the lists it showed, never the form's current state.
+    expect(form).toContain("to: preview.to.join(',')");
+    expect(form).toContain("cc: preview.cc.join(',')");
+    const dialog = read('apps/portal/src/lib/portal/ui/EmailConfirmDialog.svelte');
+    expect(dialog).toContain('name="emailFingerprint" value={preview.fingerprint}');
+    expect(dialog).toContain('name="emailConfirmed" value="true"');
     expect(dialog).toContain('dialog.showModal()');
+    const endpoint = read('apps/portal/src/routes/app/api/invoices/[id]/email-preview/+server.ts');
+    expect(endpoint).toContain("url.searchParams.getAll('to')");
   });
 
   it('a fix never e-mails: the correction form has no "send the corrected invoice" option', () => {
@@ -182,16 +175,13 @@ describe('no e-mail without the confirmation dialog (Álvaro, 2026-12-04)', () =
     expect(source).toContain('bind:open={sendPanelOpen}');
   });
 
-  it('no invoice-actions component posts to the old one-click e-mail action', () => {
-    for (const file of [
-      'InvoiceSendForm.svelte',
-      'InvoiceSendFields.svelte',
-      'InvoiceSendPanel.svelte',
-      'InvoiceSendConfirmDialog.svelte',
-    ]) {
+  it('no invoice-actions component posts a one-click e-mail', () => {
+    for (const file of ['InvoiceSendForm.svelte', 'InvoiceSendFields.svelte', 'InvoiceSendPanel.svelte']) {
       const source = read(`${dir}/${file}`);
-      expect(source, file).not.toContain('?/emailInvoice');
-      expect(source, file).not.toContain("emailChoice', 'yes'");
+      expect(source, file).not.toContain('emailConfirmed: true');
+      // Only EmailConfirmDialog carries the preview fingerprint (inline "Add contact" may POST).
+      expect(source, file).not.toContain('emailFingerprint');
+      expect(source, file).not.toContain('/send`, { method');
     }
   });
 });

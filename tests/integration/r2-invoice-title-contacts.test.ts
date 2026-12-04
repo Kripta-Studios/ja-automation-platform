@@ -10,7 +10,7 @@ import {
   clientContactArchiveSupported,
   deleteForGoodPreview,
   deleteInvoiceForGood,
-  invoiceEmailPreview,
+  previewInvoiceEmail,
   invoiceSendForm,
   listClientContactsByArchive,
   normalizeInvoiceTitle,
@@ -352,7 +352,7 @@ describe('R2 contacts archive and send form', () => {
       const lists = { to: ['clarissa@khs.example'], cc: ['ops@khs.example'], copyMe: true };
       // Owner rule 2026-12-04: the dialog first shows subject, text, attachment and every
       // address; nothing is queued by the preview.
-      const preview = invoiceEmailPreview(f.sqlite, f.finance, { invoiceId: draft.id, ...lists });
+      const preview = previewInvoiceEmail(f.sqlite, f.finance, { invoiceId: draft.id, ...lists });
       expect(preview).toMatchObject({
         to: ['clarissa@khs.example'],
         cc: ['ops@khs.example', 'finance@example.com'],
@@ -361,7 +361,9 @@ describe('R2 contacts archive and send form', () => {
       });
       expect(preview.subject).toMatch(/^J&A Automation corrected invoice /u);
       expect(preview.body).toContain('(version 2)');
-      expect(preview.attachments).toEqual([{ filename: expect.stringMatching(/\.pdf$/u), byteLength: bytes.byteLength }]);
+      expect(preview.attachments).toEqual([
+        { filename: expect.stringMatching(/\.pdf$/u), byteLength: bytes.byteLength, sha256: expect.any(String) },
+      ]);
       expect(preview.fingerprint).toMatch(/^[0-9a-f]{64}$/u);
       const queuedCount = () =>
         f.sqlite.prepare("SELECT COUNT(*) n FROM outbox_event WHERE topic='invoice.email.requested'").get();
@@ -375,23 +377,23 @@ describe('R2 contacts archive and send form', () => {
           invoiceId: draft.id,
           ...lists,
           emailConfirmed: true,
-          contentFingerprint: 'b'.repeat(64),
+          emailFingerprint: 'b'.repeat(64),
         }),
-      ).toThrow(ConflictError);
+      ).toThrow(/changed after it was previewed/u);
       expect(() =>
         queueInvoiceEmailToRecipients(f.sqlite, f.finance, {
           invoiceId: draft.id,
           ...lists,
           cc: [],
           emailConfirmed: true,
-          contentFingerprint: preview.fingerprint,
+          emailFingerprint: preview.fingerprint,
         }),
-      ).toThrow(/changed after you reviewed/u);
+      ).toThrow(/changed after it was previewed/u);
       expect(() =>
         queueInvoiceEmailToRecipients(f.sqlite, f.finance, {
           invoiceId: draft.id,
           ...lists,
-          contentFingerprint: preview.fingerprint,
+          emailFingerprint: preview.fingerprint,
         }),
       ).toThrow(/confirmation required/u);
       expect(queuedCount()).toEqual({ n: 0 });
@@ -399,7 +401,7 @@ describe('R2 contacts archive and send form', () => {
         invoiceId: draft.id,
         ...lists,
         emailConfirmed: true,
-        contentFingerprint: preview.fingerprint,
+        emailFingerprint: preview.fingerprint,
       });
       expect(sent.firstName).toBe('Clarissa');
       expect(sent.more).toBe(2);
@@ -414,7 +416,7 @@ describe('R2 contacts archive and send form', () => {
         .get(draft.id) as { details_json: string };
       expect(JSON.parse(audit.details_json)).toMatchObject({
         emailConfirmed: true,
-        contentFingerprint: preview.fingerprint,
+        confirmedPreviewFingerprint: preview.fingerprint,
         subject: preview.subject,
         attachment: preview.attachments[0]!.filename,
         recipientKind: 'to',
@@ -424,12 +426,22 @@ describe('R2 contacts archive and send form', () => {
         invoiceId: draft.id,
         ...lists,
         emailConfirmed: true,
-        contentFingerprint: preview.fingerprint,
+        emailFingerprint: preview.fingerprint,
       });
       expect(
         f.sqlite.prepare("SELECT COUNT(*) n FROM outbox_event WHERE topic='invoice.email.requested'").get(),
       ).toEqual({ n: 3 });
       expect(invoiceSendForm(f.sqlite, f.finance, draft.id).alreadySentTo).toHaveLength(3);
+      // Each delivery carries the single-address preview the mail worker recomputes before SMTP.
+      for (const row of f.sqlite
+        .prepare("SELECT payload_json FROM outbox_event WHERE topic='invoice.email.requested'")
+        .all() as Array<{ payload_json: string }>) {
+        const payload = JSON.parse(row.payload_json);
+        expect(payload).toMatchObject({ emailConfirmed: true, confirmedPreviewFingerprint: preview.fingerprint });
+        expect(payload.emailFingerprint).toBe(
+          previewInvoiceEmail(f.sqlite, f.finance, { invoiceId: draft.id, recipient: payload.recipient }).fingerprint,
+        );
+      }
     } finally {
       if (previousRoot === undefined) delete process.env.JA_DOCUMENT_ROOT;
       else process.env.JA_DOCUMENT_ROOT = previousRoot;

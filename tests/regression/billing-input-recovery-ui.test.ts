@@ -27,7 +27,8 @@ describe('billing input failure recovery UI', () => {
     'archiveBillingRule',
     'closePeriod',
     'setInvoicePlanningDates',
-    'emailInvoice',
+    // emailInvoice: no longer a form. Invoice e-mail goes through InvoiceSendForm and its
+    // confirmation dialog (Álvaro, 2026-12-04); see tests/regression/r2-invoice-ui-wiring.test.ts.
     'approveInvoice',
     'deleteInvoice',
     'recalculateApprovedInvoice',

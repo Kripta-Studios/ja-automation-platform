@@ -9,6 +9,7 @@ import { formObject } from '$lib/server/action-utils';
 import { base } from '$app/paths';
 import { ConflictError, ValidationError } from '@ja/database';
 import { ensureInvoiceRevisionPdf } from '$lib/server/invoice-revision-pdf';
+import { queueInvoiceEmailFromDialog } from '$lib/server/invoice-email-form';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, params, url }) => {
@@ -310,12 +311,7 @@ export const actions: Actions = {
     if (!object) return fail(400, 'Reload the invoice and try again.', 'INVOICE_EMAIL_INVALID');
     const context = openPortalRepository(locals);
     try {
-      const result = queueInvoiceEmail(context.sqlite, context.principal, {
-        invoiceId: params.id,
-        recipient: String(object.recipient ?? ''),
-        emailConfirmed: object.emailConfirmed === 'true',
-        emailFingerprint: String(object.emailFingerprint ?? ''),
-      });
+      const result = queueInvoiceEmailFromDialog(context.sqlite, context.principal, params.id, object);
       if (result.status === 'uncertain')
         return fail(
           409,
@@ -326,6 +322,7 @@ export const actions: Actions = {
         ...actionSuccess(`action.billing.invoiceEmail.${result.status}`, {}, 'Invoice email request recorded'),
         ...extra,
         email: result.status,
+        ...(result.firstName ? { firstName: result.firstName, more: result.more ?? 0 } : {}),
       };
     } catch (caught) {
       if (caught instanceof AccessDeniedError)

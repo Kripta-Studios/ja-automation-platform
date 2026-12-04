@@ -43,13 +43,19 @@ describe('billing and accounting pre-submit warnings', () => {
     expect(source).toMatch(
       /invoiceEmailDeliveries \?\? \[\]\)\.some\(\(delivery\) =>\s+delivery\.invoiceId === invoiceId && delivery\.status === 'uncertain'\)/,
     );
-    // The warning precedes the invoice email form. That form only opens the
+    // The warning precedes the invoice send form. That form only opens the
     // preview; the POST to ?/emailInvoice happens solely from the confirm dialog.
     expect(source).toMatch(
-      /problem=\{uncertainDeliveryWarning\}[\s\S]*?<form\s+class="billing-section__payment-form"\s+data-invoice-email-preview-form/,
+      /problem=\{uncertainDeliveryWarning\}[\s\S]*?<InvoiceSendForm/,
     );
     expect(source).not.toMatch(/<form[^>]*action="\?\/emailInvoice"/);
-    expect(source).toMatch(/<EmailConfirmDialog[\s\S]*?action="\?\/emailInvoice"/);
+    // The send form (R2: To / CC, prefill) hosts the shared confirm dialog.
+    const sendForm = readFileSync(
+      billingPath.replace(/sections\/BillingSection\.svelte$/u, 'invoice-actions/InvoiceSendForm.svelte'),
+      'utf8',
+    );
+    expect(sendForm).toMatch(/<EmailConfirmDialog[\s\S]*?action="\?\/emailInvoice"/);
+    expect(sendForm).not.toMatch(/<form[^>]*action="\?\/emailInvoice"/);
     expect(source).toContain('id="invoice-email-deliveries"');
   });
 

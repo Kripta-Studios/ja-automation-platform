@@ -1315,6 +1315,7 @@ export {
   previewInvoiceEmail,
   listInvoiceEmailDeliveries,
   invoiceEmailRecipient,
+  normalizeInvoiceEmailRecipients,
 } from './domains/invoices/invoice-email.ts';
 export * from './domains/invoices/invoice-snapshot-presentation.ts';
 export * from './domains/invoices/client-contact-archive-schema.ts';

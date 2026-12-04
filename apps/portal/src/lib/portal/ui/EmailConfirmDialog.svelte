@@ -34,6 +34,7 @@
     preview = null,
     action,
     fields = {},
+    notes = [],
     t,
     onclose,
     onresult,
@@ -41,6 +42,8 @@
     preview: EmailPreviewData | null;
     action: string;
     fields?: Record<string, string>;
+    /** Extra lines shown under the email (already translated), e.g. "each address gets its own email". */
+    notes?: string[];
     t: (key: string) => string;
     onclose?: () => void;
     onresult?: (result: { type: string; data?: Record<string, unknown> }) => void;
@@ -137,6 +140,9 @@
           </dd>
         </div>
       </dl>
+      {#each notes.filter(Boolean) as note}
+        <p class="email-confirm__note" data-email-confirm-note>{note}</p>
+      {/each}
       {#each Object.entries(fields) as [name, value]}
         <input type="hidden" {name} {value} />
       {/each}
@@ -205,6 +211,9 @@
     padding: 0.5rem 0.65rem;
     border: 1px solid var(--border, #d0d5dd);
     border-radius: 8px;
+  }
+  .email-confirm__note {
+    margin: 0 0 0.75rem;
   }
   .email-confirm__error {
     color: var(--danger, #b42318);

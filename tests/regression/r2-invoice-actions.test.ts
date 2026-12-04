@@ -29,9 +29,7 @@ import {
   deleteConfirmationMatches,
   readDeleteForGood,
   readSendFormData,
-  readSendPreview,
-  sendConfirmBody,
-  sendPreviewBody,
+  invoiceEmailPreviewUrl,
 } from '../../apps/portal/src/lib/portal/invoice-actions/invoice-actions-logic';
 
 /** R2 invoice UI (plan 04 sections 8, 9 and 13; catalogue 12 sections 4.11, 4.12, 4.16). */
@@ -305,56 +303,23 @@ describe('send form (CT1, CT2)', () => {
 });
 
 describe('send confirmation (no e-mail without the dialog)', () => {
-  const answer = {
-    success: true,
-    preview: {
-      invoiceId: 'inv-1',
-      invoiceNumber: 'CP-009-3100-001',
-      subject: 'Invoice CP-009-3100-001',
-      body: 'Dear Clarissa,\n\nPlease find attached invoice CP-009-3100-001.',
-      attachments: [{ filename: 'CP-009-3100-001.pdf', byteLength: 1200 }],
-      to: ['clarissa@khs.example'],
-      cc: ['me@ja.example'],
-      separateDeliveries: true,
-      fingerprint: 'a'.repeat(64),
-    },
-  };
-
-  it('reads the preview the server gives (subject, text, attachment name, To, CC, fingerprint)', () => {
-    const preview = readSendPreview(answer);
-    expect(preview).toMatchObject({
-      subject: 'Invoice CP-009-3100-001',
-      attachments: ['CP-009-3100-001.pdf'],
-      to: ['clarissa@khs.example'],
-      cc: ['me@ja.example'],
-      fingerprint: 'a'.repeat(64),
-    });
-    expect(preview?.text).toContain('Please find attached');
-  });
-
-  it('refuses a preview missing anything the dialog must show (never a blind send)', () => {
-    for (const missing of ['subject', 'body', 'attachments', 'to', 'fingerprint']) {
-      const partial = { preview: { ...answer.preview, [missing]: missing === 'to' || missing === 'attachments' ? [] : '' } };
-      expect(readSendPreview(partial), missing).toBeNull();
-    }
-    expect(readSendPreview(null)).toBeNull();
-  });
-
-  it('asks for a preview first and confirms exactly the lists that were shown', () => {
-    expect(sendPreviewBody({ to: ['a@x.io'], cc: [], copyMe: true })).toEqual({
-      to: ['a@x.io'],
-      cc: [],
-      copyMe: true,
-      preview: true,
-    });
-    const preview = readSendPreview(answer)!;
-    expect(sendConfirmBody(preview)).toEqual({
-      to: ['clarissa@khs.example'],
-      cc: ['me@ja.example'],
-      copyMe: false,
-      emailConfirmed: true,
-      fingerprint: 'a'.repeat(64),
-    });
+  it('previews exactly the To / CC lists of the form (shared email-preview endpoint)', () => {
+    const url = new URL(
+      invoiceEmailPreviewUrl('/j-aautomation', 'inv 1', {
+        to: ['clarissa@khs.example', 'ap@khs.example'],
+        cc: ['me@ja.example'],
+      }),
+      'http://localhost',
+    );
+    expect(url.pathname).toBe('/j-aautomation/app/api/invoices/inv%201/email-preview');
+    expect(url.searchParams.getAll('to')).toEqual(['clarissa@khs.example', 'ap@khs.example']);
+    expect(url.searchParams.getAll('cc')).toEqual(['me@ja.example']);
+    expect(url.searchParams.has('copyMe')).toBe(false);
+    expect(
+      new URL(invoiceEmailPreviewUrl('', 'i', { to: ['a@x.io'], cc: [], copyMe: true }), 'http://l').searchParams.get(
+        'copyMe',
+      ),
+    ).toBe('1');
   });
 
   it('reads the send form of GET /send with the server prefill', () => {

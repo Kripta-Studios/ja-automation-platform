@@ -469,88 +469,20 @@ export function readSendFormData(body: unknown): SendFormData | null {
 // ------------------------------------------ send confirmation (Álvaro, 2026-12-04)
 
 /**
- * NO E-MAIL WITHOUT A CONFIRMATION. Every invoice e-mail goes through two calls:
- *  1. preview: `POST /app/api/invoices/[id]/send` with `{ to, cc, copyMe, preview: true }`
- *     -> `{ preview: { subject, text, attachments:[{ fileName }], to, cc, fingerprint } }`.
- *     Nothing is queued.
- *  2. the dialog shows that exact subject, text, attachment file names and every To / CC
- *     address; only "Send" in the dialog makes the second call with the same lists plus
- *     `{ emailConfirmed: true, fingerprint }`. The server refuses a missing or different
- *     fingerprint (409), and the dialog then shows the new content again.
+ * NO E-MAIL WITHOUT A CONFIRMATION (core/email-preview.ts). The send form loads the exact
+ * e-mail from `GET /app/api/invoices/[id]/email-preview` with its To / CC lists (nothing is
+ * queued), shows it in EmailConfirmDialog, and only the dialog's "Send email" posts
+ * `?/emailInvoice` with the previewed lists, `emailConfirmed` and the fingerprint. The
+ * server refuses a missing or different fingerprint.
  */
-export function sendEndpoint(basePath: string, invoiceId: string): string {
-  return `${basePath}/app/api/invoices/${encodeURIComponent(invoiceId)}/send`;
-}
+export type SendLists = { to: string[]; cc: string[]; copyMe?: boolean };
 
-export type SendLists = { to: string[]; cc: string[]; copyMe: boolean };
-
-export function sendPreviewBody(lists: SendLists): Record<string, unknown> {
-  return { to: lists.to, cc: lists.cc, copyMe: lists.copyMe, preview: true };
-}
-
-export function sendConfirmBody(preview: SendPreview): Record<string, unknown> {
-  // The confirmed lists are the ones the dialog showed, not whatever the form holds now.
-  return { to: preview.to, cc: preview.cc, copyMe: false, emailConfirmed: true, fingerprint: preview.fingerprint };
-}
-
-export type SendPreviewMessage = { recipient: string; subject: string; text: string };
-
-export type SendPreview = {
-  subject: string;
-  text: string;
-  /** Per-address messages when they differ (each address gets its own e-mail). */
-  messages: SendPreviewMessage[];
-  attachments: string[];
-  to: string[];
-  cc: string[];
-  fingerprint: string;
-};
-
-function fileNames(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((item) =>
-      typeof item === 'string'
-        ? item
-        : item && typeof item === 'object'
-          ? text((item as Row).fileName) || text((item as Row).filename) || text((item as Row).name)
-          : '',
-    )
-    .filter(Boolean);
-}
-
-/**
- * Reads the preview answer. Null unless it has everything the dialog must show: a subject,
- * a text, at least one attachment name, at least one "To" address and a fingerprint. A
- * preview missing any of them can never be confirmed (no blind send).
- */
-export function readSendPreview(body: unknown): SendPreview | null {
-  if (!body || typeof body !== 'object') return null;
-  const outer = body as Row;
-  const row = outer.preview && typeof outer.preview === 'object' ? (outer.preview as Row) : outer;
-  const messages = Array.isArray(row.messages)
-    ? (row.messages as unknown[])
-        .filter((item): item is Row => Boolean(item) && typeof item === 'object')
-        .map((item) => ({
-          recipient: text(item.recipient) || text(item.to),
-          subject: text(item.subject),
-          text: text(item.text) || text(item.body),
-        }))
-        .filter((item) => item.recipient && item.subject && item.text)
-    : [];
-  const subject = text(row.subject) || messages[0]?.subject || '';
-  const bodyText = text(row.text) || text(row.body) || messages[0]?.text || '';
-  const attachments = fileNames(row.attachments ?? (row.attachment ? [row.attachment] : []));
-  const to = strings(row.to);
-  const cc = strings(row.cc);
-  const fingerprint = text(row.fingerprint) || text(row.contentFingerprint);
-  if (!subject || !bodyText || !attachments.length || !to.length || !fingerprint) return null;
-  return { subject, text: bodyText, messages, attachments, to, cc, fingerprint };
-}
-
-/** True when every per-address message has the same subject and text as the first. */
-export function previewIsUniform(preview: SendPreview): boolean {
-  return preview.messages.every((item) => item.subject === preview.subject && item.text === preview.text);
+export function invoiceEmailPreviewUrl(basePath: string, invoiceId: string, lists: SendLists): string {
+  const query = new URLSearchParams();
+  for (const email of lists.to) query.append('to', email);
+  for (const email of lists.cc) query.append('cc', email);
+  if (lists.copyMe) query.set('copyMe', '1');
+  return `${basePath}/app/api/invoices/${encodeURIComponent(invoiceId)}/email-preview?${query.toString()}`;
 }
 
 // ------------------------------------------------------ delete for good (13.4)

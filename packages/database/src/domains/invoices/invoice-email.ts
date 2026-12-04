@@ -7,9 +7,11 @@ import { recordAuditEvent } from '../../core/audit.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { verifyPrivatePdfArtifact } from '../../core/private-pdf-proof.ts';
 import { latestInvoiceRevision } from '../billing/invoice-current-version.ts';
+import { INVOICE_RECIPIENTS_MAX } from './invoice-snapshot-presentation.ts';
 import {
   EmailConfirmationError,
   assertEmailConfirmed,
+  emailPreviewFingerprint,
   invoiceEmailPreview,
   isEmailFingerprint,
   withEmailFingerprint,
@@ -130,6 +132,79 @@ function previewFor(invoice: SendableInvoice, recipient: string): EmailPreview {
   });
 }
 
+const recipientList = (value: unknown, label: string) => {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new ValidationError(`${label} must be a list`);
+  return [...new Set(value.map((item) => invoiceEmailRecipient(item)))];
+};
+
+/** To and CC as they will be sent: valid, de-duplicated, CC without To, "Send me a copy" added. */
+export function normalizeInvoiceEmailRecipients(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  input: Readonly<{ to: unknown; cc?: unknown; copyMe?: boolean }>,
+): { to: string[]; cc: string[] } {
+  const to = recipientList(input.to, 'Send to');
+  let cc = recipientList(input.cc, 'Copy to').filter((address) => !to.includes(address));
+  if (!to.length) throw new ValidationError('Add at least one person.');
+  if (input.copyMe) {
+    let own: string | null = null;
+    try {
+      own = invoiceEmailRecipient(
+        (
+          sqlite.prepare('SELECT email FROM user WHERE id=?').get(principal.userId) as
+            | { email?: string }
+            | undefined
+        )?.email,
+      );
+    } catch {
+      own = null;
+    }
+    if (!own) throw new ValidationError('Your account has no e-mail address for a copy.');
+    if (!to.includes(own) && !cc.includes(own)) cc = [...cc, own];
+  }
+  if (to.length > INVOICE_RECIPIENTS_MAX || cc.length > INVOICE_RECIPIENTS_MAX)
+    throw new ValidationError(`Use at most ${INVOICE_RECIPIENTS_MAX} addresses in each list.`);
+  return { to, cc };
+}
+
+/**
+ * The preview for several addresses (send form: To and CC). The mail worker sends one
+ * message per address, each identical to `previewFor(invoice, address)`; with one To and
+ * no CC this is exactly `previewFor`, so both paths share one fingerprint.
+ */
+function recipientsPreviewFor(
+  invoice: SendableInvoice,
+  to: readonly string[],
+  cc: readonly string[],
+): EmailPreview {
+  return { ...previewFor(invoice, to[0]!), to: [...to], cc: [...cc] };
+}
+
+type InvoiceEmailPreviewInput = Readonly<{
+  invoiceId: string;
+  /** One address (billing list, corrected invoice). */
+  recipient?: string;
+  /** The send form: 1..5 "To", 0..5 "CC", "Send me a copy". */
+  to?: unknown;
+  cc?: unknown;
+  copyMe?: boolean;
+}>;
+
+function previewRecipients(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  input: InvoiceEmailPreviewInput,
+): { to: string[]; cc: string[] } {
+  return input.to === undefined
+    ? { to: [invoiceEmailRecipient(input.recipient)], cc: [] }
+    : normalizeInvoiceEmailRecipients(sqlite, principal, {
+        to: input.to,
+        cc: input.cc,
+        copyMe: input.copyMe,
+      });
+}
+
 /**
  * What the confirmation dialog shows: exact subject, text, attachment name and
  * recipients. Read only; nothing is queued.
@@ -137,16 +212,116 @@ function previewFor(invoice: SendableInvoice, recipient: string): EmailPreview {
 export function previewInvoiceEmail(
   sqlite: DatabaseSync,
   principal: Principal,
-  input: { invoiceId: string; recipient: string },
-): ConfirmedEmailPreview & { invoiceId: string; revisionNumber: number | null } {
+  input: InvoiceEmailPreviewInput,
+): ConfirmedEmailPreview & {
+  invoiceId: string;
+  invoiceNumber: string;
+  revisionNumber: number | null;
+  /** Each address gets its own e-mail (the mail worker sends one message per address). */
+  separateDeliveries: true;
+} {
   authorize(sqlite, principal);
-  const recipient = invoiceEmailRecipient(input.recipient);
+  const { to, cc } = previewRecipients(sqlite, principal, input);
   const invoice = loadSendableInvoice(sqlite, input.invoiceId);
   return {
-    ...withEmailFingerprint(previewFor(invoice, recipient)),
+    ...withEmailFingerprint(recipientsPreviewFor(invoice, to, cc)),
     invoiceId: input.invoiceId,
+    invoiceNumber: invoice.invoiceNumber,
     revisionNumber: invoice.revisionNumber,
+    separateDeliveries: true,
   };
+}
+
+type InvoiceEmailDelivery = { id: string; status: string; recipient: string };
+
+/**
+ * Inserts one confirmed delivery. `emailFingerprint` is the single-address preview the
+ * worker recomputes before SMTP; `confirmedFingerprint` is what the dialog showed (the
+ * same value when the dialog had one address). Call inside the queueing transaction,
+ * after `assertEmailConfirmed`.
+ */
+function insertConfirmedInvoiceEmail(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  invoiceId: string,
+  invoice: SendableInvoice,
+  recipient: string,
+  confirmedFingerprint: string,
+  kind?: 'to' | 'cc',
+): InvoiceEmailDelivery {
+  const preview = previewFor(invoice, recipient);
+  const emailFingerprint = emailPreviewFingerprint(preview);
+  const { pdfSha256, revisionNumber } = invoice;
+  const key = `invoice-email:v2:${createHash('sha256')
+    .update(JSON.stringify([invoiceId, recipient, pdfSha256, emailFingerprint]))
+    .digest('hex')}`;
+  const existing = sqlite.prepare('SELECT * FROM outbox_event WHERE idempotency_key=?').get(key);
+  if (existing) {
+    const payload = JSON.parse(String(existing.payload_json));
+    if (
+      existing.topic !== 'invoice.email.requested' ||
+      existing.aggregate_id !== invoiceId ||
+      payload.invoiceId !== invoiceId ||
+      payload.recipient !== recipient ||
+      payload.pdfSha256 !== pdfSha256 ||
+      payload.emailFingerprint !== emailFingerprint
+    )
+      throw new ConflictError('Invoice email idempotency conflict');
+    return { id: String(existing.id), status: deliveryStatus(existing), recipient };
+  }
+  const id = newId();
+  const timestamp = new Date().toISOString();
+  const batch = confirmedFingerprint !== emailFingerprint;
+  sqlite
+    .prepare(
+      'INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at) VALUES(?,?,?,?,?,?,?)',
+    )
+    .run(
+      id,
+      'invoice.email.requested',
+      invoiceId,
+      key,
+      JSON.stringify({
+        emailConfirmed: true,
+        emailFingerprint,
+        invoiceId,
+        recipient,
+        requestedBy: principal.userId,
+        pdfSha256,
+        ...(revisionNumber ? { revisionNumber } : {}),
+        ...(batch ? { confirmedPreviewFingerprint: confirmedFingerprint } : {}),
+        ...(kind ? { recipientKind: kind } : {}),
+      }),
+      timestamp,
+      timestamp,
+    );
+  recordAuditEvent(sqlite, principal, 'invoice.send', 'invoice', invoiceId, {
+    deliveryMethod: 'email',
+    deliveryStatus: 'queued',
+    outboxEventId: id,
+    recipient,
+    pdfSha256,
+    emailFingerprint,
+    ...(revisionNumber ? { revisionNumber } : {}),
+    // What the person saw and accepted in the confirmation dialog.
+    emailConfirmed: true,
+    confirmedPreviewFingerprint: confirmedFingerprint,
+    subject: preview.subject,
+    attachment: preview.attachments[0]?.filename ?? null,
+    ...(kind ? { recipientKind: kind } : {}),
+  });
+  return { id, status: 'queued', recipient };
+}
+
+function assertConfirmed(preview: EmailPreview, input: Readonly<{ emailConfirmed?: unknown; emailFingerprint?: unknown }>) {
+  if (input.emailConfirmed !== true || !isEmailFingerprint(input.emailFingerprint))
+    throw new ValidationError('Email confirmation required');
+  try {
+    return assertEmailConfirmed(preview, input);
+  } catch (cause) {
+    if (cause instanceof EmailConfirmationError) throw new ValidationError(cause.message);
+    throw cause;
+  }
 }
 
 /**
@@ -170,65 +345,52 @@ export function queueInvoiceEmail(
       throw new ValidationError('Email confirmation required');
     const recipient = invoiceEmailRecipient(input.recipient);
     const invoice = loadSendableInvoice(sqlite, input.invoiceId);
-    let emailFingerprint: string;
-    try {
-      emailFingerprint = assertEmailConfirmed(previewFor(invoice, recipient), input);
-    } catch (cause) {
-      if (cause instanceof EmailConfirmationError) throw new ValidationError(cause.message);
-      throw cause;
-    }
-    const { pdfSha256, revisionNumber } = invoice;
-    const key = `invoice-email:v2:${createHash('sha256')
-      .update(JSON.stringify([input.invoiceId, recipient, pdfSha256, emailFingerprint]))
-      .digest('hex')}`;
-    const existing = sqlite.prepare('SELECT * FROM outbox_event WHERE idempotency_key=?').get(key);
-    if (existing) {
-      const payload = JSON.parse(String(existing.payload_json));
-      if (
-        existing.topic !== 'invoice.email.requested' ||
-        existing.aggregate_id !== input.invoiceId ||
-        payload.invoiceId !== input.invoiceId ||
-        payload.recipient !== recipient ||
-        payload.pdfSha256 !== pdfSha256 ||
-        payload.emailFingerprint !== emailFingerprint
-      )
-        throw new ConflictError('Invoice email idempotency conflict');
-      return { id: String(existing.id), status: deliveryStatus(existing), recipient };
-    }
-    const id = newId();
-    const timestamp = new Date().toISOString();
-    sqlite
-      .prepare(
-        'INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at) VALUES(?,?,?,?,?,?,?)',
-      )
-      .run(
-        id,
-        'invoice.email.requested',
-        input.invoiceId,
-        key,
-        JSON.stringify({
-          emailConfirmed: true,
-          emailFingerprint,
-          invoiceId: input.invoiceId,
-          recipient,
-          requestedBy: principal.userId,
-          pdfSha256,
-          ...(revisionNumber ? { revisionNumber } : {}),
-        }),
-        timestamp,
-        timestamp,
-      );
-    recordAuditEvent(sqlite, principal, 'invoice.send', 'invoice', input.invoiceId, {
-      deliveryMethod: 'email',
-      deliveryStatus: 'queued',
-      outboxEventId: id,
+    const emailFingerprint = assertConfirmed(previewFor(invoice, recipient), input);
+    return insertConfirmedInvoiceEmail(
+      sqlite,
+      principal,
+      input.invoiceId,
+      invoice,
       recipient,
-      pdfSha256,
       emailFingerprint,
-      ...(revisionNumber ? { revisionNumber } : {}),
-    });
-    return { id, status: 'queued', recipient };
+    );
   });
+}
+
+/**
+ * The send form: every "To" and "CC" address the dialog showed, each as its own delivery,
+ * in one transaction (all or none). Same rule as `queueInvoiceEmail`: `emailConfirmed:
+ * true` plus the fingerprint of `previewInvoiceEmail` for exactly these addresses.
+ * Call inside a transaction (see `queueInvoiceEmailToRecipients`).
+ */
+export function queueConfirmedInvoiceEmailRecipients(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  input: Readonly<{
+    invoiceId: string;
+    to: readonly string[];
+    cc: readonly string[];
+    emailConfirmed?: boolean;
+    emailFingerprint?: unknown;
+  }>,
+): Array<InvoiceEmailDelivery & { kind: 'to' | 'cc' }> {
+  authorize(sqlite, principal);
+  if (input.emailConfirmed !== true || !isEmailFingerprint(input.emailFingerprint))
+    throw new ValidationError('Email confirmation required');
+  if (!input.to.length) throw new ValidationError('Add at least one person.');
+  const invoice = loadSendableInvoice(sqlite, input.invoiceId);
+  const confirmed = assertConfirmed(recipientsPreviewFor(invoice, input.to, input.cc), input);
+  const deliveries: Array<InvoiceEmailDelivery & { kind: 'to' | 'cc' }> = [];
+  for (const [kind, addresses] of [
+    ['to', input.to],
+    ['cc', input.cc],
+  ] as const)
+    for (const recipient of addresses)
+      deliveries.push({
+        ...insertConfirmedInvoiceEmail(sqlite, principal, input.invoiceId, invoice, recipient, confirmed, kind),
+        kind,
+      });
+  return deliveries;
 }
 
 export function listInvoiceEmailDeliveries(sqlite: DatabaseSync, principal: Principal) {

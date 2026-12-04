@@ -175,7 +175,7 @@ describe('Owner/Finance drill-down billing payload', () => {
       ['b', ['revert_external', 'reopen', 'delete']],
     ]);
     expect(billing.rows.b).toMatchObject({ outside: true, reference: 'EXT-9', version: 3 });
-    expect(billing.rows.c!.ops.mark_external).toEqual({ code: 'on_invoice', invoice });
+    expect(billing.rows.c!.ops.mark_external).toEqual({ code: 'on_invoice', invoice, fix: null });
     // Safe DTO: server messages are not sent, the UI translates the code.
     expect(JSON.stringify(billing)).not.toContain('message');
   });

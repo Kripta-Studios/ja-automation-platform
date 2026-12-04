@@ -1,5 +1,6 @@
 <script lang="ts">
   import { CURRENCIES } from '$lib/portal/currencies';
+  import { groupIssuersForList, issuerCardCurrencies, issuerOptionLabel } from '../issuer-groups';
   import { round2Text } from '../ux-round2-copy';
   import ProjectInvoiceComposer from './ProjectInvoiceComposer.svelte';
   import InvoiceQuickCreate, { type AdvancedScope } from './InvoiceQuickCreate.svelte';
@@ -332,6 +333,16 @@
           'This issuer cannot invoice yet: it has no company record for its currency. Finish setup copies the company details from the issuer it was copied from.',
         finishSetupSource: 'Copy the company details from',
         finishSetupSourceAuto: 'The issuer it was copied from',
+        groupCurrencies: 'Invoices in {list}',
+        currencyChips: 'Currencies of this company',
+        bankAndContact: 'Bank and contact details ({currency})',
+        numbering: 'Invoice numbering ({currency})',
+        groupTitle: 'Same company',
+        groupHelp:
+          'Shows the currencies of one company on one card. Each currency keeps its own bank, contact details and numbering.',
+        groupChoose: 'Same company as',
+        groupNone: 'Its own company',
+        groupSave: 'Save',
       },
       es: {
         addSettings: 'Añadir configuración de pago y contacto',
@@ -362,6 +373,16 @@
           'Este emisor aún no puede facturar: le falta el registro de empresa para su moneda. Terminar configuración copia los datos de la empresa del emisor del que se copió.',
         finishSetupSource: 'Copiar los datos de la empresa de',
         finishSetupSourceAuto: 'El emisor del que se copió',
+        groupCurrencies: 'Factura en {list}',
+        currencyChips: 'Monedas de esta empresa',
+        bankAndContact: 'Datos bancarios y de contacto ({currency})',
+        numbering: 'Numeración de facturas ({currency})',
+        groupTitle: 'Misma empresa',
+        groupHelp:
+          'Muestra las monedas de una empresa en una sola tarjeta. Cada moneda conserva su banco, sus datos de contacto y su numeración.',
+        groupChoose: 'Misma empresa que',
+        groupNone: 'Empresa propia',
+        groupSave: 'Guardar',
       },
       pt: {
         addSettings: 'Adicionar configurações de pagamento e contato',
@@ -392,6 +413,16 @@
           'Este emissor ainda não pode faturar: falta o registro da empresa para a sua moeda. Concluir configuração copia os dados da empresa do emissor de onde foi copiado.',
         finishSetupSource: 'Copiar os dados da empresa de',
         finishSetupSourceAuto: 'O emissor de onde foi copiado',
+        groupCurrencies: 'Fatura em {list}',
+        currencyChips: 'Moedas desta empresa',
+        bankAndContact: 'Dados bancários e de contato ({currency})',
+        numbering: 'Numeração de faturas ({currency})',
+        groupTitle: 'Mesma empresa',
+        groupHelp:
+          'Mostra as moedas de uma empresa em um único cartão. Cada moeda mantém seu banco, seus dados de contato e sua numeração.',
+        groupChoose: 'Mesma empresa que',
+        groupNone: 'Empresa própria',
+        groupSave: 'Salvar',
       },
     }[locale],
   );
@@ -2184,6 +2215,17 @@
       : '',
   );
   const canVoidInvoice = $derived(['owner_admin', 'finance_admin'].includes(String(data.user.role)));
+  // Plan 04 1.4: one card per company (explicit issuer group), a chip per currency.
+  const issuerCards = $derived(groupIssuersForList(data.legalEntities ?? []));
+  let issuerCardChoice = $state<Record<string, string>>({});
+  function issuerCardMember(card: (typeof issuerCards)[number]): Row {
+    const wanted =
+      issuerCardChoice[card.key] ??
+      billingFailureValues.legalEntityId ??
+      billingFailureValues.sourceLegalEntityId ??
+      '';
+    return card.members.find((member) => rowValue(member, 'id') === wanted) ?? card.members[0]!;
+  }
 
   useViewPreferences({
     scope: 'billing',
@@ -2242,6 +2284,7 @@
         'updateLegalEntity',
         'updateIssuerDocumentSettings',
         'archiveLegalEntity',
+        'setLegalEntityGroup',
         'updateTaxProfile',
         'archiveTaxProfile',
       ].includes(billingFailureOperation)
@@ -5464,9 +5507,12 @@
         <div class="billing-section__directories">
           <details
             class="billing-reference-directory billing-section__issuer-directory"
-            open={['updateLegalEntity', 'archiveLegalEntity', 'finishIssuerSetup'].includes(
-              billingFailureOperation,
-            )}
+            open={[
+              'updateLegalEntity',
+              'archiveLegalEntity',
+              'finishIssuerSetup',
+              'setLegalEntityGroup',
+            ].includes(billingFailureOperation)}
             use:disclosure
           >
             <summary
@@ -5493,8 +5539,9 @@
                 </tr>
               </thead>
               <tbody>
-                {#each data.legalEntities ?? [] as entity}
-                  <tr>
+                {#each issuerCards as card (card.key)}
+                  {@const entity = issuerCardMember(card)}
+                  <tr data-issuer-card={card.key}>
                     <td
                       ><span class="billing-section__issuer-mobile-label">{translate('Code')}</span
                       >{rowValue(entity, 'code')}</td
@@ -5502,14 +5549,53 @@
                     <td
                       ><span class="billing-section__issuer-mobile-label"
                         >{translate('Legal name')}</span
-                      >{rowValue(entity, 'legal_name', 'legalName')}</td
+                      >{card.legalName}{#if card.members.length > 1}<small
+                          class="billing-section__issuer-group-summary"
+                          >{setupCopy.groupCurrencies.replace(
+                            '{list}',
+                            issuerCardCurrencies(card),
+                          )}</small
+                        >{/if}</td
                     >
                     <td
                       ><span class="billing-section__issuer-mobile-label"
                         >{translate('Currency')}</span
-                      >{rowValue(entity, 'currency')}</td
+                      ><span
+                        class="billing-section__issuer-chips"
+                        role="group"
+                        aria-label={setupCopy.currencyChips}
+                        >{#each card.members as member (rowValue(member, 'id'))}<button
+                            type="button"
+                            class="billing-section__issuer-chip"
+                            data-issuer-chip={rowValue(member, 'currency')}
+                            aria-pressed={rowValue(member, 'id') === rowValue(entity, 'id')}
+                            aria-label={issuerOptionLabel(member)}
+                            onclick={() => {
+                              issuerCardChoice = {
+                                ...issuerCardChoice,
+                                [card.key]: rowValue(member, 'id'),
+                              };
+                            }}>{rowValue(member, 'currency')}</button
+                          >{/each}</span
+                      ></td
                     >
                     {#if canManageIssuerAndNumbering}<td>
+                        <p class="billing-section__directory-row-actions">
+                          <a
+                            href={`${base}/app/billing?view=setup&setup=entity&issuerSettings=${encodeURIComponent(rowValue(entity, 'id'))}#issuer-settings-${encodeURIComponent(rowValue(entity, 'id'))}`}
+                            >{setupCopy.bankAndContact.replace(
+                              '{currency}',
+                              rowValue(entity, 'currency'),
+                            )}</a
+                          >
+                          <a
+                            href={`${base}/app/billing?view=setup&setup=numbering&numberingEntity=${encodeURIComponent(rowValue(entity, 'id'))}#billing-numbering-policy`}
+                            >{setupCopy.numbering.replace(
+                              '{currency}',
+                              rowValue(entity, 'currency'),
+                            )}</a
+                          >
+                        </p>
                         {#if entity.issuer_ready === false}
                           <!-- N1: an issuer row without its canonical company record cannot issue. -->
                           <form
@@ -5652,6 +5738,55 @@
                               ></label
                             >
                             <button type="submit" class="danger">{setupCopy.archiveIssuer}</button>
+                          </form>
+                        </details>
+                        <details
+                          open={problemFor(
+                            'setLegalEntityGroup',
+                            'legalEntityId',
+                            rowValue(entity, 'id'),
+                          )}
+                        >
+                          <summary>{setupCopy.groupTitle}</summary>
+                          {#if problemFor('setLegalEntityGroup', 'legalEntityId', rowValue(entity, 'id'))}
+                            <ProblemNotice
+                              problem={billingProblem!}
+                              kind="error"
+                              remedyLinks={problemRemedyLinks}
+                            />
+                          {/if}
+                          <form
+                            method="POST"
+                            action="?/setLegalEntityGroup"
+                            class="billing-section__config-form"
+                            data-issuer-group-form
+                            use:enhance
+                          >
+                            <p>{setupCopy.groupHelp}</p>
+                            <input
+                              type="hidden"
+                              name="legalEntityId"
+                              value={rowValue(entity, 'id')}
+                            />
+                            <label
+                              ><span>{setupCopy.groupChoose}</span><select
+                                name="sameCompanyAsLegalEntityId"
+                                value={card.issuerGroupId && card.members.length > 1
+                                  ? rowValue(
+                                      card.members.find(
+                                        (member) =>
+                                          rowValue(member, 'id') !== rowValue(entity, 'id'),
+                                      ) ?? entity,
+                                      'id',
+                                    )
+                                  : ''}
+                                ><option value="">{setupCopy.groupNone}</option
+                                >{#each (data.legalEntities ?? []).filter((other) => rowValue(other, 'id') !== rowValue(entity, 'id') && rowValue(other, 'currency') !== rowValue(entity, 'currency')) as other (rowValue(other, 'id'))}<option
+                                    value={rowValue(other, 'id')}>{issuerOptionLabel(other)}</option
+                                  >{/each}</select
+                              ></label
+                            >
+                            <button type="submit">{setupCopy.groupSave}</button>
                           </form>
                         </details>
                         <details
@@ -6459,7 +6594,7 @@
                   <option value="">{translate('Select legal entity')}</option>
                   {#each setupEligibleIssuers as entity}
                     <option value={rowValue(entity, 'id')}>
-                      {rowValue(entity, 'code')} — {rowValue(entity, 'legal_name', 'legalName')}
+                      {issuerOptionLabel(entity)}
                     </option>
                   {/each}
                 </select>
@@ -6630,13 +6765,7 @@
                 <select name="legalEntityId">
                   <option value="">{translate('Global profile')}</option>
                   {#each data.legalEntities ?? [] as entity}
-                    <option value={rowValue(entity, 'id')}
-                      >{rowValue(entity, 'code')} — {rowValue(
-                        entity,
-                        'legal_name',
-                        'legalName',
-                      )}</option
-                    >
+                    <option value={rowValue(entity, 'id')}>{issuerOptionLabel(entity)}</option>
                   {/each}
                 </select>
               </label>
@@ -6721,13 +6850,7 @@
                 <select name="legalEntityId" required value={numberingEntityId}>
                   <option value="">{translate('Select entity')}</option>
                   {#each data.legalEntities ?? [] as entity}
-                    <option value={rowValue(entity, 'id')}
-                      >{rowValue(entity, 'code')} — {rowValue(
-                        entity,
-                        'legal_name',
-                        'legalName',
-                      )}</option
-                    >
+                    <option value={rowValue(entity, 'id')}>{issuerOptionLabel(entity)}</option>
                   {/each}
                 </select>
               </label>
@@ -8432,6 +8555,33 @@
   .billing-section__issuer-directory {
     grid-column: 1 / -1;
     min-width: 0;
+  }
+
+  .billing-section__issuer-group-summary {
+    display: block;
+    color: var(--portal-muted, #5f5d58);
+  }
+
+  .billing-section__issuer-chips {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+
+  .billing-section__issuer-chip {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--portal-border, #dfdedc);
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font-weight: 600;
+  }
+
+  .billing-section__issuer-chip[aria-pressed='true'] {
+    border-color: var(--portal-accent, #53524c);
+    background: color-mix(in srgb, var(--portal-accent, #53524c) 10%, transparent);
   }
 
   .billing-section__settings-directory {

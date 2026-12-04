@@ -3,6 +3,7 @@ import type { Principal } from '@ja/domain';
 import { assertActiveAccount, assertLiveSession } from '../../core/authorization.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { V3Repository } from '../../v3-repository.ts';
+import { groupCopyWithAuditedSource } from './issuer-group.ts';
 import { AccessDeniedError, ConflictError, ValidationError } from '../../repository.ts';
 
 /**
@@ -167,6 +168,14 @@ export function ensureIssuerReady(
     if (!entity) throw new ValidationError('Invoice issuer not found');
     if (entity.status !== 'active')
       throw new ValidationError('An archived invoice issuer cannot be set up');
+    // Plan 04 1.4: an older "Add a currency" copy joins the company of the source its own
+    // creation audit event names (never by name; never after an owner grouping choice).
+    groupCopyWithAuditedSource(
+      sqlite,
+      principal,
+      entity.id,
+      auditedSourceIssuer(sqlite, entity.id),
+    );
     const currency = entity.currency.toUpperCase();
     const scope = deployment(sqlite);
     const v3 = new V3Repository(sqlite);

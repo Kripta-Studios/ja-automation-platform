@@ -205,6 +205,7 @@ import {
   ensureIssuerReady,
   issuerHasCanonicalRevision,
 } from './domains/billing/issuer-readiness.ts';
+import { groupCurrencyCopy, setIssuerGroup } from './domains/billing/issuer-group.ts';
 import { pendingTimeFinanceReviewSourceIds } from './domains/billing/time-finance-review.ts';
 import {
   formatDocumentNumber,
@@ -6549,6 +6550,8 @@ export class PortalRepository {
     copiedNumberPolicies: number;
     /** N1: the copy is born ready when the source issuer has a canonical revision. */
     ready: boolean;
+    /** Plan 04 1.4: the company group shared by the source and the copy. */
+    issuerGroupId: string | null;
   } {
     this.assertActive(principal);
     if (principal.role !== 'owner_admin') throw new AccessDeniedError('Owner role required');
@@ -6689,6 +6692,11 @@ export class PortalRepository {
         copiedContactSettings: Number(settings.changes) > 0,
         copiedNumberPolicyIds: policies.map((policy) => policy.id),
       });
+      // Plan 04 1.4: the copy is the same company as its source, explicitly (never by name).
+      const group = groupCurrencyCopy(this.sqlite, principal, {
+        sourceLegalEntityId: source.id,
+        copyLegalEntityId: id,
+      });
       // N1: the copy gets its canonical revision and bridge from the source issuer's identity
       // (named in the audit event above), so it can issue without a separate setup step.
       const readiness = ensureIssuerReady(this.sqlite, principal, {
@@ -6700,8 +6708,20 @@ export class PortalRepository {
         code,
         copiedNumberPolicies: policies.length,
         ready: readiness.status === 'ready',
+        issuerGroupId: group.issuerGroupId,
       };
     });
+  }
+
+  /**
+   * Plan 04 1.4: owner marks an issuer as the same company as another issuer (joins its group)
+   * or, with null, as its own company again. Audited as `legal_entity.group_set`.
+   */
+  setLegalEntityGroup(
+    principal: Principal,
+    input: { legalEntityId: string; sameCompanyAsLegalEntityId: string | null },
+  ) {
+    return setIssuerGroup(this.sqlite, principal, input);
   }
 
   createInvoiceNumberPolicy(
@@ -7030,7 +7050,7 @@ export class PortalRepository {
       throw new AccessDeniedError('Finance role required');
     return this.sqlite
       .prepare(
-        "SELECT id,code,legal_name,currency,billing_address,company_identifiers,status FROM legal_entity WHERE status='active' ORDER BY code",
+        "SELECT id,code,legal_name,currency,billing_address,company_identifiers,status,issuer_group_id FROM legal_entity WHERE status='active' ORDER BY code",
       )
       .all()
       .map((row) => ({

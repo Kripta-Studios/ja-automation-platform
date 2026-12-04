@@ -2022,6 +2022,38 @@ export const billingActions = {
       context.sqlite.close();
     }
   },
+  /**
+   * Owner (plan 04 1.4): this issuer is the same company as another issuer (one card, a chip per
+   * currency), or, with an empty choice, its own company again. Audited `legal_entity.group_set`.
+   */
+  setLegalEntityGroup: async ({ locals, request, params }: PortalActionEvent) => {
+    if (params.section !== 'billing')
+      return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');
+    const formData = await request.formData();
+    const id = formData.get('legalEntityId')?.toString();
+    if (!id)
+      return billingInputFailure('legalEntityId', 'setLegalEntityGroup', formData, {
+        legalEntityId: ['Required'],
+      });
+    const sameCompanyAs = formData.get('sameCompanyAsLegalEntityId')?.toString() || null;
+    const context = openPortalRepository(locals);
+    try {
+      context.repository.setLegalEntityGroup(context.principal, {
+        legalEntityId: id,
+        sameCompanyAsLegalEntityId: sameCompanyAs,
+      });
+      return actionSuccess('action.billing.legalEntitySaved', {}, 'Legal entity saved');
+    } catch (error) {
+      return billingActionFailure(
+        error,
+        'setLegalEntityGroup',
+        context.principal.role,
+        safeBillingInputValues(formData),
+      );
+    } finally {
+      context.sqlite.close();
+    }
+  },
   archiveLegalEntity: async ({ locals, request, params }: PortalActionEvent) => {
     if (params.section !== 'billing')
       return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');

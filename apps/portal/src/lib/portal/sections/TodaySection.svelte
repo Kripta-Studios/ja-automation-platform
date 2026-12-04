@@ -6,6 +6,7 @@
   import { clockHoursFromMinutes } from '../minute-hours';
   import { planningAgenda, planningInterval, type AgendaAssignment } from '../planning-agenda';
   import OwnerFinanceDashboard from './OwnerFinanceDashboard.svelte';
+  import FinanceMonthPanel from './FinanceMonthPanel.svelte';
   import { homeText, type HomeCopyKey } from './home-copy';
   import type { CurrencyTotal } from '../home-inbox';
   import type { PortalData, PortalRow } from '../portal-data';
@@ -29,7 +30,14 @@
     locale?: 'en' | 'es' | 'pt';
     data: Pick<
       PortalData,
-      'dashboard' | 'records' | 'ownerFinance' | 'locale' | 'homeInbox' | 'workerWeek' | 'user'
+      | 'dashboard'
+      | 'records'
+      | 'ownerFinance'
+      | 'financeMonth'
+      | 'locale'
+      | 'homeInbox'
+      | 'workerWeek'
+      | 'user'
     >;
     availableProjects: PortalRow[];
     online: boolean;
@@ -455,6 +463,10 @@
       {/each}
     </ul>
   </section>
+{/if}
+
+{#if data.financeMonth && data.financeMonth.currencies.length > 0}
+  <FinanceMonthPanel summary={data.financeMonth} {locale} {base} {money} />
 {/if}
 
 {#if data.ownerFinance}

@@ -77,6 +77,8 @@ export const homeCopy = {
     offline: 'Working offline',
     pendingSync: '{count} saved on this device, waiting to send',
     pendingSyncOne: '1 saved on this device, waiting to send',
+    homePanel: 'This month',
+    homeOpen: 'Open the breakdown',
   },
   es: {
     inboxTitle: 'Requiere tu atención',
@@ -154,6 +156,8 @@ export const homeCopy = {
     offline: 'Trabajando sin conexión',
     pendingSync: '{count} guardados en este dispositivo, pendientes de enviar',
     pendingSyncOne: '1 guardado en este dispositivo, pendiente de enviar',
+    homePanel: 'Este mes',
+    homeOpen: 'Abrir el desglose',
   },
   pt: {
     inboxTitle: 'Precisa da sua atenção',
@@ -231,6 +235,8 @@ export const homeCopy = {
     offline: 'Trabalhando offline',
     pendingSync: '{count} salvos neste dispositivo, aguardando envio',
     pendingSyncOne: '1 salvo neste dispositivo, aguardando envio',
+    homePanel: 'Este mês',
+    homeOpen: 'Abrir o detalhamento',
   },
 } as const;
 

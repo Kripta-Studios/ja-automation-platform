@@ -47,7 +47,7 @@ const extra: Readonly<Record<string, string>> = {
   Payments: navIconPaths['Collections / Ledger'] ?? '',
   Money: navIconPaths.Finance ?? '',
   Rates: navIconPaths.Settings ?? '',
-  'Detailed analysis': navIconPaths.Finance ?? '',
+  'Budgets and forecast': navIconPaths.Finance ?? '',
   'Operational report': navIconPaths.Reports ?? '',
 };
 

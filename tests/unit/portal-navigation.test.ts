@@ -256,7 +256,7 @@ describe('portal role navigation contract', () => {
       'Expenses',
       'Invoices',
       'Payments',
-      'Detailed analysis',
+      'Budgets and forecast',
       'Accounting',
       'Profile',
       'Audit',
@@ -401,7 +401,7 @@ describe('active portal navigation destination', () => {
     ['finance_admin', 'economic', 'Money'],
     ['finance_admin', 'commercial', 'Rates'],
     ['owner_admin', 'economic', 'Money'],
-    ['auditor_read_only', 'economic', 'Detailed analysis'],
+    ['auditor_read_only', 'economic', 'Budgets and forecast'],
   ])('keeps %s in the selected finance %s view after filtering', (role, view, label) => {
     const items = flatten(role);
     const current = location(

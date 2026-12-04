@@ -20,7 +20,7 @@ const en = {
   creditNoteBadge: 'Credit note',
   internalPaidViaCompensation: 'Internal – paid via compensation',
   internalPaidViaCompensationHelp:
-    'J&A workers are paid through their compensation in Detailed analysis › Settlements. They are not paid here.',
+    'J&A workers are paid through their compensation in Budgets and forecast › Settlements. They are not paid here.',
   openCompensationSettlements: 'Open compensation settlements',
   overtimeRateMissing: 'Overtime rate missing',
   overtimeRateMissingHelp:
@@ -91,7 +91,7 @@ const es: Record<BillingFixCopyKey, string> = {
   creditNoteBadge: 'Nota de crédito',
   internalPaidViaCompensation: 'Interno – se paga por compensación',
   internalPaidViaCompensationHelp:
-    'Los trabajadores de J&A se pagan con su compensación en Análisis detallado › Liquidaciones. Aquí no se pagan.',
+    'Los trabajadores de J&A se pagan con su compensación en Presupuestos y previsión › Liquidaciones. Aquí no se pagan.',
   openCompensationSettlements: 'Abrir liquidaciones de compensación',
   overtimeRateMissing: 'Falta la tarifa de horas extra',
   overtimeRateMissingHelp:
@@ -161,7 +161,7 @@ const pt: Record<BillingFixCopyKey, string> = {
   creditNoteBadge: 'Nota de crédito',
   internalPaidViaCompensation: 'Interno – pago por compensação',
   internalPaidViaCompensationHelp:
-    'Os trabalhadores da J&A são pagos pela compensação em Análise detalhada › Liquidações. Não são pagos aqui.',
+    'Os trabalhadores da J&A são pagos pela compensação em Orçamentos e previsão › Liquidações. Não são pagos aqui.',
   openCompensationSettlements: 'Abrir liquidações de compensação',
   overtimeRateMissing: 'Falta a tarifa de hora extra',
   overtimeRateMissingHelp:

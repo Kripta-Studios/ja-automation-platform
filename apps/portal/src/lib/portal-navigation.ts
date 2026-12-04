@@ -202,7 +202,7 @@ export function subsectionsForNavItem(
       link('Forecast and budget control', '#finance-alerts'),
       link('Source records', '#finance-source-records', { view: 'economic' }),
     ];
-  if (item.section === 'finance' && item.label === 'Detailed analysis')
+  if (item.section === 'finance' && item.label === 'Budgets and forecast')
     return [
       link('Portfolio views', '#finance-source-records', { source: 'portfolio' }),
       link('Workers', '#finance-source-records', { source: 'workers' }),
@@ -460,7 +460,7 @@ export function portalNavigationForRole(
           auditorPayments,
         ],
         secondary: [
-          item('finance', 'Detailed analysis', '∑', route('finance', 'economic')),
+          item('finance', 'Budgets and forecast', '∑', route('finance', 'economic')),
           item('accounting', 'Accounting', '▥'),
           item('profile', 'Profile', '◎'),
         ],
@@ -645,7 +645,7 @@ export const portalViewTitles: Record<string, Record<string, string>> = {
   },
   finance: {
     overview: 'Money',
-    economic: 'Detailed analysis',
+    economic: 'Budgets and forecast',
     commercial: 'Rates',
   },
 };

@@ -10,6 +10,15 @@
   import { moneyPeriodKeys } from '../money-overview-types';
   import { moneyText, type MoneyCopyKey } from '../money-copy';
   import { readyToInvoiceHoursHref } from '../ready-to-invoice-link';
+  import { page } from '$app/stores';
+  import { pushState } from '$app/navigation';
+  import FinanceBreakdown from './FinanceBreakdown.svelte';
+  import {
+    FINANCE_BREAKDOWN_TABS,
+    TILE_TAB,
+    type FinanceBreakdownBy,
+    type FinanceSummaryData,
+  } from '../finance-engine-types';
 
   let {
     overview,
@@ -17,6 +26,7 @@
     money,
     includeArchived = false,
     canEdit = true,
+    finance = null,
   }: {
     overview: MoneyOverview;
     locale?: PortalLocale;
@@ -24,7 +34,52 @@
     includeArchived?: boolean;
     /** Read-only roles (auditor) see facts only: no "Set rate" / "Invoice" actions. */
     canEdit?: boolean;
+    /** R4 finance engine summary (Income / Cost / Profit); absent for viewers without it. */
+    finance?: FinanceSummaryData | null;
   } = $props();
+
+  type Tile = 'income' | 'cost' | 'profit';
+  const tiles: readonly Tile[] = ['income', 'cost', 'profit'];
+  const initial = $page.url.searchParams;
+  let openTile = $state<Tile | null>(
+    tiles.includes(initial.get('open') as Tile) ? (initial.get('open') as Tile) : null,
+  );
+  let openCurrency = $state<string | null>(initial.get('currency'));
+  let openBy = $state<FinanceBreakdownBy>(
+    FINANCE_BREAKDOWN_TABS.includes(initial.get('by') as FinanceBreakdownBy)
+      ? (initial.get('by') as FinanceBreakdownBy)
+      : 'project',
+  );
+  const engineFor = (currency: string) =>
+    finance?.currencies.find((item) => item.currency === currency) ?? null;
+  /** The URL keeps the open tile and tab (`&open=profit&by=project`) so Back and links work. */
+  function remember() {
+    const url = new URL($page.url);
+    if (openTile) {
+      url.searchParams.set('open', openTile);
+      url.searchParams.set('by', openBy);
+      if (openCurrency) url.searchParams.set('currency', openCurrency);
+    } else {
+      url.searchParams.delete('open');
+      url.searchParams.delete('by');
+      url.searchParams.delete('currency');
+    }
+    try {
+      pushState(url, {});
+    } catch {
+      /* shallow routing unavailable (tests): the state still works */
+    }
+  }
+  function chooseTile(tile: Tile, currency: string) {
+    if (openTile === tile && openCurrency === currency) {
+      openTile = null;
+    } else {
+      openTile = tile;
+      openCurrency = currency;
+      openBy = TILE_TAB[tile];
+    }
+    remember();
+  }
 
   const t = (key: MoneyCopyKey, params: Record<string, string | number> = {}) =>
     moneyText(locale, key, params);
@@ -56,7 +111,9 @@
       row.readyToInvoiceMinor,
       row.inDraftMinor,
       row.expensesWaitingMinor,
-    ].some((value) => big(value) !== 0n) || row.expensesWaitingCount > 0;
+    ].some((value) => big(value) !== 0n) ||
+    row.expensesWaitingCount > 0 ||
+    Boolean(engineFor(row.currency));
   /** Same words as Home: "8 approved expenses · $384.00" (receipt amounts, priced on New invoice). */
   const expensesNote = (count: number, amount: string) =>
     count > 0 ? (count === 1 ? t('expensesWaitingOne', { amount }) : t('expensesWaiting', { count, amount })) : '';
@@ -112,6 +169,8 @@
   {/if}
 
   {#each currencies as row (row.currency)}
+    {@const engine = engineFor(row.currency)}
+    {@const notes = engine}
     <section class="money__currency" aria-label={row.currency} data-money-currency={row.currency}>
       {#if currencies.length > 1}<h3>{row.currency}</h3>{/if}
       <div class="money__cards">
@@ -146,6 +205,62 @@
             {row.openCount === 1 ? t('outstandingHelpOne') : t('outstandingHelp', { count: row.openCount })}
           </small>
         </a>
+        {#if engine}
+          {#each tiles as tile (tile)}
+            <button
+              type="button"
+              class="money__card money__card--button"
+              class:money__card--selected={openTile === tile && (openCurrency ?? row.currency) === row.currency}
+              class:money__card--negative={tile === 'profit' && big(engine.profitMinor) < 0n}
+              aria-expanded={openTile === tile && (openCurrency ?? row.currency) === row.currency}
+              aria-controls="finance-breakdown"
+              title={t(tile === 'income' ? 'incomeHelp' : tile === 'cost' ? 'costHelp' : 'profitHelp')}
+              onclick={() => chooseTile(tile, row.currency)}
+              data-money-metric={tile}
+            >
+              <span>{t(tile === 'income' ? 'income' : tile === 'cost' ? 'costTile' : 'profit')}</span>
+              {#if tile === 'income'}
+                <strong>{money(engine.incomeMinor, row.currency)}</strong>
+                <small
+                  >{t('incomeSplit', {
+                    invoiced: money(engine.invoicedIncomeMinor, row.currency),
+                    pending: money(engine.notInvoicedIncomeMinor, row.currency),
+                  })}</small
+                >
+              {:else if tile === 'cost'}
+                <strong>{money(engine.costMinor, row.currency)}</strong>
+                <small
+                  >{t('costSplit', {
+                    pay: money(engine.payCostMinor, row.currency),
+                    extras: money(engine.extrasCostMinor, row.currency),
+                    expenses: money(engine.expenseCostMinor, row.currency),
+                  })}</small
+                >
+                {#if engine.noPayCount > 0}<small class="money__warn" data-money-no-pay
+                    >{t('costIncomplete', { count: engine.noPayCount })}</small
+                  >{/if}
+              {:else}
+                <strong
+                  >{money(engine.profitMinor, row.currency)}
+                  {#if engine.marginBps !== null}<em>{percent(engine.marginBps)}</em>{/if}</strong
+                >
+                <small>{big(engine.incomeMinor) === 0n ? t('noIncome') : t('profitHelp')}</small>
+                {#if engine.overheadMinor !== null && engine.profitAfterOverheadMinor !== null}<small
+                    >{t('profitAfterOverhead')}: {money(engine.profitAfterOverheadMinor, row.currency)}</small
+                  >{/if}
+              {/if}
+              {#if engine.estimate && tile !== 'income'}<small class="money__tag" data-money-estimate
+                  >{t('estimate')}</small
+                >{/if}
+              {#if tile === 'profit' && engine.toDecide.count > 0}<small data-money-to-decide
+                  >{t('groupToDecide', {
+                    count: engine.toDecide.count,
+                    amount: money(engine.toDecide.costMinor, row.currency),
+                  })}</small
+                >{/if}
+            </button>
+          {/each}
+        {:else}
         <article class="money__card" data-money-metric="costs">
           <span>{t('costs')}</span>
           <strong>{money(row.costsMinor, row.currency)}</strong>
@@ -175,6 +290,7 @@
               >{t('marginDecision', { hours: hoursText(row.billingDecisionMinutes) })}</small
             >{/if}
         </article>
+        {/if}
         {#if big(row.readyToInvoiceMinor) > 0n || big(row.inDraftMinor) > 0n || row.expensesWaitingCount > 0}
           {@const waitingNote = expensesNote(row.expensesWaitingCount, money(row.expensesWaitingMinor, row.currency))}
           <svelte:element
@@ -199,6 +315,38 @@
           </svelte:element>
         {/if}
       </div>
+      {#if notes}
+        <div class="money__notes">
+          {#if notes.estimate}<p class="money__muted" data-money-estimate-help>
+              <span class="money__tag">{t('estimate')}</span> {t('estimateHelp')}
+            </p>{/if}
+          {#if notes.waitingApproval.timeCount + notes.waitingApproval.expenseCount > 0}<p class="money__muted" data-money-waiting>
+              {t('waiting', { count: notes.waitingApproval.timeCount + notes.waitingApproval.expenseCount })}
+            </p>{/if}
+          {#if notes.toDecide.count > 0}<p class="money__muted" data-money-to-decide-help>
+              {t('toDecideHelp')}
+            </p>{/if}
+          {#each notes.unconverted as item (item.currency)}<p class="money__muted" data-money-no-rate>
+              {t('groupNoRate', { amount: money(item.amountMinor, item.currency) })}
+            </p>{/each}
+          {#if big(notes.outside.costMinor) > 0n}<p class="money__muted" data-money-outside>
+              {t('rowOutside')}: {t('outsideHelp', { amount: money(notes.outside.costMinor, row.currency) })}
+            </p>{/if}
+          {#if notes.oldCostRule}<p class="money__muted" data-money-old-rule>
+              <span class="money__tag">{t('costOld')}</span> {t('costOldHelp')}
+            </p>{/if}
+        </div>
+        {#if openTile && (openCurrency ?? row.currency) === row.currency}
+          <FinanceBreakdown
+            currency={row.currency}
+            period={finance!.period}
+            bind:by={openBy}
+            {locale}
+            {money}
+            onTab={() => remember()}
+          />
+        {/if}
+      {/if}
     </section>
   {/each}
 
@@ -464,6 +612,39 @@
   }
   .money__card--negative strong {
     color: #b42318;
+  }
+  .money__card--button {
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    min-height: 44px;
+  }
+  .money__card--button:hover,
+  .money__card--button:focus-visible {
+    border-color: var(--ja-ink, #1c2430);
+  }
+  .money__card--selected {
+    border-color: var(--ja-ink, #1c2430);
+    box-shadow: inset 0 -3px 0 var(--ja-ink, #1c2430);
+  }
+  .money__tag {
+    display: inline-block;
+    justify-self: start;
+    padding: 0.05rem 0.5rem;
+    border-radius: 999px;
+    background: #fff4e5;
+    color: #8a4b00 !important;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+  .money__warn {
+    color: #8a4b00 !important;
+    font-weight: 600;
+  }
+  .money__notes {
+    display: grid;
+    gap: 0.2rem;
+    margin-top: 0.5rem;
   }
   .money__card--action {
     border-color: #9fd3c7;

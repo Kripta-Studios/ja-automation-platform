@@ -1,6 +1,7 @@
 import { invoiceSourceHolders } from '$lib/server/invoice-source-holders';
 import { readCashMovements } from '$lib/server/cash-calendar';
 import { ownerFinanceSummary } from '$lib/portal/owner-finance';
+import { moneyFinanceSummary } from '$lib/server/finance-engine-api';
 import { redirect } from '@sveltejs/kit';
 import { base } from '$app/paths';
 import { openPortalRepository } from '$lib/server/portal-repository';
@@ -329,6 +330,8 @@ export const load: PageServerLoad = ({ locals, url }) => {
       searchQuery,
       searchResults,
       searchSuggestions,
+      // R4: "This month" Income / Cost / Profit, the same summary and cache as Money.
+      ...(isOwner ? { financeMonth: moneyFinanceSummary(context, 'this_month') } : {}),
       ...(isOwner
         ? {
             ownerFinance: ownerFinanceSummary(

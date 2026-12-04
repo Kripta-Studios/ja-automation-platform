@@ -2,6 +2,7 @@ import type { OwnerFinanceSummary } from './owner-finance';
 import type { HomeInbox, WorkerWeekStatus } from './home-inbox';
 import type { ApprovalQueuePage } from './approval-queue-page';
 import type { MoneyOverview, RatesOverview } from './money-overview-types';
+import type { FinanceSummaryData } from './finance-engine-types';
 import type { TimeOverviewData } from './time-overview-types';
 import type { ExpenseOverviewData } from './expense-overview-types';
 import type { ClientCalendarEntry } from './client-work-calendar';
@@ -104,6 +105,10 @@ export type PortalData = {
   /** Approvals page: pending queue, server-side filters and paging. */
   approvalQueue?: ApprovalQueuePage;
   moneyOverview?: MoneyOverview;
+  /** R4 finance engine summary for Money (owner / finance / auditor only). */
+  financeSummary?: FinanceSummaryData | null;
+  /** Home "This month" panel: the same summary as Money for the current month. */
+  financeMonth?: FinanceSummaryData | null;
   ratesOverview?: RatesOverview;
   user: {
     id: string;

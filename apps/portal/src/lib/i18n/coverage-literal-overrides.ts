@@ -77,7 +77,7 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   Money: ['Dinero', 'Dinheiro'],
   Payments: ['Cobros', 'Recebimentos'],
   Rates: ['Tarifas', 'Tarifas'],
-  'Detailed analysis': ['Análisis detallado', 'Análise detalhada'],
+  'Budgets and forecast': ['Presupuestos y previsión', 'Orçamentos e previsão'],
   // One-password-per-person and simplified Team access forms (2026-11-16).
   'Sets a new password. If this person has a Webmail mailbox, the same password is set there too.':
     [
@@ -1574,6 +1574,8 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     'Configuração que ainda precisa de atenção',
   ],
   Cost: ['Coste', 'Custo'],
+  Profit: ['Ganancia', 'Lucro'],
+  Margin: ['Margen', 'Margem'],
   'Crew delegations': ['Delegaciones del equipo', 'Delegações da equipe'],
   'Crew time · J&A Automation': [
     'Horas del equipo · J&A Automation',

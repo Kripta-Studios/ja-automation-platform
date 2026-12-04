@@ -1549,7 +1549,7 @@
       },
       {
         key: 'contribution',
-        label: translate('Contribution'),
+        label: translate('Profit'),
         value: displayMoney(finance.contributionMarginMinor, finance.currency),
         note: translate('Project contribution'),
       },
@@ -1662,7 +1662,7 @@
             value: displayHours(value(row, 'approvedMinutes', 'approved_minutes')),
           },
           {
-            label: translate('Contribution'),
+            label: translate('Profit'),
             value: displayMoney(
               value(row, 'contributionMarginMinor', 'contribution'),
               value(row, 'currency'),
@@ -1714,7 +1714,7 @@
           value: displayMoney(value(row, 'expenseCost', 'expense_cost'), value(row, 'currency')),
         },
         {
-          label: translate('Contribution'),
+          label: translate('Profit'),
           value: displayMoney(
             value(row, 'contribution', 'contributionMinor'),
             value(row, 'currency'),
@@ -1902,6 +1902,7 @@
       {money}
       canEdit={canWriteFinance}
       includeArchived={$page.url.searchParams.get('includeArchived') === '1'}
+      finance={data.financeSummary ?? null}
     />
     {#if canWriteFinance}
       <nav class="finance-overview__utilities" data-money-overview-links>
@@ -2283,12 +2284,12 @@
             <span>{translate('Direct Project Result')}</span>
             <strong>{displayMoney(finance.contributionMarginMinor, finance.currency)}</strong>
             <span class="finance-overview__margin-tag" data-metric="contribution-margin-percent">
-              {translate('Contribution margin')}: {displayContributionMarginBps(
+              {translate('Margin')}: {displayContributionMarginBps(
                 finance.contributionMarginBps,
               )}
             </span>
             <small
-              >{translate('Contribution')} · {translate(
+              >{translate('Profit')} · {translate(
                 'Contribution after approved direct cost',
               )}</small
             >
@@ -2565,7 +2566,7 @@
                     <th scope="col">{translate('Approved hours')}</th>
                     <th scope="col">{translate('Revenue candidate')}</th>
                     <th scope="col">{translate('Direct cost')}</th>
-                    <th scope="col">{translate('Contribution')}</th>
+                    <th scope="col">{translate('Profit')}</th>
                     <th scope="col">{translate('WIP')}</th>
                     <th scope="col">{translate('Source')}</th>
                   </tr>
@@ -2652,7 +2653,7 @@
                       <th scope="col">{translate('Revenue attributed')}</th>
                       <th scope="col">{translate('Loaded labor cost')}</th>
                       <th scope="col">{translate('Travel / expense')}</th>
-                      <th scope="col">{translate('Contribution')}</th>
+                      <th scope="col">{translate('Profit')}</th>
                     </tr>
                   </thead>
                   <tbody>

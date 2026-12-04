@@ -138,7 +138,7 @@ import { NotificationRepository } from './domains/notifications/index.ts';
 import { assertNoSupplierFinancialAccess } from './domains/workforce/supplier-access.ts';
 import { validateEffectiveTimeEntry } from './domains/time/time-entry-repository.ts';
 import { ProjectCompensationAllocator } from './domains/compensation/project-compensation-allocator.ts';
-import { EXTERNALLY_INVOICED_TIME_SQL } from './domains/owner/owner-time-controls.ts';
+import { EXTERNALLY_INVOICED_TIME_SQL } from './domains/owner/owner-time-external-mark.ts';
 
 export class V3AccessDeniedError extends Error {}
 export class V3ConflictError extends Error {}

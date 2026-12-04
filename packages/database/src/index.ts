@@ -1323,12 +1323,22 @@ export {
 } from './domains/owner/owner-record-management.ts';
 
 export {
+  OWNER_TIME_BLOCK_CODES,
+  OwnerTimeBatchBlockedError,
+  OwnerTimeBlockedError,
   OwnerTimeControls,
   EXTERNALLY_INVOICED_TIME_SQL,
   isExternallyInvoiced,
   type ExternalInvoiceMark,
+  type OwnerTimeBatchBlockedItem,
+  type OwnerTimeBatchOperation,
+  type OwnerTimeBillingFact,
+  type OwnerTimeBlock,
+  type OwnerTimeBlockCode,
   type OwnerTimeControlStatus,
   type OwnerTimeEditInput,
+  type OwnerTimeInvoiceRef,
+  type OwnerTimeListStatus,
 } from './domains/owner/owner-time-controls.ts';
 
 export { OwnerCatalogManagement, ownerCatalogs } from './domains/owner/owner-catalog-management.ts';

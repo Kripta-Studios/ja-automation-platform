@@ -1,0 +1,848 @@
+<script lang="ts">
+  /**
+   * Hours overview list, Owner/Finance (owner request 2026-12-04, BBS Mexico): change the
+   * selected approved hours in one step. `part="bar"` is the sticky selection bar with the
+   * "Change these hours" sheet; `part="banner"` is the result message above the list (Undo for
+   * "invoiced outside"). Every change is one atomic batch on the server: either all selected
+   * entries change or none does. Copy only through alias `b` (time-bulk-copy.ts).
+   */
+  import { tick } from 'svelte';
+  import { base } from '$app/paths';
+  import { page } from '$app/stores';
+  import { invalidateAll } from '$app/navigation';
+  import ResponsiveSheet from '../ui/ResponsiveSheet.svelte';
+  import { documentLanguage, type PortalLocale } from '../../portal-i18n';
+  import { clockHoursFromMinutes } from '../minute-hours';
+  import { timeBulkBlockText, timeBulkText, type TimeBulkCopyKey } from '../time-bulk-copy';
+  import type { OverviewBulkOp } from '../time-overview-types';
+  import type { OverviewSelection } from './time-overview-selection.svelte';
+
+  let {
+    part,
+    locale = 'en',
+    selection,
+    canOwner = false,
+  }: {
+    part: 'bar' | 'banner';
+    locale?: PortalLocale;
+    selection: OverviewSelection;
+    canOwner?: boolean;
+  } = $props();
+
+  const b = (key: TimeBulkCopyKey, params: Record<string, string | number> = {}) =>
+    timeBulkText(locale, key, params);
+  const hours = (minutes: number) => clockHoursFromMinutes(minutes);
+  const language = $derived(documentLanguage(locale));
+  const formatDate = (date: string) =>
+    new Intl.DateTimeFormat(language, {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(`${date}T00:00:00.000Z`));
+  const invoiceHref = (id: string) =>
+    `${base}/app/billing/invoices/${encodeURIComponent(id)}?lang=${locale}`;
+
+  const BULK_CAP = 200;
+  const OWNER_CAP = 50;
+  type Preset = { key: TimeBulkCopyKey | 'other'; label: string };
+  const presetKeys: Record<OverviewBulkOp, TimeBulkCopyKey[]> = {
+    mark_external: ['presetMarkOutside', 'presetMarkElsewhere', 'presetMarkNoCharge'],
+    revert_external: ['presetRevertMistake', 'presetRevertCancelled'],
+    delete: ['presetDeleteDuplicate', 'presetDeleteMistake', 'presetDeleteTest'],
+    reopen: ['presetReopenHours', 'presetReopenDate'],
+  };
+  const presets = (op: OverviewBulkOp): Preset[] => [
+    ...presetKeys[op].map((key) => ({ key, label: b(key) })),
+    { key: 'other', label: b('presetOther') },
+  ];
+  const outcomeKeys: Record<
+    OverviewBulkOp,
+    { label: TimeBulkCopyKey; help: TimeBulkCopyKey; effect: TimeBulkCopyKey }
+  > = {
+    mark_external: { label: 'outcomeMark', help: 'outcomeMarkHelp', effect: 'effectMark' },
+    revert_external: { label: 'outcomeRevert', help: 'outcomeRevertHelp', effect: 'effectRevert' },
+    reopen: { label: 'outcomeReopen', help: 'outcomeReopenHelp', effect: 'effectReopen' },
+    delete: { label: 'outcomeDelete', help: 'outcomeDeleteHelp', effect: 'effectDelete' },
+  };
+
+  // ---- Selection summary ---------------------------------------------------------------
+  const summary = $derived.by(() => {
+    const projects = selection.projects;
+    return b('barSummary', {
+      count: selection.count,
+      hours: hours(selection.minutes),
+      project: projects.length === 1 ? projects[0]! : b('projectsCount', { n: projects.length }),
+    });
+  });
+
+  // ---- Sheet state ---------------------------------------------------------------------
+  let open = $state(false);
+  let outcome = $state<OverviewBulkOp | null>(null);
+  let preset = $state<string>('');
+  let otherText = $state('');
+  let reference = $state('');
+  let acknowledged = $state(false);
+  let saving = $state(false);
+  let showErrors = $state(false);
+  type BlockedItem = {
+    id: string;
+    code: string;
+    invoice: { id: string; number: string; state: string } | null;
+    workDate: string | null;
+    workerName: string | null;
+  };
+  let blocked = $state<BlockedItem[] | null>(null);
+  let failure = $state<string | null>(null);
+
+  const selected = $derived(selection.list);
+  const missing = (op: OverviewBulkOp) => selected.filter((item) => !item.ops.includes(op));
+  const allows = (op: OverviewBulkOp) => selected.length > 0 && missing(op).length === 0;
+  const hasMarked = $derived(selected.some((item) => item.ops.includes('revert_external')));
+  const outcomes = $derived(
+    (['mark_external', 'revert_external', 'reopen', 'delete'] as OverviewBulkOp[]).filter(
+      (op) =>
+        (op === 'mark_external' ||
+          (op === 'revert_external' && hasMarked) ||
+          ((op === 'reopen' || op === 'delete') && canOwner)) &&
+        (canOwner || op === 'mark_external' || op === 'revert_external'),
+    ),
+  );
+  const cap = $derived(outcome === 'delete' || outcome === 'reopen' ? OWNER_CAP : BULK_CAP);
+  const overCap = $derived(selected.length > cap);
+  const reasonText = $derived.by(() => {
+    if (!outcome || !preset) return '';
+    if (preset === 'other') return otherText.trim();
+    return b(preset as TimeBulkCopyKey);
+  });
+  const reasonValid = $derived(reasonText.length >= 3 && reasonText.length <= 2000);
+  const needsAck = $derived(outcome === 'delete' || outcome === 'reopen');
+  const ready = $derived(
+    Boolean(outcome) && allows(outcome!) && !overCap && reasonValid && (!needsAck || acknowledged),
+  );
+
+  const chooseOutcome = (op: OverviewBulkOp) => {
+    outcome = op;
+    preset = op === 'mark_external' ? 'presetMarkOutside' : '';
+    otherText = '';
+    acknowledged = false;
+    showErrors = false;
+  };
+  const openSheet = () => {
+    blocked = null;
+    failure = null;
+    showErrors = false;
+    reference = '';
+    acknowledged = false;
+    otherText = '';
+    if (allows('mark_external')) chooseOutcome('mark_external');
+    else {
+      outcome = null;
+      preset = '';
+    }
+    open = true;
+  };
+  const closeSheet = () => {
+    if (saving) return;
+    open = false;
+  };
+
+  const confirmLabel = $derived.by(() => {
+    if (outcome === 'mark_external') return b('confirmMark', { hours: hours(selection.minutes) });
+    if (outcome === 'revert_external') return b('confirmRevert', { count: selected.length });
+    if (outcome === 'reopen') return b('confirmReopen', { count: selected.length });
+    if (outcome === 'delete') return b('confirmDelete', { count: selected.length });
+    return b('changeThese');
+  });
+
+  type BatchResponse = {
+    success?: boolean;
+    code?: string;
+    applied?: Array<{ id: string; version: number | null }>;
+    count?: number;
+    minutes?: number;
+    blocked?: BlockedItem[];
+  };
+  async function post(
+    body: Record<string, unknown>,
+  ): Promise<{ status: number; data: BatchResponse }> {
+    const response = await fetch(`${base}/app/api/time/owner-controls/batch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(body),
+    });
+    let data: BatchResponse = {};
+    try {
+      data = (await response.json()) as BatchResponse;
+    } catch {
+      data = {};
+    }
+    return { status: response.status, data };
+  }
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (saving) return;
+    if (!ready || !outcome) {
+      showErrors = true;
+      return;
+    }
+    saving = true;
+    blocked = null;
+    failure = null;
+    const operation = outcome;
+    const items = selected.map((item) => ({ id: item.id, version: item.version }));
+    const ref = reference.trim();
+    try {
+      const { status, data } = await post({
+        operation,
+        reason: reasonText,
+        ...(operation === 'mark_external' && ref ? { reference: ref.slice(0, 200) } : {}),
+        items,
+      });
+      if (status === 200 && data.success) {
+        open = false;
+        selection.banner = {
+          operation,
+          count: Number(data.count ?? items.length),
+          minutes: Number(data.minutes ?? selection.minutes),
+          reference: operation === 'mark_external' && ref ? ref : null,
+          applied: data.applied ?? [],
+          state: 'done',
+        };
+        selection.clear();
+        await invalidateAll();
+        await tick();
+        selection.focusBanner();
+      } else if (status === 409 && data.code === 'BATCH_BLOCKED') {
+        blocked = data.blocked ?? [];
+      } else if (status === 401 || status === 403) {
+        failure = b('forbidden');
+      } else if (status === 409 && data.code) {
+        failure = `${b('failed')} ${timeBulkBlockText(locale, data.code)}`;
+      } else {
+        failure = b('failed');
+      }
+    } catch {
+      failure = b('failed');
+    } finally {
+      saving = false;
+    }
+    if (blocked || failure) {
+      await tick();
+      document.querySelector<HTMLElement>('[data-bulk-problem]')?.focus();
+    }
+  }
+
+  async function removeBlocked() {
+    const ids = (blocked ?? []).map((item) => item.id);
+    selection.remove(ids);
+    blocked = null;
+    await invalidateAll();
+    if (!selection.count) open = false;
+  }
+
+  function untick(op: OverviewBulkOp) {
+    selection.remove(missing(op).map((item) => item.id));
+  }
+
+  // ---- Banner --------------------------------------------------------------------------
+  const banner = $derived(selection.banner);
+  const bannerText = $derived.by(() => {
+    if (!banner) return '';
+    const params = { count: banner.count, hours: hours(banner.minutes) };
+    if (banner.state === 'undone') return b('undone', { hours: hours(banner.minutes) });
+    if (banner.operation === 'mark_external')
+      return banner.reference
+        ? b('doneMarkReference', { ...params, reference: banner.reference })
+        : b('doneMark', params);
+    if (banner.operation === 'revert_external') return b('doneRevert', params);
+    if (banner.operation === 'reopen') return b('doneReopen', params);
+    return b('doneDelete', params);
+  });
+  const seeHref = $derived.by(() => {
+    const query = new URLSearchParams($page.url.searchParams);
+    query.set('status', 'invoiced_outside');
+    query.delete('cpage');
+    query.set('cell', query.get('cell') || '*|*');
+    return `${base}/app/time?${query.toString()}`;
+  });
+  const registerBanner = (node: HTMLElement) => {
+    selection.bannerElement = node;
+    return {
+      destroy() {
+        if (selection.bannerElement === node) selection.bannerElement = null;
+      },
+    };
+  };
+
+  async function undo() {
+    const current = selection.banner;
+    if (!current || current.state !== 'done' || current.operation !== 'mark_external') return;
+    const items = current.applied
+      .filter((item) => typeof item.version === 'number')
+      .map((item) => ({ id: item.id, version: item.version as number }));
+    if (!items.length) return;
+    selection.banner = { ...current, state: 'undoing' };
+    try {
+      const { status, data } = await post({
+        operation: 'revert_external',
+        reason: b('undoReason'),
+        items,
+      });
+      selection.banner = {
+        ...current,
+        applied: data.applied ?? current.applied,
+        state: status === 200 && data.success ? 'undone' : 'undo_failed',
+      };
+      if (status === 200 && data.success) await invalidateAll();
+    } catch {
+      selection.banner = { ...current, state: 'undo_failed' };
+    }
+    await tick();
+    selection.focusBanner();
+  }
+</script>
+
+{#if part === 'banner'}
+  {#if banner}
+    <div
+      class="ovb-banner"
+      class:is-error={banner.state === 'undo_failed'}
+      role="status"
+      tabindex="-1"
+      data-testid="ov-bulk-banner"
+      use:registerBanner
+    >
+      <p class="ovb-banner-text" data-portal-live-text>{bannerText}</p>
+      {#if banner.state === 'undo_failed'}
+        <p class="ovb-banner-text">{b('undoFailed')}</p>
+      {/if}
+      {#if banner.operation === 'mark_external' && banner.state !== 'undone'}
+        <div class="ovb-banner-actions">
+          {#if banner.state === 'done' || banner.state === 'undoing'}
+            <button
+              type="button"
+              class="secondary-button"
+              disabled={banner.state === 'undoing'}
+              data-testid="ov-bulk-undo"
+              onclick={undo}>{banner.state === 'undoing' ? b('undoing') : b('undo')}</button
+            >
+          {/if}
+          <a class="ovb-link" href={seeHref} data-sveltekit-noscroll data-testid="ov-bulk-see"
+            >{b('seeThem')}</a
+          >
+        </div>
+      {/if}
+    </div>
+  {/if}
+{:else if selection.count > 0}
+  <div class="ovb-bar" role="region" aria-label={b('barRegion')} data-testid="ov-bulk-bar">
+    <p class="ovb-bar-text" aria-live="polite" data-portal-live-text>{summary}</p>
+    <div class="ovb-bar-actions">
+      <button type="button" class="text-button ovb-text-button" onclick={() => selection.clear()}
+        >{b('clearSelection')}</button
+      >
+      <button
+        type="button"
+        class="primary-button ovb-primary"
+        onclick={openSheet}
+        data-testid="ov-bulk-change">{b('changeThese')}</button
+      >
+    </div>
+  </div>
+{/if}
+
+{#if part === 'bar'}
+  <ResponsiveSheet
+    {open}
+    title={b('sheetTitle', { count: selected.length, hours: hours(selection.minutes) })}
+    closeLabel={b('close')}
+    protectChanges
+    class="ovb-sheet"
+    onclose={closeSheet}
+  >
+    <form
+      class="ovb-form"
+      aria-busy={saving}
+      onsubmit={submit}
+      novalidate
+      data-testid="ov-bulk-form"
+    >
+      {#if blocked}
+        <div
+          class="ovb-problem"
+          data-ui="problem-notice"
+          data-kind="error"
+          role="alert"
+          tabindex="-1"
+          data-bulk-problem
+        >
+          <p>{b('blockedTitle', { count: blocked.length })}</p>
+          <ul>
+            {#each blocked as item (item.id)}
+              <li data-portal-live-text>
+                {[item.workDate ? formatDate(item.workDate) : '', item.workerName ?? '']
+                  .filter(Boolean)
+                  .join(' · ')}
+                {' '}– {timeBulkBlockText(locale, item.code, {
+                  number: item.invoice?.number ?? '',
+                })}
+                {#if item.invoice}
+                  {' '}· <a href={invoiceHref(item.invoice.id)}>{b('openInvoice')}</a>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          <button type="button" class="secondary-button" onclick={removeBlocked}
+            >{b('removeBlocked')}</button
+          >
+        </div>
+      {:else if failure}
+        <div
+          class="ovb-problem"
+          data-ui="problem-notice"
+          data-kind="error"
+          role="alert"
+          tabindex="-1"
+          data-bulk-problem
+        >
+          <p>{failure}</p>
+        </div>
+      {/if}
+
+      <fieldset class="ovb-outcomes">
+        <legend>{b('whatChange')}</legend>
+        {#each outcomes as op (op)}
+          {@const blockedCount = missing(op).length}
+          <div
+            class="ovb-outcome"
+            class:is-danger={op === 'delete'}
+            class:is-disabled={blockedCount > 0}
+          >
+            <label class="ovb-outcome-card">
+              <input
+                type="radio"
+                name="ovb-outcome"
+                value={op}
+                checked={outcome === op}
+                disabled={blockedCount > 0 || saving}
+                onchange={() => chooseOutcome(op)}
+                data-testid={`ov-bulk-outcome-${op}`}
+              />
+              <span class="ovb-outcome-text">
+                <strong>{b(outcomeKeys[op].label)}</strong>
+                <span class="ovb-muted">{b(outcomeKeys[op].help)}</span>
+              </span>
+            </label>
+            {#if blockedCount > 0}
+              <p class="ovb-outcome-blocked">
+                <span>{b('outcomePartial', { count: blockedCount })}</span>
+                <button type="button" class="text-button ovb-text-button" onclick={() => untick(op)}
+                  >{b('untick')}</button
+                >
+              </p>
+            {/if}
+          </div>
+        {/each}
+      </fieldset>
+
+      <details class="ovb-entries" open={selected.length <= 5}>
+        <summary>{b('selectedEntries')} ({selected.length})</summary>
+        <ul data-portal-live-text>
+          {#each selected as item (item.id)}
+            <li>{formatDate(item.work_date)} · {item.worker_name} · {hours(item.minutes)} h</li>
+          {/each}
+        </ul>
+      </details>
+
+      {#if outcome}
+        <fieldset
+          class="ovb-reasons"
+          aria-describedby={showErrors && !reasonValid ? 'ovb-reason-error' : undefined}
+        >
+          <legend>{b('why')}</legend>
+          {#each presets(outcome) as option (option.key)}
+            <label class="ovb-choice">
+              <input
+                type="radio"
+                name="ovb-reason"
+                value={option.key}
+                checked={preset === option.key}
+                disabled={saving}
+                onchange={() => (preset = option.key)}
+              />
+              <span>{option.label}</span>
+            </label>
+          {/each}
+          {#if preset === 'other'}
+            <label class="ovb-field">
+              <span>{b('otherLabel')}</span>
+              <textarea
+                name="ovb-other"
+                rows="3"
+                maxlength="2000"
+                required
+                bind:value={otherText}
+                disabled={saving}
+                aria-invalid={showErrors && !reasonValid ? 'true' : undefined}
+                aria-describedby="ovb-other-hint"
+              ></textarea>
+              <span id="ovb-other-hint" class="ovb-muted">{b('otherHint')}</span>
+            </label>
+          {/if}
+          {#if showErrors && !reasonValid}
+            <p id="ovb-reason-error" class="ovb-error">{b('reasonMissing')}</p>
+          {/if}
+        </fieldset>
+
+        {#if outcome === 'mark_external'}
+          <label class="ovb-field">
+            <span>{b('reference')}</span>
+            <input
+              type="text"
+              name="ovb-reference"
+              maxlength="200"
+              autocomplete="off"
+              bind:value={reference}
+              disabled={saving}
+              data-testid="ov-bulk-reference"
+            />
+          </label>
+        {/if}
+
+        <p class="ovb-effect" class:is-danger={outcome === 'delete'}>
+          {b(outcomeKeys[outcome].effect)}
+        </p>
+        {#if outcome === 'delete' && outcomes.includes('mark_external')}
+          <button
+            type="button"
+            class="text-button ovb-text-button"
+            onclick={() => chooseOutcome('mark_external')}>{b('deleteTip')}</button
+          >
+        {/if}
+
+        {#if needsAck}
+          <label class="ovb-choice ovb-ack">
+            <input
+              type="checkbox"
+              name="ovb-ack"
+              bind:checked={acknowledged}
+              disabled={saving}
+              aria-invalid={showErrors && !acknowledged ? 'true' : undefined}
+              aria-describedby={showErrors && !acknowledged ? 'ovb-ack-error' : undefined}
+            />
+            <span>{outcome === 'delete' ? b('ackDelete') : b('ackReopen')}</span>
+          </label>
+          {#if showErrors && !acknowledged}
+            <p id="ovb-ack-error" class="ovb-error">{b('ackMissing')}</p>
+          {/if}
+        {/if}
+
+        {#if overCap}
+          <p class="ovb-error" role="status">{cap === OWNER_CAP ? b('capOwner') : b('capAll')}</p>
+        {/if}
+      {/if}
+
+      {#if saving}
+        <p class="ovb-muted" role="status">{b('saving')}</p>
+      {/if}
+
+      <div class="sheet-form-actions ovb-actions">
+        <button type="button" class="secondary-button" disabled={saving} onclick={closeSheet}
+          >{b('cancel')}</button
+        >
+        <button
+          type="submit"
+          class={outcome === 'delete' ? 'danger-button' : 'primary-button'}
+          disabled={saving || !outcome || overCap || (outcome !== null && !allows(outcome))}
+          data-testid="ov-bulk-confirm"
+          data-portal-live-text>{saving ? b('saving') : confirmLabel}</button
+        >
+      </div>
+    </form>
+  </ResponsiveSheet>
+{/if}
+
+<style>
+  .ovb-banner {
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid #8fc7a3;
+    border-left-width: 4px;
+    border-radius: var(--ja-radius, 10px);
+    background: #eef8f1;
+    color: var(--ja-ink, #1c2430);
+  }
+  .ovb-banner.is-error {
+    border-color: #e0a3a3;
+    background: #fdf0f0;
+  }
+  .ovb-banner:focus-visible {
+    outline: 3px solid var(--ja-focus, #2563eb);
+    outline-offset: 2px;
+  }
+  .ovb-banner-text {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .ovb-banner-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+  }
+  .ovb-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ja-target-min, 44px);
+    font-weight: 700;
+  }
+  /* Sticky selection bar (same pattern as the approvals bulk bar). */
+  .ovb-bar {
+    position: sticky;
+    bottom: 0.75rem;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--ja-ink, #1c2430);
+    border-radius: var(--ja-radius, 10px);
+    background: var(--ja-white, #fff);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+  }
+  .ovb-bar-text {
+    margin: 0;
+    font-weight: 700;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ovb-bar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .ovb-text-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ja-target-min, 44px);
+    padding: 0 0.5rem;
+    border: 0;
+    background: none;
+    color: var(--ja-link, #1d4f91);
+    font: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+    cursor: pointer;
+    box-shadow: none;
+  }
+  .ovb-text-button:disabled {
+    cursor: progress;
+    opacity: 0.65;
+  }
+  .ovb-primary {
+    min-height: var(--ja-target-min, 44px);
+    font-size: 0.9rem;
+  }
+  .ovb-form {
+    display: grid;
+    gap: 1rem;
+    min-width: 0;
+  }
+  .ovb-problem {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid #e0a3a3;
+    border-left: 4px solid var(--ja-status-danger, #dc2626);
+    border-radius: var(--ja-radius, 10px);
+    background: #fdf0f0;
+  }
+  .ovb-problem p,
+  .ovb-problem ul {
+    margin: 0;
+  }
+  .ovb-problem ul {
+    padding-left: 1.25rem;
+    max-height: 30vh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  .ovb-problem a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ja-target-min, 44px);
+    font-weight: 700;
+  }
+  .ovb-outcomes,
+  .ovb-reasons {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .ovb-outcomes legend,
+  .ovb-reasons legend {
+    padding: 0;
+    margin-bottom: 0.4rem;
+    font-weight: 800;
+  }
+  .ovb-outcome {
+    display: grid;
+    gap: 0.25rem;
+    border: 1px solid var(--ja-control-border, #b8c0cc);
+    border-radius: var(--ja-control-radius, 8px);
+    background: var(--ja-white, #fff);
+  }
+  .ovb-outcome:has(input:checked) {
+    border-color: var(--ja-ink, #1c2430);
+    box-shadow: inset 0 0 0 1px var(--ja-ink, #1c2430);
+  }
+  .ovb-outcome.is-danger:has(input:checked) {
+    border-color: var(--ja-status-danger, #dc2626);
+    box-shadow: inset 0 0 0 1px var(--ja-status-danger, #dc2626);
+  }
+  .ovb-outcome.is-disabled .ovb-outcome-text {
+    opacity: 0.7;
+  }
+  .ovb-outcome-card {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    gap: 0.6rem;
+    align-items: start;
+    min-height: var(--ja-target-min, 44px);
+    padding: 0.7rem 0.85rem;
+    cursor: pointer;
+  }
+  .ovb-outcome-card input,
+  .ovb-choice input {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0.1rem 0 0;
+  }
+  .ovb-outcome-text {
+    display: grid;
+    gap: 0.15rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ovb-outcome-blocked {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.75rem;
+    margin: 0;
+    padding: 0 0.85rem 0.4rem 2.95rem;
+    font-size: 0.9rem;
+    color: #8a5300;
+  }
+  .ovb-muted {
+    color: var(--ja-steel, #5b6573);
+    font-size: 0.9rem;
+  }
+  .ovb-entries ul {
+    max-height: 30vh;
+    overflow: auto;
+    margin: 0.4rem 0 0;
+    padding-left: 1.25rem;
+    overflow-wrap: anywhere;
+  }
+  .ovb-entries summary {
+    min-height: var(--ja-target-min, 44px);
+    display: flex;
+    align-items: center;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .ovb-choice {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    gap: 0.6rem;
+    align-items: center;
+    min-height: var(--ja-target-min, 44px);
+    cursor: pointer;
+  }
+  .ovb-field {
+    display: grid;
+    gap: 0.3rem;
+    font-weight: 700;
+  }
+  .ovb-field input,
+  .ovb-field textarea {
+    min-height: var(--ja-target-min, 44px);
+    border: 1px solid var(--ja-control-border, #b8c0cc);
+    border-radius: var(--ja-control-radius, 8px);
+    padding: 0.5rem 0.6rem;
+    font: inherit;
+    font-weight: 400;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .ovb-effect {
+    margin: 0;
+    padding: 0.6rem 0.8rem;
+    border-radius: var(--ja-control-radius, 8px);
+    background: var(--ja-surface, #f6f8fa);
+  }
+  .ovb-effect.is-danger {
+    background: #fdf0f0;
+    color: #8f1d14;
+    font-weight: 600;
+  }
+  .ovb-error {
+    margin: 0;
+    color: #b42318;
+    font-weight: 600;
+  }
+  .ovb-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    position: sticky;
+    bottom: 0;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--ja-line, #d5dbe3);
+    background: var(--ja-white, #fff);
+  }
+  .ovb-actions button {
+    min-height: var(--ja-target-min, 44px);
+  }
+  @media (max-width: 760px) {
+    .ovb-bar {
+      bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    }
+  }
+  /* The phone bottom navigation is fixed at 4.2rem (responsive.css); keep the bar above it. */
+  @media (max-width: 620px) {
+    .ovb-bar {
+      bottom: calc(4.2rem + 0.5rem + env(safe-area-inset-bottom, 0px));
+      max-height: calc(100vh - 9rem);
+      overflow: auto;
+    }
+    .ovb-bar-actions {
+      width: 100%;
+      flex-direction: column-reverse;
+      align-items: stretch;
+    }
+    .ovb-primary {
+      width: 100%;
+    }
+    .ovb-actions {
+      flex-direction: column;
+    }
+    .ovb-actions button {
+      width: 100%;
+    }
+  }
+</style>

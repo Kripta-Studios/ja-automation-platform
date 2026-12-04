@@ -201,6 +201,31 @@ export const timeOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
     'No se encontró el registro de horas',
     'Registro de horas não encontrado',
   ],
+  'Invalid batch operation': [
+    'Invalid batch operation',
+    'Operación por lotes no válida',
+    'Operação em lote inválida',
+  ],
+  'Invalid time entry in the selection': [
+    'Invalid time entry in the selection',
+    'Hay un registro de horas no válido en la selección',
+    'Há um registro de horas inválido na seleção',
+  ],
+  'Each time entry can be chosen only once': [
+    'Each time entry can be chosen only once',
+    'Cada registro de horas solo se puede elegir una vez',
+    'Cada registro de horas só pode ser escolhido uma vez',
+  ],
+  'Choose up to 200 time entries': [
+    'Choose up to 200 time entries',
+    'Elige hasta 200 registros de horas',
+    'Escolha até 200 registros de horas',
+  ],
+  'An external invoice reference is only used for invoiced outside': [
+    'An external invoice reference is only used for invoiced outside',
+    'El número de factura externa solo se usa para horas facturadas fuera',
+    'O número da fatura externa só é usado para horas faturadas fora',
+  ],
   'The external invoice reference can have up to 200 characters': [
     'The external invoice reference can have up to 200 characters',
     'El número de la factura externa admite hasta 200 caracteres',

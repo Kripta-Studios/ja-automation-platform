@@ -182,7 +182,7 @@ import { discardOwnerInvoice } from './domains/owner/owner-invoice-management.ts
 import {
   EXTERNALLY_INVOICED_TIME_SQL,
   isExternallyInvoiced,
-} from './domains/owner/owner-time-controls.ts';
+} from './domains/owner/owner-time-external-mark.ts';
 import {
   updateInvoiceDraftDetails,
   invoicePresentationObject,

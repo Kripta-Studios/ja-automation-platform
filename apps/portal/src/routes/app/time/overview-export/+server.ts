@@ -1,5 +1,6 @@
 import {
   AccessDeniedError,
+  OwnerTimeControls,
   V3AccessDeniedError,
   assertLiveSession,
   projectWeekStartDay,
@@ -7,6 +8,7 @@ import {
 import { error } from '@sveltejs/kit';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import {
+  overviewBillingSets,
   overviewEntries,
   overviewFilters,
   overviewPeriod,
@@ -58,16 +60,28 @@ export const GET: RequestHandler = ({ locals, url, cookies }) => {
       undefined,
       project ? projectWeekStartDay(context.sqlite, project, new Date().toISOString().slice(0, 10)) : 1,
     );
+    const filters = overviewFilters(url.searchParams);
+    const rows = visibleProjectRecords(
+      context.repository.listTimeForScope(context.principal, {
+        projectId: project || undefined,
+        from: period.from,
+        to: period.to,
+      }),
+      scope.projectIds,
+    );
+    // Same "Ready to invoice" / "Invoiced outside" rule as the Owner/Finance screen (no new
+    // columns). Other roles keep the older filter.
+    const controls = ['owner_admin', 'finance_admin'].includes(context.principal.role)
+      ? new OwnerTimeControls(context.sqlite)
+      : null;
     const { entries } = overviewEntries(
-      visibleProjectRecords(
-        context.repository.listTimeForScope(context.principal, {
-          projectId: project || undefined,
-          from: period.from,
-          to: period.to,
-        }),
-        scope.projectIds,
-      ),
-      overviewFilters(url.searchParams),
+      rows,
+      filters,
+      controls
+        ? overviewBillingSets(rows, filters.status, (ids) =>
+            controls.billingFacts(context.principal, ids),
+          )
+        : undefined,
     );
     const locale = resolvePortalLocalePreference(
       url.searchParams.get('lang'),

@@ -7,17 +7,25 @@
    * grouping and the selected cell live in the URL. Operational data only (no
    * money fields); rows are already scoped by the server for the viewer's role.
    */
+  import { untrack } from 'svelte';
   import { base } from '$app/paths';
   import { page } from '$app/stores';
+  import { afterNavigate } from '$app/navigation';
   import { StatusBadge } from '../ui';
+  import TimeOverviewBulk from './TimeOverviewBulk.svelte';
+  import { OverviewSelection } from './time-overview-selection.svelte';
+  import { timeBulkBlockText, timeBulkText, type TimeBulkCopyKey } from '../time-bulk-copy';
   import type { ControlledValueDomain } from '../../i18n/controlled-values';
   import { documentLanguage, type PortalLocale } from '../../portal-i18n';
   import type { PortalData } from '../portal-data';
   import {
     OTHER_KEY,
     OTHERS_ROW,
+    type OverviewBillingBlock,
+    type OverviewBillingRow,
     type OverviewBucket as Bucket,
     type OverviewEntry,
+    type OverviewSelectable,
     type OverviewStatus as Status,
   } from '../time-overview-types';
   import { clockHoursFromMinutes } from '../minute-hours';
@@ -185,6 +193,87 @@
   const hasFilters = $derived(
     Boolean(data.timeFilter?.projectId || overview.workerId || overview.status || overview.find),
   );
+
+  // Owner/Finance (owner request 2026-12-04, BBS Mexico): tick entries in the list and change
+  // them in one step (TimeOverviewBulk). The server sends drill.billing only to these roles.
+  const b = (key: TimeBulkCopyKey, params: Record<string, string | number> = {}) =>
+    timeBulkText(locale, key, params);
+  const billingViewer = $derived(['owner_admin', 'finance_admin'].includes(String(data.user.role)));
+  const billing = $derived(drill?.billing ?? null);
+  const selection = new OverviewSelection();
+  const selectableById = $derived(
+    new Map((billing?.selectable ?? []).map((item) => [item.id, item] as const)),
+  );
+  const pageSelectable = $derived(
+    drill && billing
+      ? drill.entries
+          .map((entry) => selectableById.get(entry.id))
+          .filter((item): item is OverviewSelectable => Boolean(item))
+      : [],
+  );
+  const pageAllSelected = $derived(
+    pageSelectable.length > 0 && pageSelectable.every((item) => selection.has(item.id)),
+  );
+  const showSelectAll = $derived(
+    Boolean(drill && billing) &&
+      pageAllSelected &&
+      !billing!.tooMany &&
+      drill!.count > drill!.entries.length &&
+      billing!.selectable.some((item) => !selection.has(item.id)),
+  );
+  const blockedCount = $derived(
+    drill && billing
+      ? billing.tooMany
+        ? drill.entries.filter((entry) => !selectableById.has(entry.id)).length
+        : Math.max(0, drill.count - billing.selectable.length)
+      : 0,
+  );
+  const selectPage = (on: boolean) => {
+    if (on) selection.add(pageSelectable);
+    else selection.remove(pageSelectable.map((item) => item.id));
+  };
+  /** The reason shown under a row nothing can be done with (an invoice first, with its link). */
+  const rowBlock = (info: OverviewBillingRow): OverviewBillingBlock | null => {
+    const blocks = Object.values(info.ops).filter(
+      (block): block is OverviewBillingBlock => block !== null,
+    );
+    return (
+      blocks.find((block) => block.invoice) ??
+      (info.outside ? info.ops.revert_external : info.ops.mark_external) ??
+      blocks[0] ??
+      null
+    );
+  };
+  const invoiceHref = (id: string) =>
+    `${base}/app/billing/invoices/${encodeURIComponent(id)}?lang=${locale}`;
+  const emptyText = $derived(
+    billingViewer && overview.status === 'unbilled'
+      ? b('emptyUnbilled')
+      : billingViewer && overview.status === 'invoiced_outside'
+        ? b('emptyOutside')
+        : t('ovEmpty'),
+  );
+  /** Selection survives paging (cpage); any other filter change clears it. */
+  const filterKey = $derived.by(() => {
+    const query = new URLSearchParams($page.url.searchParams);
+    query.delete('cpage');
+    query.sort();
+    return query.toString();
+  });
+  let lastFilterKey = '';
+  $effect(() => {
+    const key = filterKey;
+    if (lastFilterKey && key !== lastFilterKey) untrack(() => selection.clear());
+    lastFilterKey = key;
+  });
+  $effect(() => {
+    const current = billing;
+    if (current) untrack(() => selection.refresh(current.selectable, !current.tooMany));
+  });
+  // The result banner lives until the next navigation.
+  afterNavigate(() => {
+    selection.banner = null;
+  });
 </script>
 
 {#snippet statusBar(bucket: Bucket)}
@@ -210,7 +299,35 @@
   </a>
 {/snippet}
 
-<section class="time-overview" aria-labelledby="time-overview-title" data-testid="time-overview">
+{#snippet entryLink(row: OverviewEntry, info: OverviewBillingRow | null)}
+  <a href={`${base}/app/time/${row.id}`}>
+    <span class="ov-entry-date">{formatDate(row.work_date)}</span>
+    <span class="ov-entry-main">
+      <span>{group === 'project' ? row.worker_name : projectName(row)}</span>
+      <span class="muted"
+        >{group === 'project' ? projectName(row) : row.worker_name} · {categoryLabel(row.category)}</span
+      >
+      {#if row.start_time || row.note}
+        <span class="ov-entry-detail" data-testid="ov-entry-detail">{timeDetailText(row)}</span>
+      {/if}
+    </span>
+    <span class="ov-entry-hours">{hours(row.minutes)} h</span>
+    <StatusBadge variant={variant(statusOf(row.approval_state))} text={statusLabel(statusOf(row.approval_state))} />
+    {#if info?.outside}
+      <StatusBadge
+        class="ov-tag"
+        variant="info"
+        text={info.reference ? b('tagOutside', { reference: info.reference }) : b('tagOutsideNoReference')}
+        data-portal-live-text
+        data-testid="ov-outside-tag"
+      />
+    {:else if info && info.billability === 'non_billable'}
+      <StatusBadge class="ov-tag" variant="neutral" text={b('tagNotBillable')} data-testid="ov-not-billable-tag" />
+    {/if}
+  </a>
+{/snippet}
+
+<section class="time-overview" class:has-bulk-bar={selection.count > 0} aria-labelledby="time-overview-title" data-testid="time-overview">
   <h2 id="time-overview-title" class="sr-only">{t('tabOverview')}</h2>
 
   <div class="ov-periods" role="group" aria-label={t('ovPeriod')}>
@@ -285,6 +402,7 @@
         {/each}
         {#if ['owner_admin', 'finance_admin'].includes(String(data.user.role))}
           <option value="unbilled">{t('statusUnbilled')}</option>
+          <option value="invoiced_outside">{b('statusInvoicedOutside')}</option>
         {/if}
       </select>
     </label>
@@ -372,8 +490,12 @@
     </section>
   {/if}
 
+  {#if billingViewer && !drill}
+    <TimeOverviewBulk part="banner" {locale} {selection} />
+  {/if}
+
   {#if overview.total.entries === 0}
-    <p class="ov-empty" data-testid="ov-empty">{t('ovEmpty')}</p>
+    <p class="ov-empty" data-testid="ov-empty">{emptyText}</p>
   {:else}
     <p class="muted small">{t('ovSelectCell')}</p>
 
@@ -510,24 +632,70 @@
           >
         </div>
         <p class="muted small">{breakdownText(drill.bucket)}</p>
-        <ul class="ov-entries">
+        {#if billing}
+          <TimeOverviewBulk part="banner" {locale} {selection} />
+          <div class="ov-bulk-tools" data-testid="ov-bulk-tools">
+            <p class="muted small">{billing.canOwner ? b('hintOwner') : b('hintFinance')}</p>
+            {#if pageSelectable.length}
+              <label class="ov-select-page">
+                <input
+                  type="checkbox"
+                  checked={pageAllSelected}
+                  onchange={(event) => selectPage(event.currentTarget.checked)}
+                  data-testid="ov-select-page"
+                />
+                <span>{b('selectPage', { count: pageSelectable.length })}</span>
+              </label>
+            {/if}
+            {#if showSelectAll}
+              <button
+                type="button"
+                class="text-button ov-text-button"
+                onclick={() => selection.add(billing.selectable)}
+                data-testid="ov-select-all">{b('selectAllMatching', { count: billing.selectable.length })}</button
+              >
+            {/if}
+            {#if billing.tooMany && pageAllSelected}
+              <p class="muted small">{b('tooMany')}</p>
+            {/if}
+            {#if blockedCount}
+              <p class="muted small" data-testid="ov-blocked-count">{b('blockedCount', { count: blockedCount })}</p>
+            {/if}
+          </div>
+        {/if}
+        <ul class="ov-entries" class:has-checks={Boolean(billing)}>
           {#each drill.entries as row (row.id)}
-            <li>
-              <a href={`${base}/app/time/${row.id}`}>
-                <span class="ov-entry-date">{formatDate(row.work_date)}</span>
-                <span class="ov-entry-main">
-                  <span>{group === 'project' ? row.worker_name : projectName(row)}</span>
-                  <span class="muted"
-                    >{group === 'project' ? projectName(row) : row.worker_name} · {categoryLabel(row.category)}</span
-                  >
-                  {#if row.start_time || row.note}
-                    <span class="ov-entry-detail" data-testid="ov-entry-detail">{timeDetailText(row)}</span>
-                  {/if}
-                </span>
-                <span class="ov-entry-hours">{hours(row.minutes)} h</span>
-                <StatusBadge variant={variant(statusOf(row.approval_state))} text={statusLabel(statusOf(row.approval_state))} />
-              </a>
-            </li>
+            {@const info = billing?.rows[row.id] ?? null}
+            {#if billing}
+              {@const item = selectableById.get(row.id)}
+              {@const block = !item && info ? rowBlock(info) : null}
+              <li class="ov-entry-row">
+                <label class="ov-check-hit">
+                  <input
+                    type="checkbox"
+                    checked={selection.has(row.id)}
+                    disabled={!item}
+                    aria-label={b('selectRow', { date: formatDate(row.work_date), worker: row.worker_name, hours: hours(row.minutes) })}
+                    aria-describedby={block ? `ov-blocked-${row.id}` : undefined}
+                    onchange={(event) => item && selection.toggle(item, event.currentTarget.checked)}
+                    data-testid="ov-select-entry"
+                  />
+                </label>
+                {@render entryLink(row, info)}
+                {#if block}
+                  <p class="ov-blocked-reason" id={`ov-blocked-${row.id}`} data-testid="ov-blocked-reason">
+                    <span>{timeBulkBlockText(locale, block.code, { number: block.invoice?.number ?? '' })}</span>
+                    {#if block.invoice}
+                      {' '}· <a href={invoiceHref(block.invoice.id)}>{b('openInvoice')}</a>
+                    {/if}
+                  </p>
+                {/if}
+              </li>
+            {:else}
+              <li>
+                {@render entryLink(row, null)}
+              </li>
+            {/if}
           {/each}
         </ul>
         <div class="ov-pager">
@@ -549,6 +717,9 @@
             {/if}
           {/if}
         </div>
+        {#if billing}
+          <TimeOverviewBulk part="bar" {locale} {selection} canOwner={billing.canOwner} />
+        {/if}
         {#if drill.sheets?.length}
           <div class="ov-sheets" data-testid="ov-drill-sheets">
             <strong>{t('ovSheets')}</strong>
@@ -1016,6 +1187,90 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
+  .ov-bulk-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+  }
+  .ov-bulk-tools > p {
+    flex: 1 1 100%;
+  }
+  .ov-select-page {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: var(--ja-target-min, 44px);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .ov-select-page input,
+  .ov-check-hit input {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+    cursor: pointer;
+  }
+  .ov-text-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ja-target-min, 44px);
+    padding: 0 0.25rem;
+    border: 0;
+    background: none;
+    color: var(--ja-link, #1d4f91);
+    font: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+    cursor: pointer;
+    box-shadow: none;
+  }
+  .ov-entries .ov-entry-row {
+    display: grid;
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+    column-gap: 0.25rem;
+    align-items: center;
+    border-top: 1px solid var(--ja-line, #eef1f4);
+  }
+  .ov-entries .ov-entry-row > a {
+    min-width: 0;
+    border-top: 0;
+  }
+  .ov-check-hit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    cursor: pointer;
+  }
+  .ov-check-hit:has(input:disabled) {
+    cursor: not-allowed;
+  }
+  .ov-blocked-reason {
+    grid-column: 2;
+    margin: -0.25rem 0 0.5rem;
+    font-size: 0.85rem;
+    color: var(--ja-steel, #5b6573);
+    overflow-wrap: anywhere;
+  }
+  .ov-blocked-reason a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ja-target-min, 44px);
+    font-weight: 700;
+  }
+  .ov-entries a > :global(.ov-tag) {
+    grid-column: 2 / -1;
+    justify-self: start;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .time-overview :global([data-ui='status-badge'][data-variant='neutral'].ov-tag) {
+    background: #eef1f4;
+    color: #3d4653;
+  }
   .ov-drill-actions {
     display: flex;
     flex-wrap: wrap;
@@ -1108,6 +1363,15 @@
       grid-column: 1 / -1;
       font-size: 0.85rem;
       color: var(--ja-steel, #5b6573);
+    }
+    .ov-entries a > :global(.ov-tag) {
+      grid-column: 1 / -1;
+    }
+  }
+  /* The phone bottom navigation is fixed; leave room for the sticky selection bar above it. */
+  @media (max-width: 620px) {
+    .time-overview.has-bulk-bar {
+      padding-bottom: 10rem;
     }
   }
   .ov-weekly {

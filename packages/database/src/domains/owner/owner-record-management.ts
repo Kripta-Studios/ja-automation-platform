@@ -5,7 +5,7 @@ import { assertLiveSession } from '../../core/authorization.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { recordAuditEvent } from '../../core/audit.ts';
 import { V3Repository } from '../../v3-repository.ts';
-import { autoRevertExternalInvoiceMark } from './owner-time-controls.ts';
+import { autoRevertExternalInvoiceMark } from './owner-time-external-mark.ts';
 
 export const ownerRecordTypes = [
   'expense',
@@ -142,6 +142,7 @@ export class OwnerRecordManagement {
   mutate(
     principal: Principal,
     input: { recordType: string; id: string; version: number; operation: string; reason: string },
+    options?: { audit?: Record<string, unknown> },
   ) {
     return runImmediateTransaction(this.sqlite, 'owner-record-management', () => {
       this.assertOwner(principal);
@@ -191,9 +192,11 @@ export class OwnerRecordManagement {
           this.sqlite.prepare('DELETE FROM report_time_link WHERE time_entry_id=?').run(input.id);
         else if (['daily_report', 'technical_report'].includes(table))
           this.sqlite.prepare('DELETE FROM report_time_link WHERE report_id=?').run(input.id);
-        this.sqlite
+        const deleted = this.sqlite
           .prepare(`DELETE FROM ${table} WHERE id=? AND version=?`)
           .run(input.id, input.version);
+        if (deleted.changes !== 1)
+          throw new ConflictError('Record changed. Reload before continuing.');
       } else {
         if (before.approval_state === 'draft')
           throw new ConflictError('This record is already a draft');
@@ -207,11 +210,13 @@ export class OwnerRecordManagement {
             : table === 'time_entry'
               ? ",submitted_at=NULL,approved_by=NULL,approved_at=NULL,finance_approved_by=NULL,finance_approved_at=NULL,billability_state='pending',billable_minutes=NULL,client_rate_minor=NULL,compensation_amount_minor=NULL,internal_cost_minor=NULL"
               : ',reviewed_by=NULL,reviewed_at=NULL';
-        this.sqlite
+        const reopened = this.sqlite
           .prepare(
             `UPDATE ${table} SET approval_state='draft',updated_at=?,version=version+1${resets} WHERE id=? AND version=?`,
           )
           .run(timestamp, input.id, input.version);
+        if (reopened.changes !== 1)
+          throw new ConflictError('Record changed. Reload before continuing.');
       }
       const after =
         input.operation === 'delete'
@@ -247,6 +252,8 @@ export class OwnerRecordManagement {
           timestamp,
         );
       recordAuditEvent(this.sqlite, principal, `owner.record.${input.operation}`, table, input.id, {
+        // Caller context (e.g. an Owner batch) never overrides the record facts below.
+        ...(options?.audit ?? {}),
         projectId: before.project_id,
         before,
         after,

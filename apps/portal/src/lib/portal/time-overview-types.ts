@@ -31,6 +31,45 @@ export type OverviewSheet = {
   weekStart: string;
   filename: string;
 };
+/** Owner/Finance changes on approved hours offered from the overview list. */
+export type OverviewBulkOp = 'mark_external' | 'revert_external' | 'delete' | 'reopen';
+export const OVERVIEW_BULK_OPS: ReadonlyArray<OverviewBulkOp> = [
+  'mark_external',
+  'revert_external',
+  'reopen',
+  'delete',
+];
+/** Why a change is not allowed (block code) and the invoice that holds the entry, if any. */
+export type OverviewBillingBlock = {
+  code: string;
+  invoice: { id: string; number: string; state: string } | null;
+};
+export type OverviewBillingRow = {
+  version: number;
+  outside: boolean;
+  reference: string | null;
+  billability: string;
+  /** `null` means the change is allowed for the viewer. */
+  ops: Record<OverviewBulkOp, OverviewBillingBlock | null>;
+};
+export type OverviewSelectable = {
+  id: string;
+  version: number;
+  minutes: number;
+  project_id: string;
+  project_label: string;
+  work_date: string;
+  worker_name: string;
+  ops: OverviewBulkOp[];
+};
+export type OverviewDrillBilling = {
+  canOwner: boolean;
+  /** Per entry of the current page. */
+  rows: Record<string, OverviewBillingRow>;
+  /** Every matching entry of the drill with an allowed change (count <= 200), else this page. */
+  selectable: OverviewSelectable[];
+  tooMany: boolean;
+};
 export type TimeOverviewGroup = 'worker' | 'project' | 'day';
 export type TimeOverviewData = {
   period: string;
@@ -64,6 +103,8 @@ export type TimeOverviewData = {
     hasSubmitted: boolean;
     /** Signed activity sheets for the worker/project weeks on this page. */
     sheets?: OverviewSheet[];
+    /** Owner/Finance only: billing state and allowed changes of the entries (bulk list). */
+    billing?: OverviewDrillBilling;
   } | null;
   /**
    * Items 17/27: hours per worker and project week in the period (the project's own week

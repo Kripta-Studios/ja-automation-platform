@@ -1,0 +1,184 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { createDatabase, PortalRepository } from '@ja/database';
+import { e2eCredentials, e2eLifecycleFixturesFor, portal, signIn } from './auth.js';
+import { readE2EFixturePointer } from './environment.js';
+import { e2eCostCenter } from './project-cost-center.js';
+import { visibleEnglishLeftovers } from './support/visible-locale-audit.js';
+import { readyToInvoiceHoursHref } from '../../apps/portal/src/lib/portal/ready-to-invoice-link.js';
+
+/**
+ * Owner request 2026-12-04 (BBS Mexico): 16 approved hours were invoiced to the client outside
+ * the platform and kept showing as "Ready to invoice". The Owner opens the hours behind the
+ * figure, selects them all, and removes them from billing in one step; Undo puts them back.
+ */
+const evidenceViewports = ['phone-360', 'phone-390', 'tablet-768', 'desktop'];
+const phone = (testInfo: TestInfo) => testInfo.project.name.startsWith('phone-');
+
+/** A disposable project of the viewport's lifecycle client with 2 x 8 h approved hours. */
+function seedApprovedHours(testInfo: TestInfo, instance: number) {
+  const db = createDatabase(readE2EFixturePointer().databasePath);
+  try {
+    const userId = (email: string) =>
+      (db.sqlite.prepare('SELECT id FROM user WHERE email=?').get(email) as { id: string }).id;
+    const repository = new PortalRepository(db.sqlite);
+    const owner = repository.principalFor(userId(e2eCredentials.owner.email));
+    const workerId = userId(e2eCredentials.worker.email);
+    const projectId = repository.createProject(owner, {
+      clientId: e2eLifecycleFixturesFor(testInfo.project.name).client.id,
+      name: `Bulk hours ${randomUUID()}`,
+      costCenterCode: e2eCostCenter('QA-OWNER-BULK', 41, testInfo.project.name, instance),
+      currency: 'USD',
+      timezone: 'UTC',
+      billingModel: 'tm',
+      startDate: '2026-01-01',
+    }).id;
+    const status = (
+      db.sqlite.prepare('SELECT status FROM project WHERE id=?').get(projectId) as {
+        status: string;
+      }
+    ).status;
+    if (status !== 'active')
+      repository.transitionProject(owner, {
+        projectId,
+        status: 'active',
+        reason: 'Open disposable bulk hours project',
+      });
+    repository.assignWorker(owner, { projectId, workerId, startsOn: '2026-01-01' });
+    const worker = repository.principalFor(workerId);
+    const ids = ['2026-11-02', '2026-11-03'].map((workDate) => {
+      const entry = repository.createTimeEntry(worker, {
+        projectId,
+        workDate,
+        category: 'regular',
+        minutes: 480,
+        summary: `Commissioning ${workDate}`,
+      });
+      repository.submitTime(worker, entry.id, entry.version);
+      repository.operationalApproveTime(owner, entry.id, 'approved');
+      return entry.id;
+    });
+    return { projectId, ids };
+  } finally {
+    db.sqlite.close();
+  }
+}
+
+function billability(ids: string[]): string[] {
+  const db = createDatabase(readE2EFixturePointer().databasePath);
+  try {
+    return ids.map(
+      (id) =>
+        (
+          db.sqlite.prepare('SELECT billability_state FROM time_entry WHERE id=?').get(id) as {
+            billability_state: string;
+          }
+        ).billability_state,
+    );
+  } finally {
+    db.sqlite.close();
+  }
+}
+
+async function expectNoHorizontalScroll(page: Page, testInfo: TestInfo) {
+  if (!phone(testInfo)) return;
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+async function expectTarget(page: Page, selector: string) {
+  const box = await page.locator(selector).first().boundingBox();
+  expect(box, selector).not.toBeNull();
+  expect(box!.height, selector).toBeGreaterThanOrEqual(44);
+  expect(box!.width, selector).toBeGreaterThanOrEqual(44);
+}
+
+const listHref = (projectId: string, locale: 'en' | 'es') =>
+  readyToInvoiceHoursHref('', projectId, locale).replace(/^\/app/u, '');
+
+test('Owner removes hours invoiced outside from billing in one step and undoes it', async ({
+  page,
+}, testInfo) => {
+  test.skip(!evidenceViewports.includes(testInfo.project.name));
+  test.setTimeout(180_000);
+  const { projectId, ids } = seedApprovedHours(testInfo, 0);
+  await signIn(page, 'owner');
+  await page.goto(portal(listHref(projectId, 'en')));
+
+  const drill = page.getByTestId('ov-drill');
+  await expect(drill).toBeVisible();
+  await expect(drill.getByTestId('ov-select-entry')).toHaveCount(2);
+  await expect(drill).toContainText('Tick the hours you want to change.');
+  await expectTarget(page, '.ov-check-hit');
+  await expectTarget(page, '.ov-select-page');
+  await expect(
+    drill.getByRole('checkbox', { name: /^Select .+, .+, 8:00 h$/u }).first(),
+  ).toBeEnabled();
+
+  await drill.getByTestId('ov-select-page').check();
+  const bar = page.getByRole('region', { name: 'Selected hours' });
+  await expect(bar).toContainText('2 entries · 16:00 h');
+  await expectTarget(page, '[data-testid="ov-bulk-change"]');
+  await expectNoHorizontalScroll(page, testInfo);
+  if (phone(testInfo)) {
+    // The sticky bar stays clear of the fixed phone bottom navigation.
+    const barBox = await bar.boundingBox();
+    const viewport = page.viewportSize()!;
+    expect(barBox!.y + barBox!.height).toBeLessThanOrEqual(viewport.height - 4.2 * 16 + 1);
+  }
+
+  await bar.getByRole('button', { name: 'Change these hours' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole('radio', { name: /Already invoiced outside/u })).toBeChecked();
+  await expect(
+    sheet.getByRole('radio', { name: /Invoiced to the client outside the platform/u }),
+  ).toBeChecked();
+  await expect(sheet.getByRole('radio', { name: /Delete/u })).not.toBeChecked();
+  await sheet.getByLabel('External invoice number (optional)').fill('EXT-BBS-16');
+  await expectNoHorizontalScroll(page, testInfo);
+  await sheet.getByRole('button', { name: 'Remove 16:00 h from billing' }).click();
+
+  const banner = page.getByTestId('ov-bulk-banner');
+  await expect(banner).toContainText(
+    '2 entries (16:00 h) marked as invoiced outside · EXT-BBS-16.',
+  );
+  await expect(banner).toBeFocused();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByTestId('ov-empty')).toContainText('No hours waiting to be invoiced here.');
+  expect(billability(ids)).toEqual(['non_billable', 'non_billable']);
+  await expect(banner.getByRole('link', { name: 'See them' })).toHaveAttribute(
+    'href',
+    /status=invoiced_outside/u,
+  );
+  await expectNoHorizontalScroll(page, testInfo);
+
+  await banner.getByRole('button', { name: 'Undo' }).click();
+  await expect(banner).toContainText('Undone. 16:00 h are back in Ready to invoice.');
+  expect(billability(ids).every((state) => ['pending', 'billable'].includes(state))).toBe(true);
+  await expect(page.getByTestId('ov-drill').getByTestId('ov-select-entry')).toHaveCount(2);
+});
+
+test('Owner sees the bulk hours controls in Spanish', async ({ page }, testInfo) => {
+  test.skip(!evidenceViewports.includes(testInfo.project.name));
+  test.setTimeout(120_000);
+  const { projectId } = seedApprovedHours(testInfo, 1);
+  await signIn(page, 'owner');
+  await page.goto(portal(listHref(projectId, 'es')));
+  const drill = page.getByTestId('ov-drill');
+  await expect(drill).toContainText('Marca las horas que quieras cambiar.');
+  await drill.getByTestId('ov-select-page').check();
+  const bar = page.getByRole('region', { name: 'Horas seleccionadas' });
+  await expect(bar).toContainText('2 entradas · 16:00 h');
+  await bar.getByRole('button', { name: 'Cambiar estas horas' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('radio', { name: /Ya facturado fuera/u })).toBeChecked();
+  await expect(sheet.getByRole('button', { name: 'Quitar 16:00 h de facturación' })).toBeVisible();
+  expect(await visibleEnglishLeftovers(page, 'es')).toEqual([]);
+  await expectNoHorizontalScroll(page, testInfo);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await visibleEnglishLeftovers(page, 'es')).toEqual([]);
+});

@@ -7,7 +7,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { newId, type Principal } from '@ja/domain';
 import { isSupplierCoordinator, isSupplierTimeEntry } from '../workforce/supplier-access.ts';
-import { isExternallyInvoiced } from '../owner/owner-time-controls.ts';
+import { isExternallyInvoiced } from '../owner/owner-time-external-mark.ts';
 
 type ErrorFactory = (message: string) => never;
 

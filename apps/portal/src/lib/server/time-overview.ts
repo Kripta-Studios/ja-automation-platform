@@ -14,14 +14,18 @@ import { isSystemAccount } from '$lib/portal/system-accounts';
 import { personDisplayName } from '$lib/portal/display-name';
 
 import type {
+  OverviewBillingBlock,
+  OverviewBillingRow,
   OverviewBucket,
+  OverviewBulkOp,
+  OverviewDrillBilling,
   OverviewEntry,
   OverviewLine,
   OverviewStatus,
   TimeOverviewData,
   TimeOverviewGroup,
 } from '$lib/portal/time-overview-types';
-import { OTHER_KEY, OTHERS_ROW } from '$lib/portal/time-overview-types';
+import { OTHER_KEY, OTHERS_ROW, OVERVIEW_BULK_OPS } from '$lib/portal/time-overview-types';
 export { OTHER_KEY, OTHERS_ROW };
 
 export type { TimeOverviewData } from '$lib/portal/time-overview-types';
@@ -173,10 +177,100 @@ export function countsAsEffectiveTime(row: Readonly<Record<string, unknown>>): b
   return true;
 }
 
+/**
+ * Billing facts of the candidate entries (Owner/Finance only, built by the caller from
+ * OwnerTimeControls.billingFacts): `held` entries are on a live invoice draft or invoice,
+ * `replaced` ones have an approved correction, `outside` ones are marked "invoiced outside".
+ */
+export type OverviewBillingSets = {
+  held: ReadonlySet<string>;
+  replaced: ReadonlySet<string>;
+  outside: ReadonlySet<string>;
+};
+type OverviewBillingFact = Readonly<{
+  held: boolean;
+  replaced: boolean;
+  external: Readonly<{ reference: string | null }> | null;
+}>;
+
+const hasInvoice = (row: Readonly<Record<string, unknown>>) =>
+  row.invoice_id !== null && row.invoice_id !== undefined && row.invoice_id !== '';
+const readyBillability = (row: Readonly<Record<string, unknown>>) =>
+  ['pending', 'billable'].includes(String(row.billability_state));
+
+/**
+ * The few rows whose billing facts the status filter needs: approved, open for billing and
+ * on no invoice for "Ready to invoice"; approved and not billable for "Invoiced outside".
+ * Other statuses need none.
+ */
+export function overviewBillingCandidates(
+  rows: ReadonlyArray<Record<string, unknown>>,
+  status: string,
+): string[] {
+  if (status === 'unbilled')
+    return rows
+      .filter((row) => settled(row.approval_state) && readyBillability(row) && !hasInvoice(row))
+      .map((row) => String(row.id));
+  if (status === 'invoiced_outside')
+    return rows
+      .filter(
+        (row) => settled(row.approval_state) && String(row.billability_state) === 'non_billable',
+      )
+      .map((row) => String(row.id));
+  return [];
+}
+
+/** Billing sets for `overviewEntries` from a facts lookup (no lookup for other statuses). */
+export function overviewBillingSets(
+  rows: ReadonlyArray<Record<string, unknown>>,
+  status: string,
+  facts: (ids: string[]) => ReadonlyMap<string, OverviewBillingFact>,
+): OverviewBillingSets {
+  const held = new Set<string>();
+  const replaced = new Set<string>();
+  const outside = new Set<string>();
+  const ids = overviewBillingCandidates(rows, status);
+  if (ids.length)
+    for (const [id, fact] of facts(ids)) {
+      if (fact.held) held.add(id);
+      if (fact.replaced) replaced.add(id);
+      if (fact.external) outside.add(id);
+    }
+  return { held, replaced, outside };
+}
+
+/**
+ * Status filter. With billing sets (Owner/Finance) "Ready to invoice" is the project hub's
+ * figure: approved, billability pending or billable, on no invoice, not held by a live invoice
+ * and not replaced by an approved correction; "Invoiced outside" is approved and marked.
+ * Without them (other roles) "Ready to invoice" keeps the older rule and "Invoiced outside" is
+ * ignored.
+ */
+function matchesStatus(
+  row: Readonly<Record<string, unknown>>,
+  status: string,
+  billing: OverviewBillingSets | undefined,
+): boolean {
+  if (!status) return true;
+  const id = String(row.id);
+  if (status === 'unbilled') {
+    if (!settled(row.approval_state) || hasInvoice(row)) return false;
+    if (!billing) return String(row.billability_state) === 'billable';
+    return readyBillability(row) && !billing.held.has(id) && !billing.replaced.has(id);
+  }
+  if (status === 'invoiced_outside')
+    return billing ? settled(row.approval_state) && billing.outside.has(id) : true;
+  return (
+    String(row.approval_state) === status ||
+    (status === 'approved' && String(row.approval_state) === 'locked')
+  );
+}
+
 /** Rows that count in the overview, projected to operational fields. */
 export function overviewEntries(
   rows: ReadonlyArray<Record<string, unknown>>,
   filters: OverviewFilters,
+  billing?: OverviewBillingSets,
 ): { entries: OverviewEntry[]; workers: Array<[string, string]> } {
   const needle = foldText(filters.find);
   const workers = new Map<string, string>();
@@ -187,21 +281,8 @@ export function overviewEntries(
     const workerName = personName(row.worker_name ?? row.worker_id ?? '');
     workers.set(String(row.worker_id), workerName);
     if (filters.workerId && String(row.worker_id) !== filters.workerId) continue;
-    // "Ready to invoice": approved, billable and on no invoice yet (Owner/Finance see invoice_id).
-    if (
-      filters.status === 'unbilled' &&
-      (!settled(row.approval_state) ||
-        String(row.billability_state) !== 'billable' ||
-        (row.invoice_id !== null && row.invoice_id !== undefined && row.invoice_id !== ''))
-    )
-      continue;
-    if (
-      filters.status &&
-      filters.status !== 'unbilled' &&
-      String(row.approval_state) !== filters.status &&
-      !(filters.status === 'approved' && String(row.approval_state) === 'locked')
-    )
-      continue;
+    // "Ready to invoice" / "Invoiced outside" (Owner/Finance see invoice_id and billability).
+    if (!matchesStatus(row, filters.status, billing)) continue;
     if (
       needle &&
       ![workerName, row.project_number, row.project_name].some((value) =>
@@ -247,6 +328,11 @@ export function buildTimeOverview(input: {
   filters: OverviewFilters;
   params: URLSearchParams;
   today?: string;
+  /**
+   * Receives every entry of the drill-down (sorted like the pages) when there are at most
+   * `limit`; the Owner/Finance list uses it to offer "select all". Output is unchanged.
+   */
+  drillMatches?: { limit: number; receive: (entries: OverviewEntry[]) => void };
 }): TimeOverviewData {
   const { entries, period, filters, params } = input;
   const today = input.today ?? new Date().toISOString().slice(0, 10);
@@ -369,6 +455,8 @@ export function buildTimeOverview(input: {
         firstDate: matching[0]!.work_date,
         hasSubmitted: matching.some((entry) => entry.approval_state === 'submitted'),
       };
+      if (input.drillMatches && matching.length <= input.drillMatches.limit)
+        input.drillMatches.receive(matching);
     }
   }
 
@@ -395,4 +483,81 @@ export function sortedOverviewEntries(entries: OverviewEntry[]): OverviewEntry[]
   return [...entries].sort(
     (x, y) => x.work_date.localeCompare(y.work_date) || x.worker_name.localeCompare(y.worker_name),
   );
+}
+
+/** Most entries the Owner/Finance list offers to select at once (the batch limit). */
+export const OVERVIEW_SELECT_LIMIT = 200;
+
+type OverviewOwnerBlock = Readonly<{
+  code: string;
+  invoice: Readonly<{ id: string; number: string; state: string }> | null;
+}>;
+/** The part of OwnerTimeControls.statusMany the list needs (safe DTO: no messages, no money). */
+export type OverviewOwnerStatus = Readonly<{
+  version: number;
+  minutes: number;
+  billabilityState: string;
+  external: Readonly<{ reference: string | null }> | null;
+  ops: Readonly<Record<OverviewBulkOp, OverviewOwnerBlock | null>>;
+}>;
+
+const blockDto = (block: OverviewOwnerBlock | null): OverviewBillingBlock | null =>
+  block
+    ? {
+        code: String(block.code),
+        invoice: block.invoice
+          ? {
+              id: String(block.invoice.id),
+              number: String(block.invoice.number ?? ''),
+              state: String(block.invoice.state ?? ''),
+            }
+          : null,
+      }
+    : null;
+
+/**
+ * Owner/Finance drill-down billing payload: per page row its version, "invoiced outside" mark
+ * and allowed changes; `selectable` lists every matching entry that allows at least one
+ * change when the drill has at most OVERVIEW_SELECT_LIMIT entries, otherwise only this page
+ * (`tooMany`). Entries without a status (no longer visible) are left out.
+ */
+export function overviewDrillBilling(input: {
+  canOwner: boolean;
+  pageEntries: ReadonlyArray<OverviewEntry>;
+  allEntries: ReadonlyArray<OverviewEntry> | null;
+  statuses: ReadonlyMap<string, OverviewOwnerStatus>;
+}): OverviewDrillBilling {
+  const rows: Record<string, OverviewBillingRow> = {};
+  for (const entry of input.pageEntries) {
+    const status = input.statuses.get(entry.id);
+    if (!status) continue;
+    rows[entry.id] = {
+      version: Number(status.version),
+      outside: Boolean(status.external),
+      reference: status.external?.reference ?? null,
+      billability: String(status.billabilityState),
+      ops: Object.fromEntries(
+        OVERVIEW_BULK_OPS.map((op) => [op, blockDto(status.ops[op] ?? null)]),
+      ) as Record<OverviewBulkOp, OverviewBillingBlock | null>,
+    };
+  }
+  const source = input.allEntries ?? input.pageEntries;
+  const selectable: OverviewDrillBilling['selectable'] = [];
+  for (const entry of source) {
+    const status = input.statuses.get(entry.id);
+    if (!status) continue;
+    const ops = OVERVIEW_BULK_OPS.filter((op) => status.ops[op] === null);
+    if (!ops.length) continue;
+    selectable.push({
+      id: entry.id,
+      version: Number(status.version),
+      minutes: Number(status.minutes ?? entry.minutes),
+      project_id: entry.project_id,
+      project_label: projectLabel(entry),
+      work_date: entry.work_date,
+      worker_name: entry.worker_name,
+      ops,
+    });
+  }
+  return { canOwner: input.canOwner, rows, selectable, tooMany: input.allEntries === null };
 }

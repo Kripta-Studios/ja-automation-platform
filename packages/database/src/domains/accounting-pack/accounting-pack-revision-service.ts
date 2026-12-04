@@ -3,7 +3,7 @@ import { overtimeRate, type OvertimeMethod } from '@ja/billing-engine';
 import { canManageBilling, type Principal } from '@ja/domain';
 import { applyBasisPoints, hourlyRateForMinutes, money, type Currency } from '@ja/money';
 import { runImmediateTransaction } from '../../core/transaction.ts';
-import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-controls.ts';
+import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-external-mark.ts';
 import { currentInvoiceColumnSql } from '../billing/invoice-current-version.ts';
 import { canonicalJson as canonicalJsonValue, sha256 } from '../../core/canonical-json.ts';
 import {

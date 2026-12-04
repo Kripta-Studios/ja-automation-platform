@@ -37,12 +37,17 @@ import { buildRatesOverview } from '$lib/server/rates-overview';
 import { loadApprovalQueuePage } from '$lib/server/approval-queue';
 import {
   buildTimeOverview,
+  OVERVIEW_SELECT_LIMIT,
+  overviewBillingSets,
+  overviewDrillBilling,
   overviewEntries,
   overviewFilters,
   overviewPeriod,
   timeOverviewPeople,
+  type OverviewBillingSets,
   type TimeOverviewData,
 } from '$lib/server/time-overview';
+import type { OverviewEntry } from '$lib/portal/time-overview-types';
 import { buildExpenseOverview, captureExpenses } from '$lib/server/expense-overview';
 import { buildAuditPage } from '$lib/server/audit-page';
 import { buildClientDirectory } from '$lib/server/client-directory';
@@ -67,7 +72,7 @@ import {
 } from '$lib/server/mail-directory';
 import { pagePeopleDirectory, peopleQueryFrom } from '$lib/server/team-directory-page';
 import { loadTeamDirectoryExtras } from '$lib/server/team-directory-load';
-import { describePayInterval, nextOwnPayPeriod, projectWeekStartDay } from '@ja/database';
+import { describePayInterval, nextOwnPayPeriod, OwnerTimeControls, projectWeekStartDay } from '@ja/database';
 import { overviewWeeklyHours, sheetWeeklyHours } from '$lib/server/weekly-hours';
 import { withNextInvoicePeriods } from '$lib/server/intervals';
 import {
@@ -427,28 +432,60 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
               : 1,
           );
           const filters = overviewFilters(url.searchParams);
-          const { entries, workers } = overviewEntries(
-            visibleProjectRecords(
-              context.repository.listTimeForScope(context.principal, {
-                projectId: selectedProject || undefined,
-                from: ovWindow.from,
-                to: ovWindow.to,
-              }),
-              timeScope.projectIds,
-            ),
-            filters,
+          const scopedTime = visibleProjectRecords(
+            context.repository.listTimeForScope(context.principal, {
+              projectId: selectedProject || undefined,
+              from: ovWindow.from,
+              to: ovWindow.to,
+            }),
+            timeScope.projectIds,
           );
+          // Owner request 2026-12-04 (BBS Mexico): Owner/Finance see "Ready to invoice" with the
+          // project hub's rule (held and replaced hours left out), "Invoiced outside", and can
+          // change approved hours from the list. Other roles keep today's payload.
+          const billingViewer = ['owner_admin', 'finance_admin'].includes(context.principal.role);
+          const correlationId = locals.correlationId || randomBytes(16).toString('hex');
+          let ownerTime: OwnerTimeControls | undefined;
+          let billingSets: OverviewBillingSets | undefined;
+          if (billingViewer) {
+            try {
+              ownerTime = new OwnerTimeControls(context.sqlite);
+              const controls = ownerTime;
+              billingSets = overviewBillingSets(scopedTime, filters.status, (ids) =>
+                controls.billingFacts(context.principal, ids),
+              );
+            } catch (cause) {
+              console.error('Hours overview billing facts unavailable', { correlationId, cause });
+              // Never show every hour under "Invoiced outside" when the marks cannot be read.
+              billingSets =
+                filters.status === 'invoiced_outside'
+                  ? { held: new Set(), replaced: new Set(), outside: new Set() }
+                  : undefined;
+            }
+          }
+          const { entries, workers } = overviewEntries(scopedTime, filters, billingSets);
           // Worker filter: the people in scope, the same list for owner, PM, finance
           // and auditor (never every account); people with hours in the period and
           // the selected person always stay listed.
           const known = new Map(timeOverviewPeople(context.sqlite, timeScope.projectIds));
           for (const [id, name] of workers) if (!known.has(id)) known.set(id, name);
+          const drillMatch: { all: OverviewEntry[] | null } = { all: null };
           overview = buildTimeOverview({
             entries,
             workers: [...known.entries()].sort((x, y) => x[1].localeCompare(y[1])),
             period: ovWindow,
             filters,
             params: url.searchParams,
+            ...(billingViewer
+              ? {
+                  drillMatches: {
+                    limit: OVERVIEW_SELECT_LIMIT,
+                    receive: (matching: OverviewEntry[]) => {
+                      drillMatch.all = matching;
+                    },
+                  },
+                }
+              : {}),
           });
           overview.weeklyHours = overviewWeeklyHours(context, {
             projectId: selectedProject || undefined,
@@ -458,6 +495,21 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             visibleProjectIds: timeScope.projectIds,
             projects: timeScope.projects as Array<Record<string, unknown>>,
           });
+          // drill.billing: owner_admin / finance_admin only (row selection and bulk changes).
+          if (billingViewer && ownerTime && overview.drill?.entries.length) {
+            try {
+              const allEntries = drillMatch.all;
+              const ids = (allEntries ?? overview.drill.entries).map((entry) => entry.id);
+              overview.drill.billing = overviewDrillBilling({
+                canOwner: context.principal.role === 'owner_admin',
+                pageEntries: overview.drill.entries,
+                allEntries,
+                statuses: ownerTime.statusMany(context.principal, ids),
+              });
+            } catch (cause) {
+              console.error('Hours overview entry controls unavailable', { correlationId, cause });
+            }
+          }
           // Signed sheets for the worker/project weeks shown in the drill-down page.
           if (overview.drill?.entries.length) {
             const pageEntries = overview.drill.entries;

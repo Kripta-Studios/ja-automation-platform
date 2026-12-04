@@ -11,6 +11,8 @@ export function readyToInvoiceHoursHref(base: string, projectId: string, locale:
     period: 'custom',
     from: '2020-01-01',
     to: new Date().toISOString().slice(0, 10),
+    // Open the entry list right away (all rows x all columns), where hours can be selected.
+    cell: '*|*',
     lang: locale,
   });
   return `${base}/app/time?${params.toString()}`;

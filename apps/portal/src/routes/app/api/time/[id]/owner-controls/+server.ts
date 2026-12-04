@@ -4,7 +4,7 @@ import { z } from 'zod';
 import {
   AccessDeniedError,
   ConflictError,
-  OwnerRecordManagement,
+  OwnerTimeBlockedError,
   OwnerTimeControls,
   ValidationError,
 } from '@ja/database';
@@ -15,7 +15,9 @@ import { openPortalRepository } from '$lib/server/portal-repository';
  * - mark_external / revert_external: "Invoiced outside the system" (Owner, Finance)
  * - edit: Owner edits approved, not-invoiced hours in place
  * - delete / reopen: the existing Owner record management, offered on the entry itself
- * Every operation needs a reason and writes one audit event.
+ *   (through OwnerTimeControls.manageApprovedTime; a reopen ends an invoiced-outside mark)
+ * Every operation needs a reason and writes one audit event. Failures keep `message` and add a
+ * stable `code` (block code, 'validation', 'forbidden' or 'error') and the blocking `invoice`.
  */
 const headers = { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' };
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,199}$/u);
@@ -58,10 +60,16 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
   if (!locals.user || !locals.session)
     return json({ success: false, correlationId }, { status: 401, headers });
   if (request.headers.get('origin') !== url.origin)
-    return json({ success: false, correlationId }, { status: 403, headers });
+    return json(
+      { success: false, code: 'forbidden', invoice: null, correlationId },
+      { status: 403, headers },
+    );
   const role = String(locals.user.role);
   if (!['owner_admin', 'finance_admin'].includes(role))
-    return json({ success: false, correlationId }, { status: 403, headers });
+    return json(
+      { success: false, code: 'forbidden', invoice: null, correlationId },
+      { status: 403, headers },
+    );
   const entry = id.safeParse(params.id);
   const text = await request.text();
   if (text.length > 10_000)
@@ -70,17 +78,29 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
   try {
     body = JSON.parse(text);
   } catch {
-    return json({ success: false, correlationId }, { status: 400, headers });
+    return json(
+      { success: false, code: 'validation', invoice: null, correlationId },
+      { status: 400, headers },
+    );
   }
   const parsed = bodySchema.safeParse(body);
   if (!entry.success || !parsed.success)
     return json(
-      { success: false, message: 'Check the values and the reason.', correlationId },
+      {
+        success: false,
+        message: 'Check the values and the reason.',
+        code: 'validation',
+        invoice: null,
+        correlationId,
+      },
       { status: 400, headers },
     );
   const input = parsed.data;
   if (role !== 'owner_admin' && !['mark_external', 'revert_external'].includes(input.operation))
-    return json({ success: false, correlationId }, { status: 403, headers });
+    return json(
+      { success: false, code: 'forbidden', invoice: null, correlationId },
+      { status: 403, headers },
+    );
   let context: ReturnType<typeof openPortalRepository> | undefined;
   try {
     context = openPortalRepository(locals);
@@ -113,9 +133,8 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         summary: input.summary,
       });
     else
-      result = new OwnerRecordManagement(context.sqlite).mutate(context.principal, {
-        recordType: 'time_entry',
-        id: entry.data,
+      result = controls.manageApprovedTime(context.principal, {
+        timeEntryId: entry.data,
         version: input.version,
         operation: input.operation,
         reason: input.reason,
@@ -136,6 +155,18 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         operation: input.operation,
         cause: caught instanceof Error ? { name: caught.name, message: caught.message } : 'unknown',
       });
+    const code =
+      caught instanceof OwnerTimeBlockedError
+        ? caught.block.code
+        : status === 403
+          ? 'forbidden'
+          : status === 400
+            ? 'validation'
+            : status === 409
+              ? /changed\. Reload before continuing/u.test((caught as Error).message)
+                ? 'stale'
+                : 'record_blocked'
+              : 'error';
     return json(
       {
         success: false,
@@ -143,6 +174,8 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
           status === 500
             ? 'The change could not be saved. Nothing changed.'
             : (caught as Error).message,
+        code,
+        invoice: caught instanceof OwnerTimeBlockedError ? caught.block.invoice : null,
         correlationId,
       },
       { status, headers },

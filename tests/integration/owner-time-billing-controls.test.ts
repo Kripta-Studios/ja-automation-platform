@@ -179,6 +179,13 @@ describe('Invoiced outside the system', () => {
     });
     expect(row(id).billability_state).toBe('non_billable');
     expect(row(id).finance_approved_at).not.toBeNull();
+    // Undo restores the pre-mark state: still pending Finance review, no Finance stamp.
+    controls.revertInvoicedExternally(f.owner, {
+      timeEntryId: id,
+      version: row(id).version,
+      reason: 'Marked by mistake',
+    });
+    expect(row(id)).toMatchObject({ billability_state: 'pending', finance_approved_at: null });
   });
 
   it('refuses other roles, missing reasons, stale versions and invoiced hours', () => {
@@ -322,5 +329,26 @@ describe('Owner edit, reopen and delete of approved hours', () => {
       canOwnerEdit: false,
       canOwnerManage: false,
     });
+  });
+
+  it('deletes hours marked as invoiced outside without an undo first', () => {
+    const { f, controls, approvedTime, row } = setup();
+    const id = approvedTime('2026-11-07', 630);
+    controls.markInvoicedExternally(f.owner, {
+      timeEntryId: id,
+      version: row(id).version,
+      reason: 'Invoiced outside',
+    });
+    expect(controls.status(f.owner, id)).toMatchObject({
+      canOwnerManage: true,
+      ownerManageCode: null,
+    });
+    controls.manageApprovedTime(f.owner, {
+      timeEntryId: id,
+      version: row(id).version,
+      operation: 'delete',
+      reason: 'Duplicate entry',
+    });
+    expect(f.sqlite.prepare('SELECT 1 FROM time_entry WHERE id=?').get(id)).toBeUndefined();
   });
 });

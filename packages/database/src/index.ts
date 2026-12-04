@@ -1,6 +1,7 @@
 export { hasEmailConsent, quarantineUnconfirmedEmail } from './core/email-policy.ts';
 export {
   ProjectBillingSetupRepository,
+  percentToBasisPoints,
   projectCalendarDate,
   type ProjectBillingSetupInput,
   type ProjectPersonTermsInput,

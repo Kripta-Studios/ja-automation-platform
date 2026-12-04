@@ -1898,6 +1898,16 @@ export const actions: Actions = {
           .enum(['true', 'false'])
           .optional()
           .transform((value) => value === 'true'),
+        // "Tax on hours" project switch (R0 N2); the percent is converted to basis points
+        // (exact, no floats) by the billing setup repository.
+        hoursTaxEnabled: z
+          .enum(['true', 'false'])
+          .optional()
+          .transform((value) => value === 'true'),
+        hoursTaxName: z.string().trim().max(160).optional(),
+        hoursTaxPercent: z
+          .union([z.literal(''), z.string().trim().regex(/^\d{1,3}(?:[.,]\d{1,2})?$/)])
+          .optional(),
         saveAsTemplate: z.enum(['true', 'false']).transform((value) => value === 'true'),
         templateName: z.string().trim().max(100).optional(),
       })
@@ -1918,6 +1928,18 @@ export const actions: Actions = {
             code: 'custom',
             path: ['expenseAnchorDate'],
             message: 'Choose an expense cadence anchor date',
+          });
+        if (value.hoursTaxEnabled && !value.hoursTaxName)
+          issue.addIssue({
+            code: 'custom',
+            path: ['hoursTaxName'],
+            message: 'Enter the name printed on the invoice',
+          });
+        if (value.hoursTaxEnabled && !value.hoursTaxPercent)
+          issue.addIssue({
+            code: 'custom',
+            path: ['hoursTaxPercent'],
+            message: 'Enter the percent, for example 8.5',
           });
         if (value.saveAsTemplate && (value.templateName?.length ?? 0) < 2)
           issue.addIssue({
@@ -1960,8 +1982,12 @@ export const actions: Actions = {
     try {
       context = openPortalRepository(locals);
       const setup = new ProjectBillingSetupRepository(context.sqlite, context.repository);
+      const { hoursTaxEnabled, hoursTaxName, hoursTaxPercent, ...setupFields } = schema.data;
       const result = setup.save(context.principal, {
-        ...schema.data,
+        ...setupFields,
+        ...(hoursTaxEnabled
+          ? { hoursTax: { name: hoursTaxName ?? '', percent: hoursTaxPercent ?? '' } }
+          : {}),
         selectedTemplateId: schema.data.selectedTemplateId || undefined,
         anchorDate: schema.data.anchorDate || undefined,
         expenseAnchorDate: schema.data.expenseAnchorDate || undefined,

@@ -4,6 +4,9 @@
   import CollectionsWorkbench from './CollectionsWorkbench.svelte';
   import PaymentsPanel from './PaymentsPanel.svelte';
   import { moneyText } from '../money-copy';
+  import { financePercent } from '../finance-line-text';
+  import { invoiceCalculationQuery, invoiceFinanceCell } from '../invoice-finance';
+  import FinanceCalculation from './FinanceCalculation.svelte';
   import RecordBrowser from '../ui/RecordBrowser.svelte';
   import ProblemNotice from '../ui/ProblemNotice.svelte';
   import { base } from '$app/paths';
@@ -400,17 +403,39 @@
       : '—';
   }
 
+  // R4 (plan 08 10.2): Cost · Profit · Margin read from the ledger row (frozen cost, 6.4).
+  // The export keeps its old column names (directCostMinor, contributionMinor).
   function directCostValue(row: Row): string {
-    return value(row, 'directCostComplete', 'direct_cost_complete') === 'false'
-      ? translate('Source records need review before direct cost is complete.')
-      : moneyValue(row, 'directCostMinor', 'direct_cost_minor');
+    const cell = invoiceFinanceCell(row);
+    return cell.kind === 'incomplete'
+      ? moneyText(locale, 'costIncomplete', { count: cell.missing })
+      : cell.kind === 'known'
+        ? moneyValue(row, 'directCostMinor', 'direct_cost_minor')
+        : '—';
   }
 
   function contributionValue(row: Row): string {
-    return value(row, 'directCostComplete', 'direct_cost_complete') === 'false'
-      ? translate('Unavailable')
-      : moneyValue(row, 'contributionMinor', 'contribution_minor');
+    const cell = invoiceFinanceCell(row);
+    return cell.kind === 'known' ? moneyValue(row, 'contributionMinor', 'contribution_minor') : '—';
   }
+
+  function marginValue(row: Row): string {
+    const cell = invoiceFinanceCell(row);
+    return cell.kind === 'known' ? financePercent(locale, cell.marginBps) : '—';
+  }
+
+  function profitShort(row: Row): string {
+    const cell = invoiceFinanceCell(row);
+    if (cell.kind === 'incomplete') return moneyText(locale, 'costIncomplete', { count: cell.missing });
+    if (cell.kind !== 'known') return '—';
+    return moneyText(locale, 'profitShort', {
+      amount: moneyValue(row, 'contributionMinor', 'contribution_minor'),
+      percent: financePercent(locale, cell.marginBps),
+    });
+  }
+
+  const oldCostRule = (row: Row) => value(row, 'costBasis') === 'old_rule';
+  let calculationOpen = $state('');
 
   function paymentRows(row: Row): Row[] {
     return Array.isArray(row.payments)
@@ -610,8 +635,9 @@
             label: translate('Outstanding'),
             value: moneyValue(row, 'outstandingMinor', 'outstanding_minor'),
           },
-          { label: translate('Direct cost'), value: directCostValue(row) },
-          { label: translate('Contribution'), value: contributionValue(row) },
+          { label: moneyText(locale, 'costTile'), value: directCostValue(row) },
+          // Below 768 Profit and Margin are one line: "Profit 1,545.00 EUR · 42.0%".
+          { label: moneyText(locale, 'profit'), value: profitShort(row) },
           { label: translate('Sources'), value: sourceSummary(row) },
           { label: translate('Status'), value: statusLabel(status) },
           { label: translate('Timeline'), value: timelineSummary(row) },
@@ -1281,8 +1307,9 @@
             <th scope="col">{translate('Reversals')}</th>
             <th scope="col">{translate('Net collected')}</th>
             <th scope="col">{translate('Outstanding')}</th>
-            <th scope="col">{translate('Direct cost')}</th>
-            <th scope="col">{translate('Contribution')}</th>
+            <th scope="col">{moneyText(locale, 'costTile')}</th>
+            <th scope="col">{moneyText(locale, 'profit')}</th>
+            <th scope="col">{moneyText(locale, 'marginPct')}</th>
             <th scope="col">{translate('Sources')}</th>
             <th scope="col">{translate('Status')}</th>
             <th scope="col">{translate('Timeline')}</th>
@@ -1384,12 +1411,30 @@
                 >{moneyValue(row, 'netCollectedMinor', 'collectedMinor', 'net_collected_minor')}</td
               >
               <td>{moneyValue(row, 'outstandingMinor', 'outstanding_minor')}</td>
-              <td>
+              <td data-ledger-cost>
                 {directCostValue(row)}
+                {#if oldCostRule(row)}<small class="collections-ledger__tag" title={moneyText(locale, 'costOldHelp')}
+                    >{moneyText(locale, 'costOld')}</small
+                  >{/if}
               </td>
-              <td>
-                {contributionValue(row)}
+              <td data-ledger-profit>
+                {#if invoiceFinanceCell(row).kind === 'known' && invoiceCalculationQuery(row)}
+                  <button
+                    type="button"
+                    class="collections-ledger__profit-link"
+                    class:collections-ledger__negative={value(row, 'contributionMinor').startsWith('-')}
+                    aria-expanded={calculationOpen === value(row, 'invoiceId')}
+                    aria-label={`${moneyText(locale, calculationOpen === value(row, 'invoiceId') ? 'hideCalc' : 'seeCalc')}: ${value(row, 'invoiceNumber', 'invoice_number')}`}
+                    onclick={() =>
+                      (calculationOpen =
+                        calculationOpen === value(row, 'invoiceId') ? '' : value(row, 'invoiceId'))}
+                    >{contributionValue(row)}</button
+                  >
+                {:else}
+                  {contributionValue(row)}
+                {/if}
               </td>
+              <td>{marginValue(row)}</td>
               <td>
                 {sourceCount(row)}
                 {#if missingSourceCount(row) !== '0'}
@@ -1438,6 +1483,20 @@
                 </details>
               </td>
             </tr>
+            {@const calcQuery = calculationOpen === value(row, 'invoiceId') ? invoiceCalculationQuery(row) : null}
+            {#if calcQuery}
+              <tr class="collections-ledger__calc-row" data-ledger-calculation={value(row, 'invoiceId')}>
+                <td colspan="15">
+                  <FinanceCalculation
+                    query={calcQuery}
+                    {locale}
+                    money={(minor, code) =>
+                      paymentMoney(String(minor ?? '0'), code || value(row, 'currency') || 'USD', documentLanguage(locale))}
+                    id={value(row, 'invoiceId')}
+                  />
+                </td>
+              </tr>
+            {/if}
           {/each}
         </tbody>
       </table>
@@ -1841,6 +1900,36 @@
 
   .collections-ledger__timeline-toggle {
     min-width: 0;
+  }
+
+  .collections-ledger__tag {
+    display: inline-block !important;
+    padding: 0.05rem 0.5rem;
+    border-radius: 999px;
+    background: #fff4e5;
+    color: #8a4b00 !important;
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+
+  .collections-ledger__profit-link {
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--ja-link, #0b5cad);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .collections-ledger__negative {
+    color: #b42318;
+    font-weight: 700;
+  }
+
+  .collections-ledger__calc-row td {
+    background: var(--portal-surface, #f8f8f6);
   }
 
   .collections-ledger__timeline-toggle summary {

@@ -7,6 +7,7 @@
    * Owner / finance / auditor only: the server refuses everyone else.
    */
   import { base } from '$app/paths';
+  import { untrack } from 'svelte';
   import type { PortalLocale } from '../../portal-i18n';
   import { moneyText, type MoneyCopyKey } from '../money-copy';
   import {
@@ -14,9 +15,9 @@
     type FinanceBreakdownBy,
     type FinanceBreakdownData,
     type FinanceBreakdownRowData,
-    type FinanceLineData,
-    type FinanceLineGroupData,
   } from '../finance-engine-types';
+  import { financePercent } from '../finance-line-text';
+  import FinanceCalculation from './FinanceCalculation.svelte';
 
   let {
     currency,
@@ -24,6 +25,7 @@
     by = $bindable('project'),
     tabs = FINANCE_BREAKDOWN_TABS,
     projectId = null,
+    initialRow = null,
     locale = 'en',
     money,
     onTab,
@@ -33,6 +35,8 @@
     by?: FinanceBreakdownBy;
     tabs?: readonly FinanceBreakdownBy[];
     projectId?: string | null;
+    /** Row opened on first load (`&row=` in the URL, e.g. an invoice from the invoice list). */
+    initialRow?: string | null;
     locale?: PortalLocale;
     money: (minor: unknown, currency?: string) => string;
     onTab?: (by: FinanceBreakdownBy) => void;
@@ -53,21 +57,6 @@
     outside: 'rowOutside',
     no_worker: 'rowNoWorker',
   };
-  const kindLabel: Record<string, MoneyCopyKey> = {
-    hours: 'kindRegular',
-    overtime: 'kindOvertime',
-    double_time: 'kindDoubleTime',
-    travel: 'kindTravel',
-    expense_recharge: 'kindExpense',
-    company_expense: 'kindExpense',
-    expense_refund: 'kindRefund',
-    minimum_top_up: 'kindMinimum',
-    milestone: 'kindMilestone',
-    adjustment: 'kindAdjustment',
-    credit_note: 'kindCreditNote',
-    overhead: 'overheadLine',
-    supplier_bill: 'kindExpense',
-  };
 
   const cache = new Map<string, unknown>();
   let controller: AbortController | null = null;
@@ -75,10 +64,7 @@
   let failed = $state(false);
   let loading = $state(false);
   let openRow = $state<string | null>(null);
-  let groups = $state<FinanceLineGroupData[] | null>(null);
-  let groupsFailed = $state(false);
-  let openGroup = $state<string | null>(null);
-  let days = $state<FinanceLineData[] | null>(null);
+  let pendingRow: string | null = untrack(() => initialRow);
 
   const common = $derived(() => {
     const query = new URLSearchParams({ currency, period: period.key });
@@ -90,14 +76,12 @@
     return query;
   });
 
-  async function fetchJson<T>(path: string, query: URLSearchParams, cancel = true): Promise<T> {
+  async function fetchJson<T>(path: string, query: URLSearchParams): Promise<T> {
     const url = `${base}/app/api/finance/${path}?${query.toString()}`;
     if (cache.has(url)) return cache.get(url) as T;
-    if (cancel) {
-      controller?.abort();
-      controller = new AbortController();
-    }
-    const response = await fetch(url, { signal: cancel ? controller!.signal : undefined, headers: { accept: 'application/json' } });
+    controller?.abort();
+    controller = new AbortController();
+    const response = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json' } });
     if (!response.ok) throw new Error(String(response.status));
     const body = (await response.json()) as T;
     cache.set(url, body);
@@ -108,12 +92,13 @@
     loading = true;
     failed = false;
     openRow = null;
-    groups = null;
     try {
       const query = common();
       query.set('by', next);
       query.set('limit', '100');
       breakdown = await fetchJson<FinanceBreakdownData>('breakdown', query);
+      if (pendingRow && breakdown.rows.some((row) => row.key === pendingRow)) openRow = pendingRow;
+      pendingRow = null;
     } catch (error) {
       if ((error as Error).name !== 'AbortError') failed = true;
     } finally {
@@ -131,68 +116,19 @@
     onTab?.(next);
   }
 
-  async function toggleRow(row: FinanceBreakdownRowData) {
-    if (openRow === row.key) {
-      openRow = null;
-      groups = null;
-      return;
-    }
-    openRow = row.key;
-    groups = null;
-    groupsFailed = false;
-    openGroup = null;
-    days = null;
-    try {
-      const query = common();
-      query.set('by', by);
-      query.set('row', row.key);
-      query.set('group', '1');
-      const result = await fetchJson<{ groups: FinanceLineGroupData[] }>('lines', query, false);
-      groups = result.groups;
-    } catch {
-      groupsFailed = true;
-    }
+  function toggleRow(row: FinanceBreakdownRowData) {
+    openRow = openRow === row.key ? null : row.key;
   }
 
-  async function toggleGroup(group: FinanceLineGroupData) {
-    if (openGroup === group.key) {
-      openGroup = null;
-      days = null;
-      return;
-    }
-    openGroup = group.key;
-    days = null;
-    const query = common();
-    query.set('by', by);
-    query.set('row', openRow ?? '');
-    query.set('groupKey', group.key);
-    try {
-      const result = await fetchJson<{ lines: FinanceLineData[] }>('lines', query, false);
-      days = result.lines;
-    } catch {
-      days = [];
-    }
-  }
-
-  const downloadHref = (rowKey: string) => {
+  const calculationQuery = (rowKey: string) => {
     const query = common();
     query.set('by', by);
     query.set('row', rowKey);
-    query.set('format', 'csv');
-    query.set('lang', locale);
-    query.set('limit', '50');
-    return `${base}/app/api/finance/lines?${query.toString()}`;
+    return query;
   };
 
-  const percent = (bps: string | null) =>
-    bps === null
-      ? '—'
-      : new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(Number(bps) / 10_000);
+  const percent = (bps: string | null) => financePercent(locale, bps);
   const big = (value: string | null | undefined) => BigInt(value ?? '0');
-  const hours = (minutes: string) => {
-    const value = Number(minutes);
-    return value % 60 === 0 ? String(value / 60) : `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
-  };
   const monthName = (key: string) =>
     /^\d{4}-\d{2}$/u.test(key)
       ? new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
@@ -201,61 +137,6 @@
       : key;
   const rowName = (row: FinanceBreakdownRowData) =>
     row.fixed ? t(fixedLabel[row.key] ?? 'rowNotInvoiced') : by === 'month' ? monthName(row.key) : (row.label ?? '—');
-  const dateText = (day: string | null) =>
-    day
-      ? new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
-          new Date(`${day}T00:00:00Z`),
-        )
-      : '';
-
-  function groupText(group: FinanceLineGroupData): string {
-    const amount = money(group.amountMinor, group.currency);
-    const name = group.workerName ?? '';
-    if (group.side === 'cost' && ['hours', 'overtime', 'double_time', 'travel'].includes(group.kind) && group.unitMinor)
-      return t('linePay', { name, hours: hours(group.quantity), rate: money(group.unitMinor, group.currency), amount });
-    if (group.kind === 'pay_rounding' || group.kind === 'hours_rounding')
-      return t('lineRounding', { time: hours(group.quantity), amount });
-    if (group.kind === 'extra')
-      return t('lineExtra', {
-        item: t(group.extraKind === 'per_diem' ? 'kindPerDiem' : 'kindSafety'),
-        name,
-        qty: group.quantity,
-        unit: money(group.unitMinor ?? '0', group.currency),
-        amount,
-      });
-    if (group.kind === 'expense_refund')
-      return t('lineRefund', { name, description: group.name ?? '', amount });
-    const label = t(kindLabel[group.kind] ?? 'kindAdjustment');
-    if (group.unit === 'minute' && group.unitMinor)
-      return t('lineExtra', { item: label, name, qty: `${hours(group.quantity)} h`, unit: money(group.unitMinor, group.currency), amount });
-    return [label, name || null, group.name, `= ${amount}`].filter(Boolean).join(' · ').replace(' · =', ' =');
-  }
-
-  function rateNote(group: { currency: string; convertedCurrency: string; convertedMinor: string | null; rateSource: string | null; rates: Array<{ rate: string; rateDate: string | null }> }) {
-    if (group.currency === group.convertedCurrency || group.convertedMinor === null) return '';
-    const converted = money(group.convertedMinor, group.convertedCurrency);
-    if (group.rateSource === 'confirmed') return t('rateConfirmed', { amount: converted });
-    const first = group.rates[0];
-    if (!first) return '';
-    return t('rateNote', {
-      amount: converted,
-      rate: group.rates.length > 1 ? `${first.rate} – ${group.rates.at(-1)!.rate}` : first.rate,
-      date: group.rates.length > 1 ? `${dateText(first.rateDate)} – ${dateText(group.rates.at(-1)!.rateDate)}` : dateText(first.rateDate),
-    });
-  }
-
-  /** "Client only: no cost" on income extras without a worker side for the same person. */
-  const clientOnly = (group: FinanceLineGroupData, all: FinanceLineGroupData[]) =>
-    group.side === 'income' &&
-    group.kind === 'extra' &&
-    !all.some((other) => other.side === 'cost' && other.kind === 'extra' && other.extraKind === group.extraKind && other.workerId === group.workerId);
-
-  const recordHref = (line: FinanceLineData) =>
-    line.source.kind === 'time'
-      ? `${base}/app/time/${encodeURIComponent(line.source.id)}?lang=${locale}`
-      : line.source.kind === 'expense'
-        ? `${base}/app/expenses/${encodeURIComponent(line.source.id)}?lang=${locale}`
-        : null;
 </script>
 
 <section class="breakdown" id="finance-breakdown" aria-labelledby="finance-breakdown-title" data-finance-breakdown>
@@ -327,42 +208,7 @@
             {#if openRow === row.key}
               <tr class="breakdown__calc-row">
                 <td colspan="5">
-                  {#if groupsFailed}
-                    <p class="breakdown__error" role="alert">{t('loadFailed')}</p>
-                  {:else if groups === null}
-                    <p class="breakdown__muted" aria-live="polite">{t('loading')}</p>
-                  {:else}
-                    <ul class="breakdown__groups" data-finance-calculation={row.key}>
-                      {#each groups as group (group.key)}
-                        <li data-finance-group={group.kind} class:cost={group.side === 'cost'}>
-                          <button type="button" class="breakdown__group" aria-expanded={openGroup === group.key} onclick={() => toggleGroup(group)}>
-                            <span>{groupText(group)}</span>
-                            {#if rateNote(group)}<small>{rateNote(group)}</small>{/if}
-                            {#if clientOnly(group, groups)}<small>{t('lineClientOnly')}</small>{/if}
-                            {#if group.state === 'estimate'}<small class="tag" title={t('estimateHelp')}>{t('estimate')}</small>{/if}
-                            {#if group.flags.includes('to_decide')}<small class="tag" title={t('toDecideHelp')}>{t('rowToDecide')}</small>{/if}
-                          </button>
-                          {#if openGroup === group.key}
-                            {#if days === null}
-                              <p class="breakdown__muted">{t('loading')}</p>
-                            {:else}
-                              <ul class="breakdown__days">
-                                {#each days as line (line.id)}
-                                  {@const href = recordHref(line)}
-                                  <li>
-                                    {#if href}<a {href}>{dateText(line.date)}</a>{:else}<span>{dateText(line.date)}</span>{/if}
-                                    <span>{money(line.amountMinor, line.currency)}</span>
-                                    {#if line.rate}<small>{t('rateNote', { amount: money(line.convertedMinor, line.convertedCurrency), rate: line.rate, date: dateText(line.rateDate) })}</small>{/if}
-                                  </li>
-                                {/each}
-                              </ul>
-                            {/if}
-                          {/if}
-                        </li>
-                      {/each}
-                    </ul>
-                    <a class="breakdown__download" href={downloadHref(row.key)} download data-finance-download>{t('download')}</a>
-                  {/if}
+                  <FinanceCalculation query={calculationQuery(row.key)} {locale} {money} id={row.key} />
                 </td>
               </tr>
             {/if}
@@ -471,8 +317,7 @@
     font-weight: 700;
     border-bottom: 0;
   }
-  .breakdown__row-button,
-  .breakdown__group {
+  .breakdown__row-button {
     display: grid;
     gap: 0.15rem;
     width: 100%;
@@ -485,8 +330,7 @@
     cursor: pointer;
     min-height: 44px;
   }
-  .breakdown__row-button small,
-  .breakdown__group small {
+  .breakdown__row-button small {
     color: var(--ja-steel, #5b6573);
     font-weight: 400;
   }
@@ -494,8 +338,7 @@
     color: var(--ja-link, #0b5cad) !important;
     text-decoration: underline;
   }
-  .breakdown__row-button:focus-visible,
-  .breakdown__group:focus-visible {
+  .breakdown__row-button:focus-visible {
     outline: 2px solid var(--ja-ink, #1c2430);
     outline-offset: 2px;
   }
@@ -508,47 +351,6 @@
     color: #8a4b00 !important;
     font-size: 0.8rem;
     font-weight: 600 !important;
-  }
-  .breakdown__groups,
-  .breakdown__days {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 0.4rem;
-  }
-  .breakdown__groups > li {
-    padding: 0.5rem 0.7rem;
-    border-left: 3px solid #0f766e;
-    background: var(--ja-surface, #f6f7f9);
-    border-radius: 6px;
-    overflow-wrap: anywhere;
-  }
-  .breakdown__groups > li.cost {
-    border-left-color: #92400e;
-  }
-  .breakdown__days {
-    margin-top: 0.4rem;
-    padding-left: 0.8rem;
-  }
-  .breakdown__days li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.3rem 1rem;
-  }
-  .breakdown__days li a {
-    color: var(--ja-link, #0b5cad);
-  }
-  .breakdown__days small {
-    flex-basis: 100%;
-    color: var(--ja-steel, #5b6573);
-  }
-  .breakdown__download {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin-top: 0.4rem;
-    color: var(--ja-link, #0b5cad);
   }
   .sr-only {
     position: absolute;
@@ -566,7 +368,7 @@
       display: block;
     }
   }
-  @media (max-width: 900px) {
+  @media (max-width: 767px) {
     .breakdown {
       padding: 0.75rem;
     }

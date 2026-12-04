@@ -50,11 +50,14 @@
       ? (initial.get('by') as FinanceBreakdownBy)
       : 'project',
   );
+  /** Row opened on arrival (`&row=`), e.g. an invoice opened from the invoice list. */
+  const initialRow = initial.get('row');
   const engineFor = (currency: string) =>
     finance?.currencies.find((item) => item.currency === currency) ?? null;
   /** The URL keeps the open tile and tab (`&open=profit&by=project`) so Back and links work. */
   function remember() {
     const url = new URL($page.url);
+    url.searchParams.delete('row');
     if (openTile) {
       url.searchParams.set('open', openTile);
       url.searchParams.set('by', openBy);
@@ -341,6 +344,7 @@
             currency={row.currency}
             period={finance!.period}
             bind:by={openBy}
+            {initialRow}
             {locale}
             {money}
             onTab={() => remember()}

@@ -20,8 +20,6 @@ describe('Collections / Ledger and Accounting sections', () => {
       'Reversals',
       'Net collected',
       'Outstanding',
-      'Direct cost',
-      'Contribution',
       'Sources',
       'Payment',
       'Reversal',
@@ -29,6 +27,11 @@ describe('Collections / Ledger and Accounting sections', () => {
     ]) {
       expect(source).toContain(`translate('${label}')`);
     }
+    // R4 (plan 08 10.2): Cost · Profit · Margin, with the old-rule tag and the calculation.
+    for (const key of ['costTile', 'profit', 'marginPct', 'costOld', 'costIncomplete', 'profitShort'])
+      expect(source).toContain(`moneyText(locale, '${key}'`);
+    expect(source).toContain('invoiceFinanceCell(row)');
+    expect(source).toContain('<FinanceCalculation');
     expect(source).toContain('row.payments');
     expect(source).toContain('row.paymentReversals');
     expect(source).toContain('paymentMoney(');
@@ -73,7 +76,11 @@ describe('Collections / Ledger and Accounting sections', () => {
     expect(source).not.toContain('contributionMinor =');
     expect(source).not.toContain('outstandingMinor =');
     expect(source).toContain("import { paymentMoney } from '../payment-money';");
-    expect(source).toContain('directCostComplete');
+    // The completeness flag is read through the shared invoice-list helper (plan 08 10.2).
+    expect(source).toContain('invoiceFinanceCell(row)');
+    const helper = read('apps/portal/src/lib/portal/invoice-finance.ts');
+    expect(helper).toContain('directCostComplete');
+    expect(helper).not.toMatch(/Number\s*\(|parseFloat\s*\(/);
   });
 
   it('keeps Accounting Pack creation separate from truthful artifact status rendering', () => {

@@ -55,6 +55,10 @@
     prefillRecipients,
     withoutCancelled,
   } from '../invoice-actions/invoice-actions-logic';
+  import { moneyText } from '../money-copy';
+  import { financePercent } from '../finance-line-text';
+  import { invoiceCalculationQuery, invoiceFinanceCell } from '../invoice-finance';
+  import FinanceCalculation from './FinanceCalculation.svelte';
 
   const draftPeriodWarning: ProblemData = {
     code: 'WARNING_BILLING_DRAFT_PERIOD_SCOPE',
@@ -2323,6 +2327,27 @@
     }) as BillingLedgerRow | undefined;
   }
 
+  // R4 (plan 08 10.2): Cost · Profit · Margin of issued invoices, from the ledger row.
+  const financeWord = (key: 'costTile' | 'profit' | 'marginPct') => moneyText(locale, key);
+  let invoiceCalculationOpen = $state('');
+  function invoiceFinance(invoiceId: unknown) {
+    return invoiceFinanceCell(ledgerForInvoice(invoiceId) as Record<string, unknown> | undefined);
+  }
+  function invoiceProfitShort(invoiceId: unknown, currency: string): string {
+    const cell = invoiceFinance(invoiceId);
+    if (cell.kind === 'incomplete') return moneyText(locale, 'costIncomplete', { count: cell.missing });
+    if (cell.kind !== 'known') return '—';
+    return moneyText(locale, 'profitShort', {
+      amount: formatMoney(cell.profitMinor, currency),
+      percent: financePercent(locale, cell.marginBps),
+    });
+  }
+  function openInvoiceProfit(invoice: Row): void {
+    invoiceCalculationOpen = rowValue(invoice, 'id');
+    openInvoice(invoice);
+    void tick().then(() => jumpInvoiceSection('invoice-profit'));
+  }
+
   function automationBlockers(rule: Row): string[] {
     const raw = rowValue(rule, 'automation_blocking_reasons', 'automationBlockingReasons');
     if (!raw) return [];
@@ -2593,6 +2618,15 @@
             label: translate('Total'),
             value: invoiceTotal(invoice),
           },
+          ...(invoiceFinance(id).kind === 'none'
+            ? []
+            : [
+                {
+                  // Below 768 the three columns are one line: "Profit 1,545.00 EUR · 42.0%".
+                  label: moneyText(locale, 'profit'),
+                  value: invoiceProfitShort(id, invoiceCurrency(invoice)),
+                },
+              ]),
           {
             label: translate('Status'),
             value: invoiceStatusText(invoice),
@@ -7188,6 +7222,9 @@
                   <th scope="col">{translate('Client')} / {translate('Project')}</th>
                   <th scope="col">{journeyText(locale, 'servicePeriod')}</th>
                   <th scope="col" class="billing-section__num">{translate('Total')}</th>
+                  <th scope="col" class="billing-section__num">{financeWord('costTile')}</th>
+                  <th scope="col" class="billing-section__num">{financeWord('profit')}</th>
+                  <th scope="col" class="billing-section__num">{financeWord('marginPct')}</th>
                   <th scope="col">{translate('Status')}</th>
                   <th scope="col">{quickInvoiceText(locale, 'due')}</th>
                   <th scope="col"><span class="sr-only">{translate('Actions')}</span></th>
@@ -7200,6 +7237,8 @@
                   {@const ledger = ledgerForInvoice(invoiceId)}
                   {@const pdfStatus = invoicePdfStatus(invoice)}
                   {@const draftPreview = hasDraftPreview(invoice)}
+                  {@const finance = invoiceFinance(invoiceId)}
+                  {@const financeCurrency = invoiceCurrency(invoice)}
                   <tr
                     data-invoice-row={invoiceId}
                     data-invoice-state={invoiceStateValue}
@@ -7221,6 +7260,30 @@
                     </td>
                     <td>{invoiceServicePeriod(invoice)}</td>
                     <td class="billing-section__num">{invoiceTotal(invoice)}</td>
+                    <td class="billing-section__num" data-invoice-cost={finance.kind}>
+                      {#if finance.kind === 'known'}{formatMoney(finance.costMinor, financeCurrency)}
+                      {:else if finance.kind === 'incomplete'}<small class="billing-section__finance-warn"
+                          >{moneyText(locale, 'costIncomplete', { count: finance.missing })}</small
+                        >
+                      {:else}—{/if}
+                      {#if finance.kind !== 'none' && finance.oldRule}<small
+                          class="billing-section__finance-tag"
+                          title={moneyText(locale, 'costOldHelp')}>{moneyText(locale, 'costOld')}</small
+                        >{/if}
+                    </td>
+                    <td class="billing-section__num" data-invoice-profit={finance.kind}>
+                      {#if finance.kind === 'known'}<button
+                          type="button"
+                          class="billing-section__profit-link"
+                          class:billing-section__profit-link--negative={finance.negative}
+                          aria-label={`${moneyText(locale, 'seeCalc')}: ${invoiceTitle(invoice)}`}
+                          onclick={() => openInvoiceProfit(invoice)}
+                          >{formatMoney(finance.profitMinor, financeCurrency)}</button
+                        >{:else}—{/if}
+                    </td>
+                    <td class="billing-section__num">
+                      {finance.kind === 'known' ? financePercent(locale, finance.marginBps) : '—'}
+                    </td>
                     <td>
                       <StatusBadge
                         variant={statusVariant(invoiceStateValue)}
@@ -7273,6 +7336,10 @@
             {@const pdfStatus = invoicePdfStatus(invoice)}
             {@const draftPreview = hasDraftPreview(invoice)}
             {@const currentLifecycle = lifecycleStage(invoiceStateValue)}
+            {@const drawerFinance = invoiceFinance(invoiceId)}
+            {@const calculationQuery = invoiceCalculationQuery(
+              ledger as Record<string, unknown> | undefined,
+            )}
             {@const historicalIssueMarkers =
               ['draft', 'approved'].includes(invoiceStateValue) &&
               Boolean(
@@ -7362,6 +7429,63 @@
                     aria-label={invoiceStatus(invoice)}
                   />
                 </div>
+                {#if drawerFinance.kind !== 'none'}
+                  <section
+                    class="billing-section__invoice-profit"
+                    id="invoice-profit"
+                    tabindex="-1"
+                    aria-label={moneyText(locale, 'profit')}
+                    data-invoice-profit-panel={drawerFinance.kind}
+                  >
+                    <dl>
+                      {#if drawerFinance.kind === 'known'}
+                        <div>
+                          <dt>{financeWord('costTile')}</dt>
+                          <dd>{formatMoney(drawerFinance.costMinor, currency)}</dd>
+                        </div>
+                        <div>
+                          <dt>{financeWord('profit')}</dt>
+                          <dd class:billing-section__finance-negative={drawerFinance.negative}>
+                            {formatMoney(drawerFinance.profitMinor, currency)}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>{financeWord('marginPct')}</dt>
+                          <dd>{financePercent(locale, drawerFinance.marginBps)}</dd>
+                        </div>
+                      {:else}
+                        <div>
+                          <dt>{financeWord('costTile')}</dt>
+                          <dd class="billing-section__finance-warn">
+                            {moneyText(locale, 'costIncomplete', { count: drawerFinance.missing })}
+                          </dd>
+                        </div>
+                      {/if}
+                    </dl>
+                    {#if drawerFinance.oldRule}<p class="billing-section__finance-note">
+                        <span class="billing-section__finance-tag">{moneyText(locale, 'costOld')}</span>
+                        {moneyText(locale, 'costOldHelp')}
+                      </p>{/if}
+                    {#if calculationQuery}
+                      <button
+                        type="button"
+                        class="secondary-button"
+                        aria-expanded={invoiceCalculationOpen === invoiceId}
+                        onclick={() =>
+                          (invoiceCalculationOpen = invoiceCalculationOpen === invoiceId ? '' : invoiceId)}
+                        >{moneyText(locale, invoiceCalculationOpen === invoiceId ? 'hideCalc' : 'seeCalc')}</button
+                      >
+                      {#if invoiceCalculationOpen === invoiceId}
+                        <FinanceCalculation
+                          query={calculationQuery}
+                          {locale}
+                          money={(minor, code) => formatMoney(minor, code ?? currency)}
+                          id={invoiceId}
+                        />
+                      {/if}
+                    {/if}
+                  </section>
+                {/if}
                 <ol
                   class="billing-section__lifecycle"
                   id="invoice-lifecycle"
@@ -10245,6 +10369,67 @@
       scroll-behavior: auto;
     }
   }
+  .billing-section__invoice-register td.billing-section__num small {
+    display: block;
+    white-space: normal;
+  }
+  .billing-section__profit-link {
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    color: var(--ja-link, #0b5cad);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .billing-section__profit-link--negative,
+  .billing-section__finance-negative {
+    color: #b42318;
+    font-weight: 700;
+  }
+  .billing-section__finance-warn {
+    color: #8a4b00;
+    font-weight: 600;
+  }
+  .billing-section__finance-tag {
+    display: inline-block;
+    padding: 0.05rem 0.5rem;
+    border-radius: 999px;
+    background: #fff4e5;
+    color: #8a4b00;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+  .billing-section__invoice-profit {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0.75rem 0;
+    padding: 0.75rem;
+    border: 1px solid var(--ja-line, #d9dee5);
+    border-radius: 12px;
+    min-width: 0;
+  }
+  .billing-section__invoice-profit dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    margin: 0;
+  }
+  .billing-section__invoice-profit dt {
+    font-size: 0.85rem;
+    color: var(--ja-steel, #5b6573);
+  }
+  .billing-section__invoice-profit dd {
+    margin: 0;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .billing-section__finance-note {
+    margin: 0;
+    color: var(--ja-steel, #5b6573);
+  }
   .billing-section__invoice-register .billing-section__num {
     text-align: right;
     white-space: nowrap;
@@ -10254,7 +10439,7 @@
     vertical-align: top;
   }
   .billing-section__invoice-register td:nth-child(3),
-  .billing-section__invoice-register td:nth-child(6),
+  .billing-section__invoice-register td:nth-child(9),
   .billing-section__invoice-register td:last-child {
     white-space: nowrap;
   }

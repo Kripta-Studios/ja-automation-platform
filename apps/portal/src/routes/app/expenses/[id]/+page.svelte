@@ -1320,6 +1320,9 @@
           amount_minor: Number(record.amount_minor),
           currency: String(record.currency),
           client_treatment: String(record.client_treatment),
+          quantity: record.quantity == null ? null : Number(record.quantity),
+          unit_amount_minor:
+            record.unit_amount_minor == null ? null : Number(record.unit_amount_minor),
         }}
       />
     {/if}

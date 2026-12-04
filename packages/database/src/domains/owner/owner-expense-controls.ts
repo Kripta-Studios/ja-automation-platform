@@ -10,6 +10,7 @@ import type {
   ExpenseCommercialClassificationResult,
 } from '../finance/expense-commercial-classification-repository.ts';
 import { OwnerRecordManagement } from './owner-record-management.ts';
+import { QUANTITY_FORM_MAX, normalizeExpenseQuantity } from '../expenses/expense-quantity.ts';
 import {
   draftHolders,
   releaseFromDraftInvoices,
@@ -206,7 +207,17 @@ export type OwnerExpenseEditInput = Readonly<{
   category: string;
   vendor: string;
   description: string;
-  amountMinor: number;
+  /**
+   * The total. On a quantity expense (R1, migration 0102: amount = quantity x unit) a new
+   * total is refused unless the quantity and unit amount are sent too (the total is then
+   * computed) or both are cleared with null for a plain amount.
+   */
+  amountMinor?: number;
+  /** R1 quantity x unit: undefined keeps both, null clears both (plain amount). */
+  quantity?: number | null;
+  unitAmountMinor?: number | null;
+  /** The person's named Extras item this expense is billed by; null removes the link. */
+  assignmentExtraItemId?: string | null;
   clientTreatment?: 'reimbursable' | 'non_billable';
   releaseDraft?: boolean;
 }>;
@@ -287,6 +298,10 @@ const MESSAGES = {
   ownerOnly: 'Owner administration required',
   nothingChanged: 'Nothing changed',
   amount: 'Enter an amount greater than 0',
+  quantityAmount:
+    'This expense is a quantity x unit amount. Change the quantity or the unit amount, or clear both for a plain amount.',
+  quantityPair: 'Expense amount must equal quantity x unit amount',
+  extraItem: 'Choose an Extras item of this person on this project',
   classifyMissing: 'Expense classification is not available here',
 } as const;
 
@@ -1162,7 +1177,10 @@ export class OwnerExpenseControls {
       category: string;
       vendor: string;
       description: string;
-      amountMinor: number;
+      amountMinor?: number;
+      quantity?: number | null;
+      unitAmountMinor?: number | null;
+      assignmentExtraItemId?: string | null;
       clientTreatment?: 'reimbursable' | 'non_billable';
     },
     reason: string,
@@ -1178,14 +1196,16 @@ export class OwnerExpenseControls {
     const description = String(values.description ?? '').trim();
     if (description.length > 5000)
       throw new ValidationError('Enter a description of up to 5000 characters');
-    if (!Number.isSafeInteger(values.amountMinor) || values.amountMinor <= 0)
-      throw new ValidationError(MESSAGES.amount);
+    const amounts = this.editAmounts(row, values);
     const before = {
       spent_on: row.spent_on,
       category: row.category,
       vendor: row.vendor ?? '',
       description: row.description ?? '',
       amount_minor: Number(row.amount_minor),
+      quantity: row.quantity == null ? null : Number(row.quantity),
+      unit_amount_minor: row.unit_amount_minor == null ? null : Number(row.unit_amount_minor),
+      assignment_extra_item_id: (row.assignment_extra_item_id as string | null) ?? null,
       client_treatment: row.client_treatment,
     };
     const after = {
@@ -1193,7 +1213,10 @@ export class OwnerExpenseControls {
       category,
       vendor,
       description,
-      amount_minor: values.amountMinor,
+      amount_minor: amounts.amountMinor,
+      quantity: amounts.quantity,
+      unit_amount_minor: amounts.unitAmountMinor,
+      assignment_extra_item_id: amounts.assignmentExtraItemId,
       client_treatment: values.clientTreatment ?? row.client_treatment,
     };
     const changedFields = (Object.keys(after) as Array<keyof typeof after>).filter(
@@ -1214,8 +1237,15 @@ export class OwnerExpenseControls {
       });
       return { id: row.id, version: row.version, changedFields };
     }
+    // Quantity, unit and the Extras item set the client line (quantity x client unit): a
+    // change is a money change like the total.
     const moneyOrDate = changedFields.some(
-      (field) => field === 'amount_minor' || field === 'spent_on',
+      (field) =>
+        field === 'amount_minor' ||
+        field === 'spent_on' ||
+        field === 'quantity' ||
+        field === 'unit_amount_minor' ||
+        field === 'assignment_extra_item_id',
     );
     if (moneyOrDate && facts.sharedReceipt)
       throw this.blockedError(
@@ -1239,10 +1269,15 @@ export class OwnerExpenseControls {
     // cleared and the expense goes back to classification and Finance review (section 9.4).
     const resetClassification = moneyOrDate && classified;
     const treatmentChanged = after.client_treatment !== before.client_treatment;
+    // The Extras item link is a product of the classification: a reset clears it unless the
+    // Owner chose the item in this edit.
+    if (resetClassification && values.assignmentExtraItemId === undefined)
+      after.assignment_extra_item_id = null;
     const timestamp = new Date().toISOString();
     const result = this.sqlite
       .prepare(
         `UPDATE expense SET spent_on=?,category=?,vendor=?,description=?,amount_minor=?,
+            quantity=?,unit_amount_minor=?,assignment_extra_item_id=?,
             client_treatment=CASE WHEN ?=1 THEN ? ELSE client_treatment END,
             reimbursement_amount_minor=CASE
               WHEN ?=0 THEN reimbursement_amount_minor
@@ -1269,6 +1304,9 @@ export class OwnerExpenseControls {
         after.vendor,
         after.description,
         after.amount_minor,
+        after.quantity,
+        after.unit_amount_minor,
+        after.assignment_extra_item_id,
         treatmentChanged && !classified ? 1 : 0,
         after.client_treatment,
         after.amount_minor !== before.amount_minor ? 1 : 0,
@@ -1321,6 +1359,88 @@ export class OwnerExpenseControls {
       ...this.batchAudit(principal, extra),
     });
     return { id: row.id, version, changedFields };
+  }
+
+  /**
+   * Total, quantity, unit amount and Extras item after an edit (R1 quantity rule, migration
+   * 0102: amount = quantity x unit exactly, or neither is set).
+   * - quantity/unit sent: both set (total computed; a different total is refused) or both null
+   *   (plain amount, the total sent).
+   * - not sent: a quantity expense keeps its quantity only while the total is unchanged; a new
+   *   bare total is refused (never a silent drop of the quantity).
+   */
+  private editAmounts(
+    row: ExpenseRow,
+    values: {
+      amountMinor?: number;
+      quantity?: number | null;
+      unitAmountMinor?: number | null;
+      assignmentExtraItemId?: string | null;
+    },
+  ): {
+    amountMinor: number;
+    quantity: number | null;
+    unitAmountMinor: number | null;
+    assignmentExtraItemId: string | null;
+  } {
+    const currentAmount = Number(row.amount_minor);
+    const currentQuantity = row.quantity == null ? null : Number(row.quantity);
+    const currentUnit = row.unit_amount_minor == null ? null : Number(row.unit_amount_minor);
+    const positive = (value: number | undefined) =>
+      value === undefined || (Number.isSafeInteger(value) && value > 0);
+    if (!positive(values.amountMinor)) throw new ValidationError(MESSAGES.amount);
+    let amountMinor = values.amountMinor ?? currentAmount;
+    let quantity = currentQuantity;
+    let unitAmountMinor = currentUnit;
+    if (values.quantity !== undefined || values.unitAmountMinor !== undefined) {
+      const nextQuantity = values.quantity === undefined ? currentQuantity : values.quantity;
+      const nextUnit = values.unitAmountMinor === undefined ? currentUnit : values.unitAmountMinor;
+      if (nextQuantity === null && nextUnit === null) {
+        quantity = null;
+        unitAmountMinor = null;
+      } else {
+        if (nextQuantity === null || nextUnit === null)
+          throw new ValidationError(MESSAGES.quantityPair);
+        if (!Number.isSafeInteger(nextUnit) || nextUnit <= 0)
+          throw new ValidationError(MESSAGES.amount);
+        if (!Number.isSafeInteger(nextQuantity))
+          throw new ValidationError(
+            `Expense quantity must be a whole number from 1 to ${QUANTITY_FORM_MAX}`,
+          );
+        const total = BigInt(nextQuantity) * BigInt(nextUnit);
+        if (values.amountMinor !== undefined && BigInt(values.amountMinor) !== total)
+          throw new ValidationError(MESSAGES.quantityPair);
+        const normalized = normalizeExpenseQuantity(
+          total,
+          nextQuantity,
+          BigInt(nextUnit),
+          QUANTITY_FORM_MAX,
+        )!;
+        if (total > BigInt(Number.MAX_SAFE_INTEGER)) throw new ValidationError(MESSAGES.amount);
+        quantity = normalized.quantity;
+        unitAmountMinor = Number(normalized.unitAmountMinor);
+        amountMinor = Number(total);
+      }
+    } else if (currentQuantity !== null && amountMinor !== currentAmount)
+      throw new ValidationError(MESSAGES.quantityAmount);
+    let assignmentExtraItemId = (row.assignment_extra_item_id as string | null) ?? null;
+    if (values.assignmentExtraItemId !== undefined) {
+      const itemId = values.assignmentExtraItemId;
+      if (
+        itemId !== null &&
+        !this.sqlite
+          .prepare(
+            `SELECT 1 FROM assignment_extra_item i
+               JOIN assignment_extra a ON a.id=i.assignment_extra_id
+               JOIN project_member m ON m.id=a.project_member_id
+              WHERE i.id=? AND m.project_id=? AND m.user_id=?`,
+          )
+          .get(itemId, row.project_id, row.worker_id)
+      )
+        throw new ValidationError(MESSAGES.extraItem);
+      assignmentExtraItemId = itemId;
+    }
+    return { amountMinor, quantity, unitAmountMinor, assignmentExtraItemId };
   }
 
   /** Owner edit of a not sent, waiting, sent back or approved expense, in place. */

@@ -296,27 +296,57 @@ for (const viewport of ['phone-390', 'desktop'] as const) {
       await page.getByRole('searchbox', { name: 'Search: Billing' }).fill(original.number);
       await openInvoice(page, original.id, viewport);
       const sheet = page.locator('[data-ui="responsive-sheet"]');
-      // The email preview is refused before any dialog opens; nothing is queued.
+      // R2 send form: "Send" only loads the exact email for EmailConfirmDialog. A refused
+      // preview opens no dialog, queues nothing and keeps the typed recipient.
       const panel = sheet.locator('details').filter({
-        has: page.locator('form[data-invoice-email-preview-form]'),
+        has: page.locator('form[data-invoice-send-review]'),
       });
       await panel.locator('summary').click();
-      const form = panel.locator('form[data-invoice-email-preview-form]');
-      await form.locator('[name="recipient"]').fill(recipient);
-      const preview = form.getByRole('button', { name: 'Preview email' });
+      const form = panel.locator('form[data-invoice-send-review]');
+      const toInput = form.locator('[data-invoice-send-input="to"]');
+      await toInput.fill(recipient);
+      await toInput.press('Enter');
+      const chip = form.locator('[data-invoice-send-chip="to"]').filter({ hasText: recipient });
+      await expect(chip).toHaveCount(1);
+      const send = form.locator('button[data-invoice-send]');
       if (!scenario.readyFixture) {
-        // The UI already blocks a non-ready PDF. Enable the button only to exercise
-        // the authoritative server response.
-        await preview.evaluate((button: HTMLButtonElement) => {
-          button.disabled = false;
-        });
+        // The form never asks for a preview while the PDF is not ready; the server refuses
+        // it too (authoritative check), and nothing opens.
+        await expect(send).toBeDisabled();
+        const answer = await page.evaluate(
+          async ({ url }) => {
+            const response = await fetch(url, { headers: { accept: 'application/json' } });
+            return { status: response.status, body: (await response.json()) as { error?: string } };
+          },
+          {
+            url: portal(
+              `/api/invoices/${encodeURIComponent(original.id)}/email-preview?to=${encodeURIComponent(recipient)}`,
+            ),
+          },
+        );
+        expect(answer.status).toBe(400);
+        expect(answer.body.error).toContain(scenario.message);
+      } else {
+        const response = page.waitForResponse((r) => r.url().includes('/email-preview'));
+        await send.click();
+        expect((await response).status()).toBe(400);
+        await expect(form.locator('[data-invoice-send-done]')).toContainText(scenario.message);
+        await expect(form.locator('[data-invoice-send-done]')).toContainText('Nothing was sent.');
       }
-      const response = page.waitForResponse((r) => r.url().includes('/email-preview'));
-      await preview.click();
-      expect((await response).status()).toBe(400);
-      await expect(form.getByRole('alert')).toContainText(scenario.message);
       await expect(page.locator('[data-email-confirm-dialog]')).toBeHidden();
-      await expect(form.locator('[name="recipient"]')).toHaveValue(recipient);
+      await expect(chip).toHaveCount(1);
+      const db = database();
+      try {
+        expect(
+          db
+            .prepare(
+              "SELECT count(*) n FROM outbox_event WHERE topic='invoice.email.requested' AND aggregate_id=?",
+            )
+            .get(original.id),
+        ).toEqual({ n: 0 });
+      } finally {
+        db.close();
+      }
     }
     expect(observed.pageErrors).toEqual([]);
   });

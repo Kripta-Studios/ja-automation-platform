@@ -32,7 +32,11 @@ const editFields = {
   category: z.string().trim().min(1).max(80),
   vendor: z.string().trim().max(200),
   description: z.string().trim().max(5000),
-  amountMinor: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  amountMinor: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
+  // R1 quantity x unit (migration 0102): both numbers, or both null for a plain amount.
+  quantity: z.number().int().min(1).max(999).nullable().optional(),
+  unitAmountMinor: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
+  assignmentExtraItemId: id.nullable().optional(),
   clientTreatment: z.enum(['reimbursable', 'non_billable']).optional(),
 };
 const bodySchema = z.discriminatedUnion('operation', [
@@ -112,6 +116,9 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         vendor: input.vendor,
         description: input.description,
         amountMinor: input.amountMinor,
+        quantity: input.quantity,
+        unitAmountMinor: input.unitAmountMinor,
+        assignmentExtraItemId: input.assignmentExtraItemId,
         clientTreatment: input.clientTreatment,
       };
       result =

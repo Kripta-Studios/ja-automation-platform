@@ -63,6 +63,9 @@
       amount_minor: number;
       currency: string;
       client_treatment: string;
+      /** R1 quantity x unit (null: a plain amount). */
+      quantity?: number | null;
+      unit_amount_minor?: number | null;
     };
   } = $props();
 
@@ -99,6 +102,9 @@
   let editVendor = $state('');
   let editDescription = $state('');
   let editAmount = $state('');
+  let editUsesQuantity = $state(false);
+  let editQuantity = $state('');
+  let editUnit = $state('');
   let editCharge = $state('');
   let editReason = $state('');
   let manageReason = $state('');
@@ -110,6 +116,12 @@
     editVendor = record.vendor;
     editDescription = record.description;
     editAmount = minorToInputText(record.amount_minor, record.currency);
+    editUsesQuantity = record.quantity != null && record.unit_amount_minor != null;
+    editQuantity = record.quantity != null ? String(record.quantity) : '1';
+    editUnit =
+      record.unit_amount_minor != null
+        ? minorToInputText(record.unit_amount_minor, record.currency)
+        : editAmount;
     editCharge = record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable';
   });
 
@@ -230,13 +242,47 @@
       );
   }
 
+  /** Quantity and unit of the form, or null when either is not valid. */
+  function quantityValues(): { quantity: number; unitAmountMinor: number } | null {
+    const quantity = Number(editQuantity.trim());
+    const unit = inputTextToMinor(editUnit, record.currency);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) return null;
+    if (unit === null || unit <= 0n) return null;
+    return { quantity, unitAmountMinor: Number(unit) };
+  }
+  const quantityTotal = $derived.by(() => {
+    if (!editUsesQuantity) return null;
+    void editQuantity;
+    void editUnit;
+    const values = quantityValues();
+    return values ? values.quantity * values.unitAmountMinor : null;
+  });
+
   function saveEdit(operation: 'edit' | 'edit_and_approve') {
-    const minor = inputTextToMinor(editAmount, record.currency);
-    if (minor === null || minor <= 0n) {
-      form = 'edit';
-      failed = true;
-      message = c('amountInvalid');
-      return;
+    // R1 rule (amount = quantity x unit): a quantity expense sends its quantity and unit and
+    // the total is computed; a plain amount clears both.
+    let amounts: Record<string, number | null>;
+    if (editUsesQuantity) {
+      const values = quantityValues();
+      if (!values) {
+        form = 'edit';
+        failed = true;
+        message = c('quantityInvalid');
+        return;
+      }
+      amounts = values;
+    } else {
+      const minor = inputTextToMinor(editAmount, record.currency);
+      if (minor === null || minor <= 0n) {
+        form = 'edit';
+        failed = true;
+        message = c('amountInvalid');
+        return;
+      }
+      amounts = {
+        amountMinor: Number(minor),
+        ...(record.quantity != null ? { quantity: null, unitAmountMinor: null } : {}),
+      };
     }
     void send(
       operation,
@@ -245,7 +291,7 @@
         category: editCategory.trim(),
         vendor: editVendor.trim(),
         description: editDescription.trim(),
-        amountMinor: Number(minor),
+        ...amounts,
         ...(editCharge !==
         (record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable')
           ? { clientTreatment: editCharge }
@@ -418,14 +464,35 @@
               <label
                 ><span>{c('date')}</span><input type="date" required bind:value={editDate} /></label
               >
-              <label
-                ><span>{c('amount', { currency: record.currency })}</span><input
-                  inputmode="decimal"
-                  autocomplete="off"
-                  required
-                  bind:value={editAmount}
-                /></label
-              >
+              {#if editUsesQuantity}
+                <label
+                  ><span>{c('quantity')}</span><input
+                    inputmode="numeric"
+                    autocomplete="off"
+                    required
+                    data-owner-expense-quantity
+                    bind:value={editQuantity}
+                  /></label
+                >
+                <label
+                  ><span>{c('unitAmount', { currency: record.currency })}</span><input
+                    inputmode="decimal"
+                    autocomplete="off"
+                    required
+                    data-owner-expense-unit
+                    bind:value={editUnit}
+                  /></label
+                >
+              {:else}
+                <label
+                  ><span>{c('amount', { currency: record.currency })}</span><input
+                    inputmode="decimal"
+                    autocomplete="off"
+                    required
+                    bind:value={editAmount}
+                  /></label
+                >
+              {/if}
               <label
                 ><span>{c('category')}</span><input
                   maxlength="80"
@@ -437,6 +504,24 @@
                 ><span>{c('vendor')}</span><input maxlength="200" bind:value={editVendor} /></label
               >
             </div>
+            <label class="eoc-check"
+              ><input
+                type="checkbox"
+                data-owner-expense-use-quantity
+                bind:checked={editUsesQuantity}
+              /><span>{c('useQuantity')}</span></label
+            >
+            {#if editUsesQuantity && quantityTotal !== null}
+              <p class="eoc-help" data-owner-expense-quantity-total>
+                {c('quantityTotal', {
+                  amount: paymentMoney(
+                    quantityTotal,
+                    record.currency,
+                    locale === 'pt' ? 'pt-BR' : locale,
+                  ),
+                })}
+              </p>
+            {/if}
             <label
               ><span>{c('description')}</span><textarea
                 rows="2"
@@ -579,6 +664,12 @@
   }
   .eoc-actions :global(button),
   .eoc-fix {
+    min-height: 44px;
+  }
+  .eoc-check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     min-height: 44px;
   }
   .eoc-help {

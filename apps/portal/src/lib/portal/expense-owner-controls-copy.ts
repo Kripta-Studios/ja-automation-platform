@@ -104,6 +104,23 @@ const copy = {
     'Escribe un motivo de al menos 3 caracteres.',
     'Escreva um motivo de pelo menos 3 caracteres.',
   ],
+  useQuantity: [
+    'Quantity x unit amount',
+    'Cantidad x importe por unidad',
+    'Quantidade x valor por unidade',
+  ],
+  quantity: ['Quantity', 'Cantidad', 'Quantidade'],
+  unitAmount: [
+    'Unit amount ({currency})',
+    'Importe por unidad ({currency})',
+    'Valor por unidade ({currency})',
+  ],
+  quantityTotal: ['Total: {amount}', 'Importe total: {amount}', 'Valor total: {amount}'],
+  quantityInvalid: [
+    'Enter a whole quantity from 1 to 999 and a unit amount greater than 0.',
+    'Escribe una cantidad entera de 1 a 999 y un importe por unidad mayor que 0.',
+    'Digite uma quantidade inteira de 1 a 999 e um valor por unidade maior que 0.',
+  ],
   amountInvalid: [
     'Enter an amount greater than 0.',
     'Escribe un importe mayor que 0.',
@@ -301,6 +318,22 @@ export const expenseOwnerControlsServerCopy: Readonly<Record<string, Triple>> = 
     'Confira os valores e o motivo.',
   ],
   'Nothing changed': ['Nothing changed', 'No cambió nada', 'Nada mudou'],
+  'This expense is a quantity x unit amount. Change the quantity or the unit amount, or clear both for a plain amount.':
+    [
+      'This expense is a quantity x unit amount. Change the quantity or the unit amount, or clear both for a plain amount.',
+      'Este gasto es una cantidad x importe por unidad. Cambia la cantidad o el importe por unidad, o quita ambos para un importe simple.',
+      'Esta despesa é uma quantidade x valor por unidade. Altere a quantidade ou o valor por unidade, ou remova ambos para um valor simples.',
+    ],
+  'Expense amount must equal quantity x unit amount': [
+    'Expense amount must equal quantity x unit amount',
+    'El importe del gasto debe ser igual a cantidad x importe por unidad',
+    'O valor da despesa deve ser igual a quantidade x valor por unidade',
+  ],
+  'Choose an Extras item of this person on this project': [
+    'Choose an Extras item of this person on this project',
+    'Elige un elemento de Extras de esta persona en este proyecto',
+    'Escolha um item de Extras desta pessoa neste projeto',
+  ],
   'Enter an amount greater than 0': [
     'Enter an amount greater than 0',
     'Escribe un importe mayor que 0',

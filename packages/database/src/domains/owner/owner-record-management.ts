@@ -5,6 +5,7 @@ import { assertLiveSession } from '../../core/authorization.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { recordAuditEvent } from '../../core/audit.ts';
 import { V3Repository } from '../../v3-repository.ts';
+import { autoRevertExternalInvoiceMark } from './owner-time-controls.ts';
 
 export const ownerRecordTypes = [
   'expense',
@@ -196,6 +197,10 @@ export class OwnerRecordManagement {
       } else {
         if (before.approval_state === 'draft')
           throw new ConflictError('This record is already a draft');
+        // A reopened entry goes through approval again: its "invoiced outside the system"
+        // mark ends here, so a later approval never revives it.
+        if (table === 'time_entry')
+          autoRevertExternalInvoiceMark(this.sqlite, principal, input.id, reason);
         const resets =
           table === 'expense'
             ? ",submitted_at=NULL,approved_by=NULL,approved_at=NULL,finance_approved_by=NULL,finance_approved_at=NULL,billing_amount_minor=NULL,commercial_classification_state='unclassified',project_currency_amount_minor=NULL,tax_amount_minor=NULL,fx_rate_bps=NULL,markup_bps=NULL"

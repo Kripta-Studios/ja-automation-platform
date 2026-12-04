@@ -35,6 +35,7 @@
   } from './time-hours';
   import TimeOverview from './TimeOverview.svelte';
   import { weekCopyPlan } from './time-copy-week';
+  import { timeOwnerControlsText } from '../time-owner-controls-copy';
 
   let {
     locale = 'en',
@@ -1217,6 +1218,13 @@
   </nav>
 {/if}
 
+<!-- Owner deleted approved hours from the entry page (?deleted=1). -->
+{#if $page.url.searchParams.get('deleted') === '1'}
+  <p class="day-done" role="status" data-testid="time-hours-deleted">
+    <span aria-hidden="true">✓</span>
+    {timeOwnerControlsText(locale, 'deletedNotice')}
+  </p>
+{/if}
 {#if data.timeView === 'overview' && data.overview}
   <TimeOverview {locale} {data} {controlledValue} />
 {:else}

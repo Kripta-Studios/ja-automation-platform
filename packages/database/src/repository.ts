@@ -162,6 +162,7 @@ import {
 import { NotificationRepository } from './domains/notifications/index.ts';
 import { digitalWorkNotification } from './domains/notifications/digital-work-followup.ts';
 import { discardOwnerInvoice } from './domains/owner/owner-invoice-management.ts';
+import { EXTERNALLY_INVOICED_TIME_SQL } from './domains/owner/owner-time-controls.ts';
 import {
   updateInvoiceDraftDetails,
   invoicePresentationObject,
@@ -10978,9 +10979,22 @@ export class PortalRepository {
     const overrides = this.invoiceOverrideScope?.value ?? null;
     const seen = new Set<string>();
     const workedDays: Array<{ workerId: string; date: string }> = [];
+    // Hours marked "invoiced outside the system" were billed outside: their days carry no
+    // per diem/allowance here. Ordinary non-billable hours still count as worked days.
+    const invoicedOutside = new Set(
+      (
+        this.sqlite
+          .prepare(
+            `SELECT t.id FROM time_entry t WHERE t.project_id=? AND t.work_date BETWEEN ? AND ?
+               AND ${EXTERNALLY_INVOICED_TIME_SQL}`,
+          )
+          .all(projectId, periodStart, periodEnd) as Array<{ id: string }>
+      ).map((entry) => entry.id),
+    );
     for (const slice of this.billingTimeSlices(projectId, periodStart, periodEnd)) {
       const row = slice.row;
       if (!['approved', 'locked'].includes(row.approval_state) || row.minutes <= 0) continue;
+      if (invoicedOutside.has(row.id)) continue;
       const key = `${row.worker_id}\u0000${row.work_date}`;
       if (seen.has(key)) continue;
       seen.add(key);

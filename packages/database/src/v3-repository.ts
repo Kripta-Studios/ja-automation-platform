@@ -125,6 +125,7 @@ import { NotificationRepository } from './domains/notifications/index.ts';
 import { assertNoSupplierFinancialAccess } from './domains/workforce/supplier-access.ts';
 import { validateEffectiveTimeEntry } from './domains/time/time-entry-repository.ts';
 import { ProjectCompensationAllocator } from './domains/compensation/project-compensation-allocator.ts';
+import { EXTERNALLY_INVOICED_TIME_SQL } from './domains/owner/owner-time-controls.ts';
 
 export class V3AccessDeniedError extends Error {}
 export class V3ConflictError extends Error {}
@@ -2628,6 +2629,19 @@ export class V3Repository {
     });
   }
 
+  /**
+   * Hours marked "invoiced outside the system" are non-billable here but were billed to the
+   * client outside the platform: percentage pay still counts them as eligible client labor.
+   */
+  private externallyInvoiced(row: Pick<TimeRow, 'id' | 'billability_state'>): boolean {
+    if (row.billability_state !== 'non_billable' || !row.id) return false;
+    return Boolean(
+      this.sqlite
+        .prepare(`SELECT 1 FROM time_entry t WHERE t.id=? AND ${EXTERNALLY_INVOICED_TIME_SQL}`)
+        .get(row.id),
+    );
+  }
+
   private compensationAmount(
     row: TimeRow,
     rule: CompensationRuleRow | null,
@@ -2639,7 +2653,7 @@ export class V3Repository {
       if (
         !clientRate ||
         clientRate.eligible_for_percentage !== 1 ||
-        row.billability_state === 'non_billable'
+        (row.billability_state === 'non_billable' && !this.externallyInvoiced(row))
       )
         return 0n;
       const clientAmount = this.clientRevenueForSource(row, clientRate);
@@ -2885,7 +2899,8 @@ export class V3Repository {
         };
         if (rule.rule_type === 'PercentageOfEligibleClientLabor') {
           const eligible =
-            row.billability_state === 'billable' && clientRate?.eligible_for_percentage === 1
+            (row.billability_state === 'billable' || this.externallyInvoiced(row)) &&
+            clientRate?.eligible_for_percentage === 1
               ? this.eligibleLaborForSettlement(
                   row,
                   rule.percentage_basis as SettlementBasis,

@@ -781,13 +781,14 @@
         {locale}
       />
     {/if}
-    {#if data.ownerControls && record.approval_state === 'approved' && record.version}
+    {#if data.ownerControls && record.version && (record.approval_state === 'approved' || $page.url.searchParams.get('status') === 'reopened')}
       <TimeOwnerControls
         id={String(record.id)}
         version={Number(record.version)}
         status={data.ownerControls}
         role={String(data.user?.role)}
         {locale}
+        approved={record.approval_state === 'approved'}
         record={{
           work_date: String(record.work_date),
           category: String(record.category),

@@ -1,9 +1,13 @@
 <script lang="ts">
   import { base } from '$app/paths';
   import { goto, invalidateAll } from '$app/navigation';
+  import { page } from '$app/stores';
   import type { PortalLocale } from '$lib/portal-i18n';
+  import { translateControlledValue } from '$lib/i18n/controlled-values';
   import { clockHoursFromMinutes } from '$lib/portal/minute-hours';
+  import { timeWeekText } from '$lib/portal/sections/time-week-copy';
   import {
+    timeOwnerControlsDate,
     timeOwnerControlsReason,
     timeOwnerControlsText,
     type TimeOwnerControlsCopyKey,
@@ -36,6 +40,7 @@
     role,
     locale,
     record,
+    approved = true,
   }: {
     id: string;
     version: number;
@@ -51,20 +56,41 @@
       break_minutes: number | null;
       activity_summary: string;
     };
+    /** False right after "Reopen as draft": only the confirmation line is shown. */
+    approved?: boolean;
   } = $props();
 
   const c = (key: TimeOwnerControlsCopyKey, params: Record<string, string | number> = {}) =>
     timeOwnerControlsText(locale, key, params);
+  const reasonText = (message: string) => timeOwnerControlsReason(locale, message);
   const isOwner = $derived(role === 'owner_admin');
-  const dateText = (iso: string) =>
-    new Date(iso).toLocaleDateString(
-      locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-GB',
-    );
+  const canonicalCategories = ['regular', 'overtime', 'travel', 'standby'] as const;
+  /** Same words as the entry page (Work / Overtime / Travel / Standby, then controlled values). */
+  const categoryText = (category: string): string =>
+    category === 'regular'
+      ? timeWeekText(locale, 'work')
+      : category === 'overtime' || category === 'travel' || category === 'standby'
+        ? timeWeekText(locale, category)
+        : translateControlledValue(locale, 'timeCategory', category);
+
+  type FormKey = 'mark_external' | 'revert_external' | 'edit' | 'manage';
+  type Field = 'reason' | 'hours' | 'times';
+  const formKey = (operation: string): FormKey =>
+    operation === 'reopen' || operation === 'delete' ? 'manage' : (operation as FormKey);
 
   let busy = $state<string | null>(null);
   let message = $state('');
   let failed = $state(false);
-  let activeForm = $state<string | null>(null);
+  let activeForm = $state<FormKey | null>(null);
+  let invalidField = $state<Field | null>(null);
+  /** Short confirmation kept outside the forms so it survives the reload of the page data. */
+  let done = $state<TimeOwnerControlsCopyKey | null>(null);
+  const reopenedFromUrl = $derived($page.url.searchParams.get('status') === 'reopened');
+
+  const shows = (form: FormKey) => Boolean(message) && activeForm === form;
+  const bad = (form: FormKey, field: Field) =>
+    failed && activeForm === form && invalidField === field;
+  const messageId = (form: FormKey) => `otc-message-${form.replace('_', '-')}`;
 
   // "Invoiced outside the system"
   let externalReason = $state('');
@@ -124,16 +150,24 @@
     return result > 0 ? result : null;
   });
 
+  function fail(form: FormKey, text: string, field: Field | null = null) {
+    failed = true;
+    activeForm = form;
+    invalidField = field;
+    message = text;
+  }
+
   async function send(operation: string, payload: Record<string, unknown>, reason: string) {
     if (busy) return;
+    const form = formKey(operation);
+    done = null;
     if (reason.trim().length < 3) {
-      failed = true;
-      activeForm = operation;
-      message = c('reasonRequired');
+      fail(form, c('reasonRequired'), 'reason');
       return;
     }
     busy = operation;
-    activeForm = operation;
+    activeForm = form;
+    invalidField = null;
     message = c('saving');
     failed = false;
     try {
@@ -150,26 +184,44 @@
         message?: string;
       };
       if (!response.ok || !body.success) {
-        failed = true;
-        message = c('failed', {
-          reason: timeOwnerControlsReason(locale, body.message ?? String(response.status)),
-        });
+        fail(
+          form,
+          c('failed', { reason: body.message ? reasonText(body.message) : c('failedUnknown') }),
+        );
         return;
       }
-      message = c('saved');
       externalReason = '';
       externalReference = '';
       revertReason = '';
       editReason = '';
       manageReason = '';
       if (operation === 'delete') {
-        await goto(`${base}/app/time?lang=${encodeURIComponent(locale)}`);
+        message = '';
+        await goto(`${base}/app/time?lang=${encodeURIComponent(locale)}&deleted=1`);
         return;
+      }
+      if (operation === 'reopen') {
+        // The panel only shows on approved hours: the confirmation travels in the URL.
+        message = '';
+        const next = new URL($page.url);
+        next.searchParams.set('status', 'reopened');
+        await goto(`${next.pathname}${next.search}${next.hash}`, {
+          replaceState: true,
+          noScroll: true,
+          keepFocus: true,
+          invalidateAll: true,
+        });
+        return;
+      }
+      if (operation === 'revert_external') {
+        message = '';
+        done = 'revertedDone';
+      } else {
+        message = c('saved');
       }
       await invalidateAll();
     } catch {
-      failed = true;
-      message = c('failed', { reason: '—' });
+      fail(form, c('failed', { reason: c('failedUnknown') }));
     } finally {
       busy = null;
     }
@@ -190,9 +242,8 @@
   function submitEdit(event: SubmitEvent) {
     event.preventDefault();
     if (editMinutes === null) {
-      failed = true;
-      activeForm = 'edit';
-      message = c('hoursInvalid');
+      done = null;
+      fail('edit', c('hoursInvalid'), editUseTimes ? 'times' : 'hours');
       return;
     }
     void send(
@@ -209,6 +260,10 @@
       editReason,
     );
   }
+  /** "Saved." describes the last save only: it goes away once a field changes again. */
+  function editChanged() {
+    if (!busy && activeForm === 'edit' && !failed) message = '';
+  }
   function submitManage(operation: 'reopen' | 'delete') {
     if (operation === 'delete' && manageReason.trim().length >= 3 && !confirm(c('deleteConfirm')))
       return;
@@ -219,275 +274,349 @@
       status.canMarkExternal ||
       status.markExternalBlock !== 'These hours are already non-billable.',
   );
+  /** Nothing can be done: one notice with the most relevant reason instead of three blocks. */
+  const nothingPossible = $derived(
+    !status.externalInvoice &&
+      !status.canMarkExternal &&
+      !status.canRevertExternal &&
+      !(isOwner && (status.canOwnerEdit || status.canOwnerManage)),
+  );
+  const nothingReason = $derived(
+    isOwner
+      ? (status.ownerEditBlock ?? status.markExternalBlock ?? status.ownerManageBlock)
+      : status.markExternalBlock,
+  );
 </script>
 
-<section
-  class="detail-panel owner-time-controls"
-  data-owner-time-controls
-  aria-labelledby="owner-time-controls-title"
->
-  <h2 id="owner-time-controls-title">{isOwner ? c('titleOwner') : c('titleFinance')}</h2>
+{#if !approved}
+  {#if reopenedFromUrl}
+    <p class="otc-done" role="status" data-owner-time-status>{c('reopenedDone')}</p>
+  {/if}
+{:else}
+  <section
+    class="detail-panel owner-time-controls"
+    data-owner-time-controls
+    aria-labelledby="owner-time-controls-title"
+  >
+    <h2 id="owner-time-controls-title">{isOwner ? c('titleOwner') : c('titleFinance')}</h2>
 
-  {#if status.externalInvoice}
-    <div class="otc-notice" data-external-invoice-active>
-      <p>
-        <strong>
-          {c('externalActive', {
-            date: dateText(status.externalInvoice.markedAt),
-            by: status.externalInvoice.markedByName
-              ? c('by', { name: status.externalInvoice.markedByName })
-              : '',
-          })}
-        </strong>
-      </p>
-      {#if status.externalInvoice.reference}
-        <p>{c('referenceLabel')}: {status.externalInvoice.reference}</p>
-      {/if}
-      <p>{c('reasonLabel')}: {status.externalInvoice.reason}</p>
-    </div>
-    {#if status.canRevertExternal}
-      <details class="otc-block">
-        <summary>{c('revertTitle')}</summary>
-        <p class="otc-help">{c('revertIntro')}</p>
-        <form class="otc-form" onsubmit={submitRevert}>
-          <label>
-            <span>{c('reasonLabel')}</span>
-            <input
-              name="reason"
-              maxlength="2000"
-              autocomplete="off"
-              required
-              minlength="3"
-              placeholder={c('reasonPlaceholder')}
-              bind:value={revertReason}
-            />
-          </label>
-          {#if message && activeForm === 'revert_external'}<p
-              class="otc-message"
-              class:is-danger={failed}
-              role="alert"
-            >
-              {message}
-            </p>{/if}
-          <div class="otc-actions">
-            <button type="submit" disabled={busy !== null} data-external-invoice-revert
-              >{c('revertSubmit')}</button
-            >
-          </div>
-        </form>
-      </details>
+    {#if done}
+      <p class="otc-done" role="status" data-owner-time-status>{c(done)}</p>
     {/if}
-  {:else if showExternal}
-    <details class="otc-block" open={activeForm === 'mark_external'}>
-      <summary>{c('externalTitle')}</summary>
-      <p class="otc-help">{c('externalIntro')}</p>
-      {#if status.canMarkExternal}
-        <form class="otc-form" onsubmit={submitExternal}>
-          <label>
-            <span>{c('externalReference')}</span>
-            <input
-              name="reference"
-              maxlength="200"
-              autocomplete="off"
-              bind:value={externalReference}
-            />
-          </label>
-          <label>
-            <span>{c('reasonLabel')}</span>
-            <input
-              name="reason"
-              maxlength="2000"
-              autocomplete="off"
-              required
-              minlength="3"
-              placeholder={c('reasonPlaceholder')}
-              bind:value={externalReason}
-            />
-          </label>
-          {#if message && activeForm === 'mark_external'}<p
-              class="otc-message"
-              class:is-danger={failed}
-              role="alert"
-            >
-              {message}
-            </p>{/if}
-          <div class="otc-actions">
-            <button
-              type="submit"
-              class="primary-button"
-              disabled={busy !== null}
-              data-external-invoice-mark>{c('externalSubmit')}</button
-            >
-          </div>
-        </form>
-      {:else if status.markExternalBlock}
-        <p class="otc-help">
-          {c('unavailable', { reason: timeOwnerControlsReason(locale, status.markExternalBlock) })}
-        </p>
-      {/if}
-    </details>
-  {/if}
 
-  {#if isOwner}
-    <details class="otc-block" open={activeForm === 'edit'}>
-      <summary>{c('editTitle')}</summary>
-      <p class="otc-help">{c('editIntro')}</p>
-      {#if status.canOwnerEdit}
-        <form class="otc-form" onsubmit={submitEdit} data-owner-time-edit>
-          <div class="otc-grid">
-            <label>
-              <span>{c('date')}</span>
-              <input name="workDate" type="date" required bind:value={editDate} />
-            </label>
-            <label>
-              <span>{c('category')}</span>
-              <select name="category" bind:value={editCategory}>
-                <option value="regular">{c('work')}</option>
-                <option value="overtime">{c('overtime')}</option>
-                <option value="travel">{c('travel')}</option>
-                <option value="standby">{c('standby')}</option>
-                {#if !['regular', 'overtime', 'travel', 'standby'].includes(record.category)}
-                  <option value={record.category}>{record.category}</option>
-                {/if}
-              </select>
-            </label>
-          </div>
-          <label class="otc-check">
-            <input type="checkbox" bind:checked={editUseTimes} />
-            <span>{c('useTimes')}</span>
-          </label>
-          {#if editUseTimes}
-            <div class="otc-grid">
-              <label
-                ><span>{c('start')}</span><input
-                  name="startTime"
-                  type="time"
-                  step="60"
-                  required
-                  bind:value={editStart}
-                /></label
-              >
-              <label
-                ><span>{c('end')}</span><input
-                  name="endTime"
-                  type="time"
-                  step="60"
-                  required
-                  bind:value={editEnd}
-                /></label
-              >
-              <label
-                ><span>{c('breakHours')}</span><input
-                  name="breakHours"
-                  inputmode="decimal"
-                  placeholder="0:00"
-                  bind:value={editBreak}
-                /></label
-              >
-            </div>
-          {:else}
-            <label>
-              <span>{c('hours')}</span>
-              <input
-                name="hours"
-                inputmode="decimal"
-                autocomplete="off"
-                required
-                bind:value={editHours}
-              />
-            </label>
-          {/if}
-          <p class="otc-total" data-owner-time-edit-total>
-            {c('total', { hours: editMinutes === null ? '—' : clockHoursFromMinutes(editMinutes) })}
+    {#if nothingPossible}
+      <p class="otc-help otc-unavailable" data-owner-time-unavailable>
+        {nothingReason
+          ? c('nothingPossible', { reason: reasonText(nothingReason) })
+          : c('nothingPossibleNoReason')}
+      </p>
+    {:else}
+      {#if status.externalInvoice}
+        <div class="otc-notice" data-external-invoice-active>
+          <p>
+            <strong>
+              {c('externalActive', {
+                date: timeOwnerControlsDate(locale, status.externalInvoice.markedAt),
+                by: status.externalInvoice.markedByName
+                  ? c('by', { name: status.externalInvoice.markedByName })
+                  : '',
+              })}
+            </strong>
           </p>
-          <label>
-            <span>{c('summary')}</span>
-            <textarea name="summary" rows="2" maxlength="2000" required bind:value={editSummary}
-            ></textarea>
-          </label>
-          <label>
-            <span>{c('reasonLabel')}</span>
-            <input
-              name="reason"
-              maxlength="2000"
-              autocomplete="off"
-              required
-              minlength="3"
-              placeholder={c('reasonPlaceholder')}
-              bind:value={editReason}
-            />
-          </label>
-          {#if message && activeForm === 'edit'}<p
-              class="otc-message"
-              class:is-danger={failed}
-              role="alert"
-            >
-              {message}
-            </p>{/if}
-          <div class="otc-actions">
-            <button
-              type="submit"
-              class="primary-button"
-              disabled={busy !== null}
-              data-owner-time-edit-submit>{c('editSubmit')}</button
-            >
-          </div>
-        </form>
-      {:else if status.ownerEditBlock}
-        <p class="otc-help">
-          {c('unavailable', { reason: timeOwnerControlsReason(locale, status.ownerEditBlock) })}
-        </p>
-      {/if}
-    </details>
-
-    <details class="otc-block" open={activeForm === 'reopen' || activeForm === 'delete'}>
-      <summary>{c('manageTitle')}</summary>
-      <p class="otc-help">{c('manageIntro')}</p>
-      {#if status.canOwnerManage}
-        <div class="otc-form">
-          <label>
-            <span>{c('reasonLabel')}</span>
-            <input
-              name="reason"
-              maxlength="2000"
-              autocomplete="off"
-              required
-              minlength="3"
-              placeholder={c('reasonPlaceholder')}
-              bind:value={manageReason}
-            />
-          </label>
-          {#if message && (activeForm === 'reopen' || activeForm === 'delete')}<p
-              class="otc-message"
-              class:is-danger={failed}
-              role="alert"
-            >
-              {message}
-            </p>{/if}
-          <div class="otc-actions">
-            <button
-              type="button"
-              disabled={busy !== null}
-              onclick={() => submitManage('reopen')}
-              data-owner-time-reopen>{c('reopenSubmit')}</button
-            >
-            <button
-              type="button"
-              class="destructive-button"
-              disabled={busy !== null}
-              onclick={() => submitManage('delete')}
-              data-owner-time-delete>{c('deleteSubmit')}</button
-            >
-          </div>
+          {#if status.externalInvoice.reference}
+            <p>{c('referenceLabel')}: {status.externalInvoice.reference}</p>
+          {/if}
+          <p>{c('reasonLabel')}: {status.externalInvoice.reason}</p>
         </div>
-      {:else if status.ownerManageBlock}
-        <p class="otc-help">
-          {c('unavailable', { reason: timeOwnerControlsReason(locale, status.ownerManageBlock) })}
-        </p>
+        {#if status.canRevertExternal}
+          <details class="otc-block" open={activeForm === 'revert_external'}>
+            <summary>{c('revertTitle')}</summary>
+            <div class="otc-body">
+              <p class="otc-help">{c('revertIntro')}</p>
+              <form class="otc-form" novalidate onsubmit={submitRevert}>
+                <label>
+                  <span>{c('reasonLabel')}</span>
+                  <input
+                    name="reason"
+                    maxlength="2000"
+                    autocomplete="off"
+                    required
+                    minlength="3"
+                    placeholder={c('reasonPlaceholder')}
+                    aria-invalid={bad('revert_external', 'reason') || undefined}
+                    aria-describedby={bad('revert_external', 'reason')
+                      ? messageId('revert_external')
+                      : undefined}
+                    bind:value={revertReason}
+                  />
+                </label>
+                {#if shows('revert_external')}<p
+                    id={messageId('revert_external')}
+                    class="otc-message"
+                    class:is-danger={failed}
+                    role="alert"
+                  >
+                    {message}
+                  </p>{/if}
+                <div class="otc-actions">
+                  <button
+                    type="submit"
+                    class="secondary-button"
+                    disabled={busy !== null}
+                    data-external-invoice-revert>{c('revertSubmit')}</button
+                  >
+                </div>
+              </form>
+            </div>
+          </details>
+        {/if}
+      {:else if showExternal}
+        <details class="otc-block" open={activeForm === 'mark_external'}>
+          <summary>{c('externalTitle')}</summary>
+          <div class="otc-body">
+            <p class="otc-help">{c('externalIntro')}</p>
+            {#if status.canMarkExternal}
+              <form class="otc-form" novalidate onsubmit={submitExternal}>
+                <label>
+                  <span>{c('externalReference')}</span>
+                  <input
+                    name="reference"
+                    maxlength="200"
+                    autocomplete="off"
+                    bind:value={externalReference}
+                  />
+                </label>
+                <label>
+                  <span>{c('reasonLabel')}</span>
+                  <input
+                    name="reason"
+                    maxlength="2000"
+                    autocomplete="off"
+                    required
+                    minlength="3"
+                    placeholder={c('reasonPlaceholder')}
+                    aria-invalid={bad('mark_external', 'reason') || undefined}
+                    aria-describedby={bad('mark_external', 'reason')
+                      ? messageId('mark_external')
+                      : undefined}
+                    bind:value={externalReason}
+                  />
+                </label>
+                {#if shows('mark_external')}<p
+                    id={messageId('mark_external')}
+                    class="otc-message"
+                    class:is-danger={failed}
+                    role="alert"
+                  >
+                    {message}
+                  </p>{/if}
+                <div class="otc-actions">
+                  <button
+                    type="submit"
+                    class="primary-button"
+                    disabled={busy !== null}
+                    data-external-invoice-mark>{c('externalSubmit')}</button
+                  >
+                </div>
+              </form>
+            {:else if status.markExternalBlock}
+              <p class="otc-help">
+                {c('unavailable', { reason: reasonText(status.markExternalBlock) })}
+              </p>
+            {/if}
+          </div>
+        </details>
       {/if}
-    </details>
-  {/if}
-</section>
+
+      {#if isOwner}
+        <details class="otc-block" open={activeForm === 'edit'}>
+          <summary>{c('editTitle')}</summary>
+          <div class="otc-body">
+            <p class="otc-help">{c('editIntro')}</p>
+            {#if status.canOwnerEdit}
+              <form
+                class="otc-form"
+                novalidate
+                onsubmit={submitEdit}
+                oninput={editChanged}
+                onchange={editChanged}
+                data-owner-time-edit
+              >
+                <div class="otc-grid">
+                  <label>
+                    <span>{c('date')}</span>
+                    <input name="workDate" type="date" required bind:value={editDate} />
+                  </label>
+                  <label>
+                    <span>{c('category')}</span>
+                    <select name="category" bind:value={editCategory}>
+                      {#each canonicalCategories as category (category)}
+                        <option value={category}>{categoryText(category)}</option>
+                      {/each}
+                      {#if !(canonicalCategories as readonly string[]).includes(record.category)}
+                        <option value={record.category}>{categoryText(record.category)}</option>
+                      {/if}
+                    </select>
+                  </label>
+                </div>
+                <label class="otc-check">
+                  <input type="checkbox" bind:checked={editUseTimes} />
+                  <span>{c('useTimes')}</span>
+                </label>
+                {#if editUseTimes}
+                  <div class="otc-grid">
+                    <label
+                      ><span>{c('start')}</span><input
+                        name="startTime"
+                        type="time"
+                        step="60"
+                        required
+                        aria-invalid={bad('edit', 'times') || undefined}
+                        aria-describedby={bad('edit', 'times') ? messageId('edit') : undefined}
+                        bind:value={editStart}
+                      /></label
+                    >
+                    <label
+                      ><span>{c('end')}</span><input
+                        name="endTime"
+                        type="time"
+                        step="60"
+                        required
+                        aria-invalid={bad('edit', 'times') || undefined}
+                        aria-describedby={bad('edit', 'times') ? messageId('edit') : undefined}
+                        bind:value={editEnd}
+                      /></label
+                    >
+                    <label
+                      ><span>{c('breakHours')}</span><input
+                        name="breakHours"
+                        inputmode="decimal"
+                        placeholder="0:00"
+                        aria-invalid={bad('edit', 'times') || undefined}
+                        aria-describedby={bad('edit', 'times') ? messageId('edit') : undefined}
+                        bind:value={editBreak}
+                      /></label
+                    >
+                  </div>
+                {:else}
+                  <label>
+                    <span>{c('hours')}</span>
+                    <input
+                      name="hours"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      required
+                      aria-invalid={bad('edit', 'hours') || undefined}
+                      aria-describedby={bad('edit', 'hours') ? messageId('edit') : undefined}
+                      bind:value={editHours}
+                    />
+                  </label>
+                {/if}
+                <p class="otc-total" data-owner-time-edit-total>
+                  {c('total', {
+                    hours: editMinutes === null ? '—' : clockHoursFromMinutes(editMinutes),
+                  })}
+                </p>
+                <label>
+                  <span>{c('summary')}</span>
+                  <textarea name="summary" rows="2" maxlength="5000" bind:value={editSummary}
+                  ></textarea>
+                </label>
+                <label>
+                  <span>{c('reasonLabel')}</span>
+                  <input
+                    name="reason"
+                    maxlength="2000"
+                    autocomplete="off"
+                    required
+                    minlength="3"
+                    placeholder={c('reasonPlaceholder')}
+                    aria-invalid={bad('edit', 'reason') || undefined}
+                    aria-describedby={bad('edit', 'reason') ? messageId('edit') : undefined}
+                    bind:value={editReason}
+                  />
+                </label>
+                {#if shows('edit')}<p
+                    id={messageId('edit')}
+                    class="otc-message"
+                    class:is-danger={failed}
+                    role={failed ? 'alert' : 'status'}
+                  >
+                    {message}
+                  </p>{/if}
+                <div class="otc-actions">
+                  <button
+                    type="submit"
+                    class="primary-button"
+                    disabled={busy !== null}
+                    data-owner-time-edit-submit>{c('editSubmit')}</button
+                  >
+                </div>
+              </form>
+            {:else if status.ownerEditBlock}
+              <p class="otc-help">
+                {c('unavailable', { reason: reasonText(status.ownerEditBlock) })}
+              </p>
+            {/if}
+          </div>
+        </details>
+
+        <details class="otc-block" open={activeForm === 'manage'}>
+          <summary>{c('manageTitle')}</summary>
+          <div class="otc-body">
+            <p class="otc-help">{c('manageIntro')}</p>
+            {#if status.canOwnerManage}
+              <div class="otc-form">
+                <label>
+                  <span>{c('reasonLabel')}</span>
+                  <input
+                    name="reason"
+                    maxlength="2000"
+                    autocomplete="off"
+                    required
+                    minlength="3"
+                    placeholder={c('reasonPlaceholder')}
+                    aria-invalid={bad('manage', 'reason') || undefined}
+                    aria-describedby={bad('manage', 'reason') ? messageId('manage') : undefined}
+                    bind:value={manageReason}
+                  />
+                </label>
+                {#if shows('manage')}<p
+                    id={messageId('manage')}
+                    class="otc-message"
+                    class:is-danger={failed}
+                    role="alert"
+                  >
+                    {message}
+                  </p>{/if}
+                <div class="otc-actions">
+                  <button
+                    type="button"
+                    class="secondary-button"
+                    disabled={busy !== null}
+                    onclick={() => submitManage('reopen')}
+                    data-owner-time-reopen>{c('reopenSubmit')}</button
+                  >
+                  <button
+                    type="button"
+                    class="secondary-button otc-danger"
+                    disabled={busy !== null}
+                    onclick={() => submitManage('delete')}
+                    data-owner-time-delete>{c('deleteSubmit')}</button
+                  >
+                </div>
+              </div>
+            {:else if status.ownerManageBlock}
+              <p class="otc-help">
+                {c('unavailable', { reason: reasonText(status.ownerManageBlock) })}
+              </p>
+            {/if}
+          </div>
+        </details>
+      {/if}
+    {/if}
+  </section>
+{/if}
 
 <style>
   .owner-time-controls {
@@ -495,14 +624,21 @@
     gap: 0.75rem;
   }
   .otc-block {
-    padding: 0.85rem 1rem;
+    padding: 0;
     border: 1px solid var(--project-line, #e4e4e2);
     border-radius: 0.5rem;
     background: var(--project-surface, #fff);
   }
-  .otc-block summary {
+  /* The whole summary row is the tap target (at least 44px), not only its text. */
+  .otc-block > summary {
+    min-height: 2.75rem;
+    box-sizing: border-box;
+    padding: 0.6rem 1rem;
     cursor: pointer;
     font-weight: 600;
+  }
+  .otc-body {
+    padding: 0 1rem 1rem;
   }
   .otc-notice {
     padding: 0.75rem 1rem;
@@ -515,9 +651,19 @@
     overflow-wrap: anywhere;
   }
   .otc-help {
-    margin: 0.5rem 0;
+    margin: 0 0 0.6rem;
     color: var(--project-muted, #5f5e57);
     font-size: 0.9rem;
+  }
+  .otc-unavailable {
+    margin: 0;
+  }
+  .otc-done {
+    margin: 0;
+    padding: 0.45rem 0.7rem;
+    border-radius: 0.4rem;
+    background: #e8f5ec;
+    font-weight: 600;
   }
   .otc-form {
     display: grid;
@@ -538,13 +684,17 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    min-height: 2.75rem;
   }
   .otc-form input:not([type='checkbox']),
   .otc-form select,
   .otc-form textarea {
-    min-height: 2.5rem;
+    min-height: 2.75rem;
     width: 100%;
     box-sizing: border-box;
+  }
+  .otc-form [aria-invalid='true'] {
+    border-color: var(--ja-danger, #a40f18);
   }
   .otc-total {
     margin: 0;
@@ -562,10 +712,27 @@
   .otc-actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
+    justify-content: flex-start;
     gap: 0.5rem;
   }
   .otc-actions button {
     min-height: 2.75rem;
+  }
+  /* Only the main action is dark; Delete reads as destructive (portal danger token). */
+  .otc-actions .otc-danger {
+    border-color: var(--ja-danger, #a40f18);
+    color: var(--ja-danger, #a40f18);
+    background: var(--ja-white, #fff);
+  }
+  .otc-actions .otc-danger:hover,
+  .otc-actions .otc-danger:focus-visible {
+    border-color: var(--ja-danger, #a40f18);
+    color: var(--ja-danger, #a40f18);
+    background: color-mix(in srgb, var(--ja-danger, #a40f18) 8%, var(--ja-white, #fff));
+  }
+  @media (max-width: 40rem) {
+    .otc-actions button {
+      flex: 1 1 12rem;
+    }
   }
 </style>

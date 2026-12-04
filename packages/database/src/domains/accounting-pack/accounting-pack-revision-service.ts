@@ -3,6 +3,7 @@ import { overtimeRate, type OvertimeMethod } from '@ja/billing-engine';
 import { canManageBilling, type Principal } from '@ja/domain';
 import { applyBasisPoints, hourlyRateForMinutes, money, type Currency } from '@ja/money';
 import { runImmediateTransaction } from '../../core/transaction.ts';
+import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-controls.ts';
 import { currentInvoiceColumnSql } from '../billing/invoice-current-version.ts';
 import { canonicalJson as canonicalJsonValue, sha256 } from '../../core/canonical-json.ts';
 import {
@@ -1650,7 +1651,15 @@ function validateAuthoritativeSourceItems(
     )
       return 0n;
     if (ruleType === 'PercentageOfEligibleClientLabor') {
-      if (row.billability_state === 'non_billable') return 0n;
+      // Hours invoiced outside the system were billed to the client: still eligible labor.
+      if (
+        row.billability_state === 'non_billable' &&
+        !(
+          row.id &&
+          rowFor(`SELECT 1 FROM time_entry t WHERE t.id=? AND ${EXTERNALLY_INVOICED_TIME_SQL}`, row.id)
+        )
+      )
+        return 0n;
       const clientRate = rowFor(
         `SELECT CAST(hourly_rate_minor AS TEXT) hourly_rate_minor,eligible_for_percentage,
                 overtime_method,overtime_multiplier_bps,

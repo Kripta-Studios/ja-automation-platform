@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { isStrictIsoCalendarDate } from '@ja/billing-engine';
 import { PERIOD_REPORT_TEMPLATE_VERSION, type Principal } from '@ja/domain';
 import { AccessDeniedError, ConflictError, ValidationError } from '../../repository.ts';
 import { assertLiveSession } from '../../core/authorization.ts';
@@ -35,6 +36,7 @@ type TimeRow = {
   billing_status: string;
   billing_lock_id: string | null;
   locked_at: string | null;
+  finance_approved_by: string | null;
   finance_approved_at: string | null;
   version: number;
 } & Record<string, string | number | null>;
@@ -71,12 +73,14 @@ export type OwnerTimeEditInput = Readonly<{
 }>;
 
 /**
- * SQL condition: the time entry aliased `t` is currently marked "invoiced outside the system"
- * (still non-billable, and its latest mark/undo audit event is a mark). For per diem and
- * allowance pricing, which must skip those days to avoid billing them twice.
+ * SQL condition: the time entry aliased `t` is currently marked "invoiced outside the system":
+ * still approved and non-billable, and its latest mark/undo audit event is a mark. An Owner
+ * reopen records an automatic undo, so a later approval never revives an old mark.
+ * Per diem/allowance pricing skips those days (billed outside), and percentage pay counts
+ * them as eligible client labor (they were billed, just not here).
  * Uses the audit_entity_time_idx index (entity_type, entity_id, occurred_at).
  */
-export const EXTERNALLY_INVOICED_TIME_SQL = `(t.billability_state='non_billable' AND (
+export const EXTERNALLY_INVOICED_TIME_SQL = `(t.approval_state IN ('approved','locked') AND t.billability_state='non_billable' AND (
   SELECT e.action FROM audit_event e
    WHERE e.entity_type='time_entry' AND e.entity_id=t.id
      AND e.action IN ('time.external_invoice_mark','time.external_invoice_revert')
@@ -90,6 +94,45 @@ export function isExternallyInvoiced(sqlite: DatabaseSync, timeEntryId: string):
       .prepare(`SELECT 1 FROM time_entry t WHERE t.id=? AND ${EXTERNALLY_INVOICED_TIME_SQL}`)
       .get(timeEntryId),
   );
+}
+
+/**
+ * Inside an open transaction: when the time entry is currently marked "invoiced outside the
+ * system", end the mark with an automatic undo audit event (used when the Owner reopens it).
+ */
+export function autoRevertExternalInvoiceMark(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  timeEntryId: string,
+  reason: string,
+): boolean {
+  const row = sqlite
+    .prepare(
+      `SELECT t.id,t.project_id,t.worker_id,t.work_date,t.minutes,t.version FROM time_entry t
+        WHERE t.id=? AND ${EXTERNALLY_INVOICED_TIME_SQL}`,
+    )
+    .get(timeEntryId) as
+    | {
+        id: string;
+        project_id: string;
+        worker_id: string;
+        work_date: string;
+        minutes: number;
+        version: number;
+      }
+    | undefined;
+  if (!row) return false;
+  recordAuditEvent(sqlite, principal, 'time.external_invoice_revert', 'time_entry', row.id, {
+    projectId: row.project_id,
+    workerId: row.worker_id,
+    workDate: row.work_date,
+    minutes: row.minutes,
+    reason: `Reopened as draft: ${reason}`,
+    autoRevert: true,
+    actorRole: principal.role,
+    before: { billabilityState: 'non_billable', version: row.version },
+  });
+  return true;
 }
 
 const TIME_CATEGORIES = ['regular', 'overtime', 'travel', 'standby'];
@@ -153,7 +196,11 @@ export class OwnerTimeControls {
         }
       | undefined;
     if (!event || event.action !== 'time.external_invoice_mark') return null;
-    if (row.billability_state !== 'non_billable') return null;
+    if (
+      row.billability_state !== 'non_billable' ||
+      !['approved', 'locked'].includes(row.approval_state)
+    )
+      return null;
     let reference: string | null = null;
     try {
       const metadata = JSON.parse(event.metadata_json ?? '{}') as { reference?: unknown };
@@ -173,8 +220,9 @@ export class OwnerTimeControls {
   /** Billing links that keep approved time out of reach of these actions. */
   private billingBlock(row: TimeRow): string | null {
     if (row.approval_state !== 'approved') return 'Only approved hours can be changed here.';
-    if (row.invoice_id || row.billing_lock_id || row.billing_status !== 'unlocked' || row.locked_at)
-      return 'These hours are on an invoice. Void the invoice first.';
+    if (row.invoice_id) return 'These hours are on an invoice. Void the invoice first.';
+    if (row.billing_lock_id || row.billing_status !== 'unlocked' || row.locked_at)
+      return 'These hours are locked in a billing draft. Discard or finish the draft first.';
     if (
       this.sqlite
         .prepare(
@@ -209,16 +257,34 @@ export class OwnerTimeControls {
         .get(row.id)
     )
       return 'These hours are in a final period report. Manage the report first.';
+    return this.settlementBlock(row, row.work_date);
+  }
+
+  private settlementBlock(row: TimeRow, workDate: string): string | null {
     if (
       this.sqlite
         .prepare(
           `SELECT 1 FROM compensation_settlement WHERE worker_id=? AND project_id=?
             AND period_start<=? AND period_end>=? AND state IN ('settled','paid') LIMIT 1`,
         )
-        .get(row.worker_id, row.project_id, row.work_date, row.work_date)
+        .get(row.worker_id, row.project_id, workDate, workDate)
     )
       return 'These hours are in a worker pay settlement. Adjust the settlement first.';
     return null;
+  }
+
+  /** Hours moved to another day must not land in a closed report or a settled pay period. */
+  private newDateBlock(row: TimeRow, workDate: string): string | null {
+    if (
+      this.sqlite
+        .prepare(
+          `SELECT 1 FROM period_report WHERE project_id=? AND state='final'
+            AND period_start<=? AND period_end>=? LIMIT 1`,
+        )
+        .get(row.project_id, workDate, workDate)
+    )
+      return 'These hours are in a final period report. Manage the report first.';
+    return this.settlementBlock(row, workDate);
   }
 
   status(principal: Principal, timeEntryId: string): OwnerTimeControlStatus {
@@ -289,8 +355,12 @@ export class OwnerTimeControls {
         reason,
         reference: reference || null,
         actorRole: principal.role,
+        // The undo restores these: the billability and whether this mark closed Finance review.
+        setFinanceApprovedBy: row.finance_approved_by === null,
+        setFinanceApprovedAt: row.finance_approved_at === null,
         before: {
           billabilityState: row.billability_state,
+          financeApprovedBy: row.finance_approved_by,
           financeApprovedAt: row.finance_approved_at,
           version: row.version,
         },
@@ -314,14 +384,25 @@ export class OwnerTimeControls {
         throw new ConflictError('These hours are not marked as invoiced outside the system.');
       const blocked = this.billingBlock(row);
       if (blocked) throw new ConflictError(blocked);
+      const restore = this.markRestore(row.id);
       const timestamp = new Date().toISOString();
       const changed = this.sqlite
         .prepare(
-          `UPDATE time_entry SET billability_state='billable',updated_at=?,version=version+1
+          `UPDATE time_entry SET billability_state=?,
+              finance_approved_by=CASE WHEN ? THEN NULL ELSE finance_approved_by END,
+              finance_approved_at=CASE WHEN ? THEN NULL ELSE finance_approved_at END,
+              updated_at=?,version=version+1
             WHERE id=? AND version=? AND billability_state='non_billable' AND invoice_id IS NULL
               AND billing_status='unlocked' AND billing_lock_id IS NULL AND locked_at IS NULL`,
         )
-        .run(timestamp, row.id, row.version);
+        .run(
+          restore.billabilityState,
+          restore.clearFinanceApprovedBy ? 1 : 0,
+          restore.clearFinanceApprovedAt ? 1 : 0,
+          timestamp,
+          row.id,
+          row.version,
+        );
       if (changed.changes !== 1)
         throw new ConflictError('These hours changed. Reload before continuing.');
       recordAuditEvent(
@@ -337,12 +418,57 @@ export class OwnerTimeControls {
           minutes: row.minutes,
           reason,
           actorRole: principal.role,
-          before: { billabilityState: 'non_billable', version: row.version },
-          after: { billabilityState: 'billable', version: row.version + 1 },
+          before: {
+            billabilityState: 'non_billable',
+            financeApprovedBy: row.finance_approved_by,
+            financeApprovedAt: row.finance_approved_at,
+            version: row.version,
+          },
+          after: {
+            billabilityState: restore.billabilityState,
+            financeApprovedBy: restore.clearFinanceApprovedBy ? null : row.finance_approved_by,
+            financeApprovedAt: restore.clearFinanceApprovedAt ? null : row.finance_approved_at,
+            version: row.version + 1,
+          },
         },
       );
       return { id: row.id, version: row.version + 1 };
     });
+  }
+
+  /**
+   * What the undo restores, from the latest mark's audit event: the billability before the
+   * mark (pending or billable) and whether the mark itself closed the Finance review. Marks
+   * recorded before these fields existed fall back to billable with Finance review kept.
+   */
+  private markRestore(timeEntryId: string): {
+    billabilityState: 'pending' | 'billable';
+    clearFinanceApprovedBy: boolean;
+    clearFinanceApprovedAt: boolean;
+  } {
+    const event = this.sqlite
+      .prepare(
+        `SELECT metadata_json FROM audit_event
+          WHERE entity_type='time_entry' AND entity_id=? AND action='time.external_invoice_mark'
+          ORDER BY occurred_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(timeEntryId) as { metadata_json: string | null } | undefined;
+    let metadata: {
+      before?: { billabilityState?: unknown };
+      setFinanceApprovedBy?: unknown;
+      setFinanceApprovedAt?: unknown;
+    } = {};
+    try {
+      const parsed = JSON.parse(event?.metadata_json ?? '{}') as unknown;
+      if (parsed && typeof parsed === 'object') metadata = parsed as typeof metadata;
+    } catch {
+      metadata = {};
+    }
+    return {
+      billabilityState: metadata.before?.billabilityState === 'pending' ? 'pending' : 'billable',
+      clearFinanceApprovedBy: metadata.setFinanceApprovedBy === true,
+      clearFinanceApprovedAt: metadata.setFinanceApprovedAt === true,
+    };
   }
 
   /** Owner edits approved, not-invoiced hours in place; approval and billability stay. */
@@ -355,18 +481,20 @@ export class OwnerTimeControls {
         throw new ConflictError('These hours changed. Reload before continuing.');
       const blocked = this.ownerEditBlock(row);
       if (blocked) throw new ConflictError(blocked);
-      if (
-        !/^\d{4}-\d{2}-\d{2}$/u.test(input.workDate) ||
-        Number.isNaN(Date.parse(`${input.workDate}T00:00:00Z`))
-      )
-        throw new ValidationError('Enter a valid date');
+      if (!isStrictIsoCalendarDate(input.workDate)) throw new ValidationError('Enter a valid date');
+      // The Owner may move hours outside the worker's assignment window, as in the regular
+      // Owner time edit (updateTimeEntry: assertEffectiveMembership with the Owner bypass).
+      if (input.workDate !== row.work_date) {
+        const dateBlocked = this.newDateBlock(row, input.workDate);
+        if (dateBlocked) throw new ConflictError(dateBlocked);
+      }
       if (!TIME_CATEGORIES.includes(input.category) && input.category !== row.category)
         throw new ValidationError('Choose a valid time category');
       if (!Number.isInteger(input.minutes) || input.minutes < 1 || input.minutes > 1440)
         throw new ValidationError('Enter hours greater than 0 and no more than 24');
       const summary = String(input.summary ?? '').trim();
-      if (summary.length < 1 || summary.length > 2000)
-        throw new ValidationError('Enter a summary of up to 2000 characters');
+      if (summary.length > 5000)
+        throw new ValidationError('Enter a summary of up to 5000 characters');
       const startTime = input.startTime || null;
       const endTime = input.endTime || null;
       const breakMinutes = startTime && endTime ? (input.breakMinutes ?? 0) : null;
@@ -433,14 +561,22 @@ export class OwnerTimeControls {
         );
       if (result.changes !== 1)
         throw new ConflictError('These hours changed. Reload before continuing.');
-      // Draft period reports that include these hours are rebuilt, as for other Owner changes.
+      // Draft period reports that include these hours, or cover their new date, are rebuilt,
+      // as for other Owner changes.
       const reports = this.sqlite
         .prepare(
           `SELECT DISTINCT pr.project_id,pr.period_start,pr.period_end
              FROM report_source rs JOIN period_report pr ON pr.id=rs.report_id
-            WHERE rs.source_type='time_entry' AND rs.source_id=? AND pr.state<>'final'`,
+            WHERE rs.source_type='time_entry' AND rs.source_id=? AND pr.state<>'final'
+           UNION
+           SELECT DISTINCT pr.project_id,pr.period_start,pr.period_end FROM period_report pr
+            WHERE pr.project_id=? AND pr.state<>'final' AND pr.period_start<=? AND pr.period_end>=?`,
         )
-        .all(row.id) as Array<{ project_id: string; period_start: string; period_end: string }>;
+        .all(row.id, row.project_id, after.work_date, after.work_date) as Array<{
+        project_id: string;
+        period_start: string;
+        period_end: string;
+      }>;
       const v3 = new V3Repository(this.sqlite);
       for (const report of reports) {
         const period = {

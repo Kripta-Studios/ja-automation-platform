@@ -46,16 +46,12 @@ const copy = {
   revertSubmit: ['Make billable again', 'Volver a facturable', 'Tornar faturável novamente'],
   editTitle: ['Edit hours', 'Editar horas', 'Editar horas'],
   editIntro: [
-    'Change these approved hours directly. They stay approved; the change and its reason are recorded in the audit log.',
-    'Cambia estas horas aprobadas directamente. Siguen aprobadas; el cambio y su motivo quedan en el registro de auditoría.',
-    'Altere estas horas aprovadas diretamente. Elas continuam aprovadas; a alteração e o motivo ficam no registro de auditoria.',
+    'Edit hours changes these approved hours directly and they stay approved; Create corrected draft instead sends a corrected copy for review.',
+    'Editar horas cambia estas horas aprobadas directamente y siguen aprobadas; Crear borrador corregido envía una copia corregida a revisión.',
+    'Editar horas altera estas horas aprovadas diretamente e elas continuam aprovadas; Criar rascunho corrigido envia uma cópia corrigida para revisão.',
   ],
   date: ['Date', 'Fecha', 'Data'],
   category: ['Category', 'Categoría', 'Categoria'],
-  work: ['Work', 'Trabajo', 'Trabalho'],
-  overtime: ['Overtime', 'Horas extra', 'Horas extras'],
-  travel: ['Travel', 'Viaje', 'Viagem'],
-  standby: ['Standby', 'Espera', 'Sobreaviso'],
   hours: [
     'Hours (for example 7.5 or 7:30)',
     'Horas (por ejemplo 7,5 o 7:30)',
@@ -81,11 +77,7 @@ const copy = {
     '¿Eliminar estas horas definitivamente? No se puede deshacer.',
     'Excluir estas horas definitivamente? Não é possível desfazer.',
   ],
-  reasonPlaceholder: [
-    'Why? (at least 3 characters)',
-    '¿Por qué? (mínimo 3 caracteres)',
-    'Por quê? (mínimo 3 caracteres)',
-  ],
+  reasonPlaceholder: ['At least 3 characters', 'Mínimo 3 caracteres', 'Mínimo 3 caracteres'],
   reasonRequired: [
     'Enter a reason of at least 3 characters.',
     'Escribe un motivo de al menos 3 caracteres.',
@@ -99,13 +91,35 @@ const copy = {
   saving: ['Saving…', 'Guardando…', 'Salvando…'],
   saved: ['Saved.', 'Guardado.', 'Salvo.'],
   failed: ['Not saved: {reason}', 'No guardado: {reason}', 'Não salvo: {reason}'],
+  failedUnknown: [
+    'Reload the page and try again.',
+    'Recarga la página e inténtalo de nuevo.',
+    'Recarregue a página e tente novamente.',
+  ],
   unavailable: ['Not available: {reason}', 'No disponible: {reason}', 'Indisponível: {reason}'],
+  nothingPossible: [
+    'Nothing can be changed here: {reason}',
+    'Aquí no se puede cambiar nada: {reason}',
+    'Nada pode ser alterado aqui: {reason}',
+  ],
+  nothingPossibleNoReason: [
+    'Nothing can be changed here now.',
+    'Ahora no se puede cambiar nada aquí.',
+    'Nada pode ser alterado aqui agora.',
+  ],
+  reopenedDone: ['Reopened as draft.', 'Reabierto como borrador.', 'Reaberto como rascunho.'],
+  revertedDone: ['Billable again.', 'Facturable de nuevo.', 'Faturável novamente.'],
+  deletedNotice: ['Hours deleted.', 'Horas eliminadas.', 'Horas excluídas.'],
 } satisfies Record<string, Triple>;
 
 export type TimeOwnerControlsCopyKey = keyof typeof copy;
 
-/** Server explanations shown in the viewer's language when known (English otherwise). */
-const blockCopy: Record<string, Triple> = {
+/**
+ * Server explanations (OwnerTimeControls, OwnerRecordManagement, validateEffectiveTimeEntry and
+ * the owner-controls API) shown in the viewer's language. Keys are the exact English messages.
+ */
+export const timeOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
+  // OwnerTimeControls blocks and conflicts
   'Only approved hours can be changed here.': [
     'Only approved hours can be changed here.',
     'Aquí solo se pueden cambiar horas aprobadas.',
@@ -116,6 +130,11 @@ const blockCopy: Record<string, Triple> = {
     'Estas horas están en una factura. Anula primero la factura.',
     'Estas horas estão em uma fatura. Anule a fatura primeiro.',
   ],
+  'These hours are locked in a billing draft. Discard or finish the draft first.': [
+    'These hours are locked in a billing draft. Discard or finish the draft first.',
+    'Estas horas están bloqueadas en un borrador de factura. Descarta o termina primero el borrador.',
+    'Estas horas estão bloqueadas em um rascunho de fatura. Descarte ou conclua o rascunho primeiro.',
+  ],
   'A correction of these hours is open. Finish or withdraw it first.': [
     'A correction of these hours is open. Finish or withdraw it first.',
     'Hay una corrección abierta de estas horas. Termínala o retírala primero.',
@@ -125,6 +144,16 @@ const blockCopy: Record<string, Triple> = {
     'These hours are already non-billable.',
     'Estas horas ya no son facturables.',
     'Estas horas já não são faturáveis.',
+  ],
+  'These hours are already marked as invoiced outside the system.': [
+    'These hours are already marked as invoiced outside the system.',
+    'Estas horas ya están marcadas como facturadas fuera del sistema.',
+    'Estas horas já estão marcadas como faturadas fora do sistema.',
+  ],
+  'These hours are not marked as invoiced outside the system.': [
+    'These hours are not marked as invoiced outside the system.',
+    'Estas horas no están marcadas como facturadas fuera del sistema.',
+    'Estas horas não estão marcadas como faturadas fora do sistema.',
   ],
   'These hours are in a final period report. Manage the report first.': [
     'These hours are in a final period report. Manage the report first.',
@@ -140,6 +169,210 @@ const blockCopy: Record<string, Triple> = {
     'These hours changed. Reload before continuing.',
     'Estas horas han cambiado. Recarga antes de continuar.',
     'Estas horas mudaram. Recarregue antes de continuar.',
+  ],
+  'Nothing changed': ['Nothing changed', 'No hay cambios', 'Nada foi alterado'],
+  'Check the values and the reason.': [
+    'Check the values and the reason.',
+    'Revisa los valores y el motivo.',
+    'Confira os valores e o motivo.',
+  ],
+  'The change could not be saved. Nothing changed.': [
+    'The change could not be saved. Nothing changed.',
+    'No se pudo guardar el cambio. No se modificó nada.',
+    'Não foi possível salvar a alteração. Nada foi alterado.',
+  ],
+  'A reason between 3 and 2000 characters is required': [
+    'A reason between 3 and 2000 characters is required',
+    'Se necesita un motivo de entre 3 y 2000 caracteres',
+    'É necessário um motivo de 3 a 2000 caracteres',
+  ],
+  'Owner or Finance role required': [
+    'Owner or Finance role required',
+    'Se necesita el rol de propietario o de finanzas',
+    'É necessário o papel de proprietário ou de finanças',
+  ],
+  'Time entry not found': [
+    'Time entry not found',
+    'No se encontró el registro de horas',
+    'Registro de horas não encontrado',
+  ],
+  'The external invoice reference can have up to 200 characters': [
+    'The external invoice reference can have up to 200 characters',
+    'El número de la factura externa admite hasta 200 caracteres',
+    'O número da fatura externa aceita até 200 caracteres',
+  ],
+  'Enter a valid date': [
+    'Enter a valid date',
+    'Introduce una fecha válida',
+    'Informe uma data válida',
+  ],
+  'Choose a valid time category': [
+    'Choose a valid time category',
+    'Elige una categoría de horas válida',
+    'Escolha uma categoria de horas válida',
+  ],
+  'Enter hours greater than 0 and no more than 24': [
+    'Enter hours greater than 0 and no more than 24',
+    'Introduce horas mayores que 0 y no más de 24',
+    'Informe horas maiores que 0 e no máximo 24',
+  ],
+  'Enter a summary of up to 5000 characters': [
+    'Enter a summary of up to 5000 characters',
+    'Escribe un resumen de hasta 5000 caracteres',
+    'Escreva um resumo de até 5000 caracteres',
+  ],
+  'This crew time is linked to an allocated receipt; its work date cannot change': [
+    'This crew time is linked to an allocated receipt; its work date cannot change',
+    'Estas horas de cuadrilla están ligadas a un recibo repartido; su fecha no puede cambiar',
+    'Estas horas de equipe estão ligadas a um recibo rateado; a data não pode mudar',
+  ],
+  // OwnerRecordManagement (delete / reopen)
+  'This record is linked to billing. Manage the invoice before changing its sources.': [
+    'This record is linked to billing. Manage the invoice before changing its sources.',
+    'Este registro está ligado a facturación. Gestiona la factura antes de cambiar sus orígenes.',
+    'Este registro está ligado ao faturamento. Gerencie a fatura antes de alterar suas origens.',
+  ],
+  'This record is an invoice source. Manage the invoice first.': [
+    'This record is an invoice source. Manage the invoice first.',
+    'Este registro es origen de una factura. Gestiona primero la factura.',
+    'Este registro é origem de uma fatura. Gerencie a fatura primeiro.',
+  ],
+  'This record belongs to a correction history. Use the correction workflow.': [
+    'This record belongs to a correction history. Use the correction workflow.',
+    'Este registro forma parte de un historial de correcciones. Usa el flujo de corrección.',
+    'Este registro faz parte de um histórico de correções. Use o fluxo de correção.',
+  ],
+  'This record has financial history. Use a financial correction.': [
+    'This record has financial history. Use a financial correction.',
+    'Este registro tiene historial financiero. Usa una corrección financiera.',
+    'Este registro tem histórico financeiro. Use uma correção financeira.',
+  ],
+  'This record is included in a period report. Manage the report before changing its sources.': [
+    'This record is included in a period report. Manage the report before changing its sources.',
+    'Este registro está en un informe de periodo. Gestiona el informe antes de cambiar sus orígenes.',
+    'Este registro está em um relatório de período. Gerencie o relatório antes de alterar suas origens.',
+  ],
+  'This expense has a reimbursement. Reverse or adjust the payment first.': [
+    'This expense has a reimbursement. Reverse or adjust the payment first.',
+    'Este gasto tiene un reembolso. Revierte o ajusta primero el pago.',
+    'Esta despesa tem um reembolso. Estorne ou ajuste o pagamento primeiro.',
+  ],
+  'This expense has a financial classification history. Use a financial correction.': [
+    'This expense has a financial classification history. Use a financial correction.',
+    'Este gasto tiene historial de clasificación financiera. Usa una corrección financiera.',
+    'Esta despesa tem histórico de classificação financeira. Use uma correção financeira.',
+  ],
+  'This time is included in a settlement. Adjust the settlement first.': [
+    'This time is included in a settlement. Adjust the settlement first.',
+    'Estas horas están en una liquidación. Ajusta primero la liquidación.',
+    'Estas horas estão em um acerto. Ajuste o acerto primeiro.',
+  ],
+  'This report has technical changes. Manage those changes first.': [
+    'This report has technical changes. Manage those changes first.',
+    'Este informe tiene cambios técnicos. Gestiona primero esos cambios.',
+    'Este relatório tem alterações técnicas. Gerencie essas alterações primeiro.',
+  ],
+  'Invalid management operation': [
+    'Invalid management operation',
+    'Operación no válida',
+    'Operação inválida',
+  ],
+  'Record not found': ['Record not found', 'No se encontró el registro', 'Registro não encontrado'],
+  'Record changed. Reload before continuing.': [
+    'Record changed. Reload before continuing.',
+    'El registro ha cambiado. Recarga antes de continuar.',
+    'O registro mudou. Recarregue antes de continuar.',
+  ],
+  'This record is already a draft': [
+    'This record is already a draft',
+    'Este registro ya es un borrador',
+    'Este registro já é um rascunho',
+  ],
+  'Reports with committed attachments require a versioned correction.': [
+    'Reports with committed attachments require a versioned correction.',
+    'Los informes con adjuntos guardados necesitan una corrección con versión.',
+    'Relatórios com anexos salvos precisam de uma correção versionada.',
+  ],
+  'Owner administration required': [
+    'Owner administration required',
+    'Se necesita el rol de propietario',
+    'É necessário o papel de proprietário',
+  ],
+  'Live authenticated session required': [
+    'Live authenticated session required',
+    'Tu sesión ha caducado. Vuelve a iniciar sesión',
+    'Sua sessão expirou. Entre novamente',
+  ],
+  // validateEffectiveTimeEntry (owner edit)
+  'Minutes must be an integer from 0 to 1440': [
+    'Minutes must be an integer from 0 to 1440',
+    'Las horas deben estar entre 0 y 24',
+    'As horas devem estar entre 0 e 24',
+  ],
+  'Start and end time must be provided together': [
+    'Start and end time must be provided together',
+    'Indica la hora de inicio y la de fin juntas',
+    'Informe a hora de início e a de fim juntas',
+  ],
+  'Start time must use strict HH:mm format': [
+    'Start time must use strict HH:mm format',
+    'La hora de inicio debe tener el formato HH:mm',
+    'A hora de início deve usar o formato HH:mm',
+  ],
+  'End time must use strict HH:mm format': [
+    'End time must use strict HH:mm format',
+    'La hora de fin debe tener el formato HH:mm',
+    'A hora de fim deve usar o formato HH:mm',
+  ],
+  'End time must be later on the same day': [
+    'End time must be later on the same day',
+    'La hora de fin debe ser distinta de la de inicio',
+    'A hora de fim deve ser diferente da de início',
+  ],
+  'Break minutes must be an integer within the shift': [
+    'Break minutes must be an integer within the shift',
+    'La pausa debe caber dentro del turno',
+    'A pausa deve caber dentro do turno',
+  ],
+  'Minutes must equal elapsed time less break minutes': [
+    'Minutes must equal elapsed time less break minutes',
+    'Las horas deben ser el tiempo entre inicio y fin menos la pausa',
+    'As horas devem ser o tempo entre início e fim menos a pausa',
+  ],
+  'Break minutes are invalid': [
+    'Break minutes are invalid',
+    'La pausa no es válida',
+    'A pausa é inválida',
+  ],
+  'A worker cannot enter more than 1440 minutes per day': [
+    'A worker cannot enter more than 1440 minutes per day',
+    'Un trabajador no puede registrar más de 24 horas al día',
+    'Um trabalhador não pode registrar mais de 24 horas por dia',
+  ],
+  'An existing time entry has an incomplete interval': [
+    'An existing time entry has an incomplete interval',
+    'Otro registro de ese día tiene un horario incompleto',
+    'Outro registro desse dia tem um horário incompleto',
+  ],
+  'An existing time entry has an invalid interval': [
+    'An existing time entry has an invalid interval',
+    'Otro registro de ese día tiene un horario no válido',
+    'Outro registro desse dia tem um horário inválido',
+  ],
+  'Existing start time must use strict HH:mm format': [
+    'Existing start time must use strict HH:mm format',
+    'Otro registro de ese día tiene una hora de inicio no válida',
+    'Outro registro desse dia tem uma hora de início inválida',
+  ],
+  'Existing end time must use strict HH:mm format': [
+    'Existing end time must use strict HH:mm format',
+    'Otro registro de ese día tiene una hora de fin no válida',
+    'Outro registro desse dia tem uma hora de fim inválida',
+  ],
+  'Time intervals cannot overlap for the same worker and date': [
+    'Time intervals cannot overlap for the same worker and date',
+    'Los horarios se solapan con otro registro del mismo trabajador ese día',
+    'Os horários se sobrepõem a outro registro do mesmo trabalhador nesse dia',
   ],
 };
 
@@ -158,6 +391,21 @@ export function timeOwnerControlsText(
   );
 }
 
+/** A server message in the viewer's language (the English text when it is not known). */
 export function timeOwnerControlsReason(locale: PortalLocale, message: string): string {
-  return blockCopy[message]?.[index(locale)] ?? message;
+  return timeOwnerControlsServerCopy[message]?.[index(locale)] ?? message;
+}
+
+/** Work-date style ("4 Dec 2026", "4 dic 2026", "4 de dez. de 2026") for a timestamp. */
+export function timeOwnerControlsDate(locale: PortalLocale, iso: string): string {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.valueOf())) return iso;
+  try {
+    return new Intl.DateTimeFormat(
+      locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-GB',
+      { day: 'numeric', month: 'short', year: 'numeric' },
+    ).format(date);
+  } catch {
+    return iso;
+  }
 }

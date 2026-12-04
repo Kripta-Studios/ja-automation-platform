@@ -48,7 +48,7 @@ const bodySchema = z.discriminatedUnion('operation', [
       startTime: clock,
       endTime: clock,
       breakMinutes: z.number().int().min(0).max(1439).nullable(),
-      summary: z.string().trim().min(1).max(2000),
+      summary: z.string().trim().max(5000),
     })
     .strict(),
 ]);

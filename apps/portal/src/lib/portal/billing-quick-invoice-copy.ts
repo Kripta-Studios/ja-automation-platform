@@ -726,6 +726,27 @@ const copy = {
   ],
   expenseInclude: ['Include again', 'Volver a incluir', 'Incluir de novo'],
   ifApproved: ['If approved', 'Si se aprueba', 'Se aprovado'],
+  // R4: profit line under the total (plan 12 4.17).
+  invoiceProfit: [
+    'Profit on this invoice: {amount} ({percent})',
+    'Ganancia de esta factura: {amount} ({percent})',
+    'Lucro desta fatura: {amount} ({percent})',
+  ],
+  invoiceProfitBoth: [
+    'Both invoices together: {amount} ({percent})',
+    'Las dos facturas juntas: {amount} ({percent})',
+    'As duas faturas juntas: {amount} ({percent})',
+  ],
+  invoiceProfitNote: [
+    'Only you see this. It is not on the invoice.',
+    'Solo lo ves tú. No aparece en la factura.',
+    'Só você vê isto. Não aparece na fatura.',
+  ],
+  invoiceNoPay: [
+    'Profit not known: {name} has no pay set.',
+    'Ganancia desconocida: {name} no tiene pago definido.',
+    'Lucro desconhecido: {name} não tem pagamento definido.',
+  ],
 } satisfies Record<string, Triple>;
 
 export type QuickInvoiceCopyKey = keyof typeof copy;

@@ -38,6 +38,7 @@ import { personDisplayName } from '../portal/display-name';
 import { InvoiceLineLabels, nextInvoicePeriod } from '@ja/database';
 import { clientBillingIssues } from '../portal/client-billing-issues';
 
+import { quickInvoiceProfit, type QuickInvoiceProfit } from './invoice-profit';
 type Context = ReturnType<typeof openPortalRepository>;
 type Row = Record<string, unknown>;
 
@@ -210,6 +211,8 @@ export type QuickInvoicePreview = {
   expenseChoice?: QuickInvoiceExpenseChoice | null;
   /** "Separate": the expense invoice created together with this one (exact engine dry run). */
   companion?: QuickInvoiceCompanion | null;
+  /** R4 "Profit on this invoice" (owner / finance only; absent otherwise). */
+  profit?: QuickInvoiceProfit;
   /**
    * With a separate expense invoice and per diem / allowances on the project: which of the two
    * invoices carries them (owner answer 14), for "Put them on the hours invoice" and back.
@@ -2822,9 +2825,22 @@ export function quickInvoicePreview(context: Context, input: QuickInvoiceInput):
 function previewWithPlacement(context: Context, input: QuickInvoiceInput): QuickInvoicePreview {
   const plan = expensePlan(context, input);
   const run = (scoped: QuickInvoiceInput, simulated: boolean): QuickInvoicePreview => {
-    const preview = context.repository.withInvoiceOverrides(scoped.overrides, () =>
-      publicPreview(compute(context, scoped).preview),
-    );
+    const preview = context.repository.withInvoiceOverrides(scoped.overrides, () => {
+      const computed = compute(context, scoped);
+      const priced = publicPreview(computed.preview);
+      // R4: profit of exactly these records (owner / finance only; never on the invoice).
+      const profit =
+        priced.state === 'ready' || priced.state === 'existing'
+          ? quickInvoiceProfit(context, {
+              projectId: priced.projectId,
+              periodStart: priced.periodStart,
+              periodEnd: priced.periodEnd,
+              subtotalMinor: priced.subtotalMinor,
+              lines: computed.lines,
+            })
+          : undefined;
+      return profit ? { ...priced, profit } : priced;
+    });
     const pair = plan.separate ? companionPreview(context, scoped, preview, simulated) : null;
     const companion = pair?.companion ?? null;
     const merged = pair

@@ -28,6 +28,7 @@
   } from '@ja/billing-engine';
   import type { PortalLocale } from '../../portal-i18n';
   import { journeyMoney } from '../project-invoice-journey';
+  import { moneyText } from '../money-copy';
   import { translateControlledValue } from '$lib/i18n/controlled-values';
   import { clockHoursFromMinutes } from '../minute-hours';
   import { billingReadinessMessageKey, billingReadinessReviewPath } from '../billing-readiness';
@@ -209,6 +210,32 @@
       periodEnd: string;
       totalMinor: string;
     }>;
+    /** R4 "Profit on this invoice" (owner / finance only). */
+    profit?: {
+      incomeMinor: string;
+      costMinor: string;
+      profitMinor: string;
+      marginBps: string | null;
+      estimate: boolean;
+      noPay: string[];
+      unconverted: Array<{ currency: string; amountMinor: string }>;
+      groups: Array<{
+        key: string;
+        side: 'income' | 'cost';
+        kind: string;
+        extraKind: string | null;
+        name: string | null;
+        workerName: string | null;
+        unit: string;
+        unitMinor: string | null;
+        currency: string;
+        convertedCurrency: string;
+        quantity: string;
+        amountMinor: string;
+        convertedMinor: string | null;
+        state: string;
+      }>;
+    };
     projected: {
       state: string;
       groups: Group[];
@@ -1266,6 +1293,33 @@
 
   const money = (minor: string | null | undefined) =>
     minor === null || minor === undefined ? '—' : journeyMoney(minor, preview?.currency ?? '', locale);
+  let profitOpen = $state(false);
+  const profitPercent = (bps: string | null) =>
+    bps === null
+      ? '—'
+      : new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(Number(bps) / 10_000);
+  /** "Pay · Izac Andrade · 63 h x 30.00 EUR = 1,890.00 EUR" (plan 12 4.17), in the line's currency. */
+  const profitLineText = (group: NonNullable<Preview['profit']>['groups'][number]) => {
+    const amount = journeyMoney(group.amountMinor, group.currency, locale);
+    const unit = group.unitMinor === null ? '' : journeyMoney(group.unitMinor, group.currency, locale);
+    const minutes = Number(group.quantity);
+    const h = minutes % 60 === 0 ? String(minutes / 60) : hours(minutes);
+    const name = group.workerName ?? '';
+    if (['hours', 'overtime', 'double_time', 'travel'].includes(group.kind) && group.unitMinor !== null)
+      return moneyText(locale, 'linePay', { name, hours: h, rate: unit, amount });
+    if (group.kind === 'pay_rounding') return moneyText(locale, 'lineRounding', { time: hours(minutes), amount });
+    if (group.kind === 'extra')
+      return moneyText(locale, 'lineExtra', {
+        item: moneyText(locale, group.extraKind === 'per_diem' ? 'kindPerDiem' : 'kindSafety'),
+        name,
+        qty: group.quantity,
+        unit,
+        amount,
+      });
+    if (group.kind === 'expense_refund')
+      return moneyText(locale, 'lineRefund', { name, description: group.name ?? '', amount });
+    return `${moneyText(locale, 'kindExpense')} · ${group.name ?? ''} = ${amount}`;
+  };
   /** Display only ("37:30"); hour inputs (hoursText/parseHours) stay decimal. */
   const hours = (minutes: number) => clockHoursFromMinutes(minutes);
   // The server sends the stored category code ("regular"); show its name in the page
@@ -1704,6 +1758,58 @@
                   >
                 {/if}
               </div>
+              {#if preview.profit && shown !== preview.projected}
+                {@const profit = preview.profit}
+                <div class="quick-invoice__profit" data-quick-invoice-profit={profit.profitMinor}>
+                  {#if profit.noPay.length > 0}
+                    <p class="quick-invoice__profit-warn" data-quick-invoice-no-pay>
+                      {quickInvoiceFormat(locale, 'invoiceNoPay', { name: profit.noPay.join(', ') })}
+                    </p>
+                  {:else}
+                    <p>
+                      <strong
+                        >{quickInvoiceFormat(locale, 'invoiceProfit', {
+                          amount: money(profit.profitMinor),
+                          percent: profitPercent(profit.marginBps),
+                        })}</strong
+                      >
+                      {#if profit.estimate}<span class="quick-invoice__profit-tag" title={moneyText(locale, 'estimateHelp')}
+                          >{moneyText(locale, 'estimate')}</span
+                        >{/if}
+                      ·
+                      <button
+                        type="button"
+                        class="quick-invoice__profit-toggle"
+                        aria-expanded={profitOpen}
+                        onclick={() => (profitOpen = !profitOpen)}
+                        data-quick-invoice-profit-toggle
+                        >{profitOpen ? moneyText(locale, 'hideCalc') : moneyText(locale, 'seeCalc')}</button
+                      >
+                    </p>
+                  {/if}
+                  <small>{t('invoiceProfitNote')}</small>
+                  {#if profitOpen}
+                    <dl class="quick-invoice__profit-calc" data-quick-invoice-profit-calc>
+                      <dt>{moneyText(locale, 'income')}</dt>
+                      <dd>{money(profit.incomeMinor)}</dd>
+                      <dt>{moneyText(locale, 'costTile')}</dt>
+                      <dd>{money(profit.costMinor)}</dd>
+                      <dt>{moneyText(locale, 'profit')}</dt>
+                      <dd>{money(profit.profitMinor)}</dd>
+                    </dl>
+                    <ul class="quick-invoice__profit-lines">
+                      {#each profit.groups as group (group.key)}
+                        <li>
+                          {profitLineText(group)}
+                          {#if group.currency !== group.convertedCurrency && group.convertedMinor !== null}<small
+                              >= {journeyMoney(group.convertedMinor, group.convertedCurrency, locale)}</small
+                            >{/if}
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                </div>
+              {/if}
             {/if}
 
             {#if split}
@@ -3177,5 +3283,60 @@
       flex: 1 1 auto;
       width: auto;
     }
+  }
+  .quick-invoice__profit {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.6rem 0.8rem;
+    border-left: 3px solid #0f766e;
+    background: var(--ja-surface, #f6f7f9);
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+  }
+  .quick-invoice__profit p {
+    margin: 0;
+  }
+  .quick-invoice__profit small {
+    color: var(--ja-steel, #5b6573);
+  }
+  .quick-invoice__profit-warn {
+    color: #8a4b00;
+    font-weight: 600;
+  }
+  .quick-invoice__profit-tag {
+    display: inline-block;
+    padding: 0.05rem 0.5rem;
+    border-radius: 999px;
+    background: #fff4e5;
+    color: #8a4b00;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+  .quick-invoice__profit-toggle {
+    background: none;
+    border: 0;
+    padding: 0;
+    min-height: 44px;
+    font: inherit;
+    color: var(--ja-link, #0b5cad);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .quick-invoice__profit-calc {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.2rem 1rem;
+    margin: 0.3rem 0 0;
+  }
+  .quick-invoice__profit-calc dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .quick-invoice__profit-lines {
+    margin: 0.3rem 0 0;
+    padding-left: 1rem;
+    display: grid;
+    gap: 0.2rem;
   }
 </style>

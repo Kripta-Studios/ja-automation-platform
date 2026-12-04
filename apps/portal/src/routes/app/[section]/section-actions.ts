@@ -42,6 +42,7 @@ export const sectionActions: Actions = {
   updateLegalEntity: billingActions.updateLegalEntity,
   updateIssuerDocumentSettings: billingActions.updateIssuerDocumentSettings,
   archiveLegalEntity: billingActions.archiveLegalEntity,
+  finishIssuerSetup: billingActions.finishIssuerSetup,
   createInvoiceNumberPolicy: billingActions.createInvoiceNumberPolicy,
   createTaxProfile: billingActions.createTaxProfile,
   updateTaxProfile: billingActions.updateTaxProfile,

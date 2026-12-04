@@ -14,6 +14,7 @@ import {
   ISSUER_PAYEE_OWNER_REQUIRED,
   INVOICE_DRAFT_ISSUER_FIELDS_COMPANY_WIDE,
   INVOICE_COLLECTION_BEFORE_ISSUE,
+  ensureIssuerReady,
 } from '@ja/database';
 import {
   accountingPackPeriodSchema,
@@ -307,6 +308,7 @@ const billingFieldHints: Record<string, string> = {
   invoiceId: 'Please select an option.',
   billingRuleId: 'Please select an option.',
   legalEntityId: 'Please select an option.',
+  sourceLegalEntityId: 'Please select an option.',
   taxProfileId: 'Please select an option.',
   paymentId: 'Please select an option.',
   idempotencyKey: 'Please complete this field.',
@@ -1765,8 +1767,14 @@ export const billingActions = {
       );
     const context = openPortalRepository(locals);
     try {
-      context.repository.addLegalEntityCurrency(context.principal, parsed.data);
-      return actionSuccess('action.billing.legalEntitySaved', {}, 'Legal entity saved');
+      const added = context.repository.addLegalEntityCurrency(context.principal, parsed.data);
+      return added.ready
+        ? actionSuccess(
+            'action.billing.issuerReady',
+            { currency: parsed.data.currency },
+            `This company can now invoice in ${parsed.data.currency}.`,
+          )
+        : actionSuccess('action.billing.legalEntitySaved', {}, 'Legal entity saved');
     } catch (error) {
       return billingActionFailure(
         error,
@@ -1970,6 +1978,43 @@ export const billingActions = {
       return billingActionFailure(
         error,
         'updateLegalEntity',
+        context.principal.role,
+        safeBillingInputValues(formData),
+      );
+    } finally {
+      context.sqlite.close();
+    }
+  },
+  /** N1 "Finish setup": canonical revision + bridge for an issuer row that lacks them. */
+  finishIssuerSetup: async ({ locals, request, params }: PortalActionEvent) => {
+    if (params.section !== 'billing')
+      return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');
+    const formData = await request.formData();
+    const id = formData.get('legalEntityId')?.toString();
+    if (!id)
+      return billingInputFailure('legalEntityId', 'finishIssuerSetup', formData, {
+        legalEntityId: ['Required'],
+      });
+    const source = formData.get('sourceLegalEntityId')?.toString() || undefined;
+    const context = openPortalRepository(locals);
+    try {
+      const result = ensureIssuerReady(context.sqlite, context.principal, {
+        legalEntityId: id,
+        ...(source ? { sourceLegalEntityId: source } : {}),
+      });
+      if (result.status === 'needs_source')
+        return billingInputFailure('legalEntityId', 'finishIssuerSetup', formData, {
+          sourceLegalEntityId: ['Required'],
+        });
+      return actionSuccess(
+        'action.billing.issuerReady',
+        { currency: result.currency },
+        `This company can now invoice in ${result.currency}.`,
+      );
+    } catch (error) {
+      return billingActionFailure(
+        error,
+        'finishIssuerSetup',
         context.principal.role,
         safeBillingInputValues(formData),
       );

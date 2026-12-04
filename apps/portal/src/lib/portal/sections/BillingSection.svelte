@@ -327,6 +327,11 @@
           'Creates the same issuer in another currency: same legal name, address, tax ID, bank and contact details, with its own invoice numbering. You can still change the bank details for this currency under Payment and contact settings.',
         addCurrencyCode: 'Code of the new issuer (optional)',
         addCurrencySubmit: 'Add currency',
+        finishSetup: 'Finish setup',
+        finishSetupHelp:
+          'This issuer cannot invoice yet: it has no company record for its currency. Finish setup copies the company details from the issuer it was copied from.',
+        finishSetupSource: 'Copy the company details from',
+        finishSetupSourceAuto: 'The issuer it was copied from',
       },
       es: {
         addSettings: 'Añadir configuración de pago y contacto',
@@ -352,6 +357,11 @@
           'Crea el mismo emisor en otra moneda: mismo nombre legal, dirección, identificación fiscal, datos bancarios y de contacto, con su propia numeración de facturas. Puedes cambiar los datos bancarios de esta moneda en Configuración de pago y contacto.',
         addCurrencyCode: 'Código del nuevo emisor (opcional)',
         addCurrencySubmit: 'Añadir moneda',
+        finishSetup: 'Terminar configuración',
+        finishSetupHelp:
+          'Este emisor aún no puede facturar: le falta el registro de empresa para su moneda. Terminar configuración copia los datos de la empresa del emisor del que se copió.',
+        finishSetupSource: 'Copiar los datos de la empresa de',
+        finishSetupSourceAuto: 'El emisor del que se copió',
       },
       pt: {
         addSettings: 'Adicionar configurações de pagamento e contato',
@@ -377,6 +387,11 @@
           'Cria o mesmo emissor em outra moeda: mesmo nome legal, endereço, identificação fiscal, dados bancários e de contato, com numeração de faturas própria. Você ainda pode alterar os dados bancários desta moeda em Configurações de pagamento e contato.',
         addCurrencyCode: 'Código do novo emissor (opcional)',
         addCurrencySubmit: 'Adicionar moeda',
+        finishSetup: 'Concluir configuração',
+        finishSetupHelp:
+          'Este emissor ainda não pode faturar: falta o registro da empresa para a sua moeda. Concluir configuração copia os dados da empresa do emissor de onde foi copiado.',
+        finishSetupSource: 'Copiar os dados da empresa de',
+        finishSetupSourceAuto: 'O emissor de onde foi copiado',
       },
     }[locale],
   );
@@ -5449,7 +5464,9 @@
         <div class="billing-section__directories">
           <details
             class="billing-reference-directory billing-section__issuer-directory"
-            open={['updateLegalEntity', 'archiveLegalEntity'].includes(billingFailureOperation)}
+            open={['updateLegalEntity', 'archiveLegalEntity', 'finishIssuerSetup'].includes(
+              billingFailureOperation,
+            )}
             use:disclosure
           >
             <summary
@@ -5493,6 +5510,44 @@
                       >{rowValue(entity, 'currency')}</td
                     >
                     {#if canManageIssuerAndNumbering}<td>
+                        {#if entity.issuer_ready === false}
+                          <!-- N1: an issuer row without its canonical company record cannot issue. -->
+                          <form
+                            method="POST"
+                            action="?/finishIssuerSetup"
+                            class="billing-section__config-form"
+                            data-issuer-finish-setup
+                            use:enhance
+                          >
+                            {#if problemFor('finishIssuerSetup', 'legalEntityId', rowValue(entity, 'id'))}
+                              <ProblemNotice
+                                problem={billingProblem!}
+                                kind="error"
+                                remedyLinks={problemRemedyLinks}
+                              />
+                            {/if}
+                            <p>{setupCopy.finishSetupHelp}</p>
+                            <input
+                              type="hidden"
+                              name="legalEntityId"
+                              value={rowValue(entity, 'id')}
+                            />
+                            <label
+                              ><span>{setupCopy.finishSetupSource}</span><select
+                                name="sourceLegalEntityId"
+                                ><option value="">{setupCopy.finishSetupSourceAuto}</option
+                                >{#each (data.legalEntities ?? []).filter((source) => source.issuer_ready === true && rowValue(source, 'id') !== rowValue(entity, 'id')) as source (rowValue(source, 'id'))}<option
+                                    value={rowValue(source, 'id')}
+                                    >{rowValue(source, 'legal_name', 'legalName')} · {rowValue(
+                                      source,
+                                      'currency',
+                                    )}</option
+                                  >{/each}</select
+                              ></label
+                            >
+                            <button type="submit">{setupCopy.finishSetup}</button>
+                          </form>
+                        {/if}
                         <details
                           open={problemFor(
                             'updateLegalEntity',

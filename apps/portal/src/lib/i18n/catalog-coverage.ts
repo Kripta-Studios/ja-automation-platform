@@ -3802,6 +3802,8 @@ export const PORTAL_ACTION_KEYS = [
   'action.billing.jobsProcessed',
   'action.billing.legalEntityArchived',
   'action.billing.legalEntitySaved',
+  'action.billing.issuerReady',
+  'action.billing.streamSavedIssuerReady',
   'action.billing.legalEntityUpdated',
   'action.billing.paymentRecorded',
   'action.billing.periodClosed',

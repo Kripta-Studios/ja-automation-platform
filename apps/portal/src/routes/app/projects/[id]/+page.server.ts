@@ -43,6 +43,7 @@ import {
   V3ConflictError,
   V3AccessDeniedError,
   projectCalendarDate,
+  issuerHasCanonicalRevision,
 } from '@ja/database';
 import { actionFail, actionFailure, actionSuccess } from '$lib/server/actions/action-message';
 import { createInvoiceDraftResolvingPeriod } from '$lib/server/invoice-draft';
@@ -1983,6 +1984,7 @@ export const actions: Actions = {
       context = openPortalRepository(locals);
       const setup = new ProjectBillingSetupRepository(context.sqlite, context.repository);
       const { hoursTaxEnabled, hoursTaxName, hoursTaxPercent, ...setupFields } = schema.data;
+      const issuerWasReady = issuerHasCanonicalRevision(context.sqlite, schema.data.legalEntityId);
       const result = setup.save(context.principal, {
         ...setupFields,
         ...(hoursTaxEnabled
@@ -2003,6 +2005,23 @@ export const actions: Actions = {
         billingContactId: schema.data.billingContactId || undefined,
         recipientEmail: schema.data.recipientEmail || undefined,
       });
+      // N1: say so when this save made the issuer able to invoice in the project currency.
+      const issuerCurrency = String(
+        (
+          context.sqlite
+            .prepare('SELECT currency FROM legal_entity WHERE id=?')
+            .get(schema.data.legalEntityId) as { currency?: string } | undefined
+        )?.currency ?? '',
+      );
+      if (
+        !issuerWasReady &&
+        issuerHasCanonicalRevision(context.sqlite, schema.data.legalEntityId)
+      )
+        return actionSuccess(
+          'action.billing.streamSavedIssuerReady',
+          { version: result.version, currency: issuerCurrency },
+          `Project billing setup saved. This company can now invoice in ${issuerCurrency}.`,
+        );
       return actionSuccess(
         'action.billing.streamSaved',
         { version: result.version },

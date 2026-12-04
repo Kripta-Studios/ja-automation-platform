@@ -29,7 +29,7 @@
     notify: (message: string, variant: 'success' | 'danger') => void;
   } = $props();
 
-  const t = (key: PayCurrencyCopyKey, params: Record<string, string | number> = {}) =>
+  const pc = (key: PayCurrencyCopyKey, params: Record<string, string | number> = {}) =>
     payCurrencyCopy(locale, key, params);
 
   let open = $state(false);
@@ -53,7 +53,7 @@
       });
       const result = deserialize(await response.text());
       if (result.type === 'success') {
-        notify(t('saved'), 'success');
+        notify(pc('saved'), 'success');
         open = false;
         await invalidateAll();
       } else {
@@ -75,13 +75,13 @@
 </script>
 
 <div class="pay-currency-row" data-hub-pay-currency={workerId}>
-  <span class="pay-currency-label">{t('label')}</span>
+  <span class="pay-currency-label">{pc('label')}</span>
   <span
     >{value.differs
       ? value.payCurrency
-      : t('sameAsProject', { currency: value.projectCurrency })}{#if value.locked}<small
+      : pc('sameAsProject', { currency: value.projectCurrency })}{#if value.locked}<small
         class="pay-currency-note"
-        data-hub-pay-currency-locked>{t('locked')}</small
+        data-hub-pay-currency-locked>{pc('locked')}</small
       >{/if}</span
   >
   {#if !value.locked}
@@ -94,7 +94,7 @@
         choice = value.payCurrency;
         error = '';
       }}
-      data-hub-pay-currency-edit={workerId}>{t('change')}</button
+      data-hub-pay-currency-edit={workerId}>{pc('change')}</button
     >
   {/if}
 </div>
@@ -102,24 +102,24 @@
   <div class="pay-currency-panel" data-hub-pay-currency-panel={workerId}>
     <form class="pay-currency-form" onsubmit={save}>
       <label
-        >{t('label')} · {name}<select bind:value={choice} data-hub-pay-currency-select>
+        >{pc('label')} · {name}<select bind:value={choice} data-hub-pay-currency-select>
           {#each currencyChoices(value.payCurrency) as code (code)}
             <option value={code}
               >{code === value.projectCurrency
-                ? t('sameAsProject', { currency: code })
+                ? pc('sameAsProject', { currency: code })
                 : currencyOptionLabel(code, locale)}</option
             >
           {/each}
         </select></label
       >
-      <small class="surface-intro">{t('intro', { project: value.projectCurrency })}</small>
+      <small class="surface-intro">{pc('intro', { project: value.projectCurrency })}</small>
       {#if error}<p class="pay-currency-warn" role="alert">{error}</p>{/if}
       <div class="pay-currency-actions">
         <button type="button" class="secondary-button" onclick={() => (open = false)}
-          >{t('cancel')}</button
+          >{pc('cancel')}</button
         >
         <button type="submit" class="primary-button" disabled={busy} data-hub-pay-currency-save
-          >{t('save')}</button
+          >{pc('save')}</button
         >
       </div>
     </form>

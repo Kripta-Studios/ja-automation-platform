@@ -465,6 +465,7 @@ const copy = {
   actNewInvoice: ['New invoice', 'Nueva factura', 'Nova fatura'],
   actMissing: ['Missing', 'Falta', 'Falta'],
   actMessage: ['Send message', 'Enviar mensaje', 'Enviar mensagem'],
+  // Plan 10, 8.2: phones show five buttons; the rest sit under "More".
   actMore: ['More', 'Más', 'Mais'],
 } satisfies Record<string, CopyValue>;
 

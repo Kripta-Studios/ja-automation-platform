@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { hubText } from '../../apps/portal/src/lib/portal/project-hub-copy.ts';
 import {
   mobilePrimaryNavigationFor,
   portalNavigationForRole,
@@ -127,5 +129,22 @@ describe('back-office route blocks (B11, B14, B20)', () => {
         expect(backOfficeRouteBlocked(route, q(), backOffice)).toBe(true);
     expect(backOfficeRouteBlocked('/finance', q('view=commercial'), undefined)).toBe(false);
     expect(backOfficeRouteBlocked('/accounting', q(), null)).toBe(false);
+  });
+});
+
+describe('project action row on phones (V4, plan 10 8.2)', () => {
+  const source = readFileSync(
+    'apps/portal/src/lib/portal/sections/ProjectActionRow.svelte',
+    'utf8',
+  );
+  it('shows five buttons below 768 px and puts the rest under "More"; one line from 768 px', () => {
+    expect(source).toContain('const PHONE_VISIBLE = 5;');
+    expect(source).toMatch(/class:par-extra=\{index >= PHONE_VISIBLE\}/u);
+    expect(source).toMatch(/<details class="par-more"[^>]*>\s*<summary class="par-btn">\{h\('actMore'\)\}/u);
+    expect(source).toMatch(/@media \(max-width: 767\.98px\)[\s\S]*\.par-item\.par-extra \{\s*display: none;/u);
+    // No sideways scroll: the row wraps, it never scrolls.
+    expect(source).not.toMatch(/overflow-x:\s*(auto|scroll)/u);
+    expect(hubText('es', 'actMore')).toBe('Más');
+    expect(hubText('pt', 'actMore')).toBe('Mais');
   });
 });

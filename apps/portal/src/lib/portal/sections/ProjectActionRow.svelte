@@ -4,7 +4,8 @@
    * tab. Each button opens a screen that already exists; the server still decides access.
    * Roles: owner, back office and project manager review; owner, finance and back office
    * bill; owner and back office see "Missing" and send messages. A count of 0 hides the
-   * number, not the button. Phone: the row wraps into large buttons (no sideways scroll).
+   * number, not the button. Phone (below 768 px): five large buttons on two lines, the rest
+ * under "More" (no sideways scroll). 768 px and wider: one line, every button.
    */
   import { base } from '$app/paths';
   import { hubText, type ProjectHubCopyKey } from '../project-hub-copy';
@@ -41,38 +42,68 @@
   const messenger = $derived(owner || backOffice);
   const label = (text: string, count: number) => (count > 0 ? `${text} (${count})` : text);
   let messageOpen = $state(false);
+  /** Phones (below 768 px) show this many buttons; the rest sit under "More". */
+  const PHONE_VISIBLE = 5;
+  type Action = { act: string; label: string; href?: string; onclick?: () => void };
+  const actions = $derived.by((): Action[] => [
+    ...(reviewer
+      ? [
+          { act: 'hours', label: label(h('actReviewHours'), hoursCount), href: tabHref('hours') },
+          {
+            act: 'expenses',
+            label: label(h('actReviewExpenses'), expensesCount),
+            href: tabHref('expenses'),
+          },
+        ]
+      : []),
+    ...(biller
+      ? [
+          { act: 'terms', label: h('actTerms'), href: tabHref('team') },
+          {
+            act: 'billing',
+            label: h('actBillingSetup'),
+            href: tabHref('settings', '&group=billing'),
+          },
+          { act: 'invoice', label: h('actNewInvoice'), href: newInvoiceHref },
+        ]
+      : []),
+    ...(messenger
+      ? [
+          {
+            act: 'missing',
+            label: h('actMissing'),
+            href: `${base}/app/time?view=missing&project=${encodeURIComponent(projectId)}&lang=${locale}`,
+          },
+          ...(people.length
+            ? [{ act: 'message', label: h('actMessage'), onclick: () => (messageOpen = true) }]
+            : []),
+        ]
+      : []),
+  ]);
 </script>
 
-{#if reviewer || biller}
+{#snippet action(item: Action)}
+  {#if item.href}
+    <a class="par-btn" href={item.href} data-act={item.act}>{item.label}</a>
+  {:else}
+    <button type="button" class="par-btn" onclick={item.onclick} data-act={item.act}
+      >{item.label}</button
+    >
+  {/if}
+{/snippet}
+
+{#if actions.length}
   <nav class="par no-print" aria-label={h('actionRow')} data-project-action-row>
-    {#if reviewer}
-      <a class="par-btn" href={tabHref('hours')} data-act="hours"
-        >{label(h('actReviewHours'), hoursCount)}</a
-      >
-      <a class="par-btn" href={tabHref('expenses')} data-act="expenses"
-        >{label(h('actReviewExpenses'), expensesCount)}</a
-      >
-    {/if}
-    {#if biller}
-      <a class="par-btn" href={tabHref('team')} data-act="terms">{h('actTerms')}</a>
-      <a class="par-btn" href={tabHref('settings', '&group=billing')} data-act="billing"
-        >{h('actBillingSetup')}</a
-      >
-      <a class="par-btn" href={newInvoiceHref} data-act="invoice"
-        >{h('actNewInvoice')}</a
-      >
-    {/if}
-    {#if messenger}
-      <a
-        class="par-btn"
-        href={`${base}/app/time?view=missing&project=${encodeURIComponent(projectId)}&lang=${locale}`}
-        data-act="missing">{h('actMissing')}</a
-      >
-      {#if people.length}
-        <button type="button" class="par-btn" onclick={() => (messageOpen = true)} data-act="message"
-          >{h('actMessage')}</button
-        >
-      {/if}
+    {#each actions as item, index (item.act)}
+      <span class="par-item" class:par-extra={index >= PHONE_VISIBLE}>{@render action(item)}</span>
+    {/each}
+    {#if actions.length > PHONE_VISIBLE}
+      <details class="par-more" data-act="more">
+        <summary class="par-btn">{h('actMore')}</summary>
+        <div class="par-more-list">
+          {#each actions.slice(PHONE_VISIBLE) as item (item.act)}{@render action(item)}{/each}
+        </div>
+      </details>
     {/if}
   </nav>
 {/if}
@@ -96,6 +127,9 @@
     margin: 0 0 1rem;
     min-width: 0;
   }
+  .par-item {
+    display: contents;
+  }
   .par-btn {
     display: inline-flex;
     align-items: center;
@@ -112,11 +146,41 @@
     cursor: pointer;
     white-space: nowrap;
   }
-  @media (max-width: 480px) {
+  .par-more {
+    display: none;
+    position: relative;
+  }
+  .par-more > summary {
+    list-style: none;
+  }
+  .par-more > summary::-webkit-details-marker {
+    display: none;
+  }
+  .par-more-list {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+  }
+  @media (max-width: 767.98px) {
+    .par-item.par-extra {
+      display: none;
+    }
+    .par-more {
+      display: block;
+      flex: 1 1 calc(50% - 0.5rem);
+    }
+    .par-more[open] {
+      flex-basis: 100%;
+    }
     .par-btn {
       flex: 1 1 calc(50% - 0.5rem);
       white-space: normal;
       text-align: center;
+    }
+    .par-more > summary,
+    .par-more-list > .par-btn {
+      width: 100%;
+      box-sizing: border-box;
     }
   }
 </style>

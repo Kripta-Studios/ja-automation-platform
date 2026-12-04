@@ -109,6 +109,38 @@ describe('single expense form contract (fields the browser really posts)', () =>
     expect(JSON.stringify(response)).not.toContain('EXPENSE_NOT_SAVED');
   });
 
+  it('updateExpense scales the amount by the stored expense currency, not the posted one', async () => {
+    vi.mocked(openPortalRepository).mockReturnValue({
+      principal: { userId: 'worker-1', role: 'worker' },
+      sqlite: { close, exec, prepare: () => ({ get: () => ({ currency: 'JPY' }), all: () => [] }) },
+      v3: {},
+      repository: { createExpense, updateExpense, expenseDetail },
+    } as unknown as ReturnType<typeof openPortalRepository>);
+    const form = new FormData();
+    for (const [key, value] of Object.entries({
+      id: '44444444-4444-4444-8444-444444444444',
+      version: '1',
+      spentOn: '2026-11-27',
+      amount: '1000',
+      amountCurrency: 'USD',
+      category: 'parking',
+      vendor: 'Parking',
+      description: '',
+      paymentMethod: '',
+    }))
+      form.set(key, value);
+    await expenseActions.updateExpense({
+      request: new Request('http://localhost/app/expenses?/updateExpense', {
+        method: 'POST',
+        body: form,
+      }),
+      params: { section: 'expenses' },
+      locals: {},
+    } as never);
+    expect(updateExpense).toHaveBeenCalledOnce();
+    expect(updateExpense.mock.calls[0]?.[1]).toMatchObject({ amountMinor: 1000n });
+  });
+
   it('a root-level schema failure says "not saved" instead of pointing at unmarked fields', async () => {
     const response = await expenseActions.createExpense({
       request: realFormRequest('createExpense', { unexpectedField: 'x' }),

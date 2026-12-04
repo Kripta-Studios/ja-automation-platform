@@ -19,7 +19,13 @@ import {
   type EconomicTotals,
   type EconomicTotalsJson,
 } from './economic-lines.ts';
-import { FinanceAccessError, FinanceEngine, type ProjectEconomics } from './finance-engine.ts';
+import {
+  EcbRates,
+  FinanceAccessError,
+  FinanceEngine,
+  convertCost,
+  type ProjectEconomics,
+} from './finance-engine.ts';
 
 export type FinancePeriodKey = 'this_month' | 'last_month' | 'this_year' | 'last_year' | 'custom';
 export type FinancePeriod = { key: FinancePeriodKey; from: string; to: string };
@@ -337,6 +343,63 @@ export function financeLines(
     lines: selected.slice(offset, offset + limit),
     total: totalsJson(total),
     nextCursor: offset + limit < selected.length ? String(offset + limit) : null,
+  };
+}
+
+/**
+ * "Show everything in {currency} at today's rate" (plan 08 4.3): each per-currency total of
+ * the summary converted with the latest ECB rate on or before `today`. Display only: always
+ * an estimate, never stored, never mixed into the per-currency figures. Income and cost are
+ * converted once each (one half-up rounding per converted total); profit is their
+ * difference. A currency without a rate is listed in `missing` and left out of the totals.
+ */
+export type FinanceOneCurrencyView = {
+  currency: string;
+  today: string;
+  incomeMinor: string;
+  costMinor: string;
+  profitMinor: string;
+  marginBps: string | null;
+  estimate: true;
+  rates: Array<{ currency: string; rate: string; rateDate: string }>;
+  missing: string[];
+};
+
+export function financeOneCurrency(
+  rates: EcbRates,
+  summary: Pick<FinanceSummary, 'currencies'>,
+  target: string,
+  today: string,
+): FinanceOneCurrencyView {
+  if (!/^[A-Z]{3}$/u.test(target)) throw new FinanceInputError('Choose a currency');
+  let income = 0n;
+  let cost = 0n;
+  const used: FinanceOneCurrencyView['rates'] = [];
+  const missing: string[] = [];
+  for (const row of summary.currencies) {
+    const convertedIncome = convertCost(rates, BigInt(row.incomeMinor), row.currency, target, today);
+    const convertedCost = convertCost(rates, BigInt(row.costMinor), row.currency, target, today);
+    if (convertedIncome.convertedMinor === null || convertedCost.convertedMinor === null) {
+      missing.push(row.currency);
+      continue;
+    }
+    income += BigInt(convertedIncome.convertedMinor);
+    cost += BigInt(convertedCost.convertedMinor);
+    if (convertedIncome.rate && convertedIncome.rateDate)
+      used.push({ currency: row.currency, rate: convertedIncome.rate, rateDate: convertedIncome.rateDate });
+  }
+  const profit = income - cost;
+  const margin = marginBps(profit, income);
+  return {
+    currency: target,
+    today,
+    incomeMinor: income.toString(),
+    costMinor: cost.toString(),
+    profitMinor: profit.toString(),
+    marginBps: margin === null ? null : margin.toString(),
+    estimate: true,
+    rates: used,
+    missing,
   };
 }
 

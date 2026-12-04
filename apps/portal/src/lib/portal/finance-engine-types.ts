@@ -33,6 +33,19 @@ export type FinanceSummaryData = {
   currencies: FinanceSummaryCurrency[];
 };
 
+/** "Show everything in {currency} at today's rate" (display only, always an estimate). */
+export type FinanceOneCurrencyData = {
+  currency: string;
+  today: string;
+  incomeMinor: string;
+  costMinor: string;
+  profitMinor: string;
+  marginBps: string | null;
+  estimate: true;
+  rates: Array<{ currency: string; rate: string; rateDate: string }>;
+  missing: string[];
+};
+
 export type FinanceBreakdownBy = 'project' | 'client' | 'month' | 'invoice' | 'worker';
 export const FINANCE_BREAKDOWN_TABS: readonly FinanceBreakdownBy[] = [
   'project',

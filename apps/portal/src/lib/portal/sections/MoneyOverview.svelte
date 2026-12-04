@@ -17,8 +17,11 @@
     FINANCE_BREAKDOWN_TABS,
     TILE_TAB,
     type FinanceBreakdownBy,
+    type FinanceOneCurrencyData,
     type FinanceSummaryData,
   } from '../finance-engine-types';
+  import { base as appBase } from '$app/paths';
+  import { financeDate } from '../finance-line-text';
 
   let {
     overview,
@@ -86,6 +89,36 @@
 
   const t = (key: MoneyCopyKey, params: Record<string, string | number> = {}) =>
     moneyText(locale, key, params);
+
+  // "Show everything in {currency} at today's rate" (plan 08 4.3): display only, estimate.
+  const engineCurrencies = $derived(finance?.currencies.map((row) => row.currency) ?? []);
+  let oneCurrency = $state('');
+  let oneView = $state<FinanceOneCurrencyData | null>(null);
+  let oneLoading = $state(false);
+  let oneFailed = $state(false);
+  async function showOneCurrency() {
+    if (!finance) return;
+    const target = oneCurrency || engineCurrencies[0] || '';
+    if (!target) return;
+    oneLoading = true;
+    oneFailed = false;
+    try {
+      const query = new URLSearchParams({ period: finance.period.key, in: target });
+      if (finance.period.key === 'custom') {
+        query.set('from', finance.period.from);
+        query.set('to', finance.period.to);
+      }
+      const response = await fetch(`${appBase}/app/api/finance/summary?${query}`, {
+        headers: { accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error(String(response.status));
+      oneView = ((await response.json()) as { oneCurrency: FinanceOneCurrencyData }).oneCurrency;
+    } catch {
+      oneFailed = true;
+    } finally {
+      oneLoading = false;
+    }
+  }
   const lang = $derived(`lang=${locale}`);
   const big = (value: string | null | undefined) => BigInt(value ?? '0');
   const periodHref = (key: string) =>
@@ -169,6 +202,47 @@
 
   {#if currencies.length === 0}
     <p class="money__empty" data-money-empty>{t('nothingYet')}</p>
+  {/if}
+
+  {#if engineCurrencies.length > 1}
+    <section class="money__one" aria-labelledby="money-one-title" data-money-one-currency>
+      <div class="money__one-controls">
+        <label>
+          <span class="sr-only" id="money-one-title"
+            >{t('oneCurrency', { currency: oneCurrency || engineCurrencies[0]! })}</span
+          >
+          <select bind:value={oneCurrency} onchange={() => (oneView = null)} aria-labelledby="money-one-title">
+            {#each engineCurrencies as code (code)}<option value={code}>{code}</option>{/each}
+          </select>
+        </label>
+        <button type="button" class="secondary-button" onclick={showOneCurrency} disabled={oneLoading}
+          >{oneLoading ? t('loading') : t('oneCurrency', { currency: oneCurrency || engineCurrencies[0]! })}</button
+        >
+      </div>
+      {#if oneFailed}
+        <p class="money__warn" role="alert">{t('loadFailed')}</p>
+      {:else if oneView}
+        <dl class="money__one-totals" data-money-one-view={oneView.currency}>
+          <div><dt>{t('income')}</dt><dd>{money(oneView.incomeMinor, oneView.currency)}</dd></div>
+          <div><dt>{t('costTile')}</dt><dd>{money(oneView.costMinor, oneView.currency)}</dd></div>
+          <div>
+            <dt>{t('profit')}</dt>
+            <dd class:money__neg={big(oneView.profitMinor) < 0n}>
+              {money(oneView.profitMinor, oneView.currency)}
+              {#if oneView.marginBps !== null}<em>{percent(oneView.marginBps)}</em>{/if}
+            </dd>
+          </div>
+        </dl>
+        <p class="money__muted">
+          <span class="money__tag">{t('estimate')}</span>
+          {t('oneCurrencyNote')}
+        </p>
+        {#each oneView.rates as rate (rate.currency)}<p class="money__muted">
+            {t('rateNote', { amount: rate.currency, rate: rate.rate, date: financeDate(locale, rate.rateDate) })}
+          </p>{/each}
+        {#each oneView.missing as code (code)}<p class="money__warn">{t('groupNoRate', { amount: code })}</p>{/each}
+      {/if}
+    </section>
   {/if}
 
   {#each currencies as row (row.currency)}
@@ -644,6 +718,57 @@
   .money__warn {
     color: #8a4b00 !important;
     font-weight: 600;
+  }
+  .money__one {
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.75rem;
+    border: 1px dashed var(--ja-control-border, #b8c0cc);
+    border-radius: 12px;
+    min-width: 0;
+  }
+  .money__one-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .money__one-controls select {
+    min-height: 44px;
+    font: inherit;
+    border-radius: 8px;
+    border: 1px solid var(--ja-control-border, #b8c0cc);
+    padding: 0 0.6rem;
+    background: var(--ja-white, #fff);
+  }
+  .money__one-controls button {
+    min-height: 44px;
+    white-space: normal;
+    text-align: left;
+  }
+  .money__one-totals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    margin: 0;
+  }
+  .money__one-totals dt {
+    font-size: 0.85rem;
+    color: var(--ja-steel, #5b6573);
+  }
+  .money__one-totals dd {
+    margin: 0;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .money__one-totals em {
+    font-style: normal;
+    font-weight: 600;
+    margin-left: 0.35rem;
+    color: var(--ja-steel, #5b6573);
+  }
+  .money__neg {
+    color: #b42318;
   }
   .money__notes {
     display: grid;

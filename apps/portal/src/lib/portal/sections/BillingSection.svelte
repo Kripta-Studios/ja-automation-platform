@@ -7852,6 +7852,11 @@
                       <form
                         class="billing-section__payment-form"
                         data-invoice-email-preview-form
+                        use:recoverBillingForm={recoveryOptions(
+                          'emailInvoice',
+                          'invoiceId',
+                          invoiceId,
+                        )}
                         onsubmit={(event) => {
                           event.preventDefault();
                           const recipient = String(
@@ -7860,6 +7865,7 @@
                           void openInvoiceEmailPreview(invoiceId, recipient);
                         }}
                       >
+                        <input type="hidden" name="invoiceId" value={invoiceId} />
                         <label
                           ><span>{translate('Invoice recipient email')}</span><input
                             type="email"

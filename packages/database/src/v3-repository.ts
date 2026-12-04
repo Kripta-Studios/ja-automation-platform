@@ -6925,12 +6925,13 @@ export class V3Repository {
       // older invoices keep the per-source rows above ("Cost frozen with the old rule").
       let costBasis: 'pay' | 'old_rule' | null = null;
       let costRevision: number | null = null;
+      let costFrozenAt: string | null = null;
       let extrasCost = 0n;
       const r4Cost = hasR4CostSnapshotSchema(this.sqlite)
         ? (this.sqlite
             .prepare(
               `SELECT source_kind,worker_id,cost_revision,CAST(amount_minor AS TEXT) amount_minor,
-                      json_extract(terms_json,'$.unconverted') unconverted,source_id
+                      json_extract(terms_json,'$.unconverted') unconverted,source_id,created_at
                  FROM finance_internal_cost_snapshot
                 WHERE invoice_id=? AND cost_revision=(SELECT MAX(cost_revision) FROM finance_internal_cost_snapshot WHERE invoice_id=?)
                   AND source_kind IN ('pay','pay_rounding','extra_worker','refund','company_expense','supplier_bill')`,
@@ -6942,6 +6943,7 @@ export class V3Repository {
             amount_minor: string;
             unconverted: number | null;
             source_id: string;
+            created_at: string;
           }>)
         : [];
       if (r4Cost.length > 0) {
@@ -6951,6 +6953,10 @@ export class V3Repository {
         directCostMissingSourceIds.length = 0;
         costBasis = 'pay';
         costRevision = r4Cost[0]!.cost_revision;
+        costFrozenAt = r4Cost.reduce(
+          (latest, row) => (row.created_at > latest ? row.created_at : latest),
+          r4Cost[0]!.created_at,
+        );
         for (const row of r4Cost) {
           if (filters.workerId && row.worker_id !== filters.workerId) continue;
           if (row.unconverted === 1) {
@@ -6965,8 +6971,11 @@ export class V3Repository {
             if (row.source_kind === 'extra_worker') extrasCost += amount;
           }
         }
-      } else if (sources.some((source) => source.source_type === 'time' || source.source_type === 'expense'))
+      } else if (sources.some((source) => source.source_type === 'time' || source.source_type === 'expense')) {
         costBasis = 'old_rule';
+        // The 0020 rows are written in the issue transaction: the issue time is the freeze time.
+        costFrozenAt = invoice.issued_at ?? null;
+      }
       const directCost = directLabor + travel + other;
       const grossPayments = paymentRows.reduce(
         (sum, payment) => sum + BigInt(payment.amount_minor),
@@ -7053,6 +7062,7 @@ export class V3Repository {
         /** R4: 'pay' = frozen by the finance engine; 'old_rule' = frozen with the cost rule. */
         costBasis,
         costRevision,
+        costFrozenAt,
         extrasCostMinor: extrasCost.toString(),
         contributionMinor: directCostComplete ? contribution.toString() : null,
         contributionMarginBps: !directCostComplete

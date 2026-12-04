@@ -218,6 +218,22 @@ describe('Client Essential report-family serializers', () => {
     expect(lines[1]).toContain('reversal-a');
     expect(lines[2]).toContain('25000,0,25000,0,0,5000,5000,true,,15000,7500,void,void');
     expect(csv).toContain("'=unsafe-client");
+    // R4 (plan 08 section 12): the old columns keep their order; the cost columns are appended.
+    const header = lines[0]!.split(',');
+    expect(header.slice(-5)).toEqual([
+      'costBasis',
+      'costFrozenAt',
+      'costRevision',
+      'extrasCostMinor',
+      'estimate',
+    ]);
+    expect(header.indexOf('contributionMarginBps')).toBeLessThan(header.indexOf('costBasis'));
+    const withCost = Buffer.from(
+      invoiceCollectionLedgerCsv([
+        { ...ledger[0]!, costBasis: 'pay', costFrozenAt: '2026-12-07T09:00:00.000Z', costRevision: 1, extrasCostMinor: '12000' } as InvoiceCollectionLedgerRow,
+      ]),
+    ).toString('utf8');
+    expect(withCost.trim().split('\r\n')[1]!.endsWith(',pay,2026-12-07T09:00:00.000Z,1,12000,false')).toBe(true);
 
     const files = unzip(invoiceCollectionLedgerXlsx(ledger));
     expect(files.get('xl/workbook.xml')?.toString()).toContain('Invoice collection ledger');

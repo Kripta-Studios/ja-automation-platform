@@ -2499,6 +2499,14 @@ const invoiceCollectionRows = (rows: readonly InvoiceCollectionLedgerRow[]): rea
       balanceAsOf: ledgerText(row, 'balanceAsOf'),
       daysOverdue: row.daysOverdue ?? '',
       agingBucket: ledgerText(row, 'agingBucket'),
+      // R4 (plan 08 section 12): appended; the columns above keep name, position and meaning.
+      // costBasis: 'pay' (frozen by the finance engine) or 'old_rule' (cost per hour).
+      costBasis: ledgerText(row, 'costBasis'),
+      costFrozenAt: ledgerText(row, 'costFrozenAt'),
+      costRevision: ledgerText(row, 'costRevision'),
+      extrasCostMinor: ledgerText(row, 'extrasCostMinor'),
+      // Not frozen yet (no cost snapshot): the cost may still move.
+      estimate: ledgerText(row, 'costBasis') ? 'false' : 'true',
     };
   });
 
@@ -2520,6 +2528,8 @@ export function invoiceCollectionLedgerCsv(
         'directCostMinor',
         'contributionMinor',
         'contributionMarginBps',
+        'costRevision',
+        'extrasCostMinor',
       ],
     }),
   );
@@ -2633,6 +2643,11 @@ export function invoiceCollectionLedgerXlsx(
         directCostMinor: 'Direct cost (minor units)',
         contributionMinor: 'Contribution (minor units)',
         contributionMarginBps: 'Contribution margin (basis points)',
+        costBasis: 'Cost basis (pay or old_rule)',
+        costFrozenAt: 'Cost frozen at',
+        costRevision: 'Cost revision',
+        extrasCostMinor: 'Worker extras cost (minor units)',
+        estimate: 'Cost is an estimate',
       },
       numericColumns: [
         'subtotal',

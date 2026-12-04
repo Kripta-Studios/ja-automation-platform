@@ -99,6 +99,7 @@ describe('freeze per invoice (R4 schema present)', () => {
       (row) => row.invoiceId === invoiceId,
     )!;
     expect(ledger).toMatchObject({ costBasis: 'pay', costRevision: 1, directCostMinor: '210977', extrasCostMinor: '21977' });
+    expect(String(ledger!.costFrozenAt)).toMatch(/^\d{4}-\d{2}-\d{2}T/u);
   });
 
   it('frozen rows stay append-only', () => {
@@ -145,5 +146,6 @@ describe('without the R4 schema (before the lead adds the migration)', () => {
       (row) => row.invoiceId === invoiceId,
     )!;
     expect(ledger.costBasis).toBe('old_rule');
+    expect(ledger.costFrozenAt).toBe(ledger.issueDate);
   });
 });

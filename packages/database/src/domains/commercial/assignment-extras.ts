@@ -1025,7 +1025,8 @@ export class AssignmentExtrasRepository {
             assignmentExtraId: id,
             version,
             currency: member.currency,
-            workerCurrency,
+            // Only recorded when it was stored (migration 0102 applied).
+            ...(storedItems ? { workerCurrency } : {}),
             effectiveFrom: effectiveFrom ?? member.starts_on,
             before: current
               ? {

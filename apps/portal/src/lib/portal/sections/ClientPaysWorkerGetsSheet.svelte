@@ -336,8 +336,8 @@
         >
         <details class="cpwg-replaces">
           <summary
-            >{t('replaces')}{#if item.replaces.length}<small>
-                · {item.replaces
+            >{t('replaces')}{#if item.replaces.length}<small
+                >{' '}· {item.replaces
                   .map((category) => categoryName(category))
                   .join(', ')}</small
               >{/if}</summary

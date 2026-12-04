@@ -5527,7 +5527,8 @@ export class PortalRepository {
       // authoritative classification in a separate finance-authorized command.
       this.sqlite
         .prepare(
-          'INSERT INTO expense(id,project_id,worker_id,spent_on,occurred_time_local,time_entry_id,category,currency,amount_minor,client_treatment,vendor,description,who_paid,payment_method,receipt_required,receipt_document_id,approval_state,reimbursement_state,billing_treatment,markup_bps,billing_amount_minor,project_currency_amount_minor,tax_amount_minor,fx_rate_bps,reimbursement_amount_minor,commercial_classification_state,expense_policy_required,created_at,updated_at,quantity,unit_amount_minor) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          // Quantity columns (migration 0102) are named only when set, so older schemas still insert.
+          `INSERT INTO expense(id,project_id,worker_id,spent_on,occurred_time_local,time_entry_id,category,currency,amount_minor,client_treatment,vendor,description,who_paid,payment_method,receipt_required,receipt_document_id,approval_state,reimbursement_state,billing_treatment,markup_bps,billing_amount_minor,project_currency_amount_minor,tax_amount_minor,fx_rate_bps,reimbursement_amount_minor,commercial_classification_state,expense_policy_required,created_at,updated_at${quantity === null ? '' : ',quantity,unit_amount_minor'}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${quantity === null ? '' : ',?,?'})`,
         )
         .run(
           id,
@@ -5559,8 +5560,7 @@ export class PortalRepository {
           1,
           timestamp,
           timestamp,
-          quantity?.quantity ?? null,
-          quantity === null ? null : safeInteger(quantity.unitAmountMinor),
+          ...(quantity === null ? [] : [quantity.quantity, safeInteger(quantity.unitAmountMinor)]),
         );
       if (grantId) {
         this.sqlite

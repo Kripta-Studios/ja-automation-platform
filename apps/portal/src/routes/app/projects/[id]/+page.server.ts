@@ -2885,7 +2885,9 @@ export const actions: Actions = {
     } catch (cause) {
       // A refusal (fixed after settlement, unsupported code) carries its own explanation.
       const reason =
-        cause instanceof ConflictError || cause instanceof ValidationError ? cause.message : '';
+        cause instanceof ConflictError || cause instanceof ValidationError
+          ? cause.message
+          : undefined;
       if (reason)
         return actionFail(
           cause instanceof ConflictError ? 409 : 400,

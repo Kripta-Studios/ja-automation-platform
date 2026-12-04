@@ -44,6 +44,8 @@ vi.mock('$lib/server/intervals', async (importOriginal) => ({
 
 vi.mock('@ja/database', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@ja/database')>()),
+  // R1 pay currency per person reads its own tables; none here.
+  projectPayCurrencies: () => ({}),
   ProjectPersonDefaultsRepository: class {
     latest() {
       return null;

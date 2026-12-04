@@ -7,6 +7,12 @@ import { CheckCircle2, ExternalLink, Mail } from 'lucide-react';
 import { contact } from '@/content/company';
 import { services } from '@/content/services';
 import { publicApiPath } from '@/lib/portal';
+import EmailPreviewDialog from '@/components/ui/EmailPreviewDialog';
+import {
+  confirmedEmailBody,
+  requestPublicEmailPreview,
+  type PublicEmailPreview,
+} from '@/lib/public-email-preview';
 
 type Intent = 'project' | 'support' | 'career';
 
@@ -22,6 +28,34 @@ function ContactFormContent() {
   });
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState('');
+  // "Yes, also send the email" first shows the exact email; it is sent only from the dialog.
+  const [pendingEmail, setPendingEmail] = useState<{
+    endpoint: string;
+    body: Record<string, unknown>;
+    preview: PublicEmailPreview;
+  } | null>(null);
+
+  const send = async (endpoint: string, body: Record<string, unknown>) => {
+    setStatus('loading');
+    setErrorMessage('');
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error ?? t('errorBody'));
+      }
+      setPendingEmail(null);
+      setStatus('success');
+    } catch (error) {
+      setPendingEmail(null);
+      setStatus('error');
+      setErrorMessage(error instanceof Error ? error.message : t('errorBody'));
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -78,17 +112,16 @@ function ContactFormContent() {
               website: String(form.get('website') ?? ''),
             };
 
+    const emailChoice = String(form.get('emailChoice') ?? '');
+    const body = { ...payload, emailChoice };
+    if (emailChoice !== 'yes') {
+      await send(endpoint, body);
+      return;
+    }
     try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...payload, emailChoice: form.get('emailChoice') }),
-      });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(body?.error ?? t('errorBody'));
-      }
-      setStatus('success');
+      const preview = await requestPublicEmailPreview(endpoint, body);
+      setPendingEmail({ endpoint, body, preview });
+      setStatus('idle');
     } catch (error) {
       setStatus('error');
       setErrorMessage(error instanceof Error ? error.message : t('errorBody'));
@@ -587,6 +620,18 @@ function ContactFormContent() {
                 {status === 'loading' ? t('sending') : t('submitMessage')}
               </button>
             </form>
+            <EmailPreviewDialog
+              preview={pendingEmail?.preview ?? null}
+              busy={status === 'loading'}
+              onCancel={() => setPendingEmail(null)}
+              onConfirm={() => {
+                if (pendingEmail)
+                  void send(
+                    pendingEmail.endpoint,
+                    confirmedEmailBody(pendingEmail.body, pendingEmail.preview),
+                  );
+              }}
+            />
           </div>
 
           {/* Contact Info Sidebar */}

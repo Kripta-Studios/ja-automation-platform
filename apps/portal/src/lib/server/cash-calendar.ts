@@ -27,6 +27,10 @@ export type CashMovement = {
   amountMinor: string;
   reference: string;
   href: string;
+  /** R4: cost and profit of the invoice under a customer receipt (only when it has a cost). */
+  invoiceCostMinor?: string;
+  invoiceProfitMinor?: string;
+  invoiceCostState?: 'frozen' | 'old_rule';
 };
 
 type Context = {
@@ -118,6 +122,17 @@ function readCashMovementSnapshot(context: Context): CashMovement[] {
       reference: invoice.invoiceNumber ?? invoice.invoiceId,
       href: `/app/billing/invoices/${encodeURIComponent(invoice.invoiceId)}`,
     };
+    // R4 (plan 08 10.4): the frozen cost of the invoice (masterLedger, plan 6.4). No forecast is
+    // invented: nothing is added when the invoice has no complete cost.
+    const ledgerRow = invoice as typeof invoice & { costBasis?: string | null };
+    const invoiceCost =
+      invoice.directCostMinor !== null && BigInt(invoice.directCostMinor) !== 0n && invoice.contributionMinor !== null
+        ? {
+            invoiceCostMinor: invoice.directCostMinor,
+            invoiceProfitMinor: invoice.contributionMinor,
+            invoiceCostState: (ledgerRow.costBasis === 'pay' ? 'frozen' : 'old_rule') as 'frozen' | 'old_rule',
+          }
+        : {};
     if (BigInt(invoice.outstandingMinor) > 0n)
       movements.push({
         ...common,
@@ -126,6 +141,7 @@ function readCashMovementSnapshot(context: Context): CashMovement[] {
         basis: 'expected',
         date: dateOnly(metadata.expected_collection_on) ?? common.dueDate,
         amountMinor: invoice.outstandingMinor,
+        ...invoiceCost,
       });
     for (const payment of invoice.payments) {
       movements.push({
@@ -136,6 +152,7 @@ function readCashMovementSnapshot(context: Context): CashMovement[] {
         date: dateOnly(payment.received_at),
         amountMinor: String(payment.grossAmountMinor),
         reference: String(payment.reference ?? ''),
+        ...invoiceCost,
       });
     }
     for (const reversal of invoice.paymentReversals)

@@ -234,6 +234,13 @@
                       ? t.expectedBasis
                       : t.needs_confirmation}
                 </p>
+                {#if item.kind === 'customer_receipt' && item.invoiceCostMinor && item.invoiceProfitMinor}
+                  <p class="receipt-cost" data-cash-receipt-cost={item.invoiceCostState ?? ''}>
+                    {t.receiptCost
+                      .replace('{cost}', paymentMoney(item.invoiceCostMinor, item.currency, locale))
+                      .replace('{profit}', paymentMoney(item.invoiceProfitMinor, item.currency, locale))}
+                  </p>
+                {/if}
                 <dl>
                   <div>
                     <dt>{item.basis === 'actual' ? t.actual : t.expected}</dt>
@@ -342,5 +349,9 @@
     button {
       width: 100%;
     }
+  }
+  .receipt-cost {
+    color: var(--ja-steel, #5b6573);
+    font-size: 0.9rem;
   }
 </style>

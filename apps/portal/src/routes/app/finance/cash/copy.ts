@@ -40,6 +40,7 @@ export const cashCopy = {
     expectedBasis: 'Expected',
     actualBasis: 'Recorded',
     needs_confirmation: 'Needs confirmation',
+    receiptCost: 'Cost {cost} · Profit {profit}',
   },
   es: {
     title: 'Calendario de caja',
@@ -82,6 +83,7 @@ export const cashCopy = {
     expectedBasis: 'Previsto',
     actualBasis: 'Registrado',
     needs_confirmation: 'Necesita confirmación',
+    receiptCost: 'Coste {cost} · Ganancia {profit}',
   },
   pt: {
     title: 'Calendário de caixa',
@@ -124,5 +126,6 @@ export const cashCopy = {
     expectedBasis: 'Previsto',
     actualBasis: 'Registrado',
     needs_confirmation: 'Precisa de confirmação',
+    receiptCost: 'Custo {cost} · Lucro {profit}',
   },
 };

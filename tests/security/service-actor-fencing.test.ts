@@ -187,6 +187,7 @@ describe('fenced service actor execution rejects stale or forged proofs before w
     }
   });
 
+  // Builds three migrated fixture databases (~22 s locally, ~32 s on CI runners).
   it('rejects a disabled actor, rotated binding and changed capability snapshot', () => {
     const disabled = fixture();
     try {
@@ -238,7 +239,7 @@ describe('fenced service actor execution rejects stale or forged proofs before w
     } finally {
       changedCapabilities.sqlite.close();
     }
-  });
+  }, 90_000);
 
   it('rejects a tampered persisted payload hash before invoking a protected write', () => {
     const value = fixture();

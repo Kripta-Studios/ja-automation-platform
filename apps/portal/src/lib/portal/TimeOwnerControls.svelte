@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backOfficeText } from './back-office-copy';
   import { base } from '$app/paths';
   import { goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/stores';
@@ -221,6 +222,7 @@
         invoice?: { id: string; number: string; state: string } | null;
         fix?: { action: string; href: string | null } | null;
         assignment?: { personName: string; projectLabel: string; date: string } | null;
+        result?: { outcome?: string };
       };
       if (
         response.status === 409 &&
@@ -296,6 +298,9 @@
       } else if (operation === 'edit_and_approve') {
         message = '';
         done = 'approvedDone';
+      } else if (operation === 'edit' && body.result?.outcome === 'proposed') {
+        // R5: the back office proposed a change; the owner approves it in Approve.
+        message = backOfficeText(locale, 'proposed');
       } else {
         message = c('saved');
       }
@@ -393,8 +398,10 @@
       return;
     void send(operation, {}, manageReason);
   }
+  // The back office never marks or undoes "invoiced outside": no block to explain.
   const showExternal = $derived(
     !waiting &&
+    !status.backOffice &&
     (status.externalInvoice !== null ||
       status.canMarkExternal ||
       status.markExternalBlock !== 'These hours are already non-billable.'),
@@ -404,10 +411,11 @@
     !status.externalInvoice &&
       !status.canMarkExternal &&
       !status.canRevertExternal &&
-      !(isOwner && (status.canOwnerEdit || status.canOwnerManage)),
+      !(isOwner && (status.canOwnerEdit || status.canOwnerManage)) &&
+      !(status.backOffice && status.canOwnerEdit),
   );
   const nothingReason = $derived(
-    isOwner
+    isOwner || status.backOffice
       ? (status.ownerEditBlock ?? status.markExternalBlock ?? status.ownerManageBlock)
       : status.markExternalBlock,
   );
@@ -426,7 +434,7 @@
   {/if}
 {/snippet}
 
-{#if !approved}
+{#if !approved && !status.backOffice}
   {#if reopenedFromUrl}
     <p class="otc-done otc-reopened" role="status" data-owner-time-status>
       {c('reopenedDone')}
@@ -574,7 +582,7 @@
         </details>
       {/if}
 
-      {#if isOwner}
+      {#if isOwner || status.backOffice}
         <details class="otc-block" open={waiting || activeForm === 'edit'}>
           <summary>{waiting ? c('actEditApprove') : c('editTitle')}</summary>
           <div class="otc-body">

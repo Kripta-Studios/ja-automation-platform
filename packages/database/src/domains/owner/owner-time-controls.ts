@@ -213,6 +213,12 @@ export type OwnerTimeControlStatus = Readonly<{
   blocks: Readonly<Record<OwnerTimeBatchOperation, OwnerTimeBlock | null>>;
   /** The draft invoice holding the entry, when the change needs the release consent. */
   draftInvoice: OwnerTimeDraftInvoice | null;
+  /**
+   * R5: the viewer is the back office. With `backOfficeProposes` an edit of approved hours is
+   * a proposal the owner approves (switch on); otherwise it is saved at once (switch off).
+   */
+  backOffice?: boolean;
+  backOfficeProposes?: boolean;
 }>;
 
 export type OwnerTimeListStatus = Readonly<{
@@ -1032,7 +1038,18 @@ export class OwnerTimeControls {
         this.finish(this.operationBlock(operation, row, facts, isOwner), row, facts, isOwner),
       ]),
     ) as Record<OwnerTimeBatchOperation, OwnerTimeBlock | null>;
-    if (backOffice) backOfficeOps(ops);
+    if (backOffice) {
+      backOfficeOps(ops);
+      // R5: the back office edits hours too (same blocks); unapproved hours are only blocked
+      // by a billing lock. BackOfficeChanges decides proposal or direct change from the live
+      // switch.
+      const unapproved = ['draft', 'submitted', 'needs_changes'].includes(row.approval_state);
+      ops.edit = unapproved
+        ? row.invoice_id || row.billing_lock_id || row.billing_status !== 'unlocked' || row.locked_at
+          ? block('locked', 'These hours are locked in a billing draft. Discard or finish the draft first.')
+          : null
+        : this.finish(this.ownerEditBlockInfo(row, facts), row, facts, false);
+    }
     const mark = ops.mark_external;
     const revert = ops.revert_external;
     const edit = ops.edit;
@@ -1043,7 +1060,7 @@ export class OwnerTimeControls {
       canMarkExternal: mark === null,
       markExternalBlock: mark?.message ?? null,
       canRevertExternal: !backOffice && Boolean(externalInvoice) && billing === null,
-      canOwnerEdit: isOwner && edit === null,
+      canOwnerEdit: (isOwner || backOffice) && edit === null,
       ownerEditBlock: edit?.message ?? null,
       canOwnerManage: isOwner && manage === null && row.approval_state !== 'void',
       ownerManageBlock: manage?.message ?? null,
@@ -1057,6 +1074,13 @@ export class OwnerTimeControls {
         billing?.invoice ?? mark?.invoice ?? edit?.invoice ?? manage?.invoice ?? null,
       blocks: ops,
       draftInvoice: this.draftInvoiceOf(facts),
+      ...(backOffice
+        ? {
+            backOffice: true,
+            backOfficeProposes:
+              readBackOffice(this.sqlite, principal.userId)?.approvedEditsNeedOwner !== false,
+          }
+        : {}),
     };
   }
 

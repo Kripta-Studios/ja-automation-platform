@@ -781,7 +781,7 @@
         {locale}
       />
     {/if}
-    {#if data.ownerControls && record.version && (record.approval_state === 'approved' || $page.url.searchParams.get('status') === 'reopened')}
+    {#if data.ownerControls && record.version && (record.approval_state === 'approved' || $page.url.searchParams.get('status') === 'reopened' || (data.ownerControls.backOffice && ['draft', 'submitted', 'needs_changes'].includes(String(record.approval_state))))}
       <TimeOwnerControls
         id={String(record.id)}
         version={Number(record.version)}

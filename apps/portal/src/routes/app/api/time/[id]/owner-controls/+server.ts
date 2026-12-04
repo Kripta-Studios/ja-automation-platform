@@ -3,6 +3,7 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
 import {
   AccessDeniedError,
+  BackOfficeChanges,
   ConflictError,
   OwnerTimeBlockedError,
   OwnerTimeControls,
@@ -128,7 +129,14 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
       { status: 400, headers },
     );
   const input = parsed.data;
-  if (role !== 'owner_admin' && !['mark_external', 'revert_external'].includes(input.operation))
+  // R5: the back office edits hours (never deletes, reopens or marks invoiced outside; the
+  // server refuses those too). The capability is re-read from the database in BackOfficeChanges.
+  const backOffice = role === 'finance_admin' && Boolean(locals.user.backOffice);
+  if (
+    role !== 'owner_admin' &&
+    !['mark_external', 'revert_external'].includes(input.operation) &&
+    !(backOffice && input.operation === 'edit')
+  )
     return json(
       { success: false, code: 'forbidden', invoice: null, correlationId },
       { status: 403, headers },
@@ -175,7 +183,22 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         },
         (timeEntryId) => repository.operationalApproveTime(principal, timeEntryId, 'approved'),
       );
-    } else if (input.operation === 'edit')
+    } else if (input.operation === 'edit' && backOffice)
+      // Not approved: saved in place with the reason. Approved: a proposal the owner approves
+      // (switch on, default) or a direct change with an owner notice (switch off).
+      result = new BackOfficeChanges(context.sqlite).editTime(context.principal, {
+        timeEntryId: entry.data,
+        version: input.version,
+        reason: input.reason,
+        workDate: input.workDate,
+        category: input.category,
+        minutes: input.minutes,
+        startTime: input.startTime,
+        endTime: input.endTime,
+        breakMinutes: input.breakMinutes,
+        summary: input.summary,
+      });
+    else if (input.operation === 'edit')
       result = controls.editApprovedTime(context.principal, {
         timeEntryId: entry.data,
         version: input.version,

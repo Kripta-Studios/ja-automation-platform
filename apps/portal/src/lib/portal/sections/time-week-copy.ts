@@ -6,7 +6,7 @@ const en = {
   ownerExtendTitle: '{name} has no assignment on {project} on {day}.',
   ownerExtendHelp:
     'Rates and billing follow the assignment. As the owner you can extend the nearest assignment to this day (or create a one-day assignment) and save in one step. The person is notified.',
-  ownerExtendSave: 'Extend/create the assignment and save',
+  ownerExtendSave: 'Extend the assignment to this day and save',
   title: 'Log hours',
   intro: 'Type the hours you worked on each day. Save anytime; submit once the week is complete.',
   worker: 'Worker',
@@ -265,7 +265,7 @@ const es: Record<CopyKey, string> = {
   ownerExtendTitle: '{name} no tiene asignación en {project} el {day}.',
   ownerExtendHelp:
     'Las tarifas y la facturación siguen la asignación. Como propietario puedes ampliar la asignación más cercana hasta este día (o crear una de un día) y guardar en un solo paso. Se avisa a la persona.',
-  ownerExtendSave: 'Ampliar/crear la asignación y guardar',
+  ownerExtendSave: 'Ampliar la asignación a este día y guardar',
   title: 'Registrar horas',
   intro:
     'Escribe las horas que trabajaste cada día. Guarda cuando quieras; envía cuando la semana esté completa.',
@@ -524,7 +524,7 @@ const pt: Record<CopyKey, string> = {
   ownerExtendTitle: '{name} não tem atribuição em {project} em {day}.',
   ownerExtendHelp:
     'As tarifas e o faturamento seguem a atribuição. Como proprietário, você pode estender a atribuição mais próxima até este dia (ou criar uma de um dia) e salvar em um só passo. A pessoa é avisada.',
-  ownerExtendSave: 'Estender/criar a atribuição e salvar',
+  ownerExtendSave: 'Estender a atribuição a este dia e salvar',
   title: 'Registrar horas',
   intro:
     'Digite as horas trabalhadas em cada dia. Salve quando quiser; envie quando a semana estiver completa.',

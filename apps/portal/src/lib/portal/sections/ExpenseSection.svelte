@@ -337,10 +337,17 @@
   let saving = $state(false);
   let formError = $state('');
   let formProblem = $state<ProblemData | null>(null);
-  /** Owner: resend the same expense with "Extend/create the assignment and save". */
+  /** Owner: resend the same expense with "Extend the assignment to this day and save". */
   let ensureAssignment = $state(false);
   const ownerExtension = $derived(
     isOwner && formProblem?.code === 'OWNER_ASSIGNMENT_EXTENSION_AVAILABLE',
+  );
+  /** Item 24 (call 2026-12-04): who, where and which day, so the fix reads as one step. */
+  const ownerExtensionDetail = $derived(
+    ownerExtension
+      ? ((formProblem as { ownerAssignment?: Record<string, unknown> } | null)?.ownerAssignment ??
+          null)
+      : null,
   );
   const extendAndSave = async (event: MouseEvent) => {
     ensureAssignment = true;
@@ -1542,7 +1549,36 @@
         if (mode === 'create') void handleOffline(event);
       }}
     >
-      {#if formError}
+      {#if formError && ownerExtension && mode === 'create'}
+        <!-- Item 24: the owner's one-step fix sits inside the error as its primary action. -->
+        <div
+          class="xp-error xp-owner-extend"
+          role="alert"
+          tabindex="-1"
+          data-operational-form-error
+          data-testid="expense-owner-extend"
+        >
+          <strong
+            >{ownerExtensionDetail?.personName && ownerExtensionDetail?.date
+              ? c('ownerExtendTitle', {
+                  name: String(ownerExtensionDetail.personName),
+                  project: String(ownerExtensionDetail.projectLabel ?? ''),
+                  day: dayLabel(String(ownerExtensionDetail.date)),
+                })
+              : formError}</strong
+          >
+          {#if ownerExtensionDetail?.projectOpen !== false}
+            <p>{c('ownerExtendHelp')}</p>
+            <button
+              type="button"
+              class="xp-owner-extend-save"
+              disabled={saving}
+              onclick={extendAndSave}
+              data-expense-owner-extend>{c('ownerExtendSave')}</button
+            >
+          {/if}
+        </div>
+      {:else if formError}
         <p class="xp-error" role="alert" tabindex="-1" data-operational-form-error>
           {formProblem?.code === 'EXPENSE_RECEIPT_DUPLICATE_CONTENT'
             ? // T46: your own earlier expense is named; any other stored file gets a neutral
@@ -1558,14 +1594,6 @@
                 })
               : formError}
         </p>
-      {/if}
-      {#if ownerExtension && mode === 'create'}
-        <button
-          type="button"
-          disabled={saving}
-          onclick={extendAndSave}
-          data-expense-owner-extend>{c('ownerExtendSave')}</button
-        >
       {/if}
       <input type="hidden" name="ensureAssignment" value={ensureAssignment ? '1' : ''} />
       {#if savedAnother && !formError}
@@ -2618,6 +2646,19 @@
     background: #fdecea;
     color: var(--ja-red-dark);
     font-weight: 600;
+  }
+  .xp-owner-extend {
+    display: grid;
+    gap: 0.5rem;
+    justify-items: start;
+  }
+  .xp-owner-extend p {
+    margin: 0;
+    font-weight: 400;
+    color: var(--ja-ink, #1c2430);
+  }
+  .xp-owner-extend .xp-owner-extend-save {
+    min-height: 2.75rem;
   }
   .xp-ok {
     margin: 0;

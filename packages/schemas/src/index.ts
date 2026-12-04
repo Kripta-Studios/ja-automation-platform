@@ -1030,6 +1030,18 @@ export const legalEntityInputSchema = z.object({
   companyIdentifiers: z.string().trim().max(1000).default(''),
 });
 
+/** The same issuer in another currency (owner request 2026-12-04). */
+export const legalEntityCurrencyInputSchema = z.object({
+  sourceLegalEntityId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/u),
+  currency: currencySchema,
+  code: z
+    .string()
+    .trim()
+    .max(40)
+    .regex(/^$|^[A-Za-z0-9][A-Za-z0-9_-]*$/u)
+    .default(''),
+});
+
 export const invoiceNumberPolicyInputSchema = z.object({
   // Default issuers can retain a historical identifier rather than a UUID.
   // The repository still validates the selected active issuer and Owner authority.

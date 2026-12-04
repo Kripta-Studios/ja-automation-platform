@@ -65,11 +65,7 @@ import {
   overtimeRateFromExtra,
   type ExtraCharge,
 } from './domains/commercial/assignment-extras.ts';
-import {
-  executePurge,
-  planPurge,
-  type PurgeSummary,
-} from './domains/projects/project-purge.ts';
+import { executePurge, planPurge, type PurgeSummary } from './domains/projects/project-purge.ts';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
@@ -88,14 +84,7 @@ import {
   periodForCadence,
   type OvertimeMethod,
 } from '@ja/billing-engine';
-import {
-  add,
-  hourlyRateForMinutes,
-  isCurrency,
-  money,
-  type Currency,
-  type Money,
-} from '@ja/money';
+import { add, hourlyRateForMinutes, isCurrency, money, type Currency, type Money } from '@ja/money';
 import { decodeTechnicalReportChange, isValidIanaTimeZone } from '@ja/schemas';
 import { recordAuditEvent } from './core/audit.ts';
 import { ProjectCloseoutService } from './domains/closeout/project-closeout-service.ts';
@@ -306,7 +295,11 @@ export function projectReferenceBase(
   return `${prefix}-${center}`.slice(0, 100).replace(/-+$/u, '');
 }
 
-function uniqueProjectNumber(sqlite: DatabaseSync, base: string, excludeProjectId?: string): string {
+function uniqueProjectNumber(
+  sqlite: DatabaseSync,
+  base: string,
+  excludeProjectId?: string,
+): string {
   const taken = (candidate: string) =>
     Boolean(
       sqlite
@@ -814,7 +807,10 @@ const KNOWN_NOTIFICATION_KIND =
   /^(?:approval_(?:requested|returned|rejected)_(?:time|expense|daily|technical)|missing_time|missing_receipt|period_ready|period_blocked|signature_outstanding|invoice_overdue|budget_exception|cap_exception|settlement_status_changed|worker_payment_status|pay_period_status|assignment_published|report_(?:submitted|approved|needs_changes|modified))$/u;
 
 /** A number the owner chose for a draft replaces the automatic preview number. */
-function withRequestedNumber<T extends { number: string | null }>(requested: string | null, preview: T): T {
+function withRequestedNumber<T extends { number: string | null }>(
+  requested: string | null,
+  preview: T,
+): T {
   return requested ? { ...preview, number: requested, requested: true } : preview;
 }
 
@@ -1417,9 +1413,12 @@ export class PortalRepository {
    */
   suggestCostCenterCode(principal: Principal, clientId: string): string {
     this.assertReadable(principal);
-    if (!canManageClients(principal)) throw new AccessDeniedError('Project administration required');
+    if (!canManageClients(principal))
+      throw new AccessDeniedError('Project administration required');
     const rows = this.sqlite
-      .prepare('SELECT cost_center_code FROM project WHERE client_id=? AND cost_center_code IS NOT NULL')
+      .prepare(
+        'SELECT cost_center_code FROM project WHERE client_id=? AND cost_center_code IS NOT NULL',
+      )
       .all(clientId) as Array<{ cost_center_code: string }>;
     const highest = rows.reduce((max, row) => {
       const digits = /^\s*(\d{1,9})\s*$/u.exec(row.cost_center_code)?.[1];
@@ -1446,8 +1445,7 @@ export class PortalRepository {
         | { client_number: string; client_code: string | null; currency: Currency }
         | undefined;
       if (!client) throw new ValidationError('Active client not found');
-      if (!isCurrency(input.currency))
-        throw new ValidationError('Invalid project currency');
+      if (!isCurrency(input.currency)) throw new ValidationError('Invalid project currency');
       if (input.onsiteContactName?.trim() && input.onsiteContactId)
         throw new ValidationError('Choose an existing on-site contact or create a new one');
       const onsiteContactId = input.onsiteContactName?.trim()
@@ -2282,7 +2280,11 @@ export class PortalRepository {
    * Owner decision 2026-11-30: a PM sends on someone's behalf only what HE recorded for
    * them (audited create), never a draft the person wrote and may still be editing.
    */
-  private managerRecorded(principal: Principal, entityType: 'time_entry' | 'expense', id: string): boolean {
+  private managerRecorded(
+    principal: Principal,
+    entityType: 'time_entry' | 'expense',
+    id: string,
+  ): boolean {
     return Boolean(
       this.sqlite
         .prepare(
@@ -2637,7 +2639,9 @@ export class PortalRepository {
         const row = current!;
         if (row.version !== cell.version)
           withCell(cell, () => {
-            throw new ConflictError('Week changed. Refresh and review its drafts before submitting');
+            throw new ConflictError(
+              'Week changed. Refresh and review its drafts before submitting',
+            );
           });
         const minutes = cell.minutes ?? 0;
         const detailChanged =
@@ -2671,7 +2675,11 @@ export class PortalRepository {
                 id: row.id,
                 version: row.version,
                 minutes,
-                ...(intervalPatch as { startTime?: string; endTime?: string; breakMinutes?: number }),
+                ...(intervalPatch as {
+                  startTime?: string;
+                  endTime?: string;
+                  breakMinutes?: number;
+                }),
                 ...(detail !== undefined ? { summary: note } : {}),
               }),
             );
@@ -2734,7 +2742,12 @@ export class PortalRepository {
                        WHERE link.record_type='time_entry' AND link.correction_id=t.id AND link.actor_user_id<>t.worker_id)))
               ORDER BY t.id`,
           )
-          .all(workerId, input.submitDay, principal.userId) as Array<{ id: string; version: number; project_id: string; linked_pair: number }>;
+          .all(workerId, input.submitDay, principal.userId) as Array<{
+          id: string;
+          version: number;
+          project_id: string;
+          linked_pair: number;
+        }>;
         // The PM sends only what his week view shows: the drafts of his own projects.
         const dayDrafts = managerDay
           ? allDayDrafts.filter(
@@ -2749,7 +2762,8 @@ export class PortalRepository {
           throw new ConflictError('Week changed. Refresh and review its drafts before submitting');
         // Hours with a linked meal travel with that meal in the weekly submit.
         const sendable = dayDrafts.filter((row) => !Number(row.linked_pair));
-        if (sendable.length === 0) throw new ValidationError('Select a week with 1 to 200 draft entries');
+        if (sendable.length === 0)
+          throw new ValidationError('Select a week with 1 to 200 draft entries');
         for (const row of sendable) this.submitTime(principal, row.id, row.version);
         return { created, updated, removed, corrected, submitted: sendable.length };
       }
@@ -2767,7 +2781,11 @@ export class PortalRepository {
                        JOIN supplier_user_profile sp ON sp.user_id=link.actor_user_id AND sp.profile='supplier_coordinator'
                        WHERE link.record_type='time_entry' AND link.correction_id=t.id AND link.actor_user_id<>t.worker_id)))`,
         )
-        .all(workerId, input.weekStart, weekEnd, principal.userId) as Array<{ id: string; version: number; project_id: string }>;
+        .all(workerId, input.weekStart, weekEnd, principal.userId) as Array<{
+        id: string;
+        version: number;
+        project_id: string;
+      }>;
       // Same project filter submitTimeWeek applies for a PM sending someone's week.
       const remaining = managerWeek
         ? allRemaining.filter(
@@ -2782,7 +2800,8 @@ export class PortalRepository {
         id: row.id,
         version: versions.get(row.id) ?? -1,
       }));
-      if (expected.length === 0) throw new ValidationError('Select a week with 1 to 200 draft entries');
+      if (expected.length === 0)
+        throw new ValidationError('Select a week with 1 to 200 draft entries');
       const result = this.submitTimeWeek(principal, workerId, input.weekStart, expected);
       return { created, updated, removed, corrected, submitted: result.timeSubmitted };
     });
@@ -3842,9 +3861,13 @@ export class PortalRepository {
       if (input.closeDate !== undefined && input.closeDate !== '') {
         if (target !== 'closed')
           throw new ValidationError('A close date can only be set when closing the project');
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(input.closeDate) || Number.isNaN(Date.parse(input.closeDate)))
+        if (
+          !/^\d{4}-\d{2}-\d{2}$/.test(input.closeDate) ||
+          Number.isNaN(Date.parse(input.closeDate))
+        )
           throw new ValidationError('Close date must be a valid date');
-        if (input.closeDate > today) throw new ValidationError('Close date cannot be in the future');
+        if (input.closeDate > today)
+          throw new ValidationError('Close date cannot be in the future');
         closeDate = input.closeDate;
       }
       if (target !== 'archived') {
@@ -4703,7 +4726,11 @@ export class PortalRepository {
         // that is left without an interval or does not fit inside one.
         if (
           (column === 'minutes' || column === 'break_minutes' || column === 'downtime_minutes') &&
-          !(input.recordType === 'time_entry' && column === 'break_minutes' && patch[key] === null) &&
+          !(
+            input.recordType === 'time_entry' &&
+            column === 'break_minutes' &&
+            patch[key] === null
+          ) &&
           (!Number.isInteger(patch[key]) || Number(patch[key]) < 0 || Number(patch[key]) > 1440)
         )
           throw new ValidationError('Correction duration is invalid');
@@ -6377,6 +6404,160 @@ export class PortalRepository {
     return { id };
   }
 
+  /**
+   * Owner request 2026-12-04: the same company invoices in any currency. An issuer has one
+   * currency (project, accounting-pack and number guards depend on it), so another currency is
+   * a copy of the issuer: same legal name, address, identifiers, bank and contact details, its
+   * own currency and its own numbering (separate sequence per currency). The source issuer is
+   * not changed.
+   */
+  addLegalEntityCurrency(
+    principal: Principal,
+    input: { sourceLegalEntityId: string; currency: Currency; code?: string },
+  ): { id: string; code: string; copiedNumberPolicies: number } {
+    this.assertActive(principal);
+    if (principal.role !== 'owner_admin') throw new AccessDeniedError('Owner role required');
+    this.assertLiveSession(principal);
+    if (!isCurrency(input.currency)) throw new ValidationError('Choose a supported currency');
+    return this.transaction(() => {
+      const source = this.sqlite
+        .prepare(
+          `SELECT id,code,legal_name,currency,billing_address,company_identifiers
+             FROM legal_entity WHERE id=? AND status='active'`,
+        )
+        .get(input.sourceLegalEntityId) as
+        | {
+            id: string;
+            code: string;
+            legal_name: string;
+            currency: string;
+            billing_address: string;
+            company_identifiers: string;
+          }
+        | undefined;
+      if (!source) throw new ValidationError('Active invoice issuer not found');
+      if (source.currency === input.currency)
+        throw new ValidationError(`This issuer already invoices in ${input.currency}`);
+      const existing = this.sqlite
+        .prepare(
+          `SELECT code FROM legal_entity WHERE status='active' AND currency=?
+             AND lower(trim(legal_name))=lower(trim(?)) LIMIT 1`,
+        )
+        .get(input.currency, source.legal_name) as { code: string } | undefined;
+      if (existing)
+        throw new ConflictError(
+          `${source.legal_name} already invoices in ${input.currency} (issuer ${existing.code})`,
+        );
+      const code = (input.code?.trim() || `${source.code}-${input.currency}`).toUpperCase();
+      if (code.length > 40 || !/^[A-Z0-9][A-Z0-9_-]*$/.test(code))
+        throw new ValidationError('Legal entity code may contain only letters, numbers, _ and -');
+      const id = newId();
+      const timestamp = now();
+      try {
+        this.sqlite
+          .prepare(
+            'INSERT INTO legal_entity(id,code,legal_name,currency,billing_address,company_identifiers,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',
+          )
+          .run(
+            id,
+            code,
+            source.legal_name,
+            input.currency,
+            source.billing_address,
+            source.company_identifiers,
+            timestamp,
+            timestamp,
+          );
+      } catch (error) {
+        if (error instanceof Error && /UNIQUE/i.test(error.message))
+          throw new ConflictError('Legal entity code already exists');
+        throw error;
+      }
+      // Owner decision 2026-12-04: the same bank account receives every currency, so bank and
+      // contact details carry over unchanged; the owner can still edit them per currency.
+      const settings = this.sqlite
+        .prepare(
+          `INSERT INTO issuer_document_settings(tenant_id,deployment_id,legal_entity_id,currency,
+             bank_swift_number,bank_account_number,bank_name,beneficiary,company_division,
+             company_phone,company_email,company_website,bank_ach_routing_number,
+             bank_wire_routing_number,bank_swift_eur,version,created_at,updated_at,updated_by)
+           SELECT tenant_id,deployment_id,?,?,bank_swift_number,bank_account_number,bank_name,
+                  beneficiary,company_division,company_phone,company_email,company_website,
+                  bank_ach_routing_number,bank_wire_routing_number,bank_swift_eur,1,?,?,?
+             FROM issuer_document_settings WHERE legal_entity_id=? AND currency=?`,
+        )
+        .run(
+          id,
+          input.currency,
+          timestamp,
+          timestamp,
+          principal.userId,
+          source.id,
+          source.currency,
+        );
+      // Owner decision 2026-12-04: numbering is not separate per currency. Client/project
+      // numbers (CP-<client>-<NNN>) count per project whatever the issuer, so that policy is
+      // copied unchanged. A prefix/year policy counts per issuer: a copy with the same prefix
+      // would produce numbers already used, so it is not copied and the owner sets numbering.
+      const today = timestamp.slice(0, 10);
+      const policies = this.sqlite
+        .prepare(
+          `SELECT id,prefix,digits,effective_from,effective_to,accountant_approved_at,
+                  ${invoiceNumberFormatColumn(this.sqlite)}
+             FROM invoice_number_policy WHERE legal_entity_id=? AND accountant_approved_at IS NOT NULL
+              AND (effective_to IS NULL OR effective_to>=?)`,
+        )
+        .all(source.id, today)
+        .filter(
+          (policy) =>
+            (policy as { number_format: string }).number_format === 'client_project_sequence',
+        ) as Array<{
+        id: string;
+        prefix: string;
+        digits: number;
+        effective_from: string;
+        effective_to: string | null;
+        accountant_approved_at: string;
+        number_format: string;
+      }>;
+      for (const policy of policies) {
+        const prefix = policy.prefix;
+        this.sqlite
+          .prepare(
+            invoiceNumberFormatColumn(this.sqlite) === 'number_format'
+              ? 'INSERT INTO invoice_number_policy(id,legal_entity_id,prefix,digits,effective_from,effective_to,accountant_approved_at,created_at,updated_at,number_format) VALUES(?,?,?,?,?,?,?,?,?,?)'
+              : 'INSERT INTO invoice_number_policy(id,legal_entity_id,prefix,digits,effective_from,effective_to,accountant_approved_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+          )
+          .run(
+            newId(),
+            id,
+            prefix,
+            policy.digits,
+            policy.effective_from,
+            policy.effective_to,
+            policy.accountant_approved_at,
+            timestamp,
+            timestamp,
+            ...(invoiceNumberFormatColumn(this.sqlite) === 'number_format'
+              ? [policy.number_format]
+              : []),
+          );
+      }
+      // Recorded as the reviewed issuer-creation action, with where the copy came from.
+      this.audit(principal, 'legal_entity.create', 'legal_entity', id, {
+        code,
+        addedCurrencyCopy: true,
+        currency: input.currency,
+        sourceLegalEntityId: source.id,
+        sourceCode: source.code,
+        sourceCurrency: source.currency,
+        copiedContactSettings: Number(settings.changes) > 0,
+        copiedNumberPolicyIds: policies.map((policy) => policy.id),
+      });
+      return { id, code, copiedNumberPolicies: policies.length };
+    });
+  }
+
   createInvoiceNumberPolicy(
     principal: Principal,
     input: {
@@ -6809,7 +6990,8 @@ export class PortalRepository {
   private billingTimePolicyCache(projectId: string) {
     const cache = new Map<string, EffectiveBillingTimePolicy | null>();
     return (workDate: string) => {
-      if (!cache.has(workDate)) cache.set(workDate, this.effectiveBillingTimePolicy(projectId, workDate));
+      if (!cache.has(workDate))
+        cache.set(workDate, this.effectiveBillingTimePolicy(projectId, workDate));
       return cache.get(workDate) ?? null;
     };
   }
@@ -6898,8 +7080,7 @@ export class PortalRepository {
           row,
           category: row.category === 'overtime' ? 'overtime' : 'regular',
           minutes: row.minutes,
-          clientBillable:
-            row.category === 'travel' ? (policy?.travelClientBillable ?? true) : true,
+          clientBillable: row.category === 'travel' ? (policy?.travelClientBillable ?? true) : true,
           policyId: policy?.id ?? null,
           sliceIndex: 0,
         },
@@ -6949,7 +7130,12 @@ export class PortalRepository {
       const index = indexBySource.get(source) ?? 0;
       indexBySource.set(source, index + 1);
       const list = bySource.get(source) ?? [];
-      list.push({ ...item.payload, category: item.category, minutes: item.minutes, sliceIndex: index });
+      list.push({
+        ...item.payload,
+        category: item.category,
+        minutes: item.minutes,
+        sliceIndex: index,
+      });
       bySource.set(source, list);
     }
     // Keep the original source order (work date, worker, start time) for the invoice lines.
@@ -7137,7 +7323,13 @@ export class PortalRepository {
         billingRuleId,
       );
       if (projectPrice !== undefined) return projectPrice;
-      const priced = this.overtimeSliceClientRate(principal, projectId, slice, execution, billingRuleId);
+      const priced = this.overtimeSliceClientRate(
+        principal,
+        projectId,
+        slice,
+        execution,
+        billingRuleId,
+      );
       // Decision D12: overtime is never billed silently at $0 while regular work has a price.
       // A zero overtime price on a priced project is a missing overtime rate (a blocker).
       if (priced === 0n) {
@@ -7206,8 +7398,16 @@ export class PortalRepository {
     const policy = this.effectiveBillingTimePolicy(projectId, slice.row.work_date);
     if (!policy || policy.clientOvertimeMethod === 'rate_card') return undefined;
     if (policy.clientOvertimeMethod === 'fixed_rate')
-      return policy.clientOvertimeRateMinor === null ? null : BigInt(policy.clientOvertimeRateMinor);
-    const regular = this.regularSliceClientRate(principal, projectId, slice, execution, billingRuleId);
+      return policy.clientOvertimeRateMinor === null
+        ? null
+        : BigInt(policy.clientOvertimeRateMinor);
+    const regular = this.regularSliceClientRate(
+      principal,
+      projectId,
+      slice,
+      execution,
+      billingRuleId,
+    );
     if (regular === null || policy.clientOvertimeMultiplierBps === null) return null;
     if (this.billingSliceClientUnit(projectId, slice) !== 'hourly') return regular;
     return overtimeRate(regular, 'BASE_RATE_MULTIPLIER', {
@@ -7228,7 +7428,13 @@ export class PortalRepository {
     billingRuleId?: string,
   ): bigint | null {
     const policy = this.effectiveBillingTimePolicy(projectId, slice.row.work_date);
-    const regular = this.regularSliceClientRate(principal, projectId, slice, execution, billingRuleId);
+    const regular = this.regularSliceClientRate(
+      principal,
+      projectId,
+      slice,
+      execution,
+      billingRuleId,
+    );
     if (regular === null) return null;
     if (!policy?.doubleTimeMultiplierBps) return null;
     if (this.billingSliceClientUnit(projectId, slice) !== 'hourly') return regular;
@@ -7514,7 +7720,11 @@ export class PortalRepository {
           selectedRules,
           capInvoices,
           ...(extraCharges.length
-            ? { assignmentExtras: extraCharges.map((charge) => extraChargeSnapshot(charge, projectId)) }
+            ? {
+                assignmentExtras: extraCharges.map((charge) =>
+                  extraChargeSnapshot(charge, projectId),
+                ),
+              }
             : {}),
           // Absent for invoices without overrides, so their fingerprints are unchanged.
           ...(overrides && hasInvoiceOverrides(overrides)
@@ -8118,7 +8328,12 @@ export class PortalRepository {
         { minutes: number; rate: bigint; workerId: string; workDate: string }
       >();
       const charges = new ClientLaborChargeAllocator(this.sqlite, existingInvoiceId ?? '');
-      const priced = this.billingTimeSlices(rule.project_id, periodStart, periodEnd, selection).filter(
+      const priced = this.billingTimeSlices(
+        rule.project_id,
+        periodStart,
+        periodEnd,
+        selection,
+      ).filter(
         (slice) =>
           ['approved', 'locked'].includes(slice.row.approval_state) &&
           slice.row.billability_state === 'billable' &&
@@ -8339,7 +8554,8 @@ export class PortalRepository {
       row = read()!;
     } else if (row.approval_state === 'needs_changes') {
       const reason = 'Accepted as recorded from invoice preparation';
-      if (source.type === 'time') this.time.acceptReturnedTime(principal, source.id, row.version, reason);
+      if (source.type === 'time')
+        this.time.acceptReturnedTime(principal, source.id, row.version, reason);
       else this.acceptReturnedExpense(principal, source.id, row.version, reason);
       row = read()!;
     }
@@ -8355,7 +8571,13 @@ export class PortalRepository {
       if (principal.role === 'owner_admin') {
         this.assertCombinedApprovalOwner(principal);
         if (
-          !acceptOwnerFinanceApproval(this.sqlite, principal, table, source.id, 'invoice_composition')
+          !acceptOwnerFinanceApproval(
+            this.sqlite,
+            principal,
+            table,
+            source.id,
+            'invoice_composition',
+          )
         )
           throw new ConflictError('Approved unlocked source required');
       } else if (source.type === 'time') this.financeApproveTime(principal, source.id, true);
@@ -8364,7 +8586,12 @@ export class PortalRepository {
   }
 
   /** Reviewer-returned expense accepted exactly as recorded (invoice preparation). */
-  private acceptReturnedExpense(principal: Principal, id: string, baseVersion: number, reason: string) {
+  private acceptReturnedExpense(
+    principal: Principal,
+    id: string,
+    baseVersion: number,
+    reason: string,
+  ) {
     this.transaction(() => {
       const row = this.sqlite
         .prepare(
@@ -8399,7 +8626,16 @@ export class PortalRepository {
         .prepare(
           'INSERT INTO approval_event(id,entity_type,entity_id,from_state,to_state,actor_id,reason,occurred_at) VALUES(?,?,?,?,?,?,?,?)',
         )
-        .run(newId(), 'expense', id, 'needs_changes', 'submitted', principal.userId, reason, timestamp);
+        .run(
+          newId(),
+          'expense',
+          id,
+          'needs_changes',
+          'submitted',
+          principal.userId,
+          reason,
+          timestamp,
+        );
       this.audit(principal, 'expense.submit', 'expense', id, {
         baseVersion,
         workerId: row.worker_id,
@@ -8459,10 +8695,19 @@ export class PortalRepository {
       const approved: InvoiceCompositionSourceRef[] = [];
       const skipped: Array<{ type: 'time' | 'expense'; id: string; reason: string }> = [];
       const seen = new Set<string>();
-      const plan: Array<{ ref: InvoiceCompositionSourceRef; worker: string; minutes: number; linkedExpenseId?: string }> = [];
+      const plan: Array<{
+        ref: InvoiceCompositionSourceRef;
+        worker: string;
+        minutes: number;
+        linkedExpenseId?: string;
+      }> = [];
       // Validate the entire batch before the first lifecycle mutation.
       for (const ref of input.sources) {
-        if (!['time', 'expense'].includes(ref?.type) || typeof ref.id !== 'string' || !Number.isSafeInteger(ref.version))
+        if (
+          !['time', 'expense'].includes(ref?.type) ||
+          typeof ref.id !== 'string' ||
+          !Number.isSafeInteger(ref.version)
+        )
           throw new ValidationError('Valid typed source IDs and current versions are required');
         const key = `${ref.type}:${ref.id}`;
         if (seen.has(key)) throw new ValidationError('Duplicate invoice source');
@@ -8508,16 +8753,22 @@ export class PortalRepository {
         // is submitted on the person's behalf and approved in one audited step.
         if (['draft', 'needs_changes'].includes(state) && principal.role !== 'owner_admin')
           skip('not_submitted');
-        else if (!['draft', 'needs_changes', 'submitted', 'approved'].includes(state)) skip('not_approvable');
+        else if (!['draft', 'needs_changes', 'submitted', 'approved'].includes(state))
+          skip('not_approvable');
         else if (state === 'approved' && row.finance_approved_at) skip('already_approved');
         else if (principal.role === 'finance_admin' && state !== 'approved')
           // D6: the owner or the project manager approves what the worker sent.
           skip('owner_pm_approval_required');
         else if (principal.role === 'finance_admin' && row.worker_id === principal.userId)
           skip('own_record');
-        else if (principal.role === 'finance_admin' && time && isSupplierTimeEntry(this.sqlite, ref.id))
+        else if (
+          principal.role === 'finance_admin' &&
+          time &&
+          isSupplierTimeEntry(this.sqlite, ref.id)
+        )
           skip('supplier_owner_only');
-        else if (Number(row.linked_receipt_missing) === 1 && state === 'draft') skip('linked_meal_receipt_missing');
+        else if (Number(row.linked_receipt_missing) === 1 && state === 'draft')
+          skip('linked_meal_receipt_missing');
         else if (Number(row.receipt_missing) === 1 && ['draft', 'needs_changes'].includes(state))
           skip('receipt_missing');
         else if (Number(row.unclassified) === 1) skip('missing_expense_classification');
@@ -8553,7 +8804,9 @@ export class PortalRepository {
             .prepare('SELECT approval_state,version FROM expense WHERE id=?')
             .get(item.linkedExpenseId) as { approval_state: string; version: number } | undefined;
           if (meal?.approval_state === 'draft')
-            this.submitExpense(principal, item.linkedExpenseId, meal.version, { onBehalfForInvoice: true });
+            this.submitExpense(principal, item.linkedExpenseId, meal.version, {
+              onBehalfForInvoice: true,
+            });
         }
         this.approveSourceForInvoice(principal, item.ref);
         approved.push(item.ref);
@@ -8669,7 +8922,10 @@ export class PortalRepository {
         throw new ConflictError('This entry changed. Reload before splitting it.');
       if (!['regular', 'commissioning'].includes(row.category))
         throw new ValidationError('Only work hours can be split into overtime');
-      if (!['draft', 'approved'].includes(row.approval_state) || (row.approval_state === 'draft' && row.submitted_at))
+      if (
+        !['draft', 'approved'].includes(row.approval_state) ||
+        (row.approval_state === 'draft' && row.submitted_at)
+      )
         throw new ConflictError('Only draft or approved hours can be split');
       if (
         row.invoice_id ||
@@ -8720,18 +8976,23 @@ export class PortalRepository {
                 AND invoice_id IS NULL AND billing_status='unlocked'`,
           )
           .run(regularMinutes, timed ? splitAt : row.end_time, timestamp, row.id, row.version);
-        if (changed.changes !== 1) throw new ConflictError('This entry changed. Reload before splitting it.');
-        validateEffectiveTimeEntry(this.sqlite, (message) => {
-          throw new ValidationError(message);
-        }, {
-          id: row.id,
-          workerId: row.worker_id,
-          workDate: row.work_date,
-          minutes: regularMinutes,
-          startTime: row.start_time,
-          endTime: timed ? splitAt : row.end_time,
-          breakMinutes: row.break_minutes,
-        });
+        if (changed.changes !== 1)
+          throw new ConflictError('This entry changed. Reload before splitting it.');
+        validateEffectiveTimeEntry(
+          this.sqlite,
+          (message) => {
+            throw new ValidationError(message);
+          },
+          {
+            id: row.id,
+            workerId: row.worker_id,
+            workDate: row.work_date,
+            minutes: regularMinutes,
+            startTime: row.start_time,
+            endTime: timed ? splitAt : row.end_time,
+            breakMinutes: row.break_minutes,
+          },
+        );
       } else {
         const correctionInput = {
           recordType: 'time_entry' as const,
@@ -8770,17 +9031,21 @@ export class PortalRepository {
           timestamp,
           timestamp,
         );
-      validateEffectiveTimeEntry(this.sqlite, (message) => {
+      validateEffectiveTimeEntry(
+        this.sqlite,
+        (message) => {
           throw new ValidationError(message);
-        }, {
-        id: overtimeEntryId,
-        workerId: row.worker_id,
-        workDate: row.work_date,
-        minutes: input.overtimeMinutes,
-        startTime: overtimeInterval.startTime,
-        endTime: overtimeInterval.endTime,
-        breakMinutes: overtimeInterval.breakMinutes,
-      });
+        },
+        {
+          id: overtimeEntryId,
+          workerId: row.worker_id,
+          workDate: row.work_date,
+          minutes: input.overtimeMinutes,
+          startTime: overtimeInterval.startTime,
+          endTime: overtimeInterval.endTime,
+          breakMinutes: overtimeInterval.breakMinutes,
+        },
+      );
       this.audit(principal, 'time.create', 'time_entry', overtimeEntryId, {
         projectId: row.project_id,
         workerId: row.worker_id,
@@ -8791,9 +9056,11 @@ export class PortalRepository {
       if (row.approval_state === 'approved') {
         const versionOf = (id: string) =>
           Number(
-            (this.sqlite.prepare('SELECT version FROM time_entry WHERE id=?').get(id) as
-              | { version: number }
-              | undefined)?.version ?? 1,
+            (
+              this.sqlite.prepare('SELECT version FROM time_entry WHERE id=?').get(id) as
+                | { version: number }
+                | undefined
+            )?.version ?? 1,
           );
         if (principal.role === 'owner_admin') {
           for (const id of [regularEntryId, overtimeEntryId])
@@ -8932,9 +9199,11 @@ export class PortalRepository {
           : this.createCorrectionDraft(principal, correctionInput);
       const correctionId = String(correction.correctionId);
       const version = Number(
-        (this.sqlite.prepare('SELECT version FROM time_entry WHERE id=?').get(correctionId) as
-          | { version: number }
-          | undefined)?.version ?? 1,
+        (
+          this.sqlite.prepare('SELECT version FROM time_entry WHERE id=?').get(correctionId) as
+            | { version: number }
+            | undefined
+        )?.version ?? 1,
       );
       this.approveSourceForInvoice(principal, { type: 'time', id: correctionId, version });
       this.audit(principal, 'time.correct_from_invoice', 'time_entry', input.source.id, {
@@ -9025,7 +9294,10 @@ export class PortalRepository {
           changed: true,
         };
       }
-      let start = input.effectiveFrom < String(rule.effective_from) ? String(rule.effective_from) : input.effectiveFrom;
+      let start =
+        input.effectiveFrom < String(rule.effective_from)
+          ? String(rule.effective_from)
+          : input.effectiveFrom;
       const shifted = start <= lastIssued;
       if (shifted) start = shiftIsoDate(lastIssued, 1);
       if (rule.effective_to && start > String(rule.effective_to))
@@ -9048,9 +9320,7 @@ export class PortalRepository {
         updated_at: timestamp,
       };
       this.sqlite
-        .prepare(
-          'UPDATE billing_rule SET effective_to=?,updated_at=?,version=version+1 WHERE id=?',
-        )
+        .prepare('UPDATE billing_rule SET effective_to=?,updated_at=?,version=version+1 WHERE id=?')
         .run(shiftIsoDate(start, -1), timestamp, input.ruleId);
       this.sqlite
         .prepare(
@@ -9197,11 +9467,15 @@ export class PortalRepository {
         | { id: string; state: string; project_id: string; snapshot_json: string | null }
         | undefined;
       if (!invoice) throw new ValidationError('Invoice not found');
-      if (invoice.state !== 'draft') throw new ConflictError('Only an unissued draft can change its layout');
+      if (invoice.state !== 'draft')
+        throw new ConflictError('Only an unissued draft can change its layout');
       const stored = invoiceLineGroupingOf(invoice.snapshot_json);
       const before = stored ?? 'worker';
       if (stored === grouping) return { id: invoice.id, lineGrouping: grouping, changed: false };
-      const snapshot = { ...invoicePresentationObject(invoice.snapshot_json), lineGrouping: grouping };
+      const snapshot = {
+        ...invoicePresentationObject(invoice.snapshot_json),
+        lineGrouping: grouping,
+      };
       const updated = this.sqlite
         .prepare(
           "UPDATE invoice SET snapshot_json=?,updated_at=?,version=version+1 WHERE id=? AND state='draft' AND invoice_number IS NULL AND issued_at IS NULL",
@@ -9276,7 +9550,12 @@ export class PortalRepository {
           `SELECT currency,CAST(subtotal_minor AS TEXT) subtotalMinor,CAST(tax_minor AS TEXT) taxMinor,
                   CAST(total_minor AS TEXT) totalMinor FROM invoice WHERE id=?`,
         )
-        .get(draft.id) as { currency: string; subtotalMinor: string; taxMinor: string; totalMinor: string };
+        .get(draft.id) as {
+        currency: string;
+        subtotalMinor: string;
+        taxMinor: string;
+        totalMinor: string;
+      };
       const lines = this.sqlite
         .prepare(
           `SELECT description,quantity_numerator quantityNumerator,quantity_denominator quantityDenominator,
@@ -9304,7 +9583,9 @@ export class PortalRepository {
         totals,
         lines,
         preview,
-        issue: ['draft', 'approved'].includes(String((preview.invoice as Record<string, unknown>).state))
+        issue: ['draft', 'approved'].includes(
+          String((preview.invoice as Record<string, unknown>).state),
+        )
           ? this.issueDryRunCore(principal, draft.id)
           : { ok: true as const },
       };
@@ -9438,15 +9719,16 @@ export class PortalRepository {
       }
       let refreshed = false;
       // The worker / per-entry line layout chosen for a draft survives its rebuild.
-      const keptLineGrouping = existing?.state === 'draft'
-        ? invoiceLineGroupingOf(
-            (
-              this.sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(existing.id) as
-                | { snapshot_json: string | null }
-                | undefined
-            )?.snapshot_json,
-          )
-        : null;
+      const keptLineGrouping =
+        existing?.state === 'draft'
+          ? invoiceLineGroupingOf(
+              (
+                this.sqlite
+                  .prepare('SELECT snapshot_json FROM invoice WHERE id=?')
+                  .get(existing.id) as { snapshot_json: string | null } | undefined
+              )?.snapshot_json,
+            )
+          : null;
       const linkedReplacement = refreshInvoiceId
         ? true
         : existing?.state === 'draft'
@@ -9820,7 +10102,12 @@ export class PortalRepository {
         // Assignment extras (per diem, safety allowance): one line per person and extra, for
         // the worked days of this period that no other live invoice charged yet.
         const extraLabels = new InvoiceLineLabels(this.sqlite, rule.project_id);
-        for (const charge of this.invoiceExtraCharges(rule.project_id, periodStart, periodEnd, id)) {
+        for (const charge of this.invoiceExtraCharges(
+          rule.project_id,
+          periodStart,
+          periodEnd,
+          id,
+        )) {
           if (charge.currency !== rule.currency)
             throw new ReadinessError([
               { code: 'assignment_extra_currency_mismatch', sourceId: charge.projectMemberId },
@@ -10091,7 +10378,9 @@ export class PortalRepository {
                 projectReference?.po_reference,
                 { name: projectReference?.name, number: projectReference?.project_number },
               ),
-            ...(overrides?.purchaseNo || assignmentPurchaseNo ? { draftOnlyOverrides: ['purchaseNo'] } : {}),
+            ...(overrides?.purchaseNo || assignmentPurchaseNo
+              ? { draftOnlyOverrides: ['purchaseNo'] }
+              : {}),
             ...(assignmentPurchaseNo ? { purchaseNoSource: 'assignment' } : {}),
             ...(overrides && hasInvoiceOverrides(overrides)
               ? { invoiceOverrides: describeInvoiceOverrides(overrides) }
@@ -10225,22 +10514,22 @@ export class PortalRepository {
       const rebuilt = (() => {
         try {
           return this.createInvoiceDraftCore(
-        invoice.billing_rule_id,
-        invoice.period_start,
-        invoice.period_end,
-        principal,
-        undefined,
-        { invoiceId, version: expectedVersion, reason: auditReason },
-        readInvoiceCompositionSelection(this.sqlite, invoiceId)?.map((source) => ({
-          ...source,
-          version: Number(
-            this.sqlite
-              .prepare(
-                `SELECT version FROM ${source.type === 'time' ? 'time_entry' : 'expense'} WHERE id=?`,
-              )
-              .get(source.id)?.version ?? source.version,
-          ),
-        })),
+            invoice.billing_rule_id,
+            invoice.period_start,
+            invoice.period_end,
+            principal,
+            undefined,
+            { invoiceId, version: expectedVersion, reason: auditReason },
+            readInvoiceCompositionSelection(this.sqlite, invoiceId)?.map((source) => ({
+              ...source,
+              version: Number(
+                this.sqlite
+                  .prepare(
+                    `SELECT version FROM ${source.type === 'time' ? 'time_entry' : 'expense'} WHERE id=?`,
+                  )
+                  .get(source.id)?.version ?? source.version,
+              ),
+            })),
           );
         } finally {
           this.invoiceOverrideScope = previousScope;
@@ -10693,10 +10982,7 @@ export class PortalRepository {
     const project = this.createProject(principal, {
       costCenterCode: source.cost_center_code ?? source.project_number,
       clientId: account.clientId,
-      name: `${source.name} (${source.project_number}) · recharged expenses`.slice(
-        0,
-        200,
-      ),
+      name: `${source.name} (${source.project_number}) · recharged expenses`.slice(0, 200),
       timezone: source.timezone,
       currency: source.currency,
       billingModel: 'tm',
@@ -11617,8 +11903,9 @@ export class PortalRepository {
   ): { ok: true } | { ok: false; reasons: readonly ReadinessReason[]; message: string } {
     this.sqlite.exec('SAVEPOINT invoice_issue_dry_run');
     try {
-      const state = this.sqlite.prepare('SELECT state FROM invoice WHERE id=?').get(invoiceId)
-        ?.state;
+      const state = this.sqlite
+        .prepare('SELECT state FROM invoice WHERE id=?')
+        .get(invoiceId)?.state;
       if (state === 'draft') this.approveInvoiceDraft(principal, invoiceId);
       this.issueInvoice(principal, invoiceId);
       return { ok: true };
@@ -11966,7 +12253,10 @@ export class PortalRepository {
           ) as { purchaseNo?: unknown; project?: { poNumber?: unknown } };
           const text = (value: unknown) =>
             typeof value === 'string' && value.trim() ? value : null;
-          return { purchaseNo: text(original.purchaseNo), projectPo: text(original.project?.poNumber) };
+          return {
+            purchaseNo: text(original.purchaseNo),
+            projectPo: text(original.project?.poNumber),
+          };
         } catch {
           return { purchaseNo: null, projectPo: null };
         }
@@ -12239,7 +12529,13 @@ export class PortalRepository {
           "SELECT id,state,invoice_number,pdf_status,sent_at FROM invoice WHERE id=? AND state IN ('issued','sent','partially_paid','overdue','paid')",
         )
         .get(invoiceId) as
-        | { id: string; state: string; invoice_number: string | null; pdf_status: string; sent_at: string | null }
+        | {
+            id: string;
+            state: string;
+            invoice_number: string | null;
+            pdf_status: string;
+            sent_at: string | null;
+          }
         | undefined;
       if (!invoice || !invoice.invoice_number) throw new ValidationError('Issued invoice required');
       const existing = this.sqlite
@@ -13133,7 +13429,8 @@ export class PortalRepository {
         subtotal_minor: latestRevision.subtotalMinor.toString(),
         tax_minor: latestRevision.taxMinor.toString(),
         total_minor: latestRevision.totalMinor.toString(),
-        due_at: typeof revisionSnapshot.dueAt === 'string' ? revisionSnapshot.dueAt : invoice.due_at,
+        due_at:
+          typeof revisionSnapshot.dueAt === 'string' ? revisionSnapshot.dueAt : invoice.due_at,
         calculation_hash: latestRevision.calculationHash,
         pdf_status: latestRevision.pdf ? 'ready' : 'pending',
         pdf_storage_key: latestRevision.pdf?.storageKey ?? null,
@@ -13143,7 +13440,9 @@ export class PortalRepository {
       });
     }
     invoice.current_revision_number = latestRevision?.revisionNumber ?? 1;
-    invoice.version_history = invoice.issued_at ? invoiceVersionHistory(this.sqlite, invoiceId) : [];
+    invoice.version_history = invoice.issued_at
+      ? invoiceVersionHistory(this.sqlite, invoiceId)
+      : [];
     const frozenSource = !['draft', 'approved', 'superseded'].includes(String(invoice.state));
     const issuerSettings = frozenSource
       ? {
@@ -13226,20 +13525,23 @@ export class PortalRepository {
         ['draft', 'approved'].includes(String(invoice.state)) &&
         invoice.invoice_number == null &&
         invoice.issued_at == null
-          ? withRequestedNumber(requestedInvoiceNumberOf(invoice.snapshot_json), previewInvoiceNumber(
-              this.sqlite,
-              String(invoice.issuer_legal_entity_id ?? ''),
-              today(),
-              creditNoteOf ? 'credit_note' : 'invoice',
-              {
-                projectId: String(invoice.project_id),
-                clientId: String(invoice.client_id),
-                clientCode: invoice.client_code,
-                clientNumber: invoice.client_number,
-                costCenterCode: invoice.cost_center_code,
-                projectNumber: invoice.project_number,
-              },
-            ))
+          ? withRequestedNumber(
+              requestedInvoiceNumberOf(invoice.snapshot_json),
+              previewInvoiceNumber(
+                this.sqlite,
+                String(invoice.issuer_legal_entity_id ?? ''),
+                today(),
+                creditNoteOf ? 'credit_note' : 'invoice',
+                {
+                  projectId: String(invoice.project_id),
+                  clientId: String(invoice.client_id),
+                  clientCode: invoice.client_code,
+                  clientNumber: invoice.client_number,
+                  costCenterCode: invoice.cost_center_code,
+                  projectNumber: invoice.project_number,
+                },
+              ),
+            )
           : null,
       document_type: creditNoteOf ? 'credit_note' : 'invoice',
       credit_note_for_invoice_id: creditNoteOf?.invoiceId ?? null,
@@ -13422,9 +13724,9 @@ export class PortalRepository {
     if (!frozenInvoice && taxOverride) {
       // "This invoice only" tax: the draft is priced and shown with the chosen profile.
       const profile = taxOverride.taxProfileId
-        ? (this.sqlite.prepare('SELECT name FROM tax_profile WHERE id=?').get(taxOverride.taxProfileId) as
-            | { name: string }
-            | undefined)
+        ? (this.sqlite
+            .prepare('SELECT name FROM tax_profile WHERE id=?')
+            .get(taxOverride.taxProfileId) as { name: string } | undefined)
         : undefined;
       Object.assign(enrichedInvoice, { tax_profile_name: profile?.name ?? null });
       taxes = taxOverride.taxProfileId
@@ -13458,9 +13760,11 @@ export class PortalRepository {
         total_minor: frozenCalculation.totalMinor ?? invoice.total_minor,
       });
       // Issued lines carry their key too, so the owner can click one to correct it (new version).
-      lines = (Array.isArray(customSnapshot.lines) ? (customSnapshot.lines as Record<string, unknown>[]) : []).map(
-        (line) => ({ ...line, line_key: invoiceLineKey(line) }),
-      );
+      lines = (
+        Array.isArray(customSnapshot.lines)
+          ? (customSnapshot.lines as Record<string, unknown>[])
+          : []
+      ).map((line) => ({ ...line, line_key: invoiceLineKey(line) }));
       taxes = Array.isArray(invoicePresentationObject(customSnapshot.taxProfile).components)
         ? (invoicePresentationObject(customSnapshot.taxProfile).components as Record<
             string,
@@ -13658,7 +13962,9 @@ export class PortalRepository {
       throw new ValidationError('Hours must be zero or more.');
     return this.transaction(() => {
       const invoice = this.sqlite
-        .prepare('SELECT id,state,version,snapshot_json,invoice_number,issued_at FROM invoice WHERE id=?')
+        .prepare(
+          'SELECT id,state,version,snapshot_json,invoice_number,issued_at FROM invoice WHERE id=?',
+        )
         .get(invoiceId) as
         | {
             id: string;
@@ -13701,7 +14007,8 @@ export class PortalRepository {
         throw new ValidationError(
           'Only hours lines can change rate or hours here. Edit expenses in Expenses.',
         );
-      const category = String(lineSnapshot.commercialCategory ?? lineSnapshot.category ?? '') || null;
+      const category =
+        String(lineSnapshot.commercialCategory ?? lineSnapshot.category ?? '') || null;
       const sameGroup = lines.filter((row) => {
         if (row.source_type !== 'time') return false;
         const snapshot = parse(row.snapshot_json);
@@ -13711,7 +14018,9 @@ export class PortalRepository {
         );
       });
       const minutesOf = (row: { quantity_numerator: number; quantity_denominator: number }) =>
-        Math.round((Number(row.quantity_numerator) * 60) / Math.max(1, Number(row.quantity_denominator)));
+        Math.round(
+          (Number(row.quantity_numerator) * 60) / Math.max(1, Number(row.quantity_denominator)),
+        );
       const existing = loadInvoiceOverrides(this.sqlite, invoiceId);
       const current = existing?.people.find(
         (person) => person.workerId === workerId && person.category === category,
@@ -13723,7 +14032,8 @@ export class PortalRepository {
           .reduce((sum, row) => sum + minutesOf(row), 0);
         billedMinutes = others + input.billedMinutes;
       }
-      const rateMinor = input.rateMinor ?? (current?.rateMinor != null ? String(current.rateMinor) : null);
+      const rateMinor =
+        input.rateMinor ?? (current?.rateMinor != null ? String(current.rateMinor) : null);
       const people = [
         ...(existing?.people ?? [])
           .filter((person) => !(person.workerId === workerId && person.category === category))
@@ -13753,7 +14063,7 @@ export class PortalRepository {
       );
       // Carry the draft's own edits over to the rebuilt draft.
       const rebuilt = this.sqlite
-        .prepare('SELECT snapshot_json FROM invoice WHERE id=? AND state=\'draft\'')
+        .prepare("SELECT snapshot_json FROM invoice WHERE id=? AND state='draft'")
         .get(result.id) as { snapshot_json: string | null } | undefined;
       if (rebuilt) {
         const fresh = invoicePresentationObject(rebuilt.snapshot_json);
@@ -13761,7 +14071,12 @@ export class PortalRepository {
           Array.isArray(kept.draftOnlyOverrides) ? (kept.draftOnlyOverrides as string[]) : [],
         );
         const merged: Record<string, unknown> = { ...fresh };
-        for (const key of ['presentationOverrides', 'lineDescriptions', 'dueDateOverride', 'lineGrouping'])
+        for (const key of [
+          'presentationOverrides',
+          'lineDescriptions',
+          'dueDateOverride',
+          'lineGrouping',
+        ])
           if (kept[key] !== undefined) merged[key] = kept[key];
         if (kept.invoiceDate !== undefined) merged.invoiceDate = kept.invoiceDate;
         if (draftOnly.has('purchaseNo')) merged.purchaseNo = kept.purchaseNo;
@@ -13775,7 +14090,9 @@ export class PortalRepository {
           merged.draftOnlyOverrides = [
             ...new Set([
               ...draftOnly,
-              ...(Array.isArray(fresh.draftOnlyOverrides) ? (fresh.draftOnlyOverrides as string[]) : []),
+              ...(Array.isArray(fresh.draftOnlyOverrides)
+                ? (fresh.draftOnlyOverrides as string[])
+                : []),
             ]),
           ].sort();
         this.sqlite
@@ -13789,7 +14106,10 @@ export class PortalRepository {
         lineId: input.lineId,
         workerId,
         category,
-        before: { rateMinor: current?.rateMinor?.toString() ?? null, billedMinutes: current?.billedMinutes ?? null },
+        before: {
+          rateMinor: current?.rateMinor?.toString() ?? null,
+          billedMinutes: current?.billedMinutes ?? null,
+        },
         after: { rateMinor, billedMinutes },
         previousInvoiceId: invoiceId,
       });
@@ -14163,8 +14483,7 @@ export class PortalRepository {
           );
           return live.grantId === found.grantId ? found.id : null;
         } catch (caught) {
-          if (caught instanceof AccessDeniedError || caught instanceof ValidationError)
-            return null;
+          if (caught instanceof AccessDeniedError || caught instanceof ValidationError) return null;
           throw caught;
         }
       })();
@@ -14519,11 +14838,7 @@ export class PortalRepository {
                    : ''
                })${projectRestriction} LIMIT 50`,
       )
-      .all(
-        pattern,
-        ...(invoiceRevisionsAvailable(this.sqlite) ? [pattern] : []),
-        ...projectValues,
-      );
+      .all(pattern, ...(invoiceRevisionsAvailable(this.sqlite) ? [pattern] : []), ...projectValues);
     const reports = this.sqlite
       .prepare(
         `SELECT d.id,'report' type,COALESCE(d.summary,'Daily report') label,p.project_number || ' · Daily report' detail
@@ -14639,7 +14954,19 @@ export class PortalRepository {
                 WHERE i.invoice_number LIKE ? ESCAPE '\\')))`,
       );
       values.push(term, pattern, pattern, pattern);
-      values.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern);
+      values.push(
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+      );
     }
     return { where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '', values };
   }
@@ -16188,8 +16515,7 @@ export class PortalRepository {
       if (companyIdentifiers.length > 1000)
         throw new ValidationError('Tax or registration identifier is too long');
       const currency = input.currency === undefined ? existing.currency : String(input.currency);
-      if (!isCurrency(currency))
-        throw new ValidationError('Unsupported legal entity currency');
+      if (!isCurrency(currency)) throw new ValidationError('Unsupported legal entity currency');
       this.assertLegalEntityCurrencyChangeAllowed(
         entityId,
         existing.currency,
@@ -16988,7 +17314,9 @@ export class PortalRepository {
           }
         } else if (
           costCenterChanged &&
-          !this.sqlite.prepare('SELECT 1 FROM invoice WHERE project_id=? LIMIT 1').get(input.projectId)
+          !this.sqlite
+            .prepare('SELECT 1 FROM invoice WHERE project_id=? LIMIT 1')
+            .get(input.projectId)
         ) {
           // A new cost center alone rebuilds the reference only before invoicing;
           // invoiced projects change their reference only when edited explicitly.

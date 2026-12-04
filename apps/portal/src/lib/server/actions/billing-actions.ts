@@ -27,6 +27,7 @@ import {
   invoiceDraftDetailsInputSchema,
   issuerDocumentSettingsInputSchema,
   invoiceRecordIdSchema,
+  legalEntityCurrencyInputSchema,
   legalEntityInputSchema,
   paymentInputSchema,
   paymentReversalInputSchema,
@@ -187,6 +188,7 @@ const billingInputProblems = {
 type BillingInputKind = keyof typeof billingInputProblems;
 
 const billingInputFields = new Set([
+  'sourceLegalEntityId',
   'invoiceId',
   'plannedIssueOn',
   'expectedCollectionOn',
@@ -716,7 +718,8 @@ export function billingProblemFor(
   ) {
     // T14: name the first mismatched source record and what does not match (no bare
     // "contact support"): e.g. "invoice 01a2b3c4 · omitted from source cut".
-    const first = message.slice('Accounting Pack source authority mismatch: '.length).split(', ')[0] ?? '';
+    const first =
+      message.slice('Accounting Pack source authority mismatch: '.length).split(', ')[0] ?? '';
     const [kind = '', id = '', ...rest] = first.split(':');
     const source = [kind.replace(/_/gu, ' '), id.slice(0, 8)].filter(Boolean).join(' ');
     const reason = rest.join(':').replace(/_/gu, ' ');
@@ -735,8 +738,7 @@ export function billingProblemFor(
     error instanceof AccountingPackRevisionError &&
     message ===
       'No legal-entity revision is effective at the deterministic period cut (effective-date gap)'
-  )
-  {
+  ) {
     const gap = (error as AccountingPackRevisionError).details ?? {};
     const issuerName = gap.issuerName || 'An invoice issuer';
     const currency = gap.currency || '';
@@ -758,10 +760,8 @@ export function billingProblemFor(
     /^Expense [0-9a-f-]{36} (?:is missing its authoritative project-currency projection|needs an exact project-currency reimbursement projection)$/u.test(
       message,
     )
-  )
-  {
-    const expense =
-      (error as V3ConflictError & { details?: Record<string, string> }).details ?? {};
+  ) {
+    const expense = (error as V3ConflictError & { details?: Record<string, string> }).details ?? {};
     const expenseId = message.split(' ')[1]!;
     if (!expense.currency || !expense.projectCurrency)
       return known(
@@ -773,7 +773,9 @@ export function billingProblemFor(
         undefined,
         { expenseId },
       );
-    const amountMinor = /^\d+$/u.test(expense.amountMinor ?? '') ? BigInt(expense.amountMinor!) : 0n;
+    const amountMinor = /^\d+$/u.test(expense.amountMinor ?? '')
+      ? BigInt(expense.amountMinor!)
+      : 0n;
     const amount = `${minorToInputText(amountMinor.toString(), expense.currency)} ${expense.currency}`;
     const params = {
       expenseId,
@@ -1564,10 +1566,7 @@ export const billingActions = {
       );
     const context = openPortalRepository(locals);
     try {
-      const saved = context.repository.updateIssuerDocumentSettings(
-        context.principal,
-        parsed.data,
-      );
+      const saved = context.repository.updateIssuerDocumentSettings(context.principal, parsed.data);
       return (saved.changedFields ?? []).some((name) =>
         (issuerPayeeFields as readonly string[]).includes(name),
       )
@@ -1741,6 +1740,34 @@ export const billingActions = {
       return billingActionFailure(
         error,
         'createLegalEntity',
+        context.principal.role,
+        safeBillingInputValues(object),
+      );
+    } finally {
+      context.sqlite.close();
+    }
+  },
+  /** Owner: the same issuer in another currency (copy with its own numbering, no bank). */
+  addLegalEntityCurrency: async ({ locals, request, params }: PortalActionEvent) => {
+    if (params.section !== 'billing')
+      return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');
+    const object = await formObject(request);
+    const parsed = legalEntityCurrencyInputSchema.safeParse(object);
+    if (!parsed.success)
+      return billingInputFailure(
+        'legalEntity',
+        'addLegalEntityCurrency',
+        object,
+        parsed.error.flatten().fieldErrors,
+      );
+    const context = openPortalRepository(locals);
+    try {
+      context.repository.addLegalEntityCurrency(context.principal, parsed.data);
+      return actionSuccess('action.billing.legalEntitySaved', {}, 'Legal entity saved');
+    } catch (error) {
+      return billingActionFailure(
+        error,
+        'addLegalEntityCurrency',
         context.principal.role,
         safeBillingInputValues(object),
       );

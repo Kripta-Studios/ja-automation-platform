@@ -38,6 +38,7 @@ export const sectionActions: Actions = {
   updateBillingRule: billingActions.updateBillingRule,
   archiveBillingRule: billingActions.archiveBillingRule,
   createLegalEntity: billingActions.createLegalEntity,
+  addLegalEntityCurrency: billingActions.addLegalEntityCurrency,
   updateLegalEntity: billingActions.updateLegalEntity,
   updateIssuerDocumentSettings: billingActions.updateIssuerDocumentSettings,
   archiveLegalEntity: billingActions.archiveLegalEntity,

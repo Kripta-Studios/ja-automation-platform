@@ -19,6 +19,7 @@
     type ProjectCopyKey,
   } from '$lib/portal/project-ux-round3-copy';
   import { hubText, type ProjectHubCopyKey } from '$lib/portal/project-hub-copy';
+  import { INVOICE_SETUP_NOTICE, projectInvoiceSetupMissing, projectNewInvoiceTarget } from '$lib/portal/project-new-invoice';
   import ProjectHubTeam from '$lib/portal/sections/ProjectHubTeam.svelte';
   import { personDisplayName } from '$lib/portal/display-name';
   import { isSystemAccount } from '$lib/portal/system-accounts';
@@ -448,6 +449,19 @@
     `${base}/app/billing?project=${encodeURIComponent(String(project.id))}&assistantSurface=invoice-create&lang=${locale}`,
   );
   const billingSetup = $derived(data.billingSetup ?? null);
+  // N5: "New invoice" is always shown to owner/finance. Without invoice setup (no active
+  // stream or no issuer) it opens Settings → Rates, pay and invoicing with a notice.
+  const newInvoiceTarget = $derived(projectNewInvoiceTarget(role, billingRules));
+  const invoiceSetupHref = $derived(
+    billingSetup
+      ? tabHref('settings', `&group=billing&setupNotice=${INVOICE_SETUP_NOTICE}`)
+      : quickInvoiceHref,
+  );
+  const invoiceSetupNotice = $derived(
+    canWriteFinance &&
+      page.url.searchParams.get('setupNotice') === INVOICE_SETUP_NOTICE &&
+      projectInvoiceSetupMissing(billingRules),
+  );
   const finance = $derived(overview.financial);
   const periodProblem = $derived((data.periodProblem ?? null) as ProblemData | null);
   const periodValues = $derived(
@@ -2165,8 +2179,11 @@
         <section class="project-surface" aria-labelledby="hub-invoices-title" data-hub-invoices>
           <div class="surface-heading">
             <h2 id="hub-invoices-title">{h('tabInvoices')} · {hub.invoices?.length ?? 0}</h2>
-            {#if canWriteFinance}
-              <a class="primary-button" href={quickInvoiceHref} data-hub-new-invoice
+            {#if newInvoiceTarget !== 'hidden'}
+              <a
+                class="primary-button"
+                href={newInvoiceTarget === 'setup' ? invoiceSetupHref : quickInvoiceHref}
+                data-hub-new-invoice={newInvoiceTarget}
                 >{h('newInvoice')}</a
               >
             {/if}
@@ -2678,6 +2695,11 @@
           >
             <summary>{h('setBilling')} <small>{h('setBillingHint')}</small></summary>
             <div class="hub-group__body">
+        {#if invoiceSetupNotice}
+          <p class="project-action-message" role="status" data-invoice-setup-notice>
+            {h('finishInvoiceSetup')}
+          </p>
+        {/if}
         {#if data.invoiceCounter}
           <ProjectInvoiceCounter
             counter={data.invoiceCounter}

@@ -295,6 +295,12 @@ const copy = {
   showMoreExpensesOne: ['Show 1 more', 'Mostrar 1 más', 'Mostrar mais 1'],
   // Invoices
   newInvoice: ['New invoice', 'Nueva factura', 'Nova fatura'],
+  // N5: "New invoice" pressed while the project has no invoice setup.
+  finishInvoiceSetup: [
+    'Finish invoice setup first.',
+    'Termina antes la configuración de facturas.',
+    'Termine primeiro a configuração de faturas.',
+  ],
   invoice: ['Invoice', 'Factura', 'Fatura'],
   draft: ['Draft', 'Borrador', 'Rascunho'],
   period: ['Period', 'Periodo', 'Período'],

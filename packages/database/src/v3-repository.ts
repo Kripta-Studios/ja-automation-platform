@@ -126,7 +126,10 @@ import { assertNoSupplierFinancialAccess } from './domains/workforce/supplier-ac
 import { validateEffectiveTimeEntry } from './domains/time/time-entry-repository.ts';
 import { ProjectCompensationAllocator } from './domains/compensation/project-compensation-allocator.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from './domains/owner/owner-time-controls.ts';
-import { receiptsAppendixOfSnapshot } from './domains/invoices/invoice-receipts-snapshot.ts';
+import {
+  receiptsAppendixOfSnapshot,
+  type InvoiceReceiptFile,
+} from './domains/invoices/invoice-receipts-snapshot.ts';
 import { NOT_BILLED_TIME_ENTRY_SQL, notBilledTimeSql } from './domains/commercial/bill-to-client.ts';
 
 export class V3AccessDeniedError extends Error {}
@@ -11477,13 +11480,7 @@ export class V3Repository {
   invoiceReceiptFilesFromJob(
     invoiceId: string,
     execution: FencedJobExecution,
-  ): readonly {
-    documentId: string;
-    storageKey: string;
-    sha256: string;
-    byteLength: number;
-    mediaType: string;
-  }[] {
+  ): readonly InvoiceReceiptFile[] {
     return this.transaction(() => {
       assertFencedJobExecution(this.sqlite, execution, {
         kind: 'invoice_pdf',

@@ -216,3 +216,15 @@ export function receiptsAppendixOfSnapshot(
     throw new Error('Unsupported receipts appendix snapshot');
   return appendix;
 }
+
+/**
+ * One receipt file the invoice-PDF job may read: the storage key comes from the document row
+ * frozen in the invoice snapshot (server-owned), never from browser input.
+ */
+export type InvoiceReceiptFile = Readonly<{
+  documentId: string;
+  storageKey: string;
+  sha256: string;
+  byteLength: number;
+  mediaType: string;
+}>;

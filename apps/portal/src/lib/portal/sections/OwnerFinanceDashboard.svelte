@@ -47,7 +47,9 @@
   const maximum = $derived(
     current?.months.reduce(
       (max, month) =>
-        [BigInt(month.incoming), BigInt(month.outgoing), max].reduce((a, b) => (a > b ? a : b)),
+        [BigInt(month.incoming), BigInt(month.outgoing ?? '0'), max].reduce((a, b) =>
+          a > b ? a : b,
+        ),
       0n,
     ) ?? 0n,
   );
@@ -62,6 +64,10 @@
     visibleCards.length > 0 ||
       hasTrend ||
       donutHasData(['overdue', 'not_due', 'paid', 'payable', 'unconfirmed']),
+  );
+  // R5: receipts only for a back office without "sees worker pay" (no outgoing worker pay).
+  const trendKeys = $derived(
+    summary.payHidden ? (['incoming'] as const) : (['incoming', 'outgoing'] as const),
   );
   const monthLabel = (from: string) =>
     new Intl.DateTimeFormat(locale, { month: 'short', year: '2-digit', timeZone: 'UTC' }).format(
@@ -108,18 +114,18 @@
         <h3>{t.trend}</h3>
         <p>{t.period}</p>
         <div class="bar-legend">
-          <span><i data-tone="paid"></i>{t.incoming}</span><span
-            ><i data-tone="payable"></i>{t.outgoing}</span
-          >
+          <span><i data-tone="paid"></i>{t.incoming}</span>{#if !summary.payHidden}<span
+              ><i data-tone="payable"></i>{t.outgoing}</span
+            >{/if}
         </div>
         <div class="months">
           {#each current.months as month}<div class="month">
               <div class="bars">
-                {#each ['incoming', 'outgoing'] as key}<a
+                {#each trendKeys as key}<a
                     class="bar-link"
                     href={href(key as CashFilter, month.from, month.to)}
-                    aria-label={`${monthLabel(month.from)} · ${t[key as 'incoming' | 'outgoing']}: ${money(month[key as 'incoming' | 'outgoing'])}`}
-                    title={`${t[key as 'incoming' | 'outgoing']}: ${money(month[key as 'incoming' | 'outgoing'])}`}
+                    aria-label={`${monthLabel(month.from)} · ${t[key as 'incoming' | 'outgoing']}: ${money(month[key as 'incoming' | 'outgoing'] ?? '0')}`}
+                    title={`${t[key as 'incoming' | 'outgoing']}: ${money(month[key as 'incoming' | 'outgoing'] ?? '0')}`}
                     ><svg
                       class="bar-graphic"
                       viewBox="0 0 100 100"
@@ -129,8 +135,8 @@
                         class="bar"
                         x="18"
                         width="64"
-                        y={100 - percent(month[key as 'incoming' | 'outgoing'], maximum)}
-                        height={percent(month[key as 'incoming' | 'outgoing'], maximum)}
+                        y={100 - percent(month[key as 'incoming' | 'outgoing'] ?? '0', maximum)}
+                        height={percent(month[key as 'incoming' | 'outgoing'] ?? '0', maximum)}
                         rx="3"
                         fill={key === 'incoming' ? '#0f766e' : '#92400e'}
                       /></svg
@@ -139,10 +145,10 @@
               </div>
               <strong>{monthLabel(month.from)}</strong>
               <div class="month-values">
-                {#each ['incoming', 'outgoing'] as key}<a
+                {#each trendKeys as key}<a
                     href={href(key as CashFilter, month.from, month.to)}
                     >{t[key as 'incoming' | 'outgoing']}: {money(
-                      month[key as 'incoming' | 'outgoing'],
+                      month[key as 'incoming' | 'outgoing'] ?? '0',
                     )}</a
                   >{/each}
               </div>

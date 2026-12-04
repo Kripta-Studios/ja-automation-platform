@@ -128,8 +128,8 @@
     `${base}/app/billing?project=${encodeURIComponent(id)}&assistantSurface=invoice-create&mode=whole-period&${lang}`;
   const rateHref = (id: string) =>
     `${base}/app/finance?view=commercial&project=${encodeURIComponent(id)}&${lang}#rates-people`;
-  const percent = (bps: string | null) =>
-    bps === null
+  const percent = (bps: string | null | undefined) =>
+    bps === null || bps === undefined
       ? '—'
       : new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(
           Number(bps) / 10_000,
@@ -282,7 +282,7 @@
             {row.openCount === 1 ? t('outstandingHelpOne') : t('outstandingHelp', { count: row.openCount })}
           </small>
         </a>
-        {#if engine}
+        {#if engine && !overview.payHidden}
           {#each tiles as tile (tile)}
             <button
               type="button"
@@ -337,7 +337,7 @@
                 >{/if}
             </button>
           {/each}
-        {:else}
+        {:else if !overview.payHidden}
         <article class="money__card" data-money-metric="costs">
           <span>{t('costs')}</span>
           <strong>{money(row.costsMinor, row.currency)}</strong>
@@ -471,8 +471,10 @@
             <tr>
               <th scope="col">{t('project')}</th>
               <th scope="col" class="num">{t('workValue')}</th>
-              <th scope="col" class="num">{t('cost')}</th>
-              <th scope="col" class="num">{t('marginPct')}</th>
+              {#if !overview.payHidden}
+                <th scope="col" class="num">{t('cost')}</th>
+                <th scope="col" class="num">{t('marginPct')}</th>
+              {/if}
               <th scope="col" class="num">{t('readyToInvoice')}</th>
               <th scope="col" class="num">{t('unpaid')}</th>
               <th scope="col"><span class="sr-only">{t('actions')}</span></th>
@@ -499,6 +501,7 @@
                 <td class="num" data-label={t('workValue')}
                   >{money(project.workValueMinor, project.currency)}</td
                 >
+                {#if !overview.payHidden}
                 <td class="num" data-label={t('cost')}
                   >{money(project.costMinor, project.currency)}</td
                 >
@@ -512,6 +515,7 @@
                       >{t('marginDecisionShort', { hours: hoursText(project.billingDecisionMinutes) })}</small
                     >{/if}</td
                 >
+                {/if}
                 <td class="num" data-label={t('readyToInvoice')}
                   >{#if big(project.readyToInvoiceMinor) > 0n}<a
                       class="money__ready-link"

@@ -50,6 +50,8 @@ export function loadTeamDirectoryExtras(
     personId?: string | null;
     projects?: ReadonlyArray<Record<string, unknown>>;
     today?: string;
+    /** R5: a back office without "sees worker pay" (no pay interval either). */
+    hidePay?: boolean;
   },
 ): TeamDirectoryExtras {
   const today = options.today ?? new Date().toISOString().slice(0, 10);
@@ -173,7 +175,7 @@ export function loadTeamDirectoryExtras(
     defaultsProjectIds,
     // Owner and Finance set how often a person is paid (as for an assignment).
     personPayInterval:
-      (isOwner || options.role === 'finance_admin') && options.personId
+      (isOwner || (options.role === 'finance_admin' && !options.hidePay)) && options.personId
         ? personPayIntervalView(sqlite, options.personId, today)
         : null,
   };

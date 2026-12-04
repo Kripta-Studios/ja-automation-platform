@@ -20,12 +20,13 @@ export type MoneyCurrencyTotals = {
   overdueMinor: string;
   overdueCount: number;
   openCount: number;
-  laborCostMinor: string;
-  expenseCostMinor: string;
-  costsMinor: string;
+  /** R5: absent for a back office without "sees worker pay" (cost, profit, margin). */
+  laborCostMinor?: string;
+  expenseCostMinor?: string;
+  costsMinor?: string;
   workValueMinor: string;
-  marginMinor: string;
-  marginBps: string | null;
+  marginMinor?: string;
+  marginBps?: string | null;
   readyToInvoiceMinor: string;
   /** Approved work already on an unissued draft (not counted as ready). */
   inDraftMinor: string;
@@ -45,9 +46,10 @@ export type MoneyProjectRow = {
   currency: string;
   invoicedMinor: string;
   workValueMinor: string;
-  costMinor: string;
-  marginMinor: string;
-  marginBps: string | null;
+  /** R5: absent for a back office without "sees worker pay". */
+  costMinor?: string;
+  marginMinor?: string;
+  marginBps?: string | null;
   /** Approved minutes whose client billing is not decided yet (see MoneyCurrencyTotals). */
   billingDecisionMinutes: number;
   readyToInvoiceMinor: string;
@@ -67,6 +69,8 @@ export type MoneyOverview = {
   /** One page of the projects with activity, most money waiting first. */
   projects: MoneyProjectRow[];
   projectList: { active: number; quiet: number; matches: number; search: string; limit: number };
+  /** R5: a back office without "sees worker pay": no cost, profit or margin anywhere. */
+  payHidden?: boolean;
 };
 
 /** "Which rate applies today" for one person on one project. */

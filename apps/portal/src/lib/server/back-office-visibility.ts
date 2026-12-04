@@ -10,10 +10,181 @@
  * The rule is applied in hooks.server.ts before any loader runs, from the switches read live
  * from the database on every request. Hiding menu items is never the protection.
  *
- * TODO(R5, plan 10 4.3 / B12): mixed screens (Money and Home tiles, project page, Team sheet)
- * still need a per-payload key allowlist that drops cost, profit and margin for a back-office
- * user with pay off. Until then those tiles follow the finance projection.
+ * Mixed screens (Money and Home tiles, the project page, the Team sheet, the Cash calendar)
+ * keep loading for him, but their payloads go through the views below: named key ALLOWLISTS
+ * (same technique as worker-pay-visibility.ts), so a cost, profit, margin or pay field added
+ * to a repository later stays on the server. Worker refunds stay visible: they are receipts,
+ * not a rate. Owner, plain finance, auditor and a back office with pay on are untouched.
  */
+import { isBackOffice, canSeeWorkerPay, type Principal } from '@ja/domain';
+
+type CapabilityPrincipal = Pick<Principal, 'role'> & Partial<Pick<Principal, 'backOffice'>>;
+
+/** True for a back-office user whose "sees worker pay" switch is off. */
+export function hidesWorkerPay(principal: CapabilityPrincipal | null | undefined): boolean {
+  return Boolean(principal && isBackOffice(principal) && !canSeeWorkerPay(principal));
+}
+
+type Row = Readonly<Record<string, unknown>>;
+
+function pick<T extends Row>(row: T, keys: readonly string[]): Partial<T> {
+  const copy: Record<string, unknown> = {};
+  for (const key of keys) if (key in row && row[key] !== undefined) copy[key] = row[key];
+  return copy as Partial<T>;
+}
+
+/** Money > overview, per currency: income side only (no labor/expense cost, no margin). */
+export const MONEY_CURRENCY_KEYS = [
+  'currency',
+  'invoicedMinor',
+  'creditedMinor',
+  'billingDecisionMinutes',
+  'collectedMinor',
+  'outstandingMinor',
+  'overdueMinor',
+  'overdueCount',
+  'openCount',
+  'workValueMinor',
+  'readyToInvoiceMinor',
+  'inDraftMinor',
+  'expensesWaitingCount',
+  'expensesWaitingMinor',
+] as const;
+
+/** Money > overview, per project row. */
+export const MONEY_PROJECT_KEYS = [
+  'projectId',
+  'projectNumber',
+  'projectName',
+  'clientName',
+  'currency',
+  'invoicedMinor',
+  'workValueMinor',
+  'billingDecisionMinutes',
+  'readyToInvoiceMinor',
+  'inDraftMinor',
+  'outstandingMinor',
+  'overdueMinor',
+  'expensesWaiting',
+  'missingRates',
+  'hasActivity',
+] as const;
+
+export function moneyOverviewView<
+  T extends { currencies: Row[]; projects: Row[] } & Record<string, unknown>,
+>(overview: T): T {
+  return {
+    ...overview,
+    currencies: overview.currencies.map((row) => pick(row, MONEY_CURRENCY_KEYS)),
+    projects: overview.projects.map((row) => pick(row, MONEY_PROJECT_KEYS)),
+    payHidden: true,
+  } as T;
+}
+
+export function moneyOverviewFor<
+  T extends { currencies: Row[]; projects: Row[] } & Record<string, unknown>,
+>(principal: CapabilityPrincipal, overview: T): T {
+  return hidesWorkerPay(principal) ? moneyOverviewView(overview) : overview;
+}
+
+/** Home "money" panel (cash summary): receipts only; worker payments are pay. */
+export const HOME_CASH_CURRENCY_KEYS = [
+  'currency',
+  'collected',
+  'receivable',
+  'overdue',
+  'not_due',
+] as const;
+
+export function homeCashSummaryView<
+  T extends { today: string; currencies: Array<Row & { months: Row[] }> },
+>(summary: T): T {
+  return {
+    today: summary.today,
+    payHidden: true,
+    currencies: summary.currencies.map((row) => ({
+      ...pick(row, HOME_CASH_CURRENCY_KEYS),
+      months: row.months.map((month) => pick(month, ['from', 'to', 'incoming'])),
+    })),
+  } as unknown as T;
+}
+
+/** Cash calendar rows: worker pay (compensation) is dropped; receipts and refunds stay. */
+export function cashMovementsView<T extends { kind: string }>(movements: readonly T[]): T[] {
+  return movements.filter((movement) => movement.kind !== 'worker_compensation');
+}
+
+/** Project page "financial" block: income, invoiced, ready to invoice, unpaid, budget. */
+export const PROJECT_FINANCE_KEYS = [
+  'currency',
+  'invoicedMinor',
+  'paidMinor',
+  'receivableMinor',
+  'revenueCandidateMinor',
+  'approvedUnbilledMinor',
+  'approvedUnbilledWipMinor',
+  'unbilledMinutes',
+  'openDrafts',
+  'budgetMinor',
+  'budgetConsumedBps',
+  'alerts',
+] as const;
+
+export function projectFinanceView<T>(finance: T): T {
+  if (!finance || typeof finance !== 'object') return finance;
+  return { ...pick(finance as Row, PROJECT_FINANCE_KEYS), payHidden: true } as T;
+}
+
+/** "Client pays / Worker gets" sheet rows: only the "Client pays" side and the expense rule. */
+export const PEOPLE_REVIEW_KEYS = [
+  'id',
+  'name',
+  'customerRate',
+  'customerRateAmount',
+  'customerRateBasis',
+  'defaultOrigin',
+  'scheduledRateDates',
+  'scheduledExpenseDates',
+  'expenseConfigured',
+  'activeExpensePayers',
+  'expensePayer',
+  'workerReimbursement',
+  'reimbursementSource',
+  'inheritedWorkerReimbursement',
+  'reimbursementReviewDate',
+  'clientRecovery',
+  'markupPercent',
+  'assignmentId',
+  'termsEffectiveFrom',
+  'needsReview',
+  'issues',
+  'managerOnly',
+] as const;
+
+export function peopleReviewView<T extends Row>(rows: readonly T[]): T[] {
+  return rows.map((row) => ({ ...pick(row, PEOPLE_REVIEW_KEYS), payHidden: true }) as unknown as T);
+}
+
+/** Project person defaults: the client price and expense rule; never pay or internal cost. */
+export const PERSON_DEFAULTS_CONFIG_KEYS = [
+  'customerHourlyRate',
+  'customerRateBasis',
+  'expensePayer',
+  'workerReimbursement',
+  'clientRecovery',
+  'markupPercent',
+] as const;
+
+export function personDefaultsView<T extends { config: object } | null>(
+  defaults: T,
+  hide = true,
+): T {
+  if (!defaults || !hide) return defaults;
+  return {
+    ...defaults,
+    config: pick(defaults.config as Row, PERSON_DEFAULTS_CONFIG_KEYS),
+  } as T;
+}
 
 /** Routes refused to every back-office user, whatever the switches. */
 const ALWAYS_BLOCKED = [/^\/audit(?:\/|$)/u, /^\/manage(?:\/|$)/u];
@@ -26,7 +197,34 @@ const PAY_BLOCKED = [
   /^\/api\/worker-statement(?:\/|$)/u,
   /^\/api\/projects\/[^/]+\/finance-export(?:\/|$)/u,
   /^\/pay(?:\/|$)/u,
+  // Worked examples with worker pay and cost, and the project cost calculation.
+  /^\/finance\/preview(?:\/|$)/u,
+  /^\/projects\/[^/]+\/calculation(?:\/|$)/u,
 ];
+
+/**
+ * Form actions that write worker pay or internal cost (SvelteKit posts them as `?/<name>`).
+ * The "Client pays" price has its own action (setClientRate), which stays allowed.
+ */
+const PAY_ACTIONS = new Set([
+  'savePeopleTerms',
+  'savePersonTerms',
+  'saveProjectPersonDefaults',
+  'setAssignmentExtras',
+  'setAssignmentPayInterval',
+  'setPersonPayInterval',
+  'setCompensationSettlementExpectedPaymentOn',
+  'createCompensationRule',
+  'supersedeCompensationRule',
+  'deactivateCompensationRule',
+  'settleCompensation',
+  'recordCompensationPayment',
+  'reverseCompensationPayment',
+  'createInternalCostRule',
+  'supersedeInternalCostRule',
+  'deactivateInternalCostRule',
+  'createAssignmentRateOverride',
+]);
 
 /** Finance views that carry worker pay, cost or profit. */
 const PAY_FINANCE_VIEWS = new Set(['commercial', 'economic']);
@@ -41,12 +239,18 @@ export function backOfficeRouteBlocked(
   route: string,
   searchParams: URLSearchParams,
   backOffice: BackOfficeSwitchesView | undefined | null,
+  method = 'GET',
 ): boolean {
   if (!backOffice) return false;
   const path = route.replace(/\/__data\.json$/u, '').replace(/\/+$/u, '') || '/';
   if (ALWAYS_BLOCKED.some((pattern) => pattern.test(path))) return true;
   if (backOffice.seesWorkerPay) return false;
   if (PAY_BLOCKED.some((pattern) => pattern.test(path))) return true;
+  if (
+    method.toUpperCase() === 'POST' &&
+    [...searchParams.keys()].some((key) => PAY_ACTIONS.has(key.replace(/^\//u, '')))
+  )
+    return true;
   if (path === '/finance' && PAY_FINANCE_VIEWS.has(searchParams.get('view') ?? ''))
     return true;
   return false;

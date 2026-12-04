@@ -93,6 +93,7 @@ import {
 } from '$lib/portal/sections/report-window';
 import { browseRecords } from '$lib/portal/ui/record-browser';
 import { buildMissingList, canSeeMissingList, type MissingList } from '$lib/server/missing-list';
+import { hidesWorkerPay, moneyOverviewFor } from '$lib/server/back-office-visibility';
 import { isSystemAccount } from '$lib/portal/system-accounts';
 
 /** Own recent hours and last daily report, used to prefill a new daily report. */
@@ -1381,6 +1382,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
                 projectIds: [...directoryScope.projectIds],
                 personId: url.searchParams.get('person'),
                 projects: directoryProjects as Array<Record<string, unknown>>,
+                hidePay: hidesWorkerPay(context.principal),
               })
             : null;
         if (teamView && teamExtras)
@@ -2160,7 +2162,8 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             : {}),
           ...(financeView === 'overview'
             ? {
-                moneyOverview: buildMoneyOverview(
+                // R5: income side only for a back office without "sees worker pay".
+                moneyOverview: moneyOverviewFor(context.principal, buildMoneyOverview(
                   context.v3,
                   context.principal,
                   url.searchParams.get('period'),
@@ -2174,7 +2177,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
                       (projects as Array<Record<string, unknown>>).map((project) => String(project.id)),
                     ),
                   },
-                ),
+                )),
               }
             : {}),
           ...(financeView === 'commercial'

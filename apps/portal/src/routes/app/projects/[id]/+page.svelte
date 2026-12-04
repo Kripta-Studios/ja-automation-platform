@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backOfficeText } from '$lib/portal/back-office-copy';
   import ProjectOvertimeCard from '$lib/portal/sections/ProjectOvertimeCard.svelte';
   import ProjectOverheadCard from '$lib/portal/sections/ProjectOverheadCard.svelte';
   import ProjectFinancePanel from '$lib/portal/sections/ProjectFinancePanel.svelte';
@@ -1964,7 +1965,7 @@
             projectStart={String(project.start_date ?? '')}
             projectEnd={String(project.planned_end_date ?? '')}
             today={hub.today}
-            canSetRates={canWriteFinance}
+            canSetRates={canWriteFinance && !data.payHidden}
             extras={data.assignmentExtras ?? null}
             extrasChecks={data.assignmentExtrasChecks ?? null}
             sheets={data.assignmentSheets ?? null}
@@ -2878,6 +2879,7 @@
               rules={billingRules}
               clientInterval={data.clientBillingInterval ?? null}
               expenseInvoice={data.expenseInvoice ?? null}
+              payHidden={Boolean(data.payHidden)}
               legalEntities={billingSetup.legalEntities}
               taxProfiles={billingSetup.taxProfiles}
               contacts={billingSetup.contacts}
@@ -2998,15 +3000,19 @@
                 >{isAuditor ? t('Read only') : t('Exact source records')}</span
               >
             </div>
-            {#if canWriteFinance}
+            {#if canWriteFinance && !data.payHidden}
               <a
                 class="secondary-button"
                 href={`${base}/app/finance?view=commercial&project=${encodeURIComponent(String(project.id))}`}
                 >{t('Edit economics inputs')} <DirectionIcon /></a
               >
             {/if}
+            {#if finance && data.payHidden}
+              <p class="hint" data-pay-hidden>{backOfficeText(locale, 'payHiddenNote')}</p>
+            {/if}
             {#if finance}
               <dl class="finance-facts">
+                {#if !data.payHidden}
                 <div>
                   <dt>{t('Contribution')}</dt>
                   <dd>
@@ -3058,6 +3064,7 @@
                     </a>
                   </dd>
                 </div>
+                {/if}
                 <div>
                   <dt>{t('Client receivable')}</dt>
                   <dd>

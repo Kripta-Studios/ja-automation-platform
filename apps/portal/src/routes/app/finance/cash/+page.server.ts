@@ -5,6 +5,7 @@ import { assertLiveSession, AccessDeniedError } from '@ja/database';
 import { isCurrency, isStrictIsoCalendarDate } from '@ja/billing-engine';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { readCashMovements, groupCashMovements } from '$lib/server/cash-calendar';
+import { cashMovementsView, hidesWorkerPay } from '$lib/server/back-office-visibility';
 import type { ProblemData } from '$lib/problem/contract';
 import type { PageServerLoad } from './$types';
 
@@ -131,7 +132,10 @@ export const load: PageServerLoad = ({ locals, url }) => {
         problem,
       };
     const filter = requestedFilter as CashFilter;
-    const allMovements = readCashMovements(context);
+    // R5: a back office without "sees worker pay" gets no worker pay rows (refunds stay).
+    const allMovements = hidesWorkerPay(context.principal)
+      ? cashMovementsView(readCashMovements(context))
+      : readCashMovements(context);
     const currencies = [
       ...new Set([
         ...projects.map((project) => String(project.currency)),

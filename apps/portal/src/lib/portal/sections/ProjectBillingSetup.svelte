@@ -18,6 +18,7 @@
   import { translateControlledValue } from '$lib/i18n/controlled-values';
   import { normalizePortalLocale } from '$lib/portal-i18n';
   import { billingFixText } from '../billing-fix-copy';
+  import { backOfficeText } from '../back-office-copy';
   type Row = Record<string, unknown>;
   type SetupTemplate = {
     id: string;
@@ -54,6 +55,7 @@
     locale,
     clientInterval = null,
     expenseInvoice = null,
+    payHidden = false,
     personDraftStatus = $bindable<(() => { dirty: boolean; pending: boolean }) | null>(null),
   }: {
     projectId: string;
@@ -118,6 +120,8 @@
       monthlyCutoffDay: number | null;
     } | null;
     /** Expenses on the same or a separate invoice (owner request 2026-11-26). */
+    /** R5: back office without "sees worker pay": read-only "Client pays" list, no pay forms. */
+    payHidden?: boolean;
     expenseInvoice?: {
       mode: 'same' | 'separate';
       source: 'project' | 'client' | 'default';
@@ -1776,7 +1780,31 @@
           {/if}
         </fieldset>
       {/if}
-      {#if step === 3}
+      {#if step === 3 && payHidden}
+        <fieldset id="project-person-conditions" tabindex="-1" data-person-terms-pay-hidden>
+          <legend>{t('3. Review each person')}</legend>
+          <p class="hint">{backOfficeText(locale, 'payHiddenNote')}</p>
+          <table class="client-pays-table">
+            <thead>
+              <tr>
+                <th scope="col">{t('Person')}</th>
+                <th scope="col">{backOfficeText(locale, 'clientPays', { currency })}</th>
+                <th scope="col">{backOfficeText(locale, 'expenseRule')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each people as person (person.id)}
+                <tr>
+                  <th scope="row">{personLabel(person.name)}</th>
+                  <td>{person.customerRate ?? backOfficeText(locale, 'noClientRate')}</td>
+                  <td>{person.expenseConfigured ? t('Configured') : t('Missing')}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </fieldset>
+      {/if}
+      {#if step === 3 && !payHidden}
         <fieldset id="project-person-conditions" tabindex="-1">
           <legend>{t('3. Review each person')}</legend>
           <p>
@@ -2493,7 +2521,7 @@
           >{/if}
       </div>
     </form>
-    {#each people as person}
+    {#each payHidden ? [] : people as person}
       {@const draft = personDrafts[person.id]}
       {@const baseline = personBaselines[person.id]}
       {#if draft && baseline}
@@ -2559,6 +2587,17 @@
 </section>
 
 <style>
+  .client-pays-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .client-pays-table th,
+  .client-pays-table td {
+    padding: 0.5rem 0.25rem;
+    text-align: left;
+    border-bottom: 1px solid var(--line, #d0d5dd);
+    overflow-wrap: anywhere;
+  }
   .billing-setup__expenses {
     margin: 0 0 0.75rem;
   }

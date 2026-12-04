@@ -1,6 +1,12 @@
 import { projectRecords } from '$lib/server/project-records';
 import { setAssignmentPurchaseOrder } from '$lib/server/assignment-po';
 import {
+  hidesWorkerPay,
+  peopleReviewView,
+  personDefaultsView,
+  projectFinanceView,
+} from '$lib/server/back-office-visibility';
+import {
   newPersonExtraItems,
   projectExtraDefaultsValues,
   projectExtrasChecks,
@@ -228,6 +234,9 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       context.principal.role === 'owner_admin' ||
       context.principal.role === 'finance_admin' ||
       context.principal.role === 'auditor_read_only';
+    // R5 (plan 10, 4.3): a back office without "sees worker pay" gets the "Client pays" side,
+    // income and invoices; every pay, internal cost, cost and margin field is dropped below.
+    const payHidden = hidesWorkerPay(context.principal);
     const defaultPeriod = currentPeriod();
     // Object access is checked by projectOverview before a malformed finance
     // period can reveal whether this project exists. Skip its default finance
@@ -294,6 +303,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
     return {
       user: locals.user,
       records,
+      payHidden,
       periodStart,
       periodEnd,
       periodValues,
@@ -318,21 +328,26 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       expenseInvoice: financeVisible ? projectExpenseInvoiceView(context.sqlite, params.id) : null,
       // Owner request 2026-11-25: optional per-person extras (per diem, allowance, overtime).
       assignmentExtras:
-        context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin'
+        (context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin') &&
+        !payHidden
           ? projectExtrasValues(context, params.id, String(overview.project.currency))
           : null,
       // Owner request 2026-12-04: per diem check per person and day (owner/finance only).
-      assignmentExtrasChecks: projectExtrasChecks(context, params.id),
+      // R5: the extras check, the "Client pays / Worker gets" sheet and the extras defaults
+      // carry worker amounts; none for a back office with pay off.
+      assignmentExtrasChecks: payHidden ? null : projectExtrasChecks(context, params.id),
       // R1 "Client pays / Worker gets" sheet: hours of both sides and the worker preview.
-      assignmentSheets: projectSheetContexts(context, params.id, String(overview.project.currency)),
+      assignmentSheets: payHidden
+        ? null
+        : projectSheetContexts(context, params.id, String(overview.project.currency)),
       // R1 Project Settings > Defaults for new people (Extras items), and the items a person
       // added now starts with.
-      extraDefaults: projectExtraDefaultsValues(
-        context,
-        params.id,
-        String(overview.project.currency),
-      ),
-      newPersonExtras: newPersonExtraItems(context, params.id, String(overview.project.currency)),
+      extraDefaults: payHidden
+        ? null
+        : projectExtraDefaultsValues(context, params.id, String(overview.project.currency)),
+      newPersonExtras: payHidden
+        ? []
+        : newPersonExtraItems(context, params.id, String(overview.project.currency)),
       // D4 (2026-11-26): who pays external technicians' expenses (project rule + people).
       supplierExpenseRules:
         context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin'
@@ -353,18 +368,23 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
           : null,
       // Owner request 2026-11-25: how often each person on this project is paid.
       assignmentPayIntervals:
-        context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin'
+        (context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin') &&
+        !payHidden
           ? projectAssignmentPayIntervals(context.sqlite, params.id)
           : null,
       // R1: the currency each person is paid in on this project (owner/finance only).
       assignmentPayCurrencies:
-        context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin'
+        (context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin') &&
+        !payHidden
           ? projectPayCurrencies(context.sqlite, params.id)
           : null,
       personDefaults: financeVisible
-        ? new ProjectPersonDefaultsRepository(context.sqlite, context.repository).latest(
-            context.principal,
-            params.id,
+        ? personDefaultsView(
+            new ProjectPersonDefaultsRepository(context.sqlite, context.repository).latest(
+              context.principal,
+              params.id,
+            ),
+            payHidden,
           )
         : null,
       personDefaultsRevision: financeVisible
@@ -408,11 +428,15 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
               context.principal,
               String(overview.project.currency) as Currency,
             ),
-            people: billingSetup.peopleReview(
-              context.principal,
-              params.id,
-              projectCalendarDate(String(overview.project.timezone)),
-            ),
+            people: (() => {
+              const people = billingSetup.peopleReview(
+                context.principal,
+                params.id,
+                projectCalendarDate(String(overview.project.timezone)),
+              );
+              return payHidden ? peopleReviewView(people) : people;
+            })(),
+            payHidden,
           }
         : null,
       overview: {
@@ -420,7 +444,11 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
         expenses: projectExpenseListRows(context.sqlite, params.id, overview.expenses),
         financial:
           financeVisible && !periodProblem
-            ? context.v3.projectFinance(context.principal, params.id, periodStart, periodEnd)
+            ? payHidden
+              ? projectFinanceView(
+                  context.v3.projectFinance(context.principal, params.id, periodStart, periodEnd),
+                )
+              : context.v3.projectFinance(context.principal, params.id, periodStart, periodEnd)
             : null,
       },
       documents: context.repository.listDocuments(context.principal, params.id),

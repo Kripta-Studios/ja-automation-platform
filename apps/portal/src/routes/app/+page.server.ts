@@ -1,5 +1,6 @@
 import { invoiceSourceHolders } from '$lib/server/invoice-source-holders';
 import { readCashMovements } from '$lib/server/cash-calendar';
+import { homeCashSummaryView, hidesWorkerPay } from '$lib/server/back-office-visibility';
 import { ownerFinanceSummary } from '$lib/portal/owner-finance';
 import { moneyFinanceSummary } from '$lib/server/finance-engine-api';
 import { redirect } from '@sveltejs/kit';
@@ -375,13 +376,17 @@ export const load: PageServerLoad = ({ locals, url }) => {
       ...(isOwner ? { financeMonth: moneyFinanceSummary(context, 'this_month') } : {}),
       ...(isOwner
         ? {
-            ownerFinance: ownerFinanceSummary(
-              readCashMovements(context),
-              new Date().toISOString().slice(0, 10),
-              context.repository
-                .listFinanceProjects(context.principal)
-                .map((project) => String(project.currency)),
-            ),
+            ownerFinance: (() => {
+              const summary = ownerFinanceSummary(
+                readCashMovements(context),
+                new Date().toISOString().slice(0, 10),
+                context.repository
+                  .listFinanceProjects(context.principal)
+                  .map((project) => String(project.currency)),
+              );
+              // R5: receipts only for a back office without "sees worker pay".
+              return hidesWorkerPay(context.principal) ? homeCashSummaryView(summary) : summary;
+            })(),
           }
         : {}),
       dashboard: isProjectManager ? projectManagerDashboardProjection(dashboard) : dashboard,

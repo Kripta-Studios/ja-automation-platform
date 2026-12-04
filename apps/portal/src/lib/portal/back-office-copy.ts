@@ -96,6 +96,19 @@ const copy = {
     'No se guardó. Recarga la página y vuelve a intentarlo.',
     'Não foi salvo. Recarregue a página e tente de novo.',
   ],
+  // Pay hidden (plan 10, 4.3; plan 12, 4.3 `colClient`): "sees worker pay" is off.
+  payHiddenNote: [
+    'Worker pay, cost and profit are not shown to you.',
+    'No se te muestran el pago de los trabajadores, los costes ni el beneficio.',
+    'O pagamento dos trabalhadores, os custos e o lucro não são mostrados a você.',
+  ],
+  clientPays: ['Client pays ({currency})', 'El cliente paga ({currency})', 'O cliente paga ({currency})'],
+  expenseRule: ['Expenses', 'Gastos', 'Despesas'],
+  noClientRate: [
+    'No client rate. These hours cannot be invoiced.',
+    'Sin tarifa de cliente. Estas horas no se pueden facturar.',
+    'Sem tarifa de cliente. Estas horas não podem ser faturadas.',
+  ],
 } as const satisfies Record<string, Triple>;
 
 export type BackOfficeCopyKey = keyof typeof copy;

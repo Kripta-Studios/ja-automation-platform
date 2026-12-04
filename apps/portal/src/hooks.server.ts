@@ -571,7 +571,12 @@ export const handle: Handle = async ({ event, resolve }) => {
         // Audit / Data management always, answer 403 before any loader runs.
         if (
           path.startsWith(portalBase) &&
-          backOfficeRouteBlocked(path.slice(portalBase.length), event.url.searchParams, backOffice)
+          backOfficeRouteBlocked(
+            path.slice(portalBase.length),
+            event.url.searchParams,
+            backOffice,
+            event.request.method,
+          )
         )
           return applySecurityHeaders(
             new Response(backOfficeText(requestLocale(event), 'cannot'), {

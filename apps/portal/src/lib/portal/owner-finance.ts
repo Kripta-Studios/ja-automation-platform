@@ -121,4 +121,8 @@ export function ownerFinanceSummary(
       }),
   };
 }
-export type OwnerFinanceSummary = ReturnType<typeof ownerFinanceSummary>;
+/**
+ * R5: with `payHidden` (back office without "sees worker pay") the server sends receipts only:
+ * `payable`, `paid`, `unconfirmed` and `months[].outgoing` are absent.
+ */
+export type OwnerFinanceSummary = ReturnType<typeof ownerFinanceSummary> & { payHidden?: boolean };

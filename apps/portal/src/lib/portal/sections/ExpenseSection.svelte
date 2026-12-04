@@ -304,6 +304,18 @@
       (text(row, 'worker_id') === me || text(row, 'crew_recorded_by_user_id') === me || isOwner)
     );
   }
+  /** "4 x 40.00 = 160.00" for a per-unit expense; '' for a single amount. */
+  function quantityLine(row: Row): string {
+    const quantity = Number(text(row, 'quantity'));
+    const unit = text(row, 'unit_amount_minor');
+    if (!(quantity >= 2) || !unit) return '';
+    const currency = text(row, 'currency') || 'USD';
+    return c('totalLine', {
+      qty: quantity,
+      unit: money(unit, currency, tag),
+      total: money(text(row, 'amount_minor'), currency, tag),
+    });
+  }
   function categoryLabel(value: string): string {
     const primary = primaryExpenseCategories.find((item) => item.value === value);
     if (primary) return c(primary.copy as ExpenseCopyKey);
@@ -325,6 +337,8 @@
   let fCategory = $state('meals');
   let moreCategories = $state(false);
   let fAmount = $state('');
+  /** Plan 02 section 11: "4 meals x 40.00". Empty or 1 is a single amount. */
+  let fQuantity = $state('1');
   let fCurrency = $state('USD');
   let fNote = $state('');
   let fVendor = $state('');
@@ -364,6 +378,21 @@
   let receiptUnread = $state(false);
   /** Amount came from the receipt reader: highlighted until the person checks/edits it. */
   let amountSuggested = $state(false);
+  const quantityNumber = $derived(
+    /^[1-9]\d{0,2}$/u.test(fQuantity.trim()) ? Number(fQuantity.trim()) : 0,
+  );
+  const quantityValid = $derived(quantityNumber >= 1);
+  /** "Total: 4 x 40.00 = 160.00", exact in minor units (never floating point). */
+  const quantityTotal = $derived.by(() => {
+    if (quantityNumber < 2) return '';
+    const unit = inputTextToMinor(fAmount.trim(), fCurrency);
+    if (unit === null || unit <= 0n) return '';
+    return c('totalLine', {
+      qty: quantityNumber,
+      unit: money(unit.toString(), fCurrency, tag),
+      total: money((unit * BigInt(quantityNumber)).toString(), fCurrency, tag),
+    });
+  });
   /** T22: the currency field is highlighted whenever the amount is suggested from a receipt. */
   let currencyFromReceipt = $state('');
   let currencyTouched = $state(false);
@@ -525,6 +554,7 @@
     fCategory = rememberedCategory();
     moreCategories = !primaryExpenseCategories.some((item) => item.value === fCategory);
     fAmount = '';
+    fQuantity = '1';
     fCurrency = projectCurrency(fProject);
     fNote = fVendor = fWhoPaid = fPaymentMethod = '';
     fTimeEntryId = params.get('timeEntry') ?? '';
@@ -550,7 +580,11 @@
     moreCategories = !primaryExpenseCategories.some((item) => item.value === fCategory);
     const minor = text(row, 'amount_minor');
     fCurrency = text(row, 'currency');
-    fAmount = minorToInputText(minor, fCurrency);
+    // A per-unit expense opens as "Amount each" x "Quantity" (the total is derived).
+    const storedQuantity = Number(text(row, 'quantity'));
+    const storedUnit = text(row, 'unit_amount_minor');
+    fQuantity = storedQuantity >= 2 && storedUnit ? String(storedQuantity) : '1';
+    fAmount = minorToInputText(storedQuantity >= 2 && storedUnit ? storedUnit : minor, fCurrency);
     // The server fills "<Category> expense" when no note was typed; show it as empty.
     const englishLabel = expenseCategories.find(([key]) => key === fCategory)?.[1] ?? '';
     fNote = text(row, 'description') === `${englishLabel} expense` ? '' : text(row, 'description');
@@ -1173,6 +1207,9 @@
                         tag,
                       )}</strong
                     >
+                    {#if quantityLine(row)}<small class="xp-quantity-line" data-expense-quantity-line
+                        >{quantityLine(row)}</small
+                      >{/if}
                     <StatusBadge variant={statusVariant[status]} text={c(statusLabel[status])} />
                   </div>
                   {#if (status === 'needs_changes' || status === 'rejected') && text(row, 'review_note')}
@@ -1742,9 +1779,9 @@
       </label>
 
       <!-- T85: amount and currency come right after the date so the main field is visible above the sticky Save bar on a phone. -->
-      <div class="xp-amount-row">
+      <div class="xp-amount-row xp-amount-row-quantity">
         <label class="xp-field">
-          <span>{c('amount')}</span>
+          <span>{quantityNumber >= 2 ? c('amountEach') : c('amount')}</span>
           <input
             name="amount"
             required
@@ -1762,6 +1799,21 @@
             }}
           />
           {#if amountSuggested}<small class="xp-suggested-note" data-expense-amount-suggested>{c('checkAmount')}</small>{/if}
+        </label>
+        <!-- Plan 02 section 11: the Quantity box next to the amount (1 to 999). -->
+        <label class="xp-field xp-quantity">
+          <span>{c('quantity')}</span>
+          <input
+            name="quantity"
+            inputmode="numeric"
+            autocomplete="off"
+            pattern="[1-9][0-9]?[0-9]?"
+            data-pattern-message={c('quantityBad')}
+            title={c('quantityHelp')}
+            aria-describedby="xp-quantity-help"
+            data-expense-quantity
+            bind:value={fQuantity}
+          />
         </label>
         <label class="xp-field xp-currency">
           <span>{c('currency')}</span>
@@ -1796,6 +1848,12 @@
           {/if}
         </label>
       </div>
+      <small id="xp-quantity-help" class="xp-muted xp-quantity-help">{c('quantityHelp')}</small>
+      {#if quantityTotal}
+        <p class="xp-quantity-total" role="status" data-expense-quantity-total>{quantityTotal}</p>
+      {:else if fQuantity.trim() && !quantityValid}
+        <p class="xp-warn" role="alert" data-expense-quantity-bad>{c('quantityBad')}</p>
+      {/if}
 
       <fieldset class="xp-field">
         <legend>{c('category')}</legend>
@@ -2457,6 +2515,23 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) 6.5rem;
     gap: 0.6rem;
+  }
+  .xp-amount-row-quantity {
+    grid-template-columns: minmax(0, 1fr) 4.75rem 6.5rem;
+  }
+  .xp-quantity-help {
+    display: block;
+    margin-top: -0.35rem;
+  }
+  .xp-quantity-total {
+    margin: 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .xp-quantity-line {
+    display: block;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted, inherit);
   }
   .xp-amount-row input[name='amount'] {
     font-size: 1.25rem !important;

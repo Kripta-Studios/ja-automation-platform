@@ -5,7 +5,13 @@ import { newId } from '@ja/domain';
 import { withOperationalActionNames } from './operational-action-context';
 import { createHash } from 'node:crypto';
 import { relative, resolve } from 'node:path';
-import { expenseInputSchema, minorUnitsSchema, versionedRecordSchema } from '@ja/schemas';
+import {
+  EXPENSE_QUANTITY_MISMATCH,
+  expenseInputSchema,
+  expenseQuantitySchema,
+  minorUnitsSchema,
+  versionedRecordSchema,
+} from '@ja/schemas';
 import {
   AccessDeniedError,
   ConflictError,
@@ -72,6 +78,7 @@ const expenseValueFields = new Set([
   'description',
   'currency',
   'amount',
+  'quantity',
   'whoPaid',
   'paymentMethod',
   'receiptRequired',
@@ -144,6 +151,16 @@ const expenseFieldProblems: Record<string, ExpenseFieldProblem> = {
     key: 'problem.expense.amountInvalid',
     message: 'Enter an expense amount greater than zero.',
   },
+  quantity: {
+    code: 'EXPENSE_QUANTITY_INVALID',
+    key: 'problem.expense.quantityBad' as ActionMessageKey,
+    message: 'Type a whole number from 1 to 999.',
+  },
+  unitAmountMinor: {
+    code: 'EXPENSE_QUANTITY_INVALID',
+    key: 'problem.expense.quantityBad' as ActionMessageKey,
+    message: 'Type a whole number from 1 to 999.',
+  },
   whoPaid: {
     code: 'EXPENSE_PAYER_INVALID',
     key: 'problem.expense.payerInvalid',
@@ -210,7 +227,7 @@ function expenseSchemaFailure(error: ZodError, values: Record<string, unknown>) 
   };
   const fieldErrors = Object.fromEntries(
     Object.keys(rawFields).map((field) => [
-      field === 'amountMinor' ? 'amount' : field,
+      field === 'amountMinor' ? 'amount' : field === 'unitAmountMinor' ? 'quantity' : field,
       [expenseFieldProblems[field]?.key ?? 'problem.expense.fieldsInvalid'],
     ]),
   );
@@ -251,10 +268,39 @@ const expenseUpdateSchema = versionedRecordSchema
     category: expenseCategorySchema.optional(),
     description: z.string().trim().max(5000).optional(),
     amountMinor: minorUnitsSchema.transform((value) => BigInt(value)),
+    quantity: expenseQuantitySchema.nullable().optional(),
+    unitAmountMinor: minorUnitsSchema.transform((value) => BigInt(value)).optional(),
     paymentMethod: z.string().trim().max(80).optional(),
     receiptDocumentId: z.uuid().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (value.quantity === null || value.quantity === undefined) return;
+    if (
+      value.unitAmountMinor === undefined ||
+      BigInt(value.quantity) * value.unitAmountMinor !== value.amountMinor
+    )
+      context.addIssue({ code: 'custom', path: ['quantity'], message: EXPENSE_QUANTITY_MISMATCH });
+  });
+
+/**
+ * Plan 02 section 11: the form's "Quantity" box next to "Amount each". Empty or 1 keeps a
+ * single amount (stored exactly as before). From 2, the typed amount is the unit and the
+ * stored amount is exactly quantity x unit; a bad quantity is left for the schema to refuse
+ * ("Type a whole number from 1 to 999."). Call after `amountMinor` holds the typed amount.
+ */
+export function applyExpenseQuantityField(payload: Record<string, unknown>): void {
+  const raw = typeof payload.quantity === 'string' ? payload.quantity.trim() : '';
+  delete payload.quantity;
+  delete payload.unitAmountMinor;
+  if (raw === '' || raw === '1') return;
+  payload.quantity = raw;
+  if (!/^\d{1,3}$/u.test(raw)) return;
+  const unit = payload.amountMinor;
+  if (typeof unit !== 'string' || !/^\d+$/u.test(unit)) return;
+  payload.unitAmountMinor = unit;
+  payload.amountMinor = (BigInt(unit) * BigInt(raw)).toString();
+}
 
 /**
  * Normalize the browser's decimal controls into the exact minor-unit update contract.
@@ -274,6 +320,10 @@ export function parseExpenseUpdateForm(
   payload.amountMinor = amountMinor ?? payload.amount;
   delete payload.amount;
   delete payload.amountCurrency;
+  // Only forms that show the Quantity box post it; others keep the stored quantity rule.
+  const quantityPosted = 'quantity' in payload;
+  applyExpenseQuantityField(payload);
+  if (quantityPosted && payload.quantity === undefined) payload.quantity = null;
 
   // Empty optional controls should be omitted rather than coerced to zero.
   for (const key of ['paymentMethod', 'receiptDocumentId']) {
@@ -561,6 +611,22 @@ const expenseProblems: Record<string, ExpenseProblem> = {
       'The linked time entry must be active and match this worker, project, and date. Review the time entry.',
     field: 'timeEntryId',
     remedy: 'review_time',
+  },
+  'Expense amount must equal quantity x unit amount': {
+    status: 400,
+    code: 'EXPENSE_QUANTITY_INVALID',
+    key: 'problem.expense.quantityBad' as ActionMessageKey,
+    message: 'Type a whole number from 1 to 999.',
+    field: 'quantity',
+    remedy: 'correct_field',
+  },
+  'Expense quantity must be a whole number from 1 to 999': {
+    status: 400,
+    code: 'EXPENSE_QUANTITY_INVALID',
+    key: 'problem.expense.quantityBad' as ActionMessageKey,
+    message: 'Type a whole number from 1 to 999.',
+    field: 'quantity',
+    remedy: 'correct_field',
   },
   'Expense amount must be positive': {
     status: 400,
@@ -1772,6 +1838,7 @@ export const expenseActions = withOperationalActionNames({
       object.currency,
     );
     delete object.amount;
+    applyExpenseQuantityField(object);
     for (const key of ['paymentMethod', 'receiptDocumentId', 'vendor']) {
       if (object[key] === '') object[key] = undefined;
     }

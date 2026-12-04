@@ -82,6 +82,20 @@ const en = {
   'action.approval.rejected': 'Rejected. The worker can see your reason.',
   'problem.approval.ownRecord':
     'You cannot approve your own time or expenses. Another reviewer must decide it.',
+  'action.approval.ownerExpenseNeedsConfirmation':
+    'Approved. The expense is not billed yet: confirm the ECB rate {rate} ({from} to {to}, {date}) to charge it to the client.',
+  'action.approval.ownerExpenseCharged':
+    'Approved and charged to the client.',
+  'action.approval.claimCoverRecorded':
+    'Choice saved. The worker is not paid twice.',
+  'problem.approval.ecbRateChanged':
+    'The ECB rate changed. Review the amount again before approving.',
+  'problem.approval.claimCoverInvalid':
+    'No per diem covers this claim day. Approve it normally.',
+  'problem.expense.quantityBad':
+    'Type a whole number from 1 to 999.',
+  'action.approval.ownerExpenseNeedsRate':
+    'Approved. The expense is not billed yet: no ECB rate is stored for {from} to {to} on {date}. Enter the conversion in Money › Currency conversions.',
   'action.approval.ownerDecisionRecorded':
     'Owner approval recorded, including financial review. Sale rates and expense classification still follow Finance configuration.',
   'problem.warning.ownerApprovalIncludesFinance':
@@ -813,6 +827,20 @@ const esBase: Record<keyof typeof en, string> = {
   'action.approval.rejected': 'Rechazado. El trabajador puede ver tu motivo.',
   'problem.approval.ownRecord':
     'No puedes aprobar tus propias horas o gastos. Debe decidirlo otro revisor.',
+  'action.approval.ownerExpenseNeedsConfirmation':
+    'Aprobado. El gasto aún no se factura: confirma el tipo del BCE {rate} ({from} a {to}, {date}) para cobrarlo al cliente.',
+  'action.approval.ownerExpenseCharged':
+    'Aprobado y cobrado al cliente.',
+  'action.approval.claimCoverRecorded':
+    'Elección guardada. Al trabajador no se le paga dos veces.',
+  'problem.approval.ecbRateChanged':
+    'El tipo del BCE ha cambiado. Revisa el importe antes de aprobar.',
+  'problem.approval.claimCoverInvalid':
+    'Ningún viático cubre el día de este gasto. Apruébalo normalmente.',
+  'problem.expense.quantityBad':
+    'Escribe un número entero entre 1 y 999.',
+  'action.approval.ownerExpenseNeedsRate':
+    'Aprobado. El gasto aún no se factura: no hay tipo del BCE guardado de {from} a {to} para el {date}. Introduce la conversión en Dinero › Conversiones de moneda.',
   'action.approval.ownerDecisionRecorded':
     'Aprobación del propietario registrada, incluida la revisión financiera. Las tarifas de venta y la clasificación de gastos siguen la configuración de Finanzas.',
   'problem.warning.ownerApprovalIncludesFinance':
@@ -1545,6 +1573,20 @@ const ptBase: Record<keyof typeof en, string> = {
   'action.approval.rejected': 'Rejeitado. O trabalhador pode ver o seu motivo.',
   'problem.approval.ownRecord':
     'Você não pode aprovar suas próprias horas ou despesas. Outro revisor deve decidir.',
+  'action.approval.ownerExpenseNeedsConfirmation':
+    'Aprovado. A despesa ainda não é faturada: confirme a taxa do BCE {rate} ({from} para {to}, {date}) para cobrá-la do cliente.',
+  'action.approval.ownerExpenseCharged':
+    'Aprovado e cobrado do cliente.',
+  'action.approval.claimCoverRecorded':
+    'Escolha salva. O trabalhador não é pago duas vezes.',
+  'problem.approval.ecbRateChanged':
+    'A taxa do BCE mudou. Revise o valor antes de aprovar.',
+  'problem.approval.claimCoverInvalid':
+    'Nenhuma diária cobre o dia desta despesa. Aprove normalmente.',
+  'problem.expense.quantityBad':
+    'Digite um número inteiro de 1 a 999.',
+  'action.approval.ownerExpenseNeedsRate':
+    'Aprovado. A despesa ainda não é faturada: não há taxa do BCE guardada de {from} para {to} em {date}. Informe a conversão em Dinheiro › Conversões de moeda.',
   'action.approval.ownerDecisionRecorded':
     'Aprovação do proprietário registrada, incluindo a revisão financeira. As tarifas de venda e a classificação de despesas seguem a configuração de Finanças.',
   'problem.warning.ownerApprovalIncludesFinance':

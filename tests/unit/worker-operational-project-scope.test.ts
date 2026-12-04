@@ -911,6 +911,8 @@ function timeExpenseSchema() {
     ALTER TABLE expense ADD COLUMN vendor TEXT;
     ALTER TABLE expense ADD COLUMN category TEXT;
     ALTER TABLE expense ADD COLUMN amount_minor INTEGER;
+    ALTER TABLE expense ADD COLUMN quantity INTEGER;
+    ALTER TABLE expense ADD COLUMN unit_amount_minor INTEGER;
     ALTER TABLE expense ADD COLUMN currency TEXT;
     ALTER TABLE expense ADD COLUMN payment_method TEXT;
     ALTER TABLE expense ADD COLUMN approval_state TEXT;

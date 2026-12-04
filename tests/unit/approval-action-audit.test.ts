@@ -60,6 +60,7 @@ async function submit(actionName: keyof typeof approvalActions, values: Record<s
 
 beforeEach(() => {
   vi.resetAllMocks();
+  repository.operationalApproveExpense.mockReturnValue({ ownerClassification: null });
   vi.mocked(openPortalRepository).mockReturnValue({
     repository,
     principal: { userId: 'reviewer-1', role: 'owner_admin' },
@@ -88,6 +89,105 @@ describe('approval action exception audit', () => {
       expect(repository.financeApproveExpense).not.toHaveBeenCalled();
     },
   );
+
+  it('says when an Owner-approved foreign expense still needs an ECB rate', async () => {
+    repository.operationalApproveExpense.mockReturnValueOnce({
+      ownerClassification: {
+        state: 'needs_rate',
+        sourceCurrency: 'USD',
+        projectCurrency: 'EUR',
+        spentOn: '2026-11-09',
+      },
+    });
+    const result = await submit('approveRecord', {
+      id: expenseId,
+      type: 'expense',
+      decision: 'approved',
+    });
+    expect(result).toMatchObject({
+      success: true,
+      messageKey: 'action.approval.ownerExpenseNeedsRate',
+      messageParams: { from: 'USD', to: 'EUR', date: '2026-11-09' },
+    });
+  });
+
+  it('passes the confirmed ECB rate and says when the rate still needs confirming', async () => {
+    repository.operationalApproveExpense.mockReturnValueOnce({
+      ownerClassification: {
+        state: 'needs_confirmation',
+        sourceCurrency: 'USD',
+        projectCurrency: 'EUR',
+        spentOn: '2026-11-08',
+        proposedRate: '0.8601',
+        rateDate: '2026-11-06',
+      },
+    });
+    const pending = await submit('approveRecord', {
+      id: expenseId,
+      type: 'expense',
+      decision: 'approved',
+    });
+    expect(pending).toMatchObject({
+      success: true,
+      messageKey: 'action.approval.ownerExpenseNeedsConfirmation',
+      messageParams: { rate: '0.8601', from: 'USD', to: 'EUR', date: '2026-11-06' },
+    });
+    await submit('approveRecord', {
+      id: expenseId,
+      type: 'expense',
+      decision: 'approved',
+      confirmRate: '0.8601',
+      proposedRate: '0.8601',
+    });
+    expect(repository.operationalApproveExpense).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expenseId,
+      'approved',
+      undefined,
+      { confirmation: { rate: '0.8601', rateSource: 'ECB' }, claimCover: null },
+    );
+    await submit('approveRecord', {
+      id: expenseId,
+      type: 'expense',
+      decision: 'approved',
+      confirmRate: '0,87',
+      proposedRate: '0.8601',
+    });
+    expect(repository.operationalApproveExpense).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expenseId,
+      'approved',
+      undefined,
+      { confirmation: { rate: '0.87', rateSource: 'manual' }, claimCover: null },
+    );
+  });
+
+  it('records "Pay the per diem" and refuses an unknown cover choice', async () => {
+    const chosen = await submit('approveRecord', {
+      id: expenseId,
+      type: 'expense',
+      decision: 'approved',
+      claimCover: 'per_diem',
+    });
+    expect(chosen).toMatchObject({
+      success: true,
+      messageKey: 'action.approval.claimCoverRecorded',
+    });
+    expect(repository.operationalApproveExpense).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expenseId,
+      'approved',
+      undefined,
+      { confirmation: null, claimCover: 'per_diem' },
+    );
+    const refused = await submit('approveRecord', {
+      id: expenseId,
+      type: 'expense',
+      decision: 'approved',
+      claimCover: 'both',
+    });
+    expect(refused).toMatchObject({ status: 400 });
+  });
 
   it('keeps PM success within operational review scope', async () => {
     vi.mocked(openPortalRepository).mockReturnValueOnce({

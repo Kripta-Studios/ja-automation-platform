@@ -11,6 +11,7 @@ import {
   AssignmentExpensePolicyRepository,
   type AssignmentExpensePolicy,
 } from '../expenses/assignment-expense-policy-repository.ts';
+import { claimCoverChoice } from '../expenses/expense-quantity.ts';
 import {
   ensureCommand,
   ensureEvidence,
@@ -49,6 +50,16 @@ export type ExpenseCommercialClassificationInput = Readonly<{
     rate: string | null;
     /** Rate in basis points when it is exactly representable (else null). */
     rateBps: number | null;
+  }> | null;
+  /**
+   * Plan 02 section 11: the client line of a per-unit expense is the expense quantity x the
+   * client unit of the Extras item that bills it (project currency, no conversion). The
+   * billing amount is then exactly quantity x unit and the item link is stored on the expense.
+   */
+  clientUnitPricing?: Readonly<{
+    assignmentExtraItemId: string;
+    quantity: number;
+    unitMinor: number;
   }> | null;
 }>;
 
@@ -215,6 +226,26 @@ export class ExpenseCommercialClassificationRepository {
           projectCurrencyAmountMinor: conversion.projectCurrencyAmountMinor,
           rate: conversion.rate,
           rateBps: conversion.rateBps,
+        };
+      })(),
+      clientUnitPricing: (() => {
+        const pricing = input.clientUnitPricing;
+        if (!pricing) return null;
+        if (input.clientTreatment !== 'reimbursable')
+          return this.failValidation('A client unit price needs a billable treatment');
+        if (
+          !Number.isSafeInteger(pricing.quantity) ||
+          pricing.quantity < 1 ||
+          pricing.quantity > 9999 ||
+          !Number.isSafeInteger(pricing.unitMinor) ||
+          pricing.unitMinor <= 0 ||
+          !Number.isSafeInteger(pricing.quantity * pricing.unitMinor)
+        )
+          return this.failValidation('Client unit price is invalid');
+        return {
+          assignmentExtraItemId: this.text(pricing.assignmentExtraItemId, 'Extras item id', 200),
+          quantity: pricing.quantity,
+          unitMinor: pricing.unitMinor,
         };
       })(),
     };
@@ -447,8 +478,17 @@ export class ExpenseCommercialClassificationRepository {
           return this.failValidation('Expense classification conflicts with the assignment policy');
         if (!policyMatchesInput && normalized.reason.length < 10)
           return this.failValidation('Expense policy override requires a reason');
-        if (firstPolicyClassification) {
-          if (policy.workerReimbursement === 'at_cost') {
+        // Plan 02 section 10: a claim the owner chose to cover by the per diem is not refunded;
+        // "Pay the claim instead" refunds it whatever the per diem would have paid.
+        const coverChoice =
+          firstPolicyClassification && whoPaid === 'worker'
+            ? claimCoverChoice(this.deps.sqlite, normalized.expenseId)
+            : null;
+        if (firstPolicyClassification && coverChoice === 'per_diem') {
+          workerReimbursementMinor = 0;
+          reimbursementState = 'not_applicable';
+        } else if (firstPolicyClassification) {
+          if (policy.workerReimbursement === 'at_cost' || coverChoice === 'claim') {
             // The worker is reimbursed what they paid, in the receipt currency
             // (expense.currency). A client/project-currency conversion only drives
             // billing (project_currency_amount_minor / billing_amount_minor) and must
@@ -531,6 +571,17 @@ export class ExpenseCommercialClassificationRepository {
           taxAmountMinor = safe(projection.taxAmountMinor, 'Tax amount');
         }
       }
+      const unitPricing = normalized.clientUnitPricing ?? null;
+      if (unitPricing && isCurrency(authorityCurrency)) {
+        // The client pays the item's unit price for the same quantity: the worker's amount
+        // never reaches the invoice and no conversion applies to this line.
+        const billing = money(
+          authorityCurrency as Currency,
+          BigInt(unitPricing.quantity) * BigInt(unitPricing.unitMinor),
+        );
+        billingAmountMinor = Number(billing.minorUnits);
+        taxAmountMinor = Number(applyBasisPoints(billing, normalized.taxBps).minorUnits);
+      }
       const seriesId = `ce-expense-classification-series-${sha256(
         `${deployment.tenantId}:${deployment.deploymentId}:${normalized.expenseId}`,
       ).slice(0, 40)}`;
@@ -565,6 +616,15 @@ export class ExpenseCommercialClassificationRepository {
         tax_amount_minor: taxAmountMinor === null ? null : String(taxAmountMinor),
         ...(conversion
           ? { conversion: { rate: conversion.rate, rate_bps: conversion.rateBps, entered_by: principal.userId } }
+          : {}),
+        ...(unitPricing
+          ? {
+              client_unit_pricing: {
+                assignment_extra_item_id: unitPricing.assignmentExtraItemId,
+                quantity: unitPricing.quantity,
+                unit_minor: String(unitPricing.unitMinor),
+              },
+            }
           : {}),
         reason: normalized.reason,
       };
@@ -825,7 +885,7 @@ export class ExpenseCommercialClassificationRepository {
           `UPDATE expense
               SET client_treatment=?,billing_treatment=?,markup_bps=?,
                   billing_amount_minor=?,project_currency_amount_minor=?,
-                  tax_amount_minor=?,fx_rate_bps=?,
+                  tax_amount_minor=?,fx_rate_bps=?,assignment_extra_item_id=?,
                   assignment_expense_policy_id=CASE WHEN expense_policy_required=1 AND commercial_classification_state<>'classified' THEN ? ELSE assignment_expense_policy_id END,
                   reimbursement_amount_minor=CASE WHEN expense_policy_required=1 AND commercial_classification_state<>'classified' THEN ? ELSE reimbursement_amount_minor END,
                   reimbursement_state=CASE WHEN expense_policy_required=1 AND commercial_classification_state<>'classified' THEN ? ELSE reimbursement_state END,
@@ -842,6 +902,7 @@ export class ExpenseCommercialClassificationRepository {
           projectCurrencyAmountMinor,
           taxAmountMinor,
           conversion?.rateBps ?? null,
+          unitPricing?.assignmentExtraItemId ?? null,
           selectedPolicyId,
           workerReimbursementMinor,
           reimbursementState,
@@ -888,6 +949,15 @@ export class ExpenseCommercialClassificationRepository {
             projectCurrencyAmountMinor,
             taxAmountMinor,
             fxRateBps: conversion?.rateBps ?? null,
+            ...(unitPricing
+              ? {
+                  clientUnitPricing: {
+                    assignmentExtraItemId: unitPricing.assignmentExtraItemId,
+                    quantity: unitPricing.quantity,
+                    unitMinor: String(unitPricing.unitMinor),
+                  },
+                }
+              : {}),
             ...(conversion
               ? {
                   conversion: {

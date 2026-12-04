@@ -65,6 +65,8 @@ const COMMERCIAL_KEY =
 const OWN_KEYS = new Set<string>([
   ...OWN_REFUND_MONEY_KEYS,
   'amount_minor',
+  // Plan 02 section 11: the unit of the worker's own receipt (amount_minor = quantity x unit).
+  'unit_amount_minor',
   'reimbursement_amount_minor',
   'reimbursementMinor',
 ]);
@@ -460,6 +462,7 @@ describe('item 23: no client-side amount reaches a worker or crew leader', () =>
         "project_id",
         "project_name",
         "project_number",
+        "quantity",
         "receipt_document_id",
         "receipt_required",
         "reimbursed_at",
@@ -469,6 +472,7 @@ describe('item 23: no client-side amount reaches a worker or crew leader', () =>
         "shared_receipt_allocated",
         "spent_on",
         "time_entry_id",
+        "unit_amount_minor",
         "vendor",
         "version",
         "who_paid",

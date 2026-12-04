@@ -196,6 +196,58 @@
     if (kind === 'time') return count === 1 ? t('entry') : t('entries', { count });
     return count === 1 ? t('expense') : t('expenses', { count });
   }
+  /* Plan 02 sections 10-11, plan 04 section 7: owner-only facts sent by the server. */
+  function coverItem(row: Row, prefix: 'cover_client' | 'cover_worker'): string {
+    const name = value(row, `${prefix}_name`);
+    if (name) return name;
+    const kind = value(row, `${prefix}_kind`);
+    return t(
+      kind === 'meals'
+        ? 'itemMeals'
+        : kind === 'safety'
+          ? 'itemSafety'
+          : kind === 'hotel'
+            ? 'itemHotel'
+            : kind === 'travel'
+              ? 'itemTravel'
+              : 'itemPerDiem',
+    );
+  }
+  function sideWorkerLine(row: Row): string {
+    const qty = value(row, 'expense_quantity');
+    if (!qty) return '';
+    const currency = value(row, 'expense_currency');
+    return t('sideWorker', {
+      qty,
+      unit: money(value(row, 'expense_unit_minor'), currency, language),
+      total: money(value(row, 'expense_amount_minor'), currency, language),
+    });
+  }
+  function sideClientLine(row: Row): string {
+    const qty = value(row, 'client_quantity');
+    if (!qty) return '';
+    const currency = value(row, 'client_currency');
+    return t('sideClient', {
+      qty,
+      unit: money(value(row, 'client_unit_minor'), currency, language),
+      total: money(value(row, 'client_total_minor'), currency, language),
+    });
+  }
+  function conversionLine(row: Row): string {
+    const rate = value(row, 'rate_proposed') || value(row, 'rate_existing');
+    if (!rate) return '';
+    return t('conversion', {
+      from: money(value(row, 'expense_amount_minor'), value(row, 'expense_currency'), language),
+      to: money(
+        value(row, 'rate_converted_minor') || value(row, 'rate_existing_converted_minor'),
+        value(row, 'rate_project_currency'),
+        language,
+      ),
+      rate,
+      date: dayLabel(value(row, 'rate_date') || value(row, 'rate_spent_on')),
+    });
+  }
+
   function moneyTotals(items: readonly Item[]): string {
     const totals = new SvelteMap<string, bigint>();
     for (const item of items) {
@@ -1371,6 +1423,131 @@
                                   >{/if}</span
                               >
                             {/if}
+                          {/if}
+                          {#if value(item.row, 'owner_sides')}
+                            <div class="aq-sides" data-testid="aq-expense-sides">
+                              {#if sideWorkerLine(item.row)}<span data-testid="aq-side-worker"
+                                  >{sideWorkerLine(item.row)}</span
+                                >{/if}
+                              {#if sideClientLine(item.row)}<span data-testid="aq-side-client"
+                                  >{sideClientLine(item.row)}</span
+                                >{/if}
+                              {#if value(item.row, 'cover_client_kind')}
+                                <span class="aq-covered" data-testid="aq-covered"
+                                  >{t('covered', { item: coverItem(item.row, 'cover_client') })}</span
+                                >
+                              {:else if value(item.row, 'owner_charge') === 'on'}
+                                <span data-testid="aq-charge"
+                                  >{sideClientLine(item.row)
+                                    ? t('chargeItem', {
+                                        qty: value(item.row, 'client_quantity'),
+                                        unit: money(
+                                          value(item.row, 'client_unit_minor'),
+                                          value(item.row, 'client_currency'),
+                                          language,
+                                        ),
+                                        total: money(
+                                          value(item.row, 'client_total_minor'),
+                                          value(item.row, 'client_currency'),
+                                          language,
+                                        ),
+                                      })
+                                    : t('chargeOn')}</span
+                                >
+                              {:else if value(item.row, 'owner_charge') === 'off'}
+                                <span data-testid="aq-charge">{t('chargeOff')}</span>
+                              {/if}
+                              {#if conversionLine(item.row)}<span data-testid="aq-conversion"
+                                  >{conversionLine(item.row)}</span
+                                >{/if}
+                              {#if canDecide && !item.own && (value(item.row, 'rate_proposed') || value(item.row, 'rate_missing'))}
+                                <!-- Plan 04 section 7.2: the ECB rate is proposed; the owner confirms or types it. -->
+                                <form
+                                  class="aq-rate"
+                                  method="POST"
+                                  action="?/approveRecord"
+                                  use:enhance={decide(`rate:${item.id}`, itemSummary(item), 'approved')}
+                                >
+                                  <input type="hidden" name="type" value="expense" />
+                                  <input type="hidden" name="id" value={item.id} />
+                                  <input type="hidden" name="decision" value="approved" />
+                                  <input
+                                    type="hidden"
+                                    name="proposedRate"
+                                    value={value(item.row, 'rate_proposed')}
+                                  />
+                                  {#if value(item.row, 'rate_missing')}<span
+                                      class="aq-muted"
+                                      role="note">{t('noEcbRate')}</span
+                                    >{/if}
+                                  <label
+                                    ><span>{t('rateLabel')}</span>
+                                    <input
+                                      name="confirmRate"
+                                      inputmode="decimal"
+                                      autocomplete="off"
+                                      required
+                                      pattern="[0-9]+([.,][0-9]+)?"
+                                      value={value(item.row, 'rate_proposed')}
+                                      data-testid="aq-rate-input"
+                                    /></label
+                                  >
+                                  <button
+                                    type="submit"
+                                    class="aq-secondary"
+                                    disabled={busyKey !== null}
+                                    data-testid="aq-confirm-amount">{t('confirmAmount')}</button
+                                  >
+                                </form>
+                              {/if}
+                              {#if value(item.row, 'cover_worker_kind')}
+                                <span class="aq-day-flag" role="note" data-testid="aq-covered-worker"
+                                  >{t('coveredWorker', { item: coverItem(item.row, 'cover_worker') })}</span
+                                >
+                                {#if canDecide && !item.own}
+                                  <!-- Plan 02 section 10: never automatic; audited expense.claim_cover_choice. -->
+                                  <form
+                                    class="aq-cover"
+                                    method="POST"
+                                    action="?/approveRecord"
+                                    use:enhance={decide(`cover:${item.id}`, itemSummary(item), 'approved')}
+                                  >
+                                    <input type="hidden" name="type" value="expense" />
+                                    <input type="hidden" name="id" value={item.id} />
+                                    <input type="hidden" name="decision" value="approved" />
+                                    {#if value(item.row, 'rate_proposed')}
+                                      <input
+                                        type="hidden"
+                                        name="confirmRate"
+                                        value={value(item.row, 'rate_proposed')}
+                                      />
+                                      <input
+                                        type="hidden"
+                                        name="proposedRate"
+                                        value={value(item.row, 'rate_proposed')}
+                                      />
+                                    {/if}
+                                    <small>{t('coverHelp')}</small>
+                                    <button
+                                      type="submit"
+                                      name="claimCover"
+                                      value="per_diem"
+                                      class="aq-secondary"
+                                      disabled={busyKey !== null}
+                                      data-testid="aq-pay-item">{t('payItem')}</button
+                                    >
+                                    <button
+                                      type="submit"
+                                      name="claimCover"
+                                      value="claim"
+                                      class="aq-secondary"
+                                      disabled={busyKey !== null}
+                                      data-testid="aq-pay-claim">{t('payClaim')}</button
+                                    >
+                                  </form>
+                                {/if}
+                              {/if}
+                            </div>
                           {/if}
                           <span class="aq-day-detail">
                             {controlledValue(
@@ -2810,5 +2987,30 @@
     .aq * {
       scroll-behavior: auto;
     }
+  }
+  .aq-sides {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .aq-covered {
+    font-weight: 600;
+  }
+  .aq-rate,
+  .aq-cover {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.5rem;
+  }
+  .aq-rate label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+  .aq-rate input {
+    min-width: 7rem;
+    min-height: 2.5rem;
   }
 </style>

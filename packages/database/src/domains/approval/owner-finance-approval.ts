@@ -9,7 +9,9 @@ export type OwnerFinanceApprovalOrigin =
   | 'policy_reconciliation';
 
 /** Finance acceptance is independent of rating/classification. It never supplies
- * a price, conversion, commercial treatment, or other missing configuration. */
+ * a price, conversion, commercial treatment, or other missing configuration itself; the
+ * operational-approval caller may first classify an expense from its assignment policy and
+ * passes that outcome as `classification` so it is recorded on this audit event. */
 export function acceptOwnerFinanceApproval(
   sqlite: DatabaseSync,
   principal: AuditPrincipal,
@@ -17,6 +19,7 @@ export function acceptOwnerFinanceApproval(
   id: string,
   origin: OwnerFinanceApprovalOrigin,
   initiatingOwnerId = principal.userId,
+  classification?: Readonly<Record<string, unknown>>,
 ): boolean {
   const table = type;
   const row = sqlite.prepare(`SELECT * FROM ${table} WHERE id=?`).get(id) as
@@ -76,6 +79,7 @@ export function acceptOwnerFinanceApproval(
         ? { billable: billabilityState === 'billable' }
         : {
             commercialClassificationState: row.commercial_classification_state,
+            ...(classification ? { ownerApprovalClassification: classification } : {}),
           }),
       before: {
         financeApprovedBy: null,

@@ -36,6 +36,7 @@ import {
 } from '$lib/portal/approval-queue-page';
 import { personDisplayName } from '$lib/portal/display-name';
 import { expenseEstimate } from './expense-estimate';
+import { ownerExpenseSides } from './owner-expense-sides';
 import { timeDayFacts } from './time-day-review';
 import { expensesAwaitingClassification } from './approved-expenses-waiting';
 import { projectManagerApprovalQueueProjection } from '../../routes/app/[section]/role-projections';
@@ -336,6 +337,7 @@ export function resubmissionReader(sqlite: Pick<PortalContext['sqlite'], 'prepar
 /** Operational detail for the rows actually sent (no rates, cost or billing fields). */
 function decorator(context: PortalContext, labels: Labels) {
   const isProjectManager = context.principal.role === 'project_manager';
+  const isOwner = context.principal.role === 'owner_admin';
   const dailyTitle = context.sqlite.prepare(
     'SELECT summary title FROM daily_report WHERE id=? AND project_id=? AND worker_id=?',
   );
@@ -431,6 +433,10 @@ function decorator(context: PortalContext, labels: Labels) {
                   expense_amount_minor: String(expense.amount_minor),
                   expense_currency: expense.currency,
                 }
+              : {}),
+            // Plan 02 sections 10-11 / plan 04 section 7: owner only (client prices, pay).
+            ...(isOwner && row.approval_state === 'submitted'
+              ? ownerExpenseSides(context.sqlite, keys[0])
               : {}),
           }
         : {}),

@@ -59,6 +59,13 @@ import {
   type ResolvedInvoiceOverrides,
 } from './domains/billing/invoice-line-overrides.ts';
 import {
+  extrasSeparateStreams,
+  invoiceExtrasOn,
+  isExtrasOn,
+  projectExtrasPlacement,
+  type ExtrasOn,
+} from './domains/billing/extras-placement.ts';
+import {
   AssignmentExtrasResolver,
   clientExtraCharges,
   extraChargeDescription,
@@ -867,6 +874,11 @@ export class PortalRepository {
    */
   private invoiceOverrideScope: { value: ResolvedInvoiceOverrides; explicit: boolean } | null =
     null;
+  /**
+   * Where per diem / allowances go for the drafts priced inside this scope (New invoice
+   * "Put them on the hours invoice", or inherited from the draft being rebuilt).
+   */
+  private extrasPlacementScope: ExtrasOn | null = null;
 
   constructor(sqlite: DatabaseSync) {
     this.sqlite = sqlite;
@@ -7258,6 +7270,59 @@ export class PortalRepository {
     }
   }
 
+  /**
+   * Run `work` with a per-invoice placement of per diem / allowances in force ('setting' = the
+   * project's placement). Drafts created inside record it in their snapshot.
+   */
+  withExtrasPlacement<T>(placement: ExtrasOn | null | undefined, work: () => T): T {
+    if (placement === null || placement === undefined) return work();
+    if (!isExtrasOn(placement)) throw new ValidationError('Choose where per diem and allowances go');
+    const previous = this.extrasPlacementScope;
+    this.extrasPlacementScope = placement;
+    try {
+      return work();
+    } finally {
+      this.extrasPlacementScope = previous;
+    }
+  }
+
+  /**
+   * Whether this stream's invoice carries the project's per diem / allowances (owner answer
+   * 14): the hours invoice when expenses are on the same invoice; with a separate expense
+   * invoice, the expenses invoice unless the invoice (snapshot) or the project says hours.
+   */
+  private extrasCarrier(
+    projectId: string,
+    streamType: string,
+    periodStart: string,
+    periodEnd: string,
+    invoiceId: string | null | undefined,
+  ): boolean {
+    if (streamType !== 'labor' && streamType !== 'expense') return false;
+    if (!extrasSeparateStreams(this.sqlite, projectId, periodStart, periodEnd))
+      return streamType === 'labor';
+    const stored = this.extrasPlacementScope ?? invoiceExtrasOn(this.sqlite, invoiceId);
+    const placement =
+      stored === 'hours' || stored === 'legacy'
+        ? 'hours'
+        : stored === 'expenses'
+          ? 'expenses'
+          : projectExtrasPlacement(this.sqlite, projectId);
+    return streamType === (placement === 'hours' ? 'labor' : 'expense');
+  }
+
+  /** Snapshot value of a new draft: present only where a separate expense invoice exists. */
+  private extrasPlacementSnapshot(
+    projectId: string,
+    streamType: string,
+    periodStart: string,
+    periodEnd: string,
+  ): { extrasPlacement?: ExtrasOn } {
+    if (streamType !== 'labor' && streamType !== 'expense') return {};
+    if (!extrasSeparateStreams(this.sqlite, projectId, periodStart, periodEnd)) return {};
+    return { extrasPlacement: this.extrasPlacementScope ?? 'setting' };
+  }
+
   private clientTaxIdAvailable: boolean | undefined;
   /** `client.tax_id` (migration 0079), or NULL on an older schema being upgraded. */
   private clientTaxIdColumn(): string {
@@ -7716,7 +7781,7 @@ export class PortalRepository {
     // Assignment extras are calculation inputs only where a project uses them, so the
     // fingerprints of every other invoice stay byte-for-byte the same.
     const extraCharges =
-      rule.stream_type === 'labor' &&
+      this.extrasCarrier(projectId, String(rule.stream_type), periodStart, periodEnd, invoiceId) &&
       !(
         (project as { billing_model?: string; fixed_price_minor?: unknown } | undefined)
           ?.billing_model === 'all_in' &&
@@ -8313,8 +8378,13 @@ export class PortalRepository {
       hasPositiveDraftAmount,
       // Client-side assignment extras (per diem, allowance) the invoice would add.
       assignmentExtras:
-        rule.stream_type === 'labor' &&
-        !(rule.billing_model === 'all_in' && rule.fixed_price_minor !== null)
+        this.extrasCarrier(
+          rule.project_id,
+          rule.stream_type,
+          periodStart,
+          periodEnd,
+          currentInvoiceId ?? (existingInvoice?.state === 'draft' ? existingInvoice.id : null),
+        ) && !(rule.billing_model === 'all_in' && rule.fixed_price_minor !== null)
           ? this.invoiceExtraCharges(
               rule.project_id,
               periodStart,
@@ -8499,6 +8569,23 @@ export class PortalRepository {
           amount: BigInt(milestone.amount_minor),
         });
     }
+    // Per diem / allowances count where this stream carries them (an expenses invoice holding
+    // only per diem is a valid invoice).
+    if (
+      this.extrasCarrier(rule.project_id, rule.stream_type, periodStart, periodEnd, existingInvoiceId) &&
+      !(rule.billing_model === 'all_in' && fixedAmount !== null)
+    )
+      for (const charge of this.invoiceExtraCharges(
+        rule.project_id,
+        periodStart,
+        periodEnd,
+        existingInvoiceId ?? '',
+      ))
+        lines.push({
+          sourceType: 'billing_adjustment',
+          sourceId: `${rule.project_id}:${charge.workerId}:${charge.kind}:${charge.basis}:${charge.rateMinor}:${charge.units[0]}`,
+          amount: charge.amountMinor,
+        });
     let subtotal = 0n;
     const priorBySource = new Map<string, bigint>();
     for (const line of lines) {
@@ -9481,6 +9568,91 @@ export class PortalRepository {
   }
 
   /**
+   * "Put them on the hours invoice" / "Put them on the expenses invoice" on open drafts
+   * (owner answer 14, plan 04 §6.5). A draft counts as a live invoice for the duplicate guard,
+   * so in one transaction: save the placement on every open hours/expenses draft of the
+   * project for these dates, rebuild the drafts that give the lines (they disappear from
+   * them), then the drafts that receive them. Returns the rebuilt draft ids (in that order).
+   */
+  moveInvoiceExtras(
+    principal: Principal,
+    input: Readonly<{ projectId: string; periodStart: string; periodEnd: string; placement: 'hours' | 'expenses' }>,
+  ): { invoiceIds: string[] } {
+    this.assertActive(principal);
+    if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
+    this.assertLiveSession(principal);
+    if (input.placement !== 'hours' && input.placement !== 'expenses')
+      throw new ValidationError('Choose where per diem and allowances go');
+    assertDate(input.periodStart, 'Period start');
+    assertDate(input.periodEnd, 'Period end');
+    return this.transaction(() => {
+      if (!extrasSeparateStreams(this.sqlite, input.projectId, input.periodStart, input.periodEnd))
+        throw new ConflictError('Expenses are on the same invoice as the hours for these dates');
+      const drafts = this.sqlite
+        .prepare(
+          `SELECT id,stream_type,snapshot_json FROM invoice
+            WHERE project_id=? AND state='draft' AND stream_type IN ('labor','expense')
+              AND billing_rule_id IS NOT NULL AND invoice_number IS NULL AND issued_at IS NULL
+              AND period_start<=? AND period_end>=?
+            ORDER BY created_at,id`,
+        )
+        .all(input.projectId, input.periodEnd, input.periodStart) as Array<{
+        id: string;
+        stream_type: string;
+        snapshot_json: string | null;
+      }>;
+      const stamp = now();
+      for (const draft of drafts) {
+        const snapshot = invoicePresentationObject(draft.snapshot_json);
+        const before = isExtrasOn(snapshot.extrasPlacement) ? snapshot.extrasPlacement : 'setting';
+        if (before === input.placement) continue;
+        const updated = this.sqlite
+          .prepare(
+            "UPDATE invoice SET snapshot_json=?,updated_at=?,version=version+1 WHERE id=? AND state='draft' AND invoice_number IS NULL AND issued_at IS NULL",
+          )
+          .run(JSON.stringify({ ...snapshot, extrasPlacement: input.placement }), stamp, draft.id);
+        if (updated.changes !== 1) throw new ConflictError('Invoice changed. Reload before saving.');
+        this.audit(principal, 'invoice.draft_details_update', 'invoice', draft.id, {
+          projectId: input.projectId,
+          field: 'extrasPlacement',
+          before: { extrasPlacement: before },
+          after: { extrasPlacement: input.placement },
+        });
+      }
+      const giving = input.placement === 'hours' ? 'expense' : 'labor';
+      const ordered = [
+        ...drafts.filter((draft) => draft.stream_type === giving),
+        ...drafts.filter((draft) => draft.stream_type !== giving),
+      ];
+      const invoiceIds: string[] = [];
+      for (const draft of ordered) {
+        const version = Number(
+          (this.sqlite.prepare('SELECT version FROM invoice WHERE id=?').get(draft.id) as { version: number })
+            .version,
+        );
+        try {
+          invoiceIds.push(
+            this.withExtrasPlacement(input.placement, () => this.refreshInvoiceDraft(principal, draft.id, version))
+              .id,
+          );
+        } catch (error) {
+          if (
+            error instanceof ReadinessError &&
+            error.reasons.some((reason) => reason.code === 'no_billable_sources')
+          )
+            throw new ConflictError(
+              draft.stream_type === 'expense'
+                ? 'The expenses draft would be left empty. Delete it first, then move per diem and allowances.'
+                : 'The hours draft would be left empty. Delete it first, then move per diem and allowances.',
+            );
+          throw error;
+        }
+      }
+      return { invoiceIds };
+    });
+  }
+
+  /**
    * Read-only invoice estimate. Runs the canonical draft engine (the exact code path
    * `createInvoiceDraft` / `createSelectedInvoiceDraft` use) inside a savepoint that is
    * always rolled back, so the shown amount is the amount the draft will carry and no
@@ -9618,16 +9790,21 @@ export class PortalRepository {
               )
               .get(billingRuleId, periodStart, periodEnd) as { id: string } | undefined
           )?.id);
-    return this.withInheritedInvoiceOverrides(rebuildId, () =>
-      this.createInvoiceDraftCoreInner(
-        billingRuleId,
-        periodStart,
-        periodEnd,
-        principal,
-        execution,
-        recovery,
-        selection,
-        refreshInvoiceId,
+    // ...and its per diem / allowance placement.
+    const inheritedPlacement =
+      this.extrasPlacementScope ?? (rebuildId ? invoiceExtrasOn(this.sqlite, rebuildId) : null);
+    return this.withExtrasPlacement(isExtrasOn(inheritedPlacement) ? inheritedPlacement : null, () =>
+      this.withInheritedInvoiceOverrides(rebuildId, () =>
+        this.createInvoiceDraftCoreInner(
+          billingRuleId,
+          periodStart,
+          periodEnd,
+          principal,
+          execution,
+          recovery,
+          selection,
+          refreshInvoiceId,
+        ),
       ),
     );
   }
@@ -10080,11 +10257,12 @@ export class PortalRepository {
         }
       }
       if (
-        rule.stream_type === 'labor' &&
+        this.extrasCarrier(rule.project_id, rule.stream_type, periodStart, periodEnd, id) &&
         !(rule.billing_model === 'all_in' && fixedAmount !== null)
       ) {
         // Assignment extras (per diem, safety allowance): one line per person and extra, for
-        // the worked days of this period that no other live invoice charged yet.
+        // the worked days of this period that no other live invoice charged yet. They go on the
+        // carrier stream (hours, or the separate expenses invoice) and are never taxed.
         const extraLabels = new InvoiceLineLabels(this.sqlite, rule.project_id);
         for (const charge of this.invoiceExtraCharges(rule.project_id, periodStart, periodEnd, id)) {
           if (charge.currency !== rule.currency)
@@ -10366,6 +10544,7 @@ export class PortalRepository {
               ? { invoiceOverrides: describeInvoiceOverrides(overrides) }
               : {}),
             lineGrouping: keptLineGrouping ?? 'worker',
+            ...this.extrasPlacementSnapshot(rule.project_id, rule.stream_type, periodStart, periodEnd),
             termsAndInstructions: {
               ...presentation.termsAndInstructions,
               pastDueNotice: rule.past_due_notice,

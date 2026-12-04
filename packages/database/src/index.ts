@@ -1227,6 +1227,7 @@ export * from './domains/commercial/pay-billing-intervals.ts';
 export * from './domains/commercial/project-week.ts';
 export * from './domains/commercial/weekly-hours-classification.ts';
 export * from './domains/billing/expense-invoice-arrangement.ts';
+export * from './domains/billing/extras-placement.ts';
 export {
   InvoiceLineLabels,
   expenseCategoryLabel,

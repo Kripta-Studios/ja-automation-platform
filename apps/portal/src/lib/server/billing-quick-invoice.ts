@@ -10,6 +10,7 @@
 import {
   AccessDeniedError,
   AssignmentExpensePolicyRepository,
+  AssignmentExtrasResolver,
   ConflictError,
   ExpenseInvoiceSettingsRepository,
   ValidationError,
@@ -17,8 +18,13 @@ import {
   clientExtraCharges,
   currentCurrencyConversion,
   expenseArrangementStart,
+  extrasSeparateStreams,
+  isExtrasOn,
   projectExpenseArrangement,
+  projectExtrasPlacement,
   type ExpenseInvoiceMode,
+  type ExtrasOn,
+  type ExtrasPlacement,
   type ExpenseStreamsState,
   type InvoiceCompositionSource,
   type InvoiceCompositionSourceRef,
@@ -203,6 +209,20 @@ export type QuickInvoicePreview = {
   expenseChoice?: QuickInvoiceExpenseChoice | null;
   /** "Separate": the expense invoice created together with this one (exact engine dry run). */
   companion?: QuickInvoiceCompanion | null;
+  /**
+   * With a separate expense invoice and per diem / allowances on the project: which of the two
+   * invoices carries them (owner answer 14), for "Put them on the hours invoice" and back.
+   */
+  extrasChoice?: QuickInvoiceExtrasChoice | null;
+};
+
+export type QuickInvoiceExtrasChoice = {
+  /** Where they go in this preview. */
+  placement: ExtrasPlacement;
+  /** The project's own setting (default: the expenses invoice). */
+  projectPlacement: ExtrasPlacement;
+  /** What this preview was asked for ('setting' = the project's setting). */
+  on: ExtrasOn;
 };
 
 export type QuickInvoiceExpenseChoice = {
@@ -986,6 +1006,12 @@ export type QuickInvoiceInput = {
    * creating saves it as the project's setting.
    */
   expenseInvoice?: 'setting' | ExpenseInvoiceMode | null;
+  /**
+   * Per diem and allowances with a separate expense invoice (owner answer 14): 'setting' = the
+   * project's setting (default the expenses invoice), 'hours' / 'expenses' = this invoice only.
+   * Absent: open drafts keep what they recorded. Recorded on the drafts this action creates.
+   */
+  extrasOn?: ExtrasOn | null;
 };
 
 function leftOutSource(input: QuickInvoiceInput) {
@@ -2580,6 +2606,15 @@ function expensePlan(context: Context, input: QuickInvoiceInput): ExpensePlan {
   };
 }
 
+function moveExtras(context: Context, input: QuickInvoiceInput, placement: ExtrasPlacement): void {
+  context.repository.moveInvoiceExtras(context.principal, {
+    projectId: input.projectId,
+    periodStart: input.periodStart,
+    periodEnd: input.periodEnd,
+    placement,
+  });
+}
+
 function rearrange(context: Context, projectId: string, mode: ExpenseInvoiceMode): void {
   new ExpenseInvoiceSettingsRepository(context.sqlite, context.repository).setProjectMode(context.principal, {
     projectId,
@@ -2608,12 +2643,24 @@ function companionInput(input: QuickInvoiceInput, main: QuickInvoicePreview, bil
   // "Tax on hours" for this invoice (on/off) is recorded on both drafts of the pair, so both
   // snapshots carry the same decision. Expenses are never taxed, so the amount stays the same.
   const tax = input.overrides?.tax ?? null;
+  // Per diem / allowance left out of this invoice: the expense invoice may be the one that
+  // carries them, so the switch goes with it (it changes nothing where they are not billed).
+  const extras = (input.overrides?.people ?? []).filter(
+    (person) => person.category === 'per_diem' || person.category === 'allowance',
+  );
   return {
     projectId: input.projectId,
     periodStart: main.periodStart,
     periodEnd: main.periodEnd,
     billingRuleId,
-    overrides: purchaseNo || tax ? { ...(purchaseNo ? { purchaseNo } : {}), ...(tax ? { tax } : {}) } : null,
+    overrides:
+      purchaseNo || tax || extras.length
+        ? {
+            ...(purchaseNo ? { purchaseNo } : {}),
+            ...(tax ? { tax } : {}),
+            ...(extras.length ? { people: extras } : {}),
+          }
+        : null,
     excludedExpenseIds: input.excludedExpenseIds ?? [],
     leaveOut: input.leaveOut ?? null,
   };
@@ -2689,8 +2736,82 @@ function mergeCompanionAttention(
   return items.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
 }
 
+/** The per diem / allowance placement the screen asked for (absent: drafts keep theirs). */
+function extrasOnOf(input: QuickInvoiceInput): ExtrasOn | null {
+  return isExtrasOn(input.extrasOn) ? input.extrasOn : null;
+}
+
+/**
+ * Open hours/expenses drafts of these dates that record another placement than the one asked
+ * for: they are moved first (giver rebuilt, then receiver), so no day is held by the old draft.
+ */
+function draftsToMove(context: Context, input: QuickInvoiceInput): ExtrasPlacement | null {
+  const on = extrasOnOf(input);
+  if (on !== 'hours' && on !== 'expenses') return null;
+  if (!extrasSeparateStreams(context.sqlite, input.projectId, input.periodStart, input.periodEnd)) return null;
+  const drafts = context.sqlite
+    .prepare(
+      `SELECT json_extract(snapshot_json,'$.extrasPlacement') placement FROM invoice
+        WHERE project_id=? AND state='draft' AND stream_type IN ('labor','expense') AND billing_rule_id IS NOT NULL
+          AND period_start<=? AND period_end>=?`,
+    )
+    .all(input.projectId, input.periodEnd, input.periodStart) as Array<{ placement: string | null }>;
+  const project = projectExtrasPlacement(context.sqlite, input.projectId);
+  return drafts.some((draft) => (draft.placement === 'hours' || draft.placement === 'expenses' ? draft.placement : project) !== on)
+    ? on
+    : null;
+}
+
+function extrasChoice(context: Context, input: QuickInvoiceInput): QuickInvoiceExtrasChoice | null {
+  if (new AssignmentExtrasResolver(context.sqlite, input.projectId).none) return null;
+  const projectPlacement = projectExtrasPlacement(context.sqlite, input.projectId);
+  const on = extrasOnOf(input) ?? 'setting';
+  let placement: ExtrasPlacement = on === 'setting' ? projectPlacement : on;
+  if (extrasOnOf(input) === null) {
+    // No choice sent: an open draft of these dates keeps the placement it recorded.
+    const kept = context.sqlite
+      .prepare(
+        `SELECT json_extract(snapshot_json,'$.extrasPlacement') placement FROM invoice
+          WHERE project_id=? AND state='draft' AND stream_type IN ('labor','expense') AND billing_rule_id IS NOT NULL
+            AND period_start<=? AND period_end>=? AND json_extract(snapshot_json,'$.extrasPlacement') IN ('hours','expenses')
+          ORDER BY created_at DESC,id DESC LIMIT 1`,
+      )
+      .get(input.projectId, input.periodEnd, input.periodStart) as { placement: ExtrasPlacement } | undefined;
+    if (kept) placement = kept.placement;
+  }
+  return { placement, projectPlacement, on };
+}
+
+/** Per diem / allowance switches of the expense invoice, when it is the one carrying them. */
+function mergeCompanionComponents(
+  main: readonly QuickInvoicePersonComponents[] | undefined,
+  extra: readonly QuickInvoicePersonComponents[] | undefined,
+): QuickInvoicePersonComponents[] | undefined {
+  if (!main || !extra?.length) return main ? [...main] : main;
+  const people = main.map((person) => ({ ...person }));
+  for (const person of extra) {
+    if (!person.perDiem.available && !person.allowance.available) continue;
+    const own = people.find((candidate) => candidate.workerId === person.workerId);
+    if (!own) {
+      people.push({
+        ...person,
+        hours: { available: false, included: true },
+        overtime: { available: false, included: true },
+      });
+      continue;
+    }
+    if (!own.perDiem.available && person.perDiem.available) own.perDiem = { ...person.perDiem };
+    if (!own.allowance.available && person.allowance.available) own.allowance = { ...person.allowance };
+  }
+  return people.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function quickInvoicePreview(context: Context, input: QuickInvoiceInput): QuickInvoicePreview {
   authorize(context);
+  return context.repository.withExtrasPlacement(extrasOnOf(input), () => previewWithPlacement(context, input));
+}
+
+function previewWithPlacement(context: Context, input: QuickInvoiceInput): QuickInvoicePreview {
   const plan = expensePlan(context, input);
   const run = (scoped: QuickInvoiceInput, simulated: boolean): QuickInvoicePreview => {
     const preview = context.repository.withInvoiceOverrides(scoped.overrides, () =>
@@ -2717,15 +2838,23 @@ export function quickInvoicePreview(context: Context, input: QuickInvoiceInput):
             warnings: preview.warnings.filter((warning) => warning.code !== 'expenses_separate'),
           }
         : {}),
+      ...(pair ? { components: mergeCompanionComponents(preview.components, pair.preview.components) } : {}),
       expenseChoice: plan.choice,
       companion,
+      extrasChoice: pair ? extrasChoice(context, input) : null,
     };
   };
-  if (!plan.convert) return run(input, false);
-  // Price the other arrangement exactly: rearrange inside a savepoint that is always rolled back.
+  const moveTo = plan.separate && !plan.convert ? draftsToMove(context, input) : null;
+  if (!plan.convert && !moveTo) return run(input, false);
+  // Price the other arrangement exactly: rearrange (and move per diem / allowances between open
+  // drafts) inside a savepoint that is always rolled back.
   context.sqlite.exec('SAVEPOINT quick_invoice_expense_choice');
   try {
-    rearrange(context, input.projectId, plan.convert);
+    if (plan.convert) rearrange(context, input.projectId, plan.convert);
+    if (moveTo) {
+      moveExtras(context, input, moveTo);
+      return run(input, false);
+    }
     const { billingRuleId: _stream, ...scoped } = input;
     return run(scoped, true);
   } finally {
@@ -2770,6 +2899,11 @@ type CreateInput = QuickInvoiceInput & {
  */
 export function quickInvoiceCreate(context: Context, input: CreateInput): QuickInvoiceCreateResult {
   authorize(context);
+  // Per diem / allowance placement of this invoice: recorded on both drafts of the pair.
+  return context.repository.withExtrasPlacement(extrasOnOf(input), () => createWithPlacement(context, input));
+}
+
+function createWithPlacement(context: Context, input: CreateInput): QuickInvoiceCreateResult {
   if (!/^\d+$/u.test(input.expectedTotalMinor)) throw new ValidationError('Expected total required');
   if (input.expectedCompanionTotalMinor != null && !/^\d+$/u.test(input.expectedCompanionTotalMinor))
     throw new ValidationError('Expected expense invoice total is invalid');
@@ -2789,6 +2923,9 @@ export function quickInvoiceCreate(context: Context, input: CreateInput): QuickI
       const { billingRuleId: _stream, ...rest } = input;
       scoped = rest;
     }
+    // Open drafts holding the per diem / allowances on the other invoice give them up first.
+    const moveTo = plan.separate && !plan.convert ? draftsToMove(context, input) : null;
+    if (moveTo) moveExtras(context, input, moveTo);
     // Overrides are applied by the engine and recorded on the draft it creates.
     const main = context.repository.withInvoiceOverrides(scoped.overrides, () => createInTransaction(context, scoped));
     if (!main.ok) return fail(main.reason);

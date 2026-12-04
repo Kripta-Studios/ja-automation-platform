@@ -36,6 +36,7 @@ import {
   supplierExpensePayersForManager,
   expenseArrangementStart,
   projectExpenseArrangement,
+  projectExtrasPlacement,
   ProjectPersonDefaultsRepository,
   ProjectDefaultsDateConflictError,
   ValidationError,
@@ -1416,6 +1417,8 @@ function projectExpenseInvoiceView(sqlite: ReturnType<typeof openPortalRepositor
       clientMode: arrangement.clientMode,
       sameFrom: expenseArrangementStart(sqlite, projectId, 'same'),
       separateFrom: expenseArrangementStart(sqlite, projectId, 'separate'),
+      // Per diem and allowances while expenses are on a separate invoice (owner answer 14).
+      extrasPlacement: projectExtrasPlacement(sqlite, projectId),
     };
   } catch {
     // Not readable here (e.g. a schema without billing streams): the line is simply not shown.
@@ -1483,6 +1486,57 @@ export const actions: Actions = {
           code: 'SUPPLIER_EXPENSE_RULE_FAILED',
           ...(reason ? { supplierExpenseMessage: reason } : {}),
         },
+      );
+    } finally {
+      context?.sqlite.close();
+    }
+  },
+  /** Per diem and allowances on the expenses invoice (default) or the hours invoice (audited). */
+  setExtrasPlacement: async ({ request, locals, params }) => {
+    const data = await request.formData();
+    const extras = { action: 'setExtrasPlacement', actionName: 'setExtrasPlacement' };
+    if (!locals.user)
+      return actionFail(401, 'action.error.unauthenticated', {}, undefined, {
+        ...extras,
+        code: 'PROJECT_DETAIL_SIGN_IN_REQUIRED',
+      });
+    const placement = String(data.get('extrasPlacement') ?? '');
+    if (placement !== 'hours' && placement !== 'expenses')
+      return actionFail(400, 'action.error.validation', {}, 'Choose where per diem and allowances go', {
+        ...extras,
+        code: 'EXTRAS_PLACEMENT_INVALID',
+      });
+    let context: ReturnType<typeof openPortalRepository> | undefined;
+    try {
+      context = openPortalRepository(locals);
+      new ExpenseInvoiceSettingsRepository(context.sqlite, context.repository).setProjectExtrasPlacement(
+        context.principal,
+        { projectId: params.id, placement },
+      );
+      return { ...actionSuccess('action.projects.projectUpdated', {}, 'Saved'), ...extras };
+    } catch (cause) {
+      const status =
+        cause instanceof AccessDeniedError || cause instanceof V3AccessDeniedError
+          ? 403
+          : cause instanceof ConflictError
+            ? 409
+            : cause instanceof ValidationError
+              ? 400
+              : 500;
+      if (status === 500) {
+        console.error('Extras placement failed', cause);
+        return actionFail(500, 'action.error.unavailable', {}, undefined, {
+          ...extras,
+          code: 'EXTRAS_PLACEMENT_FAILED',
+        });
+      }
+      const reason = cause instanceof Error ? cause.message : undefined;
+      return actionFail(
+        status,
+        status === 409 ? 'action.error.conflict' : status === 403 ? 'action.error.forbidden' : 'action.error.validation',
+        {},
+        reason,
+        { ...extras, code: 'EXTRAS_PLACEMENT_FAILED', ...(reason ? { expenseInvoiceMessage: reason } : {}) },
       );
     } finally {
       context?.sqlite.close();

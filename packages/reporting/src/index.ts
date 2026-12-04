@@ -108,6 +108,7 @@ export {
   type AccountingPackArtifactBuilder,
   type AccountingPackSourceSnapshot,
   type InvoiceCollectionLedgerRow,
+  type ProjectFinanceEconomics,
   type ReportLocale,
   type WorkerStatementSnapshot,
 } from './exports.ts';

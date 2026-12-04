@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import {
   AccessDeniedError,
+  FinanceEngine,
   ValidationError,
   V3AccessDeniedError,
   assertLiveSession,
+  lineJson,
   recordAuditEvent,
+  totalsJson,
+  totalsOf,
 } from '@ja/database';
-import { projectFinanceXlsx } from '@ja/reporting';
+import { projectFinanceXlsx, type ProjectFinanceEconomics } from '@ja/reporting';
 import type { ProblemData } from '$lib/problem/contract';
 import { isRealIsoDate } from '$lib/server/iso-date';
 import { openPortalRepository } from '$lib/server/portal-repository';
@@ -172,6 +176,58 @@ function safeFilenamePart(value: unknown, fallback: string): string {
   return cleaned || fallback;
 }
 
+/**
+ * R4 (plan 08 section 12): Income / Cost / Profit and the economic lines of the same
+ * period for the appended summary rows and the "Income and cost lines" sheet. An all-time
+ * export runs from the first approved work day to today. The engine never blocks the
+ * export: if it cannot run, the workbook is exactly the previous one.
+ */
+function engineEconomics(
+  context: ReturnType<typeof openPortalRepository>,
+  projectId: string,
+  periodStart: string | undefined,
+  periodEnd: string | undefined,
+): ProjectFinanceEconomics | null {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const first = context.sqlite
+      .prepare(
+        `SELECT min(day) day FROM (
+           SELECT min(work_date) day FROM time_entry WHERE project_id=?
+           UNION ALL SELECT min(spent_on) FROM expense WHERE project_id=?)`,
+      )
+      .get(projectId, projectId) as { day: string | null } | undefined;
+    const to = periodEnd ?? today;
+    const from = periodStart ?? (first?.day && first.day <= to ? first.day : to);
+    const economics = new FinanceEngine(context.sqlite).projectEconomics(
+      projectId,
+      from,
+      to,
+      context.principal,
+    );
+    const sums = totalsOf(economics.lines, economics.currency);
+    if (economics.overheadOn) sums.overheadOn = true;
+    const totals = totalsJson(sums);
+    return {
+      totals: {
+        incomeMinor: totals.incomeMinor,
+        costMinor: totals.costMinor,
+        profitMinor: totals.profitMinor,
+        marginBps: totals.marginBps,
+        overheadMinor: totals.overheadMinor,
+        profitAfterOverheadMinor: totals.profitAfterOverheadMinor,
+      },
+      lines: economics.lines.map((line) => lineJson(line) as unknown as Record<string, unknown>),
+    };
+  } catch (caught) {
+    console.error('Project finance export: finance engine unavailable', {
+      projectId,
+      cause: caught instanceof Error ? caught.message : 'unknown',
+    });
+    return null;
+  }
+}
+
 export const GET: RequestHandler = ({ locals, params, url }) => {
   if (!locals.user || !locals.session)
     return problemResponse('signInRequired', locals.correlationId);
@@ -203,6 +259,7 @@ export const GET: RequestHandler = ({ locals, params, url }) => {
       periodEnd,
     );
     const project = overview.project;
+    const economics = engineEconomics(context, projectId, periodStart, periodEnd);
     const bytes = projectFinanceXlsx({
       project: {
         project_number: String(project.project_number ?? ''),
@@ -227,6 +284,7 @@ export const GET: RequestHandler = ({ locals, params, url }) => {
         ? (overview.milestones as unknown as Record<string, unknown>[])
         : [],
       locale: url.searchParams.get('locale') ?? undefined,
+      economics,
     });
     const body = new ArrayBuffer(bytes.byteLength);
     new Uint8Array(body).set(bytes);

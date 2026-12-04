@@ -1040,6 +1040,11 @@ export function projectFinanceXlsx(
     invoiceExpenseLines?: readonly Record<string, unknown>[];
     milestones?: readonly Record<string, unknown>[];
     locale?: ReportLocale | string;
+    /**
+     * R4 finance engine (plan 08 section 12): totals and economic lines of the same period.
+     * Appended only: every existing sheet, column and summary row keeps its place.
+     */
+    economics?: ProjectFinanceEconomics | null;
   }>,
 ): Uint8Array {
   const locale = normalizeReportLocale(snapshot.locale);
@@ -1049,7 +1054,10 @@ export function projectFinanceXlsx(
   const sheets: XlsxSheet[] = [
     {
       name: labels.summarySheet,
-      rows: projectFinanceSummaryRows(snapshot.project, finance, currency, locale, labels),
+      rows: [
+        ...projectFinanceSummaryRows(snapshot.project, finance, currency, locale, labels),
+        ...projectFinanceEngineSummaryRows(snapshot.economics, currency, locale),
+      ],
       columns: [
         'section',
         'metric',
@@ -1324,6 +1332,54 @@ export function projectFinanceXlsx(
       columns: ['code', 'sourceId'],
       headerLabels: { code: 'Finance alert code', sourceId: 'Affected record ID' },
     },
+    ...(snapshot.economics
+      ? [
+          {
+            name: projectFinanceCaption('Income and cost lines', locale),
+            rows: projectFinanceEngineLineRows(snapshot.economics.lines, locale),
+            columns: [
+              'date',
+              'side',
+              'kind',
+              'worker',
+              'item',
+              'quantity',
+              'unit',
+              'unitPrice',
+              'amount',
+              'currency',
+              'converted',
+              'projectCurrency',
+              'rate',
+              'rateDate',
+              'state',
+              'amountExactMinor',
+              'convertedExactMinor',
+            ],
+            headerLabels: {
+              date: 'Date',
+              side: 'Side',
+              kind: 'Type',
+              worker: 'Worker',
+              item: 'Item',
+              quantity: 'Quantity',
+              unit: 'Unit',
+              unitPrice: 'Unit price',
+              amount: 'Amount',
+              currency: 'Currency',
+              converted: 'Amount in project currency',
+              projectCurrency: 'Project currency',
+              rate: 'Exchange rate',
+              rateDate: 'Rate date',
+              state: 'Status',
+              amountExactMinor: 'Amount (minor units)',
+              convertedExactMinor: 'Amount in project currency (minor units)',
+            },
+            numericColumns: ['quantity', 'unitPrice', 'amount', 'converted'],
+            dateColumns: ['date'],
+          } satisfies XlsxSheet,
+        ]
+      : []),
   ];
   return xlsxFromSheets(
     sheets.map((sheet, index) => ({
@@ -1350,6 +1406,92 @@ export function projectFinanceXlsx(
           : sheet.rows,
     })),
   );
+}
+
+/** Engine figures for the project finance workbook (exact minor-unit strings). */
+export type ProjectFinanceEconomics = Readonly<{
+  totals: Readonly<{
+    incomeMinor: string;
+    costMinor: string;
+    profitMinor: string;
+    marginBps: string | null;
+    overheadMinor: string | null;
+    profitAfterOverheadMinor: string | null;
+  }>;
+  lines: readonly Readonly<Record<string, unknown>>[];
+}>;
+
+const ENGINE_SECTION = 'Income, cost and profit';
+
+function projectFinanceEngineSummaryRows(
+  economics: ProjectFinanceEconomics | null | undefined,
+  currency: string,
+  locale: ReportLocale,
+): Row[] {
+  if (!economics) return [];
+  const { totals } = economics;
+  return [
+    summaryMoneyRow(ENGINE_SECTION, 'Income', currency, locale, totals.incomeMinor),
+    summaryMoneyRow(ENGINE_SECTION, 'Cost', currency, locale, totals.costMinor),
+    summaryMoneyRow(ENGINE_SECTION, 'Profit', currency, locale, totals.profitMinor),
+    summaryPercentageRow(ENGINE_SECTION, 'Margin', totals.marginBps),
+    ...(totals.overheadMinor !== null && totals.profitAfterOverheadMinor !== null
+      ? [
+          summaryMoneyRow(ENGINE_SECTION, 'Overhead', currency, locale, totals.overheadMinor),
+          summaryMoneyRow(
+            ENGINE_SECTION,
+            'Profit after overhead',
+            currency,
+            locale,
+            totals.profitAfterOverheadMinor,
+          ),
+        ]
+      : []),
+  ];
+}
+
+const ENGINE_STATE: Readonly<Record<string, string>> = {
+  frozen: 'Fixed',
+  final: 'Final',
+  estimate: 'Estimate',
+  unconverted: 'No rate',
+};
+
+function projectFinanceEngineLineRows(
+  lines: readonly Readonly<Record<string, unknown>>[],
+  locale: ReportLocale,
+): Row[] {
+  const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
+  return lines.map((line) => {
+    const currency = text(line.currency);
+    const converted = text(line.convertedCurrency);
+    const minutes = text(line.unit) === 'minute';
+    return {
+      date: text(line.date),
+      side: projectFinanceCaption(text(line.side) === 'cost' ? 'Cost' : 'Income', locale),
+      kind: text(line.kind) === 'extra' && line.extraKind ? `extra:${text(line.extraKind)}` : text(line.kind),
+      worker: text(line.workerName),
+      item: text(line.name),
+      quantity: minutes ? minutesAsHours(line.quantity) : text(line.quantity),
+      unit: minutes ? 'h' : text(line.unit),
+      unitPrice:
+        line.unitMinor === null || line.unitMinor === undefined
+          ? ''
+          : majorAmountCell(currency, line.unitMinor, locale),
+      amount: majorAmountCell(currency, line.amountMinor, locale),
+      currency,
+      converted:
+        line.convertedMinor === null || line.convertedMinor === undefined
+          ? ''
+          : majorAmountCell(converted, line.convertedMinor, locale),
+      projectCurrency: converted,
+      rate: text(line.rate),
+      rateDate: text(line.rateDate),
+      state: projectFinanceCaption(ENGINE_STATE[text(line.state)] ?? text(line.state), locale),
+      amountExactMinor: text(line.amountMinor),
+      convertedExactMinor: text(line.convertedMinor),
+    };
+  });
 }
 
 type ProjectFinanceCopy = Readonly<{

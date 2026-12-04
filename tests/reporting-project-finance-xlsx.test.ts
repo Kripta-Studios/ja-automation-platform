@@ -897,3 +897,84 @@ describe('project finance XLSX export', () => {
     );
   });
 });
+
+describe('project finance XLSX: R4 finance engine (plan 08 section 12)', () => {
+  const base = {
+    project: {
+      project_number: 'KHS-009',
+      project_name: 'Al Jomaih',
+      currency: 'EUR',
+      period_start: '2026-11-27',
+      period_end: '2026-12-02',
+    },
+    financial: { currency: 'EUR', laborRevenueMinor: '367500', contributionMarginBps: '4204' },
+    timeEconomics: [],
+    expenseEconomics: [],
+  };
+  const economics = {
+    totals: {
+      incomeMinor: '367500',
+      costMinor: '213000',
+      profitMinor: '154500',
+      marginBps: '4204',
+      overheadMinor: null,
+      profitAfterOverheadMinor: null,
+    },
+    lines: [
+      {
+        date: '2026-11-29',
+        side: 'cost',
+        kind: 'hours',
+        workerName: 'Izac Andrade',
+        name: null,
+        quantity: '659',
+        unit: 'minute',
+        unitMinor: '3000',
+        amountMinor: '32950',
+        currency: 'EUR',
+        convertedMinor: '32950',
+        convertedCurrency: 'EUR',
+        rate: null,
+        rateDate: null,
+        state: 'estimate',
+      },
+    ],
+  };
+
+  it('keeps every existing sheet byte-identical and appends the lines sheet', () => {
+    const before = unzip(projectFinanceXlsx({ ...base, locale: 'en' }));
+    const after = unzip(projectFinanceXlsx({ ...base, locale: 'en', economics }));
+    const names = sheetNames(after);
+    expect(names.at(-1)).toBe('Income and cost lines');
+    expect(names.slice(0, -1)).toEqual(sheetNames(before));
+    // Sheets 2..n (details) are unchanged; the summary only gains rows at its end.
+    for (let index = 2; index <= sheetNames(before).length; index += 1)
+      expect(after.get(`xl/worksheets/sheet${index}.xml`)).toBe(before.get(`xl/worksheets/sheet${index}.xml`));
+    const summaryBefore = before.get('xl/worksheets/sheet1.xml')!;
+    const summaryAfter = after.get('xl/worksheets/sheet1.xml')!;
+    const rowsBefore = summaryBefore.match(/<row [^>]*>.*?<\/row>/gsu) ?? [];
+    const rowsAfter = summaryAfter.match(/<row [^>]*>.*?<\/row>/gsu) ?? [];
+    expect(rowsAfter.slice(0, rowsBefore.length)).toEqual(rowsBefore);
+    const appended = rowsAfter.slice(rowsBefore.length).join('');
+    for (const metric of ['Income', 'Cost', 'Profit', 'Margin']) expect(appended).toContain(`<t>${metric}</t>`);
+    expect(appended).toContain('154500');
+    expect(appended).not.toContain('Profit after overhead');
+    const lines = after.get(`xl/worksheets/sheet${names.length}.xml`)!;
+    expect(lines).toContain('Izac Andrade');
+    expect(lines).toContain('10.98');
+    expect(lines).toContain('Estimate');
+  });
+
+  it('adds Overhead and Profit after overhead when the switch is on, in es and pt', () => {
+    const on = {
+      ...economics,
+      totals: { ...economics.totals, overheadMinor: '5000', profitAfterOverheadMinor: '149500' },
+    };
+    const es = unzip(projectFinanceXlsx({ ...base, locale: 'es', economics: on }));
+    expect(sheetNames(es).at(-1)).toBe('Líneas de ingresos y costes');
+    expect(es.get('xl/worksheets/sheet1.xml')).toContain('Ganancia después de gastos generales');
+    const pt = unzip(projectFinanceXlsx({ ...base, locale: 'pt', economics: on }));
+    expect(sheetNames(pt).at(-1)).toBe('Linhas de receita e custo');
+    expect(pt.get(`xl/worksheets/sheet${sheetNames(pt).length}.xml`)).toContain('Estimativa');
+  });
+});

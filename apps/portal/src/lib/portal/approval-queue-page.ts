@@ -6,6 +6,7 @@
  */
 import { weekStartForDate } from './sections/time-entry-actions';
 import { currencyTotals, type ApprovalPendingSummary, type CurrencyTotal } from './home-inbox';
+import type { WeeklyHoursMarkerData } from './sections/weekly-hours-copy';
 
 export type ApprovalTab = 'time' | 'expenses' | 'reports';
 export type ApprovalKind = 'time' | 'expense';
@@ -53,7 +54,8 @@ export function parseApprovalQueueQuery(
     search: text(params.get('search')).trim().slice(0, 100),
     worker: text(params.get('worker')).trim(),
     project: text(params.get('project')).trim(),
-    week: weekStartForDate(week) === week ? week : '',
+    // A project week may start on any weekday (Saturday on KHS projects): any real date.
+    week: weekStartForDate(week) ? week : '',
     show,
     view,
   };
@@ -73,8 +75,17 @@ export function rowMatchesTab(row: Row, tab: ApprovalTab): boolean {
       : type === 'daily' || type === 'technical';
 }
 
+/**
+ * The week a queue row belongs to: the project week the server set (`week_start`, from the
+ * project's overtime rules, items 17/27) or else the Monday week.
+ */
 export function rowWeek(row: Row): string {
-  return weekStartForDate(text(row.date)) ?? text(row.date);
+  return text(row.week_start) || (weekStartForDate(text(row.date)) ?? text(row.date));
+}
+
+/** A week filter matches the row's project week, or its Monday week (older links). */
+function weekMatches(row: Row, week: string): boolean {
+  return rowWeek(row) === week || weekStartForDate(text(row.date)) === week;
 }
 
 export type QueueLabels = {
@@ -97,7 +108,7 @@ export function filterQueueRows<T extends Row>(
     const projectId = text(row.project_id);
     if (query.worker && workerId !== query.worker) return false;
     if (query.project && projectId !== query.project) return false;
-    if (query.week && rowWeek(row) !== query.week) return false;
+    if (query.week && !weekMatches(row, query.week)) return false;
     if (!words.length) return true;
     let worker = workerText.get(workerId);
     if (worker === undefined)
@@ -145,7 +156,7 @@ export type QueueGroup<T extends Row> = {
   rows: T[];
 };
 
-/** Worker × week (Mon–Sun) groups, oldest week first, then by worker name. */
+/** Worker × project week groups (Mon–Sun without overtime rules), oldest week first, then by worker name. */
 export function groupQueueRows<T extends Row>(
   rows: readonly T[],
   kind: ApprovalKind,
@@ -233,6 +244,8 @@ export type ApprovalQueuePage = {
     workerName: string;
     weekStart: string;
     rows: Array<Record<string, unknown>>;
+    /** Items 17/27: hours of each project week in the group, projected by role (minutes only). */
+    weeklyHours?: WeeklyHoursMarkerData[];
   }>;
   reports: Array<Record<string, unknown>>;
   waiting: { count: number; rows: Array<Record<string, unknown>> };

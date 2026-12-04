@@ -61,12 +61,18 @@ export function weekDates(weekStart: string): string[] {
   });
 }
 
-/** Resolve any valid ISO date to the Monday of its calendar week. */
-export function weekStartForDate(value: string): string | null {
+/**
+ * Resolve any valid ISO date to the first day of its week: Monday by default, or the
+ * project's own week start (`weekStartDay`, 0 = Sunday .. 6 = Saturday, from the project's
+ * overtime rules; e.g. Saturday on KHS projects). Same rule as `projectWeekOf` in the
+ * database package, which the weekly overtime engine counts with.
+ */
+export function weekStartForDate(value: string, weekStartDay = 1): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return null;
   const date = new Date(`${value}T00:00:00.000Z`);
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) return null;
-  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  const start = Number.isInteger(weekStartDay) && weekStartDay >= 0 && weekStartDay <= 6 ? weekStartDay : 1;
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() - start + 7) % 7));
   return date.toISOString().slice(0, 10);
 }
 

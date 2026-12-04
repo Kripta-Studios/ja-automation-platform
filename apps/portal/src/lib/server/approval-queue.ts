@@ -7,7 +7,13 @@ import { shownExpenseDescription } from '$lib/portal/expense-description';
  * Project managers never receive expense money.
  */
 import type { openPortalRepository } from './portal-repository';
-import { AssignmentExpensePolicyRepository, isSupplierTimeEntry } from '@ja/database';
+import {
+  AssignmentExpensePolicyRepository,
+  isSupplierTimeEntry,
+  projectWeekOf,
+  projectWeekStartDayLookup,
+} from '@ja/database';
+import type { WeeklyHoursMarkerData } from '$lib/portal/sections/weekly-hours-copy';
 import { projectVisibility, visibleProjectRecords } from '$lib/portal/project-visibility';
 import {
   isPendingApproval,
@@ -459,7 +465,18 @@ export function loadApprovalQueuePage(
   visible?: Visible,
 ): ApprovalQueuePage & { projects: Record<string, unknown>[] } {
   const pending = readPendingApprovals(context, { includeArchived, visible });
-  const decidable = pending.rows.filter((row) => isPendingApproval(row));
+  // Items 17/27 (2026-12-04): hours are grouped by the project's own week (Saturday on KHS
+  // projects, Monday without overtime rules), the week the weekly overtime limit counts.
+  const weekDay = projectWeekStartDayLookup(context.sqlite);
+  const withProjectWeek = (row: Row): Row =>
+    row.type === 'time' && text(row.project_id) && /^\d{4}-\d{2}-\d{2}$/u.test(text(row.date))
+      ? {
+          ...row,
+          week_start: projectWeekOf(text(row.date), weekDay(text(row.project_id), text(row.date)))
+            .weekStart,
+        }
+      : row;
+  const decidable = pending.rows.filter((row) => isPendingApproval(row)).map(withProjectWeek);
   const fallbackTab: ApprovalTab | null = url.searchParams.get('tab')
     ? null
     : pending.summary.time.count === 0
@@ -527,13 +544,25 @@ export function loadApprovalQueuePage(
       labels.workerName,
     );
     groupCount = all.length;
-    groups = all.slice(0, pendingShow).map((group) => ({
+    const shown = all.slice(0, pendingShow);
+    const markers = query.tab === 'time' ? weeklyHoursForGroups(context, shown) : null;
+    groups = shown.map((group) => ({
       key: group.key,
       kind: group.kind,
       workerId: group.workerId,
       workerName: group.workerName,
       weekStart: group.weekStart,
       rows: group.rows.map(decorate),
+      ...(markers
+        ? {
+            weeklyHours: markers.filter(
+              (marker) =>
+                marker.workerId === group.workerId &&
+                marker.weekStart === group.weekStart &&
+                group.rows.some((row) => text(row.project_id) === marker.projectId),
+            ),
+          }
+        : {}),
     }));
   }
 
@@ -582,7 +611,7 @@ export function loadApprovalQueuePage(
     .sort((a, b) => a.workerName.localeCompare(b.workerName));
 
   const waitingAll = filterQueueRows(
-    pending.rows.filter(
+    pending.rows.map(withProjectWeek).filter(
       (row) => row.approval_state === 'needs_changes' && rowMatchesTab(row, query.tab),
     ),
     filters,
@@ -693,4 +722,43 @@ export function loadApprovalQueuePage(
       rows: financeRows.slice(0, 50).map(decorator(context, financeLabels)).map(withPolicyWarning),
     },
   };
+}
+
+/**
+ * Weekly hours of the project weeks shown in the queue (items 17/27), from the repository's
+ * read-only classification (the invoice's own slices). The repository projects by role:
+ * Owner/Finance/PM get Regular/OT/DT/Travel minutes, a worker only plain hours. Minutes only.
+ */
+function weeklyHoursForGroups(
+  context: PortalContext,
+  groups: ReadonlyArray<{ workerId: string; weekStart: string; rows: readonly Row[] }>,
+): WeeklyHoursMarkerData[] {
+  const ranges = new Map<string, { from: string; to: string }>();
+  for (const group of groups)
+    for (const row of group.rows) {
+      const projectId = text(row.project_id);
+      const date = text(row.date);
+      if (!projectId || !date) continue;
+      const range = ranges.get(projectId);
+      if (!range) ranges.set(projectId, { from: date, to: date });
+      else {
+        if (date < range.from) range.from = date;
+        if (date > range.to) range.to = date;
+      }
+    }
+  const wanted = new Set(groups.map((group) => `${group.workerId}|${group.weekStart}`));
+  const markers: WeeklyHoursMarkerData[] = [];
+  for (const [projectId, range] of ranges) {
+    try {
+      for (const marker of context.repository.listWeeklyHours(context.principal, {
+        projectId,
+        ...range,
+      }) as WeeklyHoursMarkerData[])
+        if (wanted.has(`${marker.workerId}|${marker.weekStart}`)) markers.push(marker);
+    } catch {
+      // Informative only: a failure is logged and never blocks the approval queue.
+      console.warn('weekly hours marker unavailable', projectId);
+    }
+  }
+  return markers;
 }

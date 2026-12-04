@@ -1,5 +1,7 @@
 <script lang="ts">
   import ProjectOvertimeCard from '$lib/portal/sections/ProjectOvertimeCard.svelte';
+  import WeeklyHoursMarker from '$lib/portal/sections/WeeklyHoursMarker.svelte';
+  import { weeklyHoursText } from '$lib/portal/sections/weekly-hours-copy';
   import { projectOvertimeText } from '$lib/portal/project-overtime-copy';
   import { intervalLabel } from '$lib/portal/interval-copy';
   import { readyToInvoiceHoursHref } from '$lib/portal/ready-to-invoice-link';
@@ -1975,6 +1977,23 @@
                   </tr>
                 </tfoot>
               </table>
+            </div>
+          {/if}
+          {#if hub.hours.weeks?.length}
+            <!-- Items 17/27: the project's own weeks, same figures as the invoice (minutes only). -->
+            <div class="hub-weekly" data-hub-weekly-hours>
+              <h3>{weeklyHoursText(locale, 'heading')}</h3>
+              <ul>
+                {#each hub.hours.weeks as marker (`${marker.workerId}|${marker.weekStart}`)}
+                  <li>
+                    <strong
+                      >{hub.hours.people.find((person) => person.workerId === marker.workerId)?.name ??
+                        ''}</strong
+                    >
+                    <WeeklyHoursMarker {locale} markers={[marker]} testId="hub-weekly-marker" />
+                  </li>
+                {/each}
+              </ul>
             </div>
           {/if}
         </section>
@@ -4646,5 +4665,19 @@
     .hub-group__body {
       padding: 0 1rem 1rem;
     }
+  }
+  .hub-weekly {
+    margin-top: 1rem;
+  }
+  .hub-weekly h3 {
+    margin: 0 0 0.4rem;
+    font-size: 1rem;
+  }
+  .hub-weekly ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
   }
 </style>

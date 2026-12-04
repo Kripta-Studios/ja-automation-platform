@@ -7,6 +7,7 @@
  */
 import { DAY_WARN_MINUTES, personName } from '$lib/portal/sections/time-hours';
 import { mondayOf } from './portal-week';
+import { weekStartForDate } from '$lib/portal/sections/time-entry-actions';
 import { isRealIsoDate } from './iso-date';
 import type { DatabaseSync } from 'node:sqlite';
 import { isSystemAccount } from '$lib/portal/system-accounts';
@@ -67,12 +68,18 @@ const shift = (date: string, days: number) => {
   return value.toISOString().slice(0, 10);
 };
 
-/** Period window from the URL (`period`, `from`, `to`). */
+/**
+ * Period window from the URL (`period`, `from`, `to`). "This week" / "Last week" use the
+ * project's own week when the overview is filtered to one project with overtime rules
+ * (`weekStartDay`, e.g. Saturday on KHS projects; items 17/27), else Monday.
+ */
 export function overviewPeriod(
   params: URLSearchParams,
   today = new Date().toISOString().slice(0, 10),
+  weekStartDay = 1,
 ): { period: string; from: string; to: string } {
-  const thisMonday = mondayOf(today);
+  const thisMonday =
+    weekStartDay === 1 ? mondayOf(today) : (weekStartForDate(today, weekStartDay) ?? mondayOf(today));
   const requested = params.get('period') ?? 'this_week';
   const period = ['this_week', 'last_week', 'this_month', 'last_month', 'custom'].includes(requested)
     ? requested

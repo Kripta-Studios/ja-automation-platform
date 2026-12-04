@@ -48,8 +48,10 @@ describe('approval queue page shaping', () => {
       show: 50,
     });
     expect(
-      parseApprovalQueueQuery(new URLSearchParams('tab=bogus&week=2026-11-11&show=-4')),
+      parseApprovalQueueQuery(new URLSearchParams('tab=bogus&week=2026-11-31&show=-4')),
     ).toMatchObject({ tab: 'time', week: '', show: 20, view: 'pending' });
+    // Items 17/27: a project week may start on any weekday (Saturday on KHS projects).
+    expect(parseApprovalQueueQuery(new URLSearchParams('week=2026-11-07')).week).toBe('2026-11-07');
     expect(parseApprovalQueueQuery(new URLSearchParams(''), 'reports').tab).toBe('reports');
     expect(parseApprovalQueueQuery(new URLSearchParams('show=999999')).show).toBe(400);
   });
@@ -130,5 +132,31 @@ describe('approvalQueueHref (B11)', () => {
     expect(approvalQueueHref('', { type: 'daily', projectId: 'p2', state: 'approved' })).toBe(
       '/app/approvals?tab=reports&project=p2',
     );
+  });
+});
+
+describe('approval queue project weeks (items 17/27)', () => {
+  // Saturday-start project p1: the server sets week_start from the project's overtime rules.
+  const khsRows = [
+    { id: 'a', type: 'time', worker_id: 'w1', project_id: 'p1', date: '2026-11-07', week_start: '2026-11-07', amount: 600 },
+    { id: 'b', type: 'time', worker_id: 'w1', project_id: 'p1', date: '2026-11-09', week_start: '2026-11-07', amount: 600 },
+    { id: 'c', type: 'time', worker_id: 'w1', project_id: 'p1', date: '2026-11-14', week_start: '2026-11-14', amount: 600 },
+    { id: 'd', type: 'time', worker_id: 'w1', project_id: 'p2', date: '2026-11-09', amount: 60 },
+  ];
+
+  it('groups a Saturday-start project by its own week and keeps Monday weeks without rules', () => {
+    const groups = groupQueueRows(khsRows, 'time', (id) => workers[id] ?? '');
+    expect(groups.map((group) => [group.key, group.rows.map((row) => row.id)])).toEqual([
+      ['time:w1:2026-11-07', ['a', 'b']],
+      ['time:w1:2026-11-09', ['d']],
+      ['time:w1:2026-11-14', ['c']],
+    ]);
+  });
+
+  it('filters by the project week, and older Monday links still find the record', () => {
+    const ids = (week: string) =>
+      filterQueueRows(khsRows, { search: '', worker: '', project: '', week }, labels).map((row) => row.id);
+    expect(ids('2026-11-07')).toEqual(['a', 'b']);
+    expect(ids('2026-11-09')).toEqual(['b', 'c', 'd']);
   });
 });

@@ -199,6 +199,37 @@ describe('weekly hours classification', () => {
     expect(sum((slice) => slice.row.category === 'travel')).toBe(4 * 60);
   });
 
+  it('Al Jomaih case (items 17/27): 48:56 of work from Sat 28 Nov is 40:00 + 8:56; travel stays out', () => {
+    const f = setup();
+    f.khs();
+    // Friday 27 Nov travel (previous week; a Friday, but travel is never double time) and
+    // Saturday travel + 300 min of work, then 659 min Sunday to Wednesday.
+    f.time('2026-11-27', 600, 'travel');
+    f.time('2026-11-28', 180, 'travel');
+    f.time('2026-11-28', 300);
+    for (const date of ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']) f.time(date, 659);
+    const weeks = f.repository.listWeeklyHours(f.owner, { from: '2026-11-27', to: '2026-12-04' });
+    expect(weeks).toMatchObject([
+      {
+        weekStart: '2026-11-21',
+        weekEnd: '2026-11-27',
+        regularMinutes: 0,
+        overtimeMinutes: 0,
+        doubleTimeMinutes: 0,
+        travelMinutes: 600,
+      },
+      {
+        weekStart: '2026-11-28',
+        weekEnd: '2026-12-04',
+        countedMinutes: 2936,
+        regularMinutes: 2400,
+        overtimeMinutes: 536,
+        doubleTimeMinutes: 0,
+        travelMinutes: 180,
+      },
+    ]);
+  });
+
   it('lists entries that still wait for approval and keeps them in the weekly count', () => {
     const f = setup();
     f.khs();

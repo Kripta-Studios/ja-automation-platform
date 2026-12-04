@@ -34,6 +34,7 @@
     shiftMinutes,
   } from './time-hours';
   import TimeOverview from './TimeOverview.svelte';
+  import WeeklyHoursMarker from './WeeklyHoursMarker.svelte';
   import { weekCopyPlan } from './time-copy-week';
 
   let {
@@ -1878,6 +1879,16 @@
               {/if}
       {/if}
     </form>
+
+    {#if mode === 'week'}
+      <WeeklyHoursMarker
+        {locale}
+        markers={data.weeklyHours ?? []}
+        projectLabel={(projectId) =>
+          String(projects.find((project) => String(project.id) === projectId)?.name ?? '')}
+        testId="time-weekly-hours"
+      />
+    {/if}
 
     {#if mode === 'week' && rowProjects.length && !isAuditor && (canSubmit || data.user.role === 'project_manager')}
       <details class="week-sheet" data-testid="time-week-sheet" open={weekSheets.length > 0 || sheetMessage !== null}>

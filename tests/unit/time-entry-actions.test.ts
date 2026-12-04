@@ -59,6 +59,12 @@ describe('time entry form helpers', () => {
     expect(weekStartForDate('2026-09-28')).toBe('2026-09-28');
     expect(weekStartForDate('2027-01-01')).toBe('2026-12-28');
     expect(weekStartForDate('2026-02-30')).toBeNull();
+    // Project week (items 17/27): Saturday-start projects (KHS); Sunday; bad day → Monday.
+    expect(weekStartForDate('2026-11-12', 6)).toBe('2026-11-07');
+    expect(weekStartForDate('2026-11-14', 6)).toBe('2026-11-14');
+    expect(weekStartForDate('2026-11-13', 6)).toBe('2026-11-07');
+    expect(weekStartForDate('2026-11-12', 0)).toBe('2026-11-08');
+    expect(weekStartForDate('2026-11-12', 9)).toBe('2026-11-09');
     expect(weekDates('2026-09-21')).toEqual([
       '2026-09-21',
       '2026-09-22',

@@ -24,6 +24,8 @@
   import { clockHoursFromMinutes } from '../minute-hours';
   import { ProblemNotice, SendBackReasonField, StatusBadge, formValidation } from '../ui';
   import { approvalQueueText, type ApprovalQueueCopyKey } from './approval-queue-copy';
+  import WeeklyHoursMarker from './WeeklyHoursMarker.svelte';
+  import type { WeeklyHoursMarkerData } from './weekly-hours-copy';
   import type { ApprovalQueuePage, QueueTotals } from '../approval-queue-page';
   import type { CurrencyTotal } from '../home-inbox';
   import { personDisplayName } from '../display-name';
@@ -83,6 +85,8 @@
     actionable: Item[];
     minutes: number;
     projects: string[];
+    /** Items 17/27: hours of the project week(s), projected by role on the server. */
+    weeklyHours: WeeklyHoursMarkerData[];
   };
 
   function value(row: Row, key: string): string {
@@ -361,6 +365,7 @@
         actionable: items.filter((item) => !item.own && item.version && !item.flag),
         minutes: sumMinutes(items),
         projects,
+        weeklyHours: source.weeklyHours ?? [],
       };
     }),
   );
@@ -1296,6 +1301,13 @@
                   {/if}
                 </div>
               </div>
+              <WeeklyHoursMarker
+                {locale}
+                markers={group.weeklyHours}
+                projectLabel={(projectId) =>
+                  projectName(group.items.find((item) => value(item.row, 'project_id') === projectId)?.row ?? {})}
+                testId="aq-weekly-hours"
+              />
 
               {#if open}
                 <ul class="aq-days" id={`aq-days-${componentId}-${group.key}`}>

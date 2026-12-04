@@ -1,3 +1,4 @@
+import type { WeeklyHoursMarkerData } from './sections/weekly-hours-copy';
 /** Server-built Hours overview payload (see lib/server/time-overview.ts). */
 export type OverviewStatus = 'draft' | 'submitted' | 'approved' | 'needs_changes';
 export type OverviewBucket = {
@@ -64,6 +65,15 @@ export type TimeOverviewData = {
     /** Signed activity sheets for the worker/project weeks on this page. */
     sheets?: OverviewSheet[];
   } | null;
+  /**
+   * Items 17/27: hours per worker and project week in the period (the project's own week
+   * start), from the invoice's weekly classification. Minutes only; review roles only.
+   */
+  weeklyHours?: {
+    markers: WeeklyHoursMarkerData[];
+    total: number;
+    projectNames: Record<string, string>;
+  };
 };
 
 

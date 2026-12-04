@@ -130,6 +130,12 @@ import {
   isoDateMinusDays,
 } from './domains/commercial/weekly-overtime.ts';
 import { resolveClientLaborRule } from './domains/commercial/assignment-commercial-terms.ts';
+import { projectWeekOf, projectWeekStartDayLookup } from './domains/commercial/project-week.ts';
+import {
+  classifyWeeklySlices,
+  neutralWeeklyHours,
+  type WeeklyHoursMarker,
+} from './domains/commercial/weekly-hours-classification.ts';
 import {
   ClientLaborChargeAllocator,
   clientBillingUnit,
@@ -7113,6 +7119,54 @@ export class PortalRepository {
       if (seen.has(slice.row.id)) continue;
       seen.add(slice.row.id);
       output.push(...(bySource.get(slice.row.id) ?? []));
+    }
+    return output;
+  }
+
+  /**
+   * Read-only weekly hours per project, worker and project week (owner call 2026-12-04,
+   * items 17 and 27). The weeks come from the entries the principal may already see
+   * (`listTimeForScope`), so a worker only gets their own weeks and a PM only their projects.
+   * The figures aggregate the same `billingTimeSlices` the invoice prices. Minutes only; a
+   * worker receives the neutral projection without commercial labels.
+   */
+  listWeeklyHours(
+    principal: Principal,
+    filters: { from: string; to: string; projectId?: string; workerId?: string },
+  ): WeeklyHoursMarker[] {
+    const visible = this.listTimeForScope(principal, {
+      projectId: filters.projectId,
+      from: filters.from,
+      to: filters.to,
+    }) as Array<Record<string, unknown>>;
+    const weekDay = projectWeekStartDayLookup(this.sqlite);
+    const weeks = new Map<
+      string,
+      { projectId: string; weekStart: string; weekEnd: string; weekStartDay: number; workers: Set<string> }
+    >();
+    for (const row of visible) {
+      const workerId = String(row.worker_id);
+      if (filters.workerId && workerId !== filters.workerId) continue;
+      if (['rejected', 'void'].includes(String(row.approval_state))) continue;
+      const projectId = String(row.project_id);
+      const week = projectWeekOf(String(row.work_date), weekDay(projectId, String(row.work_date)));
+      const key = `${projectId}|${week.weekStart}`;
+      const entry = weeks.get(key) ?? { projectId, ...week, workers: new Set<string>() };
+      entry.workers.add(workerId);
+      weeks.set(key, entry);
+    }
+    const commercial = principal.role !== 'worker';
+    const output: WeeklyHoursMarker[] = [];
+    for (const week of [...weeks.values()].sort(
+      (a, b) => a.weekStart.localeCompare(b.weekStart) || a.projectId.localeCompare(b.projectId),
+    )) {
+      const policyOn = this.billingTimePolicyCache(week.projectId);
+      let rules: EffectiveBillingTimePolicy | null = null;
+      for (let offset = 0; offset < 7 && !rules; offset += 1)
+        rules = policyOn(isoDateMinusDays(week.weekStart, -offset));
+      const slices = this.billingTimeSlices(week.projectId, week.weekStart, week.weekEnd);
+      for (const item of classifyWeeklySlices(slices, week, rules, week.workers))
+        output.push(commercial ? item : neutralWeeklyHours(item));
     }
     return output;
   }

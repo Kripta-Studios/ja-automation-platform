@@ -66,7 +66,9 @@ export type ReceiptsAppendixSettings = Readonly<{
  * Draft-level choices (one switch per invoice, one tick per sensitive receipt, the missing-note
  * tick). Absent settings mean the defaults of §11.1: on, note printed, sensitive receipts left out.
  */
-export function receiptsAppendixSettingsOf(draftSnapshotJson: string | null): ReceiptsAppendixSettings {
+export function receiptsAppendixSettingsOf(
+  draftSnapshotJson: string | null,
+): ReceiptsAppendixSettings {
   let stored: unknown;
   try {
     stored = draftSnapshotJson
@@ -75,7 +77,8 @@ export function receiptsAppendixSettingsOf(draftSnapshotJson: string | null): Re
   } catch {
     stored = undefined;
   }
-  const value = typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>) : {};
+  const value =
+    typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>) : {};
   const ids = Array.isArray(value.includeSensitiveDocumentIds)
     ? value.includeSensitiveDocumentIds.filter(
         (id): id is string => typeof id === 'string' && id.length > 0,

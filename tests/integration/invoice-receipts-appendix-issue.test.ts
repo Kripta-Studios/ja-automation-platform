@@ -266,7 +266,11 @@ describe('issued expenses invoice with the receipts appendix', () => {
       mediaType: 'image/jpeg',
       sha256: expect.stringMatching(/^[a-f0-9]{64}$/u),
     });
-    expect(byExpense.get(parking)).toMatchObject({ documentId: null, included: false, reason: 'missing' });
+    expect(byExpense.get(parking)).toMatchObject({
+      documentId: null,
+      included: false,
+      reason: 'missing',
+    });
     expect(byExpense.get(privateOne)).toMatchObject({
       included: false,
       sensitive: true,
@@ -294,7 +298,9 @@ describe('issued expenses invoice with the receipts appendix', () => {
     expect(run.failed).toBe(0);
     const pdfOf = (id: string) => {
       const row = f.sqlite
-        .prepare('SELECT pdf_status,pdf_storage_key,pdf_sha256,pdf_byte_length FROM invoice WHERE id=?')
+        .prepare(
+          'SELECT pdf_status,pdf_storage_key,pdf_sha256,pdf_byte_length FROM invoice WHERE id=?',
+        )
         .get(id) as {
         pdf_status: string;
         pdf_storage_key: string;

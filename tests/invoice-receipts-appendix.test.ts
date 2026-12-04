@@ -141,7 +141,9 @@ describe('invoice receipts appendix', () => {
     expect(merged.getPageCount()).toBe(6);
     expect(pageText(merged, 0)).toContain('Invoice page 1');
     expect(pageText(merged, 1)).toContain('Invoice page 2');
-    expect(pageText(merged, 2)).toContain('Receipt 1 of 3 · Ground transport · 1 Nov 2026 · 50.06 USD');
+    expect(pageText(merged, 2)).toContain(
+      'Receipt 1 of 3 · Ground transport · 1 Nov 2026 · 50.06 USD',
+    );
     expect(pageText(merged, 3)).toContain('Receipt 2 of 3 · Meals · 2 Nov 2026 · 50.07 USD');
     expect(pageText(merged, 4)).toContain('Receipt 3 of 3 · Meals · 3 Nov 2026 · 50.08 USD (1/2)');
     expect(pageText(merged, 5)).toContain('Receipt 3 of 3 · Meals · 3 Nov 2026 · 50.08 USD (2/2)');
@@ -162,7 +164,10 @@ describe('invoice receipts appendix', () => {
         { reason: 'missing' },
         { bytes: await image('#0000ff', 'jpeg'), mediaType: 'image/jpeg' },
         { reason: 'unsupported_type' },
-        { bytes: new TextEncoder().encode('%PDF-1.7 not really a pdf'), mediaType: 'application/pdf' },
+        {
+          bytes: new TextEncoder().encode('%PDF-1.7 not really a pdf'),
+          mediaType: 'application/pdf',
+        },
         { reason: 'sensitive', sensitive: true },
       ],
       'es',
@@ -175,7 +180,9 @@ describe('invoice receipts appendix', () => {
     expect(note).toContain('Gastos sin recibo');
     expect(note).toContain('3 gastos no tienen recibo.');
     expect(note).toContain('Transporte terrestre · 1 nov 2026 · 50.06 USD — No se envió recibo');
-    expect(note).toContain('Comidas · 3 nov 2026 · 50.08 USD — No se puede adjuntar (tipo de archivo)');
+    expect(note).toContain(
+      'Comidas · 3 nov 2026 · 50.08 USD — No se puede adjuntar (tipo de archivo)',
+    );
     expect(note).toContain('Comidas · 4 nov 2026 · 50.09 USD — No se pudo leer el archivo');
     // A private receipt the owner did not tick is neither attached nor described to the client.
     expect(note).not.toContain('50.10');

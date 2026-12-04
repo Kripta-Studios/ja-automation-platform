@@ -50,6 +50,8 @@ export type InvoiceTemplateSnapshot = Readonly<{
   commercial?: Readonly<Record<string, unknown>>;
   calculation?: Readonly<Record<string, unknown>>;
   lines?: readonly Readonly<Record<string, unknown>>[];
+  /** Optional owner-typed title, printed under the heading as typed. Absent = nothing printed. */
+  invoiceTitle?: unknown;
   [key: string]: unknown;
 }>;
 
@@ -965,6 +967,19 @@ const formatLaborDescription = (
   return localized.noValue;
 };
 
+/**
+ * The owner-typed invoice title (plan 04 section 8): one escaped line under the document
+ * heading, printed as typed in every language. An absent, empty or blank title emits nothing,
+ * so snapshots without it render byte-identical to before.
+ */
+export function renderInvoiceTitleLine(snapshot: InvoiceTemplateSnapshot): string {
+  const raw = snapshot.invoiceTitle;
+  if (typeof raw !== 'string') return '';
+  const title = raw.replace(/\s+/gu, ' ').trim();
+  if (!title) return '';
+  return `<p class="invoice-document-title invoice-custom-title" data-invoice-title>${escape(title)}</p>`;
+}
+
 const renderCommon = (snapshot: InvoiceTemplateSnapshot, localized: InvoiceCopy): string => {
   const legalEntity = snapshot.legalEntity;
   const client = snapshot.client;
@@ -1019,7 +1034,7 @@ const renderCommon = (snapshot: InvoiceTemplateSnapshot, localized: InvoiceCopy)
       : []),
   ].join('');
 
-  return `<section class="invoice-parties">${party(localized.from, legalEntity, localized)}${party(localized.billTo, client, localized, true)}</section><div class="invoice-meta">${metadata}</div>`;
+  return `${renderInvoiceTitleLine(snapshot)}<section class="invoice-parties">${party(localized.from, legalEntity, localized)}${party(localized.billTo, client, localized, true)}</section><div class="invoice-meta">${metadata}</div>`;
 };
 
 type InvoiceColumn = Readonly<{
@@ -1488,6 +1503,8 @@ export type RenderedInvoiceTemplate = Readonly<{
   locale: InvoiceLanguage;
   title: string;
   subtitle: string;
+  /** The owner-typed title line for renderers that build their own header; '' when absent. */
+  titleLine: string;
   body: string;
   /** Registered family-specific line blocks, shared by screen and PDF documents. */
   lineBody: string;
@@ -1698,6 +1715,7 @@ export function renderInvoiceTemplate(snapshot: InvoiceTemplateSnapshot): Render
     locale,
     title: titleFor(definition.id, localized),
     subtitle,
+    titleLine: renderInvoiceTitleLine(snapshot),
     body: `${renderCommon(snapshot, localized)}${combinedBody}${actualTimeNote(laborLines, locale)}${renderTotals(snapshot, localized, locale)}`,
     lineBody: `${combinedBody}${actualTimeNote(laborLines, locale)}`,
     totalsBody: renderTotals(snapshot, localized, locale),

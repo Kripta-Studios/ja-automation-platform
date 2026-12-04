@@ -29,6 +29,8 @@ export const REVISION_TEXT_FIELDS = {
   projectName: { path: ['project', 'name'], max: 300, required: true },
   costCenter: { path: ['project', 'costCenterCode'], max: 120, required: false },
   purchaseNo: { path: ['purchaseNo'], max: 200, required: false },
+  // R2 (plan 04, 8.3): the optional title printed under the heading; snapshot only.
+  invoiceTitle: { path: ['invoiceTitle'], max: 120, required: false },
   pastDueNotice: { path: ['termsAndInstructions', 'pastDueNotice'], max: 2000, required: false },
   bankSwiftNumber: { path: ['termsAndInstructions', 'bankSwiftNumber'], max: 200, required: false },
   bankAccountNumber: { path: ['termsAndInstructions', 'bankAccountNumber'], max: 200, required: false },

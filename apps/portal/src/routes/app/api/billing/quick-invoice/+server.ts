@@ -143,6 +143,14 @@ const companionGuard = z.string().regex(/^\d{1,18}$/u).nullable().optional();
 const requestKey = z.string().trim().min(8).max(200);
 /** Time lines one row per worker (default) or one row per time entry. */
 const lineGrouping = z.enum(['worker', 'detailed']).optional();
+/** R2: title on the invoice (the domain checks 120 characters, one line) and Send to / CC. */
+const title = z.string().max(500).nullable().optional();
+const recipientEmail = z.string().max(254);
+const recipients = z
+  .object({ to: z.array(recipientEmail).max(5).optional(), cc: z.array(recipientEmail).max(5).optional() })
+  .strict()
+  .nullable()
+  .optional();
 const refSchema = z
   .object({ type: z.enum(['time', 'expense']), id: z.string().min(1).max(200), version: z.number().int().positive() })
   .strict();
@@ -156,6 +164,8 @@ const createSchema = z
     expectedCompanionTotalMinor: companionGuard,
     replacesInvoiceId: idSchema.optional(),
     lineGrouping,
+    title,
+    recipients,
   })
   .strict();
 /** One request per fix; every write re-checks scope server side and returns the new preview. */
@@ -170,6 +180,8 @@ const operationSchema = z.discriminatedUnion('operation', [
       expectedCompanionTotalMinor: companionGuard,
       replacesInvoiceId: idSchema.optional(),
       lineGrouping,
+      title,
+      recipients,
     })
     .strict(),
   z
@@ -184,6 +196,8 @@ const operationSchema = z.discriminatedUnion('operation', [
       expectedCompanionTotalMinor: companionGuard,
       replacesInvoiceId: idSchema.optional(),
       lineGrouping,
+      title,
+      recipients,
     })
     .strict(),
   z.object({ operation: z.literal('includePending'), ...scopeFields, sources: z.array(refSchema).min(1).max(1000), requestKey }).strict(),
@@ -440,6 +454,8 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
         expectedSplit: command.expectedSplit ?? null,
         expectedCompanionTotalMinor: command.expectedCompanionTotalMinor ?? null,
         ...(command.lineGrouping ? { lineGrouping: command.lineGrouping } : {}),
+        ...(command.title ? { title: command.title } : {}),
+        ...(command.recipients ? { recipients: command.recipients } : {}),
       });
       if (result.ok && command.replacesInvoiceId)
         linkReplacement(context, command.projectId, result.invoiceId, command.replacesInvoiceId);
@@ -456,6 +472,8 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
         expectedCompanionTotalMinor: command.expectedCompanionTotalMinor ?? null,
         replacesInvoiceId: command.replacesInvoiceId ?? null,
         ...(command.lineGrouping ? { lineGrouping: command.lineGrouping } : {}),
+        ...(command.title ? { title: command.title } : {}),
+        ...(command.recipients ? { recipients: command.recipients } : {}),
       });
       return json({ success: result.ok, ...result }, { status: result.ok ? 200 : 409, headers });
     }

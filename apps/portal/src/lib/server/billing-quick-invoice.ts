@@ -15,6 +15,7 @@ import {
   ExpenseInvoiceSettingsRepository,
   ValidationError,
   assertLiveSession,
+  setInvoiceDraftPresentation,
   clientExtraCharges,
   currentCurrencyConversion,
   expenseArrangementStart,
@@ -2895,6 +2896,10 @@ type CreateInput = QuickInvoiceInput & {
   expectedCompanionTotalMinor?: string | null;
   /** Time lines one row per worker (default) or one row per time entry ('detailed'). */
   lineGrouping?: 'worker' | 'detailed';
+  /** R2: title on the invoice (snapshot only, max 120, one line). Empty = no title. */
+  title?: string | null;
+  /** R2: Send to / CC chosen on New invoice (snapshot only; nothing is sent here). */
+  recipients?: { to?: string[]; cc?: string[] } | null;
 };
 
 /**
@@ -2958,6 +2963,25 @@ function createWithPlacement(context: Context, input: CreateInput): QuickInvoice
     // The line layout chosen on New invoice is saved on every draft of this action.
     for (const invoiceId of ids)
       context.repository.setInvoiceDraftLineGrouping(context.principal, invoiceId, input.lineGrouping ?? 'worker');
+    // Title and recipients go on every draft of this action, in the same transaction. Absent
+    // or empty values add no snapshot key, so the draft is exactly what it was before R2.
+    const title = typeof input.title === 'string' && input.title.trim() ? input.title : undefined;
+    const recipients =
+      input.recipients && ((input.recipients.to?.length ?? 0) > 0 || (input.recipients.cc?.length ?? 0) > 0)
+        ? input.recipients
+        : undefined;
+    if (title !== undefined || recipients !== undefined)
+      for (const invoiceId of ids) {
+        const current = sqlite.prepare('SELECT version FROM invoice WHERE id=?').get(invoiceId) as
+          | { version: number }
+          | undefined;
+        if (!current) throw new ConflictError('Invoice draft could not be created');
+        setInvoiceDraftPresentation(sqlite, context.principal, invoiceId, {
+          expectedVersion: Number(current.version),
+          ...(title !== undefined ? { title } : {}),
+          ...(recipients !== undefined ? { recipients } : {}),
+        });
+      }
     sqlite.exec('COMMIT');
     committed = true;
     return {

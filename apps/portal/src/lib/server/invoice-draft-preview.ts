@@ -1,4 +1,4 @@
-import { purchaseReferenceOrNull } from '@ja/database';
+import { invoiceTitleOf, purchaseReferenceOrNull } from '@ja/database';
 import type { InvoiceTemplateSnapshot } from '@ja/reporting';
 
 type Row = Readonly<Record<string, unknown>>;
@@ -18,6 +18,12 @@ function creditNoteFields(invoice: Row): Record<string, unknown> {
 }
 
 /** A read-only PDF projection of the same mutable lines shown on the draft page. */
+/** `{ invoiceTitle }` when the snapshot has a title, else nothing (plan 04 section 8). */
+function titleEntry(snapshot: unknown): { invoiceTitle?: string } {
+  const title = invoiceTitleOf(snapshot);
+  return title ? { invoiceTitle: title } : {};
+}
+
 export function draftInvoiceTemplateSnapshot(
   preview: Preview,
   locale: 'en' | 'es' | 'pt',
@@ -117,6 +123,8 @@ export function draftInvoiceTemplateSnapshot(
     },
     // Time lines one row per worker unless this draft asked for one row per entry.
     lineGrouping: invoice.line_grouping === 'detailed' ? 'detailed' : 'worker',
+    // R2: the title typed on the draft (snapshot only); absent = no key, output unchanged.
+    ...titleEntry(invoice.snapshot_json),
     lines,
   };
 }
@@ -192,5 +200,7 @@ export function invoiceDocumentSnapshot(
     ...(frozen.documentKind === 'expenses' ? { documentKind: 'expenses' } : {}),
     // Corrected issued invoices (migration 0092) show their version number.
     ...(frozen.version && typeof frozen.version === 'object' ? { version: frozen.version } : {}),
+    // R2: the title frozen at issue, printed like the PDF; absent = no key.
+    ...titleEntry(frozen),
   };
 }

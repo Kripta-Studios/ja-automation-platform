@@ -180,6 +180,10 @@ import { NotificationRepository } from './domains/notifications/index.ts';
 import { digitalWorkNotification } from './domains/notifications/digital-work-followup.ts';
 import { discardOwnerInvoice } from './domains/owner/owner-invoice-management.ts';
 import {
+  INVOICE_SNAPSHOT_PRESENTATION_KEYS,
+  invoiceSnapshotPresentationEntries,
+} from './domains/invoices/invoice-snapshot-presentation.ts';
+import {
   EXTERNALLY_INVOICED_TIME_SQL,
   isExternallyInvoiced,
 } from './domains/owner/owner-time-external-mark.ts';
@@ -9640,6 +9644,39 @@ export class PortalRepository {
     return { id: result.id };
   }
 
+  /**
+   * R2 (plan 06, section 6.4): "Needs refresh" for a draft. The same freshness check that
+   * refuses to approve or issue a stale draft, answered as a boolean for the invoice page and
+   * lists. Drafts only: any other state answers false.
+   */
+  invoiceDraftNeedsRefresh(principal: Principal, invoiceId: string): boolean {
+    this.assertActive(principal);
+    if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
+    this.assertLiveSession(principal);
+    const invoice = this.sqlite
+      .prepare(
+        "SELECT id,billing_rule_id,snapshot_json,stream_type,period_start,period_end FROM invoice WHERE id=? AND state='draft'",
+      )
+      .get(invoiceId) as
+      | {
+          id: string;
+          billing_rule_id: string | null;
+          snapshot_json: string | null;
+          stream_type: string;
+          period_start: string | null;
+          period_end: string | null;
+        }
+      | undefined;
+    if (!invoice) return false;
+    try {
+      this.assertInvoiceBillingRuleFresh(invoice, principal);
+      return false;
+    } catch (caught) {
+      if (caught instanceof ReadinessError) return true;
+      throw caught;
+    }
+  }
+
   createInvoiceDraft(
     principal: Principal,
     billingRuleId: string,
@@ -10015,6 +10052,17 @@ export class PortalRepository {
             )?.snapshot_json,
           )
         : null;
+      // R2: the draft's title and recipients (snapshot only) survive its rebuild too.
+      const keptPresentation =
+        existing?.state === 'draft'
+          ? invoiceSnapshotPresentationEntries(
+              (
+                this.sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(existing.id) as
+                  | { snapshot_json: string | null }
+                  | undefined
+              )?.snapshot_json,
+            )
+          : {};
       const linkedReplacement = refreshInvoiceId
         ? true
         : existing?.state === 'draft'
@@ -10685,6 +10733,7 @@ export class PortalRepository {
               : {}),
             lineGrouping: keptLineGrouping ?? 'worker',
             ...this.extrasPlacementSnapshot(rule.project_id, rule.stream_type, periodStart, periodEnd),
+            ...keptPresentation,
             termsAndInstructions: {
               ...presentation.termsAndInstructions,
               pastDueNotice: rule.past_due_notice,
@@ -12759,6 +12808,8 @@ export class PortalRepository {
         documentHeaderVersion: 2,
         // Time lines: one row per worker unless the draft asked for one row per entry.
         lineGrouping: invoiceLineGroupingOf(invoice.snapshot_json) ?? 'worker',
+        // R2: title and recipients chosen on the draft; absent keys stay absent.
+        ...(creditNoteFor ? {} : invoiceSnapshotPresentationEntries(draftCustomizations)),
         // Expenses on a separate invoice print as an expense invoice (owner request 2026-11-26),
         // and so does an invoice to a supplier for recharged expenses.
         ...((invoice.stream_type === 'expense' ||
@@ -14526,7 +14577,7 @@ export class PortalRepository {
           Array.isArray(kept.draftOnlyOverrides) ? (kept.draftOnlyOverrides as string[]) : [],
         );
         const merged: Record<string, unknown> = { ...fresh };
-        for (const key of ['presentationOverrides', 'lineDescriptions', 'dueDateOverride', 'lineGrouping'])
+        for (const key of ['presentationOverrides', 'lineDescriptions', 'dueDateOverride', 'lineGrouping', ...INVOICE_SNAPSHOT_PRESENTATION_KEYS])
           if (kept[key] !== undefined) merged[key] = kept[key];
         if (kept.invoiceDate !== undefined) merged.invoiceDate = kept.invoiceDate;
         if (draftOnly.has('purchaseNo')) merged.purchaseNo = kept.purchaseNo;

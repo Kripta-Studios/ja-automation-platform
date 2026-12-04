@@ -220,7 +220,7 @@ function engineEconomics(
       lines: economics.lines.map((line) => lineJson(line) as unknown as Record<string, unknown>),
     };
   } catch (caught) {
-    console.error('Project finance export: finance engine unavailable', {
+    console.warn('Project finance export: finance engine unavailable', {
       projectId,
       cause: caught instanceof Error ? caught.message : 'unknown',
     });

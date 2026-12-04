@@ -90,8 +90,16 @@
   const periodDays = $derived(
     Math.round((Date.parse(`${overview.to}T00:00:00Z`) - Date.parse(`${overview.from}T00:00:00Z`)) / 86400000) + 1,
   );
+  // Teams call 2026-12-04, item 28: for the owner a weekday without hours only means the
+  // person did not work, so the "weekdays without hours" check is not shown to him.
+  const showMissing = $derived(String(data.user.role) !== 'owner_admin');
+  const missingAnomalies = $derived(showMissing ? overview.anomalies.missing : 0);
   const missingDay = (row: string, date: string) =>
-    group === 'day' && !overview.cells[`${row}|${date}`] && date <= today && !isWeekend(date);
+    showMissing &&
+    group === 'day' &&
+    !overview.cells[`${row}|${date}`] &&
+    date <= today &&
+    !isWeekend(date);
   const over12 = (bucket: Bucket | undefined) => group === 'day' && (bucket?.minutes ?? 0) > 12 * 60;
 
   const formatDate = (date: string) =>
@@ -332,13 +340,13 @@
     </div>
   </div>
 
-  {#if overview.anomalies.over12 || overview.anomalies.weekend || overview.anomalies.missing}
+  {#if overview.anomalies.over12 || overview.anomalies.weekend || missingAnomalies}
     {@const dayHref = periodDays <= 42 ? href({ ...reset, group: 'day' }) : undefined}
     <div class="ov-anomalies" role="status" data-testid="ov-anomalies">
       <strong>{t('ovCheck')}</strong>
       {#if overview.anomalies.over12}<a class="chip" data-flag="over12" href={dayHref} data-sveltekit-noscroll>{t('ovOver12', { n: overview.anomalies.over12 })}</a>{/if}
       {#if overview.anomalies.weekend}<a class="chip" data-flag="weekend" href={dayHref} data-sveltekit-noscroll>{t('ovWeekend', { n: overview.anomalies.weekend })}</a>{/if}
-      {#if overview.anomalies.missing}<a class="chip" data-flag="missing" href={dayHref} data-sveltekit-noscroll>{t('ovMissing', { n: overview.anomalies.missing })}</a>{/if}
+      {#if missingAnomalies}<a class="chip" data-flag="missing" href={dayHref} data-sveltekit-noscroll>{t('ovMissing', { n: missingAnomalies })}</a>{/if}
     </div>
   {/if}
 

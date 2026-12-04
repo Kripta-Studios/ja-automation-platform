@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import { hasR4CostSnapshotSchema } from '../finance/finance-engine-schema.ts';
 import { createHash } from 'node:crypto';
 import type { Principal } from '@ja/domain';
 import { AccessDeniedError, ConflictError, ValidationError } from '../../repository.ts';
@@ -577,6 +578,9 @@ export class OwnerTestDataPurge {
     this.del("DELETE FROM localized_pdf_variant WHERE owner_type='invoice' AND owner_id IN (?)", ids);
     const costSources = [...ids, ...lineIds];
     this.deleteCostHistory(costSources);
+    // R4 cost lines are keyed by invoice (pay rounding ids are not record ids): plan 08 7.
+    if (has('finance_internal_cost_snapshot') && hasR4CostSnapshotSchema(this.sqlite))
+      this.del('DELETE FROM finance_internal_cost_snapshot WHERE invoice_id IN (?)', ids);
     if (has('currency_conversion')) this.del('DELETE FROM currency_conversion WHERE source_id IN (?)', ids);
     this.del('DELETE FROM invoice_line WHERE invoice_id IN (?)', ids);
     this.del('DELETE FROM invoice WHERE id IN (?)', ids);

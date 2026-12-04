@@ -138,6 +138,7 @@ import { NotificationRepository } from './domains/notifications/index.ts';
 import { assertNoSupplierFinancialAccess } from './domains/workforce/supplier-access.ts';
 import { validateEffectiveTimeEntry } from './domains/time/time-entry-repository.ts';
 import { ProjectCompensationAllocator } from './domains/compensation/project-compensation-allocator.ts';
+import { hasR4CostSnapshotSchema } from './domains/finance/finance-engine-schema.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from './domains/owner/owner-time-external-mark.ts';
 
 export class V3AccessDeniedError extends Error {}
@@ -408,6 +409,27 @@ type TimeRow = {
   invoice_id?: string | null;
   version?: number;
   project_currency: V3Currency;
+};
+
+/** Worker pay of one time entry, per pay item (R4 finance engine). */
+export type FinanceEnginePayItem = {
+  minutes: number;
+  payCategory: 'hours' | 'overtime' | 'travel';
+  /** Pay of the item, guarantee allocation included (exact, in `currency`). */
+  amountMinor: bigint;
+  /** Hourly pay rate when the rule is hourly (for "63 h x 30.00" and pay rounding). */
+  rateMinor: bigint | null;
+  currency: string;
+  ruleId: string | null;
+  configured: boolean;
+};
+
+export type FinanceEngineCollector = {
+  payItems: Map<string, FinanceEnginePayItem[]>;
+  /** Daily guarantee top-ups added after the loop, per time entry. */
+  topUps: Map<string, bigint>;
+  /** Internal cost (overhead overlay) per time entry, in the project currency. */
+  overhead: Map<string, bigint>;
 };
 
 type EffectiveTimeCommercialPolicy = Readonly<{
@@ -5048,7 +5070,12 @@ export class V3Repository {
     );
   }
 
-  private projectFinanceCore(projectId: string, periodStart?: string, periodEnd?: string) {
+  private projectFinanceCore(
+    projectId: string,
+    periodStart?: string,
+    periodEnd?: string,
+    collector?: FinanceEngineCollector,
+  ) {
     const project = this.sqlite
       .prepare(
         `SELECT client_id,currency,client_daily_minimum_minutes,revenue_budget_minor,po_cap_minor,
@@ -5412,6 +5439,7 @@ export class V3Repository {
             : 0n),
         0n,
       );
+      const payItems: FinanceEnginePayItem[] = [];
       const compensation = economicRules.reduce((sum, item) => {
         const clientRate =
           item.row.category === 'overtime'
@@ -5441,18 +5469,45 @@ export class V3Repository {
           item.compensationRule,
           clientRate?.currency === project.currency ? clientRate : null,
         );
-        return (
-          sum +
-          sourceCompensation +
-          compensationAllocator.additionalForApprovedSource({
-            sourceId: row.id,
-            workerId: row.worker_id,
-            workDate: row.work_date,
+        const additional = compensationAllocator.additionalForApprovedSource({
+          sourceId: row.id,
+          workerId: row.worker_id,
+          workDate: row.work_date,
+          minutes: item.row.minutes,
+          rule: item.compensationRule,
+        });
+        if (collector) {
+          const rule = item.compensationRule;
+          // TODO(R1): accept a pay rule in the person's pay currency (payCurrencyFor) here
+          // once R1 relaxes the currency guard; the engine converts the line at the work date.
+          const hourly = rule && rule.rule_type === 'Hourly' && rule.rate_basis !== 'daily';
+          payItems.push({
             minutes: item.row.minutes,
-            rule: item.compensationRule,
-          })
-        );
+            payCategory:
+              item.row.category === 'travel'
+                ? 'travel'
+                : item.row.category === 'overtime' &&
+                    rule &&
+                    (rule.overtime_method !== 'NONE' ||
+                      new AssignmentExtrasResolver(this.sqlite, projectId).on(row.worker_id, row.work_date)
+                        ?.overtimeWorker)
+                  ? 'overtime'
+                  : 'hours',
+            amountMinor: sourceCompensation + additional,
+            rateMinor: hourly
+              ? this.compensationAmount({ ...item.row, minutes: 60 }, rule, null)
+              : null,
+            currency: rule?.currency ?? project.currency,
+            ruleId: rule?.id ?? null,
+            configured: rule !== null,
+          });
+        }
+        return sum + sourceCompensation + additional;
       }, 0n);
+      if (collector) {
+        collector.payItems.set(row.id, payItems);
+        collector.overhead.set(row.id, cost);
+      }
       if (commerciallyBillableSlices.length > 0) {
         approvedCommerciallyBillableSourceIds.add(row.id);
         const sourceBillableMinutes = commerciallyBillableSlices.reduce(
@@ -5546,6 +5601,7 @@ export class V3Repository {
         BigInt(String(source.workerCompensationMinor)) + amountMinor
       ).toString();
       workerCompensation += amountMinor;
+      if (collector) collector.topUps.set(sourceId, (collector.topUps.get(sourceId) ?? 0n) + amountMinor);
     }
     let dailyMinimumTopUp = 0n;
     if (project.client_daily_minimum_minutes !== null) {
@@ -6255,6 +6311,24 @@ export class V3Repository {
     };
   }
 
+  /**
+   * R4 finance engine input (no access check: callers are the engine, which checks the
+   * principal, and the issue transaction). The usual project calculation plus the worker pay
+   * of every approved time entry split per pay item, the guarantee top-ups and the hourly
+   * overhead (internal cost rule) per entry. Runs inside one commercial rule snapshot.
+   */
+  financeEngineProjectInput(projectId: string, periodStart?: string, periodEnd?: string) {
+    const collector: FinanceEngineCollector = {
+      payItems: new Map(),
+      topUps: new Map(),
+      overhead: new Map(),
+    };
+    const finance = withCommercialRuleSnapshot(this.sqlite, () =>
+      this.projectFinanceCore(projectId, periodStart, periodEnd, collector),
+    );
+    return { finance, collector };
+  }
+
   financePortfolio(
     principal: Principal,
     periodStart?: string,
@@ -6846,6 +6920,53 @@ export class V3Repository {
           if (!exists) directCostMissingSourceIds.push(source.source_id);
         }
       }
+      // R4 (plan 08 6.4): an invoice frozen by the finance engine is read from its own rows at
+      // the highest cost revision (pay + rounding + worker extras + refunds + company costs);
+      // older invoices keep the per-source rows above ("Cost frozen with the old rule").
+      let costBasis: 'pay' | 'old_rule' | null = null;
+      let costRevision: number | null = null;
+      let extrasCost = 0n;
+      const r4Cost = hasR4CostSnapshotSchema(this.sqlite)
+        ? (this.sqlite
+            .prepare(
+              `SELECT source_kind,worker_id,cost_revision,CAST(amount_minor AS TEXT) amount_minor,
+                      json_extract(terms_json,'$.unconverted') unconverted,source_id
+                 FROM finance_internal_cost_snapshot
+                WHERE invoice_id=? AND cost_revision=(SELECT MAX(cost_revision) FROM finance_internal_cost_snapshot WHERE invoice_id=?)
+                  AND source_kind IN ('pay','pay_rounding','extra_worker','refund','company_expense','supplier_bill')`,
+            )
+            .all(invoice.id, invoice.id) as Array<{
+            source_kind: string;
+            worker_id: string | null;
+            cost_revision: number;
+            amount_minor: string;
+            unconverted: number | null;
+            source_id: string;
+          }>)
+        : [];
+      if (r4Cost.length > 0) {
+        directLabor = 0n;
+        travel = 0n;
+        other = 0n;
+        directCostMissingSourceIds.length = 0;
+        costBasis = 'pay';
+        costRevision = r4Cost[0]!.cost_revision;
+        for (const row of r4Cost) {
+          if (filters.workerId && row.worker_id !== filters.workerId) continue;
+          if (row.unconverted === 1) {
+            directCostMissingSourceIds.push(row.source_id);
+            continue;
+          }
+          const amount = BigInt(row.amount_minor);
+          if (row.source_kind === 'refund' || row.source_kind === 'company_expense' || row.source_kind === 'supplier_bill')
+            other += amount;
+          else {
+            directLabor += amount;
+            if (row.source_kind === 'extra_worker') extrasCost += amount;
+          }
+        }
+      } else if (sources.some((source) => source.source_type === 'time' || source.source_type === 'expense'))
+        costBasis = 'old_rule';
       const directCost = directLabor + travel + other;
       const grossPayments = paymentRows.reduce(
         (sum, payment) => sum + BigInt(payment.amount_minor),
@@ -6929,6 +7050,10 @@ export class V3Repository {
         directCostKnownMinor: directCost.toString(),
         directCostComplete,
         directCostMissingSourceIds,
+        /** R4: 'pay' = frozen by the finance engine; 'old_rule' = frozen with the cost rule. */
+        costBasis,
+        costRevision,
+        extrasCostMinor: extrasCost.toString(),
         contributionMinor: directCostComplete ? contribution.toString() : null,
         contributionMarginBps: !directCostComplete
           ? null
@@ -7001,6 +7126,12 @@ export class V3Repository {
     invoiceId: string,
     legalEntityRevisionId: string | null,
     createdAt: string,
+    /**
+     * R4 (plan 08 6.3): per `time:<id>` / `expense:<id>`, the cost frozen by the new kinds,
+     * written again under the 0020 kinds so the previous build reads a complete cost. A null
+     * amount (unconverted) writes no row. Absent: today's computation, unchanged.
+     */
+    mirror?: ReadonlyMap<string, bigint | null> | null,
   ): void {
     const deployment = this.sqlite
       .prepare('SELECT tenant_id,deployment_id FROM deployment_identity WHERE singleton=1')
@@ -7025,6 +7156,8 @@ export class V3Repository {
       if (!source.source_hash || !['time', 'expense'].includes(source.source_type)) continue;
       let amount: bigint | null = null;
       let effectiveAt: string | null = null;
+      const mirrorKey = `${source.source_type}:${source.source_id}`;
+      const mirrored = mirror?.has(mirrorKey) ?? false;
       if (source.source_type === 'time') {
         const row = this.sqlite
           .prepare(
@@ -7081,6 +7214,7 @@ export class V3Repository {
           effectiveAt = `${row.spent_on}T00:00:00.000Z`;
         }
       }
+      if (mirrored) amount = mirror!.get(mirrorKey) ?? null;
       if (amount === null || effectiveAt === null) continue;
       const snapshotId = `finance-cost-snapshot-${canonicalSha256(
         canonicalJson({

@@ -1,0 +1,254 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  financeBreakdown,
+  financeLines,
+  financeSummary,
+  totalsOf,
+  totalsJson,
+  BREAKDOWN_BY,
+  type EconomicLine,
+} from '@ja/database';
+import {
+  AL_JOMAIH_ENTRIES,
+  closeFinanceEngineFixture,
+  createFinanceEngineFixture,
+  type FinanceEngineFixture,
+} from '../fixtures/finance-engine-fixture.ts';
+
+/**
+ * R4-RC (plan 16 section 9.1): the engine reproduces the real KHS figures of plan 08
+ * section 9 and every figure is a sum of the same lines.
+ */
+const fixtures: FinanceEngineFixture[] = [];
+afterEach(() => fixtures.splice(0).forEach(closeFinanceEngineFixture));
+
+function setup(options: Parameters<typeof createFinanceEngineFixture>[0] = {}) {
+  const f = createFinanceEngineFixture(options);
+  fixtures.push(f);
+  return f;
+}
+
+const sum = (lines: readonly EconomicLine[], side: 'income' | 'cost') =>
+  lines
+    .filter((line) => line.side === side && line.basis !== 'outside' && line.kind !== 'overhead')
+    .reduce((total, line) => total + BigInt(line.convertedMinor ?? '0'), 0n);
+
+function alJomaih(f: FinanceEngineFixture, options: { payRounding: boolean }) {
+  f.setup({ roundHoursUp: true, ...(options.payRounding ? { roundPaidHoursUp: true } : {}) });
+  f.perDiem('5000', '4000');
+  for (const [date, category, minutes] of AL_JOMAIH_ENTRIES) f.time(date, minutes, category);
+}
+
+describe('finance engine: Al Jomaih (plan 08 9.1)', () => {
+  it('income 3,675.00, cost 2,130.00, profit 1,545.00, margin 4,204 bp with pay rounding on', () => {
+    const f = setup();
+    alJomaih(f, { payRounding: true });
+    const economics = f.engine().projectEconomics(f.project.id, '2026-11-27', '2026-12-02', f.finance);
+    const lines = economics.lines;
+    const income = lines.filter((line) => line.side === 'income');
+    const byKind = (kind: string) =>
+      income.filter((line) => line.kind === kind).reduce((s, line) => s + BigInt(line.amountMinor), 0n);
+    expect(byKind('travel') + income.filter((l) => l.kind === 'hours_rounding' && l.name === 'travel').reduce((s, l) => s + BigInt(l.amountMinor), 0n)).toBe(70_000n);
+    expect(byKind('extra')).toBe(30_000n);
+    expect(sum(lines, 'income')).toBe(367_500n);
+    const cost = lines.filter((line) => line.side === 'cost');
+    expect(cost.filter((line) => ['hours', 'travel', 'overtime'].includes(line.kind)).reduce((s, l) => s + BigInt(l.amountMinor), 0n)).toBe(188_700n);
+    expect(cost.filter((line) => line.kind === 'pay_rounding').reduce((s, l) => s + BigInt(l.amountMinor), 0n)).toBe(300n);
+    expect(cost.filter((line) => line.kind === 'extra').map((line) => line.amountMinor)).toEqual(
+      Array(6).fill('4000'),
+    );
+    const totals = totalsJson(totalsOf(lines, 'EUR'));
+    expect(totals).toMatchObject({
+      incomeMinor: '367500',
+      costMinor: '213000',
+      profitMinor: '154500',
+      marginBps: '4204',
+      estimate: false,
+      notInvoicedIncomeMinor: '367500',
+    });
+    expect(totals.payCostMinor).toBe('189000');
+    expect(totals.extrasCostMinor).toBe('24000');
+  });
+
+  it('cost 2,127.00, profit 1,548.00, margin 4,212 bp with pay rounding off', () => {
+    const f = setup();
+    alJomaih(f, { payRounding: false });
+    const totals = totalsJson(
+      totalsOf(f.engine().projectEconomics(f.project.id, '2026-11-27', '2026-12-02', f.finance).lines, 'EUR'),
+    );
+    expect(totals).toMatchObject({ incomeMinor: '367500', costMinor: '212700', profitMinor: '154800' });
+    // 154,800 x 10,000 / 367,500 = 4,212.24 -> 4,212 (the plan rounds this to 42.1 %).
+    expect(totals.marginBps).toBe('4212');
+  });
+
+  it('invoice parity: the not-invoiced income equals the draft subtotal of the same records', () => {
+    const f = setup();
+    alJomaih(f, { payRounding: true });
+    const rule = f.billing();
+    const dry = f.repository.invoiceDraftDryRun(f.finance, rule.id, '2026-11-27', '2026-12-02');
+    if (!dry.ok) throw new Error(JSON.stringify(dry.reasons));
+    const lines = f.engine().projectEconomics(f.project.id, '2026-11-27', '2026-12-02', f.finance).lines;
+    expect(sum(lines, 'income').toString()).toBe(dry.totals.subtotalMinor);
+  });
+
+  it('a draft holding the records does not double the income (priced by its own lines)', () => {
+    const f = setup();
+    alJomaih(f, { payRounding: true });
+    f.repository.createInvoiceDraft(f.finance, f.billing().id, '2026-11-27', '2026-12-02');
+    const totals = totalsJson(
+      totalsOf(f.engine().projectEconomics(f.project.id, '2026-11-27', '2026-12-02', f.finance).lines, 'EUR'),
+    );
+    expect(totals).toMatchObject({ incomeMinor: '367500', costMinor: '213000', invoicedIncomeMinor: '0' });
+  });
+
+  it('after issue: income frozen from the invoice, the summary and the five tabs agree', () => {
+    const f = setup();
+    alJomaih(f, { payRounding: true });
+    const invoiceId = f.issue('2026-11-27', '2026-12-02');
+    const engine = f.engine();
+    const period = { key: 'custom' as const, from: '2026-11-27', to: '2026-12-02' };
+    const summary = financeSummary(engine, f.finance, period);
+    expect(summary.currencies).toHaveLength(1);
+    const eur = summary.currencies[0]!;
+    expect(eur).toMatchObject({ incomeMinor: '367500', invoicedIncomeMinor: '367500', notInvoicedIncomeMinor: '0' });
+    for (const by of BREAKDOWN_BY) {
+      const breakdown = financeBreakdown(engine, f.finance, { by, currency: 'EUR', period, limit: 100 });
+      expect(breakdown.total.incomeMinor).toBe(eur.incomeMinor);
+      expect(breakdown.total.costMinor).toBe(eur.costMinor);
+      const rowsIncome = breakdown.rows.reduce((s, row) => s + BigInt(row.incomeMinor ?? '0'), 0n);
+      const rowsCost = breakdown.rows
+        .filter((row) => !row.excludedFromProfit)
+        .reduce((s, row) => s + BigInt(row.costMinor), 0n);
+      expect(rowsIncome.toString()).toBe(eur.incomeMinor);
+      expect(rowsCost.toString()).toBe(eur.costMinor);
+    }
+    const byInvoice = financeBreakdown(engine, f.finance, { by: 'invoice', currency: 'EUR', period });
+    expect(byInvoice.rows[0]).toMatchObject({ key: invoiceId, incomeMinor: '367500' });
+    const calc = financeLines(engine, f.finance, {
+      currency: 'EUR',
+      period,
+      filters: { invoiceId },
+      group: true,
+    });
+    if (!calc.grouped) throw new Error('expected groups');
+    expect(calc.total.incomeMinor).toBe('367500');
+    const payGroup = calc.groups.find((group) => group.side === 'cost' && group.kind === 'hours');
+    expect(payGroup?.unitMinor).toBe('3000');
+  });
+});
+
+describe('finance engine: currencies (plan 08 9.2, 9.3)', () => {
+  it('40.00 USD paid and 50.00 EUR invoiced per day: 107.24 EUR cost, 42.76 EUR profit, estimate', () => {
+    const f = setup({ weeklyRules: false });
+    // R1 stand-in: the Extras worker side is in USD (assignment_extra.worker_currency).
+    f.sqlite.exec("ALTER TABLE assignment_extra ADD COLUMN worker_currency TEXT DEFAULT 'USD'");
+    f.perDiem('5000', '4000');
+    f.time('2026-11-08', 420, 'travel');
+    f.time('2026-11-09', 480, 'travel');
+    f.time('2026-11-10', 540, 'regular');
+    const lines = f.engine().projectEconomics(f.project.id, '2026-11-08', '2026-11-10', f.finance).lines;
+    const extrasCost = lines.filter((line) => line.side === 'cost' && line.kind === 'extra');
+    expect(extrasCost.map((line) => [line.date, line.currency, line.amountMinor, line.convertedMinor, line.rateDate])).toEqual([
+      ['2026-11-08', 'USD', '4000', '3583', '2026-11-06'],
+      ['2026-11-09', 'USD', '4000', '3574', '2026-11-09'],
+      ['2026-11-10', 'USD', '4000', '3567', '2026-11-10'],
+    ]);
+    expect(extrasCost.every((line) => line.state === 'estimate' && line.rateSource === 'ECB')).toBe(true);
+    const extrasIncome = lines.filter((line) => line.side === 'income' && line.kind === 'extra');
+    const income = extrasIncome.reduce((s, line) => s + BigInt(line.convertedMinor!), 0n);
+    const cost = extrasCost.reduce((s, line) => s + BigInt(line.convertedMinor!), 0n);
+    expect([income, cost, income - cost]).toEqual([15_000n, 10_724n, 4_276n]);
+    // Never "150 - 120 = 30": no total adds amountMinor across currencies.
+    expect(totalsJson(totalsOf(lines, 'EUR')).estimate).toBe(true);
+  });
+
+  it('Alesayi with the conversions confirmed: 1,568.15 / 1,045.16 / 522.99 (3,335 bp)', () => {
+    const f = setup({ weeklyRules: false });
+    // The client-only per diem; the approved meals claim is the payment (open point 9).
+    f.perDiem('5000', null);
+    f.time('2026-11-08', 420, 'travel');
+    f.time('2026-11-09', 480, 'travel');
+    f.time('2026-11-10', 540, 'regular');
+    f.expense('2026-11-08', 'USD', 8857n, { classify: 7933n });
+    f.expense('2026-11-09', 'USD', 10533n, { classify: 9410n });
+    f.expense('2026-11-09', 'USD', 5006n, { classify: 4472n });
+    f.expense('2026-11-10', 'USD', 12000n, { refundOnly: 10701n, category: 'meals' });
+    const totals = totalsJson(
+      totalsOf(f.engine().projectEconomics(f.project.id, '2026-11-08', '2026-11-10', f.finance).lines, 'EUR'),
+    );
+    expect(totals).toMatchObject({
+      incomeMinor: '156815',
+      costMinor: '104516',
+      profitMinor: '52299',
+      marginBps: '3335',
+      estimate: false,
+    });
+  });
+
+  it('an unconfirmed foreign expense is a cost estimate in "To decide", never income', () => {
+    const f = setup({ weeklyRules: false });
+    f.expense('2026-11-08', 'USD', 8857n);
+    const lines = f.engine().projectEconomics(f.project.id, '2026-11-01', '2026-11-30', f.finance).lines;
+    expect(lines.filter((line) => line.side === 'income')).toEqual([]);
+    const [cost] = lines;
+    expect(cost).toMatchObject({
+      kind: 'expense_refund',
+      currency: 'USD',
+      amountMinor: '8857',
+      convertedMinor: '7933',
+      state: 'estimate',
+      rateDate: '2026-11-06',
+    });
+    expect(cost!.flags).toEqual(expect.arrayContaining(['unclassified', 'to_decide', 'conversion_not_confirmed']));
+    const totals = totalsJson(totalsOf(lines, 'EUR'));
+    expect(totals.toDecide).toEqual({ count: 1, costMinor: '7933' });
+    expect(totals.marginBps).toBeNull();
+  });
+
+  it('a currency without an ECB rate is left out of the totals and listed under "No exchange rate"', () => {
+    const f = setup({ weeklyRules: false });
+    f.expense('2026-11-08', 'USD', 8857n);
+    f.sqlite.exec("DROP TRIGGER exchange_rate_no_delete; DELETE FROM exchange_rate;");
+    const totals = totalsJson(
+      totalsOf(f.engine().projectEconomics(f.project.id, '2026-11-01', '2026-11-30', f.finance).lines, 'EUR'),
+    );
+    expect(totals.costMinor).toBe('0');
+    expect(totals.unconverted).toEqual([{ currency: 'USD', amountMinor: '8857' }]);
+  });
+});
+
+describe('finance engine: special rows', () => {
+  it('waiting entries are counted apart and are in no total', () => {
+    const f = setup({ weeklyRules: false });
+    f.time('2026-11-10', 120, 'regular', false);
+    const economics = f.engine().projectEconomics(f.project.id, '2026-11-01', '2026-11-30', f.finance);
+    expect(economics.lines).toEqual([]);
+    expect(economics.waiting.timeCount).toBe(1);
+  });
+
+  it('a client-only extra is income with no cost line (Erbil safety allowance shape)', () => {
+    const f = setup({ weeklyRules: false });
+    f.perDiem('10000', null);
+    f.time('2026-11-16', 600);
+    f.time('2026-11-17', 600);
+    const lines = f.engine().projectEconomics(f.project.id, '2026-11-01', '2026-11-30', f.finance).lines;
+    expect(lines.filter((line) => line.kind === 'extra' && line.side === 'income')).toHaveLength(2);
+    expect(lines.filter((line) => line.kind === 'extra' && line.side === 'cost')).toHaveLength(0);
+  });
+
+  it('old keys of projectFinanceCore do not move (parity with the previous figures)', () => {
+    const f = setup();
+    alJomaih(f, { payRounding: false });
+    const before = f.v3.projectFinance(f.finance, f.project.id, '2026-11-27', '2026-12-02');
+    const after = f.v3.financeEngineProjectInput(f.project.id, '2026-11-27', '2026-12-02').finance;
+    for (const key of [
+      'laborRevenueMinor',
+      'expenseRevenueMinor',
+      'directLaborCostMinor',
+      'expenseCostMinor',
+      'workerCompensationMinor',
+      'contributionMarginMinor',
+    ] as const)
+      expect(after[key]).toBe(before[key]);
+  });
+});

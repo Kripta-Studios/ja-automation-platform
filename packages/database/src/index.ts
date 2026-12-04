@@ -1426,3 +1426,8 @@ export * from './domains/digital-workers/index.ts';
 export * from './domains/fx/exchange-rates.ts';
 export * from './domains/fx/currency-conversion.ts';
 export type { PurgeSummary } from './domains/projects/project-purge.ts';
+export * from './domains/finance/economic-lines.ts';
+export * from './domains/finance/finance-engine.ts';
+export * from './domains/finance/finance-reports.ts';
+export * from './domains/finance/finance-engine-schema.ts';
+export * from './domains/finance/pay-terms-adapter.ts';

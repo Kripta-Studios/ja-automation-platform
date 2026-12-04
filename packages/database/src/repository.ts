@@ -152,6 +152,7 @@ import {
   clientBillingUnit,
 } from './domains/commercial/client-labor-charge.ts';
 import { InvoiceLineLabels, invoiceHoursLabelKey } from './domains/billing/invoice-line-labels.ts';
+import { freezeInvoiceCostLines } from './domains/finance/finance-cost-freeze.ts';
 import { CanonicalProjectLegalEntityRepository } from './domains/finance/canonical-project-legal-entity-repository.ts';
 import {
   ExpenseCommercialClassificationRepository,
@@ -11500,6 +11501,153 @@ export class PortalRepository {
     );
   }
 
+  /**
+   * R4 finance engine: income of approved, billable hours that are on no invoice yet, priced
+   * by the invoice draft's own steps (`billingTimeSlices` with the weekly rules, the client
+   * rate of each slice, `ClientLaborChargeAllocator`, "Round hours up on invoices" per worker,
+   * hour type and rate), plus the client extras of days not on any live invoice. No access
+   * check and no write: the caller (FinanceEngine) checks the principal. Hybrid included
+   * minutes and invoice-only overrides belong to a draft and are not applied here.
+   */
+  financeEngineUninvoicedLabor(
+    principal: Principal,
+    projectId: string,
+    periodStart: string,
+    periodEnd: string,
+    /** Time entries already on a draft / approved invoice (priced by that invoice's lines). */
+    heldByDraft: ReadonlySet<string> = new Set(),
+  ): {
+    hours: Array<{
+      sourceId: string;
+      sourceVersion: number;
+      workerId: string;
+      workDate: string;
+      hoursLabel: string;
+      minutes: number;
+      unit: string;
+      rateMinor: bigint;
+      amountMinor: bigint;
+    }>;
+    rounding: Array<{
+      workerId: string;
+      hoursLabel: string;
+      rateMinor: bigint;
+      minutes: number;
+      amountMinor: bigint;
+      lastSourceId: string;
+      lastDate: string;
+    }>;
+    missingRate: string[];
+    extras: ExtraCharge[];
+  } {
+    const project = this.sqlite
+      .prepare('SELECT currency,billing_model,fixed_price_minor FROM project WHERE id=?')
+      .get(projectId) as { currency: Currency; billing_model: string; fixed_price_minor: number | null } | undefined;
+    if (!project) throw new ValidationError('Project not found');
+    if (project.billing_model === 'internal' || (project.billing_model === 'all_in' && project.fixed_price_minor !== null))
+      return { hours: [], rounding: [], missingRate: [], extras: [] };
+    const invoicedOutside = new Set(
+      (
+        this.sqlite
+          .prepare(
+            `SELECT t.id FROM time_entry t WHERE t.project_id=? AND t.work_date BETWEEN ? AND ?
+               AND ${EXTERNALLY_INVOICED_TIME_SQL}`,
+          )
+          .all(projectId, periodStart, periodEnd) as Array<{ id: string }>
+      ).map((entry) => entry.id),
+    );
+    const allSlices = this.billingTimeSlices(projectId, periodStart, periodEnd);
+    const slices = allSlices.filter(
+      (slice) =>
+        ['approved', 'locked'].includes(slice.row.approval_state) &&
+        slice.row.billability_state === 'billable' &&
+        slice.row.invoice_id === null &&
+        !heldByDraft.has(slice.row.id) &&
+        slice.clientBillable,
+    );
+    const charges = new ClientLaborChargeAllocator(this.sqlite, '');
+    const hours: ReturnType<PortalRepository['financeEngineUninvoicedLabor']>['hours'] = [];
+    const missingRate: string[] = [];
+    for (const slice of slices) {
+      const row = slice.row;
+      if (slice.minutes <= 0) continue;
+      const rate = this.billingSliceClientRate(principal, projectId, slice);
+      if (rate === null) {
+        if (!missingRate.includes(row.id)) missingRate.push(row.id);
+        continue;
+      }
+      const unit = this.billingSliceClientUnit(projectId, slice);
+      const charge = charges.charge({
+        sourceId: row.id,
+        projectId,
+        workerId: row.worker_id,
+        workDate: row.work_date,
+        minutes: slice.minutes,
+        currency: project.currency,
+        unit,
+        rateMinor: rate,
+        groupKey: `${row.worker_id}:${slice.category}`,
+      });
+      hours.push({
+        sourceId: row.id,
+        sourceVersion: row.version,
+        workerId: row.worker_id,
+        workDate: row.work_date,
+        hoursLabel: invoiceHoursLabelKey(row.category, slice.category),
+        minutes: slice.minutes,
+        unit,
+        rateMinor: rate,
+        amountMinor: charge.amountMinor,
+      });
+    }
+    const rounding: ReturnType<PortalRepository['financeEngineUninvoicedLabor']>['rounding'] = [];
+    if (this.projectRoundsInvoiceHoursUp(projectId)) {
+      const groups = new Map<string, Array<(typeof hours)[number]>>();
+      for (const line of hours) {
+        if (line.unit !== 'hourly') continue;
+        const key = JSON.stringify([line.workerId, line.rateMinor.toString(), line.hoursLabel]);
+        const group = groups.get(key) ?? [];
+        group.push(line);
+        groups.set(key, group);
+      }
+      for (const group of groups.values()) {
+        const minutes = group.reduce((sum, line) => sum + line.minutes, 0);
+        const rounded = Math.ceil(minutes / 60) * 60;
+        if (rounded === minutes) continue;
+        const rate = money(project.currency, group[0]!.rateMinor);
+        const target = hourlyRateForMinutes(rate, rounded).minorUnits;
+        const current = group.reduce((sum, line) => sum + line.amountMinor, 0n);
+        const last = group.at(-1)!;
+        rounding.push({
+          workerId: last.workerId,
+          hoursLabel: last.hoursLabel,
+          rateMinor: last.rateMinor,
+          minutes: rounded - minutes,
+          amountMinor: target - current,
+          lastSourceId: last.sourceId,
+          lastDate: last.workDate,
+        });
+      }
+    }
+    // Client extras: worked days of the period (approved hours, not invoiced outside), less
+    // the units already on a live invoice (the draft's own rule, invoiceId '' = none).
+    const seen = new Set<string>();
+    const workedDays: Array<{ workerId: string; date: string }> = [];
+    for (const slice of allSlices) {
+      const row = slice.row;
+      if (!['approved', 'locked'].includes(row.approval_state) || row.minutes <= 0) continue;
+      if (invoicedOutside.has(row.id)) continue;
+      const key = `${row.worker_id}\u0000${row.work_date}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      workedDays.push({ workerId: row.worker_id, date: row.work_date });
+    }
+    const extras = new AssignmentExtrasResolver(this.sqlite, projectId).none
+      ? []
+      : clientExtraCharges(this.sqlite, { projectId, invoiceId: '', workedDays });
+    return { hours, rounding, missingRate, extras };
+  }
+
   /** "Round hours up on invoices" of the project's billing setup (owner decision 2026-12-04). */
   private projectRoundsInvoiceHoursUp(projectId: string): boolean {
     const row = this.sqlite
@@ -12936,10 +13084,18 @@ export class PortalRepository {
       };
       const snapshotJson = JSON.stringify(snapshot);
       const calculationHash = createHash('sha256').update(snapshotJson).digest('hex');
+      // R4: cost lines with their conversion, frozen while the invoice is still approved
+      // (nothing is written without the R4 schema; the 0020 kinds below then run as before).
+      const costMirror = freezeInvoiceCostLines(this.sqlite, {
+        invoiceId,
+        legalEntityRevisionId: (canonicalAuthority?.revision_id as string | null) ?? null,
+        createdAt: issuedAt,
+      });
       new V3Repository(this.sqlite).freezeInvoiceDirectCosts(
         invoiceId,
         (canonicalAuthority?.revision_id as string | null) ?? null,
         issuedAt,
+        costMirror,
       );
       // Lock source rows while the invoice is still approved.  The finance
       // migration deliberately makes issued source rows immutable, so this

@@ -335,7 +335,6 @@ export function buildTimeOverview(input: {
   drillMatches?: { limit: number; receive: (entries: OverviewEntry[]) => void };
 }): TimeOverviewData {
   const { entries, period, filters, params } = input;
-  const today = input.today ?? new Date().toISOString().slice(0, 10);
   const dates: string[] = [];
   for (let d = period.from; d <= period.to && dates.length < 400; d = shift(d, 1)) dates.push(d);
   const requestedGroup = params.get('group');
@@ -406,17 +405,11 @@ export function buildTimeOverview(input: {
 
   let over12 = 0;
   let weekend = 0;
-  let missing = 0;
-  const activeWorkers = new Set<string>();
   for (const [key, minutes] of perDay) {
-    const [worker, date] = key.split('|') as [string, string];
-    activeWorkers.add(worker);
+    const date = key.split('|')[1] ?? '';
     if (minutes > DAY_WARN_MINUTES) over12 += 1;
     if (minutes > 0 && isWeekend(date)) weekend += 1;
   }
-  for (const worker of activeWorkers)
-    for (const date of dates)
-      if (date <= today && !isWeekend(date) && !perDay.get(`${worker}|${date}`)) missing += 1;
 
   // Drill-down: one page of entries for the selected cell, row or column.
   let drill: TimeOverviewData['drill'] = null;
@@ -472,7 +465,7 @@ export function buildTimeOverview(input: {
     columns,
     otherColumn,
     cells,
-    anomalies: { over12, weekend, missing },
+    anomalies: { over12, weekend },
     workers: input.workers,
     drill,
   };

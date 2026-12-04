@@ -9,6 +9,8 @@ import { createDatabase, logDatabaseBusyRetry, readBackOffice } from '@ja/databa
 import type { DatabaseSync } from 'node:sqlite';
 import { createRateLimitStore } from '$lib/server/auth-rate-limit-store';
 import { supplierRouteAllowed } from '$lib/server/supplier-route-access';
+import { backOfficeRouteBlocked } from '$lib/server/back-office-visibility';
+import { backOfficeText } from '$lib/portal/back-office-copy';
 import { createHash, randomUUID } from 'node:crypto';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import type { Handle } from '@sveltejs/kit';
@@ -565,6 +567,21 @@ export const handle: Handle = async ({ event, resolve }) => {
         const backOffice =
           currentUser.role === 'finance_admin' ? readBackOffice(sqlite, currentUser.id) : undefined;
         if (backOffice) event.locals.user!.backOffice = backOffice;
+        // R5 (plan 10, 4.3 and B11/B20): pay destinations with "sees worker pay" off, and
+        // Audit / Data management always, answer 403 before any loader runs.
+        if (
+          path.startsWith(portalBase) &&
+          backOfficeRouteBlocked(path.slice(portalBase.length), event.url.searchParams, backOffice)
+        )
+          return applySecurityHeaders(
+            new Response(backOfficeText(requestLocale(event), 'cannot'), {
+              status: 403,
+              headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+            }),
+            true,
+            path,
+            correlationId,
+          );
         const profile = sqlite
           .prepare('SELECT profile FROM supplier_user_profile WHERE user_id=?')
           .get(currentUser.id) as

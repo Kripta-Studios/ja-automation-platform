@@ -28,7 +28,6 @@ describe('round 3 text: singular and plural', () => {
   it('time overview chips and scope read "1 weekend day", "1 entry"', () => {
     for (const locale of ['en', 'es', 'pt'] as const) {
       expect(timeWeekText(locale, 'ovWeekend', { n: 1 })).not.toMatch(/^1 \S+s\b/u);
-      expect(timeWeekText(locale, 'ovMissing', { n: 1 })).toMatch(/^1 /u);
     }
     expect(timeWeekText('en', 'ovWeekend', { n: 1 })).toBe('1 weekend day');
     expect(timeWeekText('en', 'ovWeekend', { n: 2 })).toBe('2 weekend days');

@@ -7,6 +7,7 @@
   import { page } from '$app/state';
   import { workerMessageAction, workerMessageText, type WorkerMessageTopic } from '@ja/domain';
   import WorkerMessageLines from './WorkerMessageLines.svelte';
+  import { workerMessagesText } from '../worker-messages-copy';
 
   let { base, locale = 'en' }: { base: string; locale?: string } = $props();
   type Row = {
@@ -24,12 +25,21 @@
       (row) => row.status === 'open',
     ),
   );
+  const missingCount = $derived((page.data as { missingCount?: number | null }).missingCount ?? null);
   const href = (row: Row) => {
     const target = workerMessageAction(row.topic, row.dateFrom).target;
     return `${base}${target}${target.includes('?') ? '&' : '?'}lang=${locale}`;
   };
 </script>
 
+{#if missingCount !== null}
+  <!-- R5: the back office starts the day from the Missing list. -->
+  <p class="home-missing">
+    <a href={`${base}/app/time?view=missing&lang=${locale}`} data-home-missing
+      >{workerMessagesText(locale, 'missing')}{missingCount ? ` (${missingCount})` : ''}</a
+    >
+  </p>
+{/if}
 {#if messages.length}
   <section class="home-messages" aria-label={workerMessageText(locale, 'title', { sender: '' }).trim()}>
     {#each messages as row (row.id)}
@@ -48,6 +58,20 @@
 {/if}
 
 <style>
+  .home-missing {
+    margin: 0 0 1rem;
+  }
+  .home-missing a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0.4rem 1rem;
+    border: 1px solid var(--portal-border, #d6dce1);
+    border-radius: 0.5rem;
+    font-weight: 600;
+    text-decoration: none;
+    color: inherit;
+  }
   .home-messages {
     display: grid;
     gap: 0.75rem;

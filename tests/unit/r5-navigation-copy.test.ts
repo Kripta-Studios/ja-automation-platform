@@ -14,6 +14,7 @@ import {
 } from '../../apps/portal/src/lib/portal/worker-messages-copy.ts';
 import { approvalQueueText } from '../../apps/portal/src/lib/portal/sections/approval-queue-copy.ts';
 import { notificationCopy } from '../../apps/portal/src/lib/notifications/copy.ts';
+import { backOfficeRouteBlocked } from '../../apps/portal/src/lib/server/back-office-visibility.ts';
 import { WORKER_MESSAGE_COPY_KEYS, workerMessageText } from '@ja/domain';
 
 /** R5 navigation (plan 10, 8.1 and 8.4; plan 16 NV1 = V1-V3) and the new copy modules. */
@@ -95,5 +96,36 @@ describe('copy modules (en/es/pt, plan 12 4.18 and 4.19)', () => {
     for (const kind of ['worker_message', 'back_office_change'])
       for (const locale of ['en', 'es', 'pt'] as const)
         expect(notificationCopy(kind, locale).subject).not.toBe(notificationCopy('unknown_kind', locale).subject);
+  });
+});
+
+describe('back-office route blocks (B11, B14, B20)', () => {
+  const q = (value = '') => new URLSearchParams(value);
+  it('refuses pay destinations with pay off, allows them with pay on', () => {
+    const off = { seesWorkerPay: false };
+    const on = { seesWorkerPay: true };
+    for (const [route, query] of [
+      ['/finance', 'view=commercial'],
+      ['/finance', 'view=economic'],
+      ['/finance/subcontractors', ''],
+      ['/finance/subcontractors/export', ''],
+      ['/accounting', ''],
+      ['/accounting/__data.json', ''],
+      ['/api/accounting-pack/abc/pdf', ''],
+      ['/api/worker-statement/csv', ''],
+      ['/api/projects/p1/finance-export', ''],
+    ] as const) {
+      expect(backOfficeRouteBlocked(route, q(query), off), `${route}?${query}`).toBe(true);
+      expect(backOfficeRouteBlocked(route, q(query), on), `${route}?${query}`).toBe(false);
+    }
+    for (const route of ['/finance', '/billing', '/time', '/expenses', '/projects', '/ledger'])
+      expect(backOfficeRouteBlocked(route, q('view=overview'), off), route).toBe(false);
+  });
+  it('refuses Audit and Data management in both positions; plain finance is untouched', () => {
+    for (const backOffice of [{ seesWorkerPay: false }, { seesWorkerPay: true }])
+      for (const route of ['/audit', '/manage', '/manage/worker-pay'])
+        expect(backOfficeRouteBlocked(route, q(), backOffice)).toBe(true);
+    expect(backOfficeRouteBlocked('/finance', q('view=commercial'), undefined)).toBe(false);
+    expect(backOfficeRouteBlocked('/accounting', q(), null)).toBe(false);
   });
 });

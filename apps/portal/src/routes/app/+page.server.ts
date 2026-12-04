@@ -6,6 +6,7 @@ import { redirect } from '@sveltejs/kit';
 import { base } from '$app/paths';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { WorkerMessageRepository, type WorkerMessageRow } from '@ja/database';
+import { buildMissingList, missingPeopleCount } from '$lib/server/missing-list';
 import {
   projectManagerDashboardProjection,
   projectManagerSearchProjection,
@@ -346,8 +347,24 @@ export const load: PageServerLoad = ({ locals, url }) => {
           }
         : {}),
     };
+    // R5 (plan 10, 8.5): "Missing: {n}" on Home for the back office only.
+    const missingCount = (() => {
+      if (!context.principal.backOffice) return null;
+      try {
+        return missingPeopleCount(
+          buildMissingList(context.sqlite, context.principal, {
+            visibleProjectIds: visible.projects
+              .filter((project) => String(project.status) === 'active')
+              .map((project) => String(project.id)),
+          }),
+        );
+      } catch {
+        return null;
+      }
+    })();
     return {
       homeInbox,
+      missingCount,
       workerMessages: workerMessages(),
       user: { ...locals.user, canonicalOwner: assistantCanonicalOwner(locals.user) },
       section: 'today',

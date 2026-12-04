@@ -39,13 +39,10 @@ describe('owner call 2026-12-04 UI', () => {
     expect(time).toMatch(/class="primary"[\s\S]{0,120}onclick=\{extendAndSave\}/u);
   });
 
-  it('item 28: the owner does not get the "weekdays without hours" check', () => {
+  it('item 28 / R5 8.5: nobody gets the weekday-only "weekdays without hours" check', () => {
     const source = readSource('apps/portal/src/lib/portal/sections/TimeOverview.svelte');
-    expect(source).toContain(
-      "const showMissing = $derived(String(data.user.role) !== 'owner_admin')",
-    );
-    expect(source).toContain("t('ovMissing', { n: missingAnomalies })");
-    expect(source).not.toContain('overview.anomalies.missing}<a');
-    expect(source).toMatch(/const missingDay = \(row: string, date: string\) =>\s+showMissing &&/u);
+    expect(source).not.toContain('ovMissing');
+    expect(source).not.toContain('anomalies.missing');
+    expect(source).not.toContain('flag-missing');
   });
 });

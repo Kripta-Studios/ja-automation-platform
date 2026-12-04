@@ -94,7 +94,7 @@ export type TimeOverviewData = {
   otherColumn: { count: number; bucket: OverviewBucket } | null;
   /** `${rowKey}|${columnKey}`; the "Other" column uses columnKey `~other`. */
   cells: Record<string, OverviewBucket>;
-  anomalies: { over12: number; weekend: number; missing: number };
+  anomalies: { over12: number; weekend: number };
   workers: Array<[string, string]>;
   drill: {
     a: string;

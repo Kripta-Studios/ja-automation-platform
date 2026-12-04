@@ -33,6 +33,8 @@ import { conversionText } from '../../apps/portal/src/lib/portal/currency/conver
 import { moneyText } from '../../apps/portal/src/lib/portal/money-copy';
 import { hubText } from '../../apps/portal/src/lib/portal/project-hub-copy';
 import { approvalQueueText } from '../../apps/portal/src/lib/portal/sections/approval-queue-copy';
+import { backOfficeText } from '../../apps/portal/src/lib/portal/back-office-copy';
+import { workerMessagesText } from '../../apps/portal/src/lib/portal/worker-messages-copy';
 import { timeWeekText } from '../../apps/portal/src/lib/portal/sections/time-week-copy';
 import { weeklyHoursText } from '../../apps/portal/src/lib/portal/sections/weekly-hours-copy';
 import { workflowText } from '../../apps/portal/src/lib/portal/workflow/copy';
@@ -59,6 +61,7 @@ function componentSources(): string[] {
 type FeatureTranslator = (locale: 'en' | 'es' | 'pt', key: never) => string;
 const featureTranslators: Readonly<Record<string, FeatureTranslator>> = {
   approvalQueueText,
+  backOfficeText,
   contactsText,
   conversionsText,
   conversionText,
@@ -73,6 +76,7 @@ const featureTranslators: Readonly<Record<string, FeatureTranslator>> = {
   timeWeekText,
   weeklyHoursText,
   workflowText,
+  workerMessagesText,
 };
 
 function translatedLiterals(source: string) {

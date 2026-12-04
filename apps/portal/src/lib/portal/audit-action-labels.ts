@@ -17,6 +17,8 @@ const localeIndex = (locale: PortalLocale): 0 | 1 | 2 =>
 
 /** Record kinds, keyed by entity_type and by action prefix. */
 const NOUNS: Record<string, Tuple> = {
+  user_capability: ['Back-office access', 'acceso de back office', 'acesso de back office'],
+  worker_message: ['Message to a worker', 'mensaje a un trabajador', 'mensagem a um trabalhador'],
   accounting_pack: ['Accounting pack', 'paquete contable', 'pacote contábil'],
   accounting_pack_run: ['Accounting pack', 'paquete contable', 'pacote contábil'],
   accounting_pack_legacy_run_bridge: ['Accounting pack link', 'enlace de paquete contable', 'vínculo de pacote contábil'],
@@ -283,6 +285,14 @@ const SPECIAL: Record<string, Tuple> = {
     'Aprobación de horas y gastos para facturar',
     'Aprovação de horas e despesas para faturar',
   ],
+  // R5 (plan 10, section 9): back office and messages to workers.
+  'access.back_office_grant': ['Back-office access given', 'Acceso de back office concedido', 'Acesso de back office concedido'],
+  'access.back_office_switch': ['Back-office switches changed', 'Cambio de interruptores del back office', 'Alteração das chaves do back office'],
+  'access.back_office_revoke': ['Back-office access removed', 'Acceso de back office retirado', 'Acesso de back office retirado'],
+  'record.back_office_change_request': ['Change proposed by the back office', 'Cambio propuesto por el back office', 'Mudança proposta pelo back office'],
+  'record.back_office_edit': ['Record edited by the back office', 'Registro editado por el back office', 'Registro editado pelo back office'],
+  'worker_message.send': ['Message sent to workers', 'Mensaje enviado a trabajadores', 'Mensagem enviada aos trabalhadores'],
+  'worker_message.cancel': ['Message to a worker cancelled', 'Mensaje a un trabajador cancelado', 'Mensagem a um trabalhador cancelada'],
   'invoice_prep.approve_on_behalf': [
     'Hours and expenses approved for invoicing',
     'Aprobación de horas y gastos para facturar',

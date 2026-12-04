@@ -101,16 +101,8 @@
   const periodDays = $derived(
     Math.round((Date.parse(`${overview.to}T00:00:00Z`) - Date.parse(`${overview.from}T00:00:00Z`)) / 86400000) + 1,
   );
-  // Teams call 2026-12-04, item 28: for the owner a weekday without hours only means the
-  // person did not work, so the "weekdays without hours" check is not shown to him.
-  const showMissing = $derived(String(data.user.role) !== 'owner_admin');
-  const missingAnomalies = $derived(showMissing ? overview.anomalies.missing : 0);
-  const missingDay = (row: string, date: string) =>
-    showMissing &&
-    group === 'day' &&
-    !overview.cells[`${row}|${date}`] &&
-    date <= today &&
-    !isWeekend(date);
+  // Teams call 2026-12-04, item 28 / R5 (plan 10, 8.5): the weekday-only "without hours"
+  // check is gone for everyone. The schedule-aware answer is the Time > Missing tab.
   const over12 = (bucket: Bucket | undefined) => group === 'day' && (bucket?.minutes ?? 0) > 12 * 60;
 
   const formatDate = (date: string) =>
@@ -472,13 +464,12 @@
     </div>
   </div>
 
-  {#if overview.anomalies.over12 || overview.anomalies.weekend || missingAnomalies}
+  {#if overview.anomalies.over12 || overview.anomalies.weekend}
     {@const dayHref = periodDays <= 42 ? href({ ...reset, group: 'day' }) : undefined}
     <div class="ov-anomalies" role="status" data-testid="ov-anomalies">
       <strong>{t('ovCheck')}</strong>
       {#if overview.anomalies.over12}<a class="chip" data-flag="over12" href={dayHref} data-sveltekit-noscroll>{t('ovOver12', { n: overview.anomalies.over12 })}</a>{/if}
       {#if overview.anomalies.weekend}<a class="chip" data-flag="weekend" href={dayHref} data-sveltekit-noscroll>{t('ovWeekend', { n: overview.anomalies.weekend })}</a>{/if}
-      {#if missingAnomalies}<a class="chip" data-flag="missing" href={dayHref} data-sveltekit-noscroll>{t('ovMissing', { n: missingAnomalies })}</a>{/if}
     </div>
   {/if}
 
@@ -531,17 +522,13 @@
               <th scope="row" class="ov-a">{a.label}</th>
               {#each overview.columns as b (b.key)}
                 {@const cell = overview.cells[`${a.key}|${b.key}`]}
-                {@const missing = missingDay(a.key, b.key)}
                 <td
                   class:is-weekend={group === 'day' && isWeekend(b.key)}
                   class:flag-over12={over12(cell)}
-                  class:flag-missing={missing}
-                  title={over12(cell) ? t('over12Short') : missing ? t('ovMissingDay') : undefined}
+                  title={over12(cell) ? t('over12Short') : undefined}
                 >
                   {#if cell}
                     {@render cellLink(a.key, b.key, cell, `${a.label} · ${columnLabel(b.label)}`)}
-                  {:else if missing}
-                    <span class="ov-none ov-missing" aria-label={t('ovMissingDay')}>0</span>
                   {:else}
                     <span class="ov-none">·</span>
                   {/if}
@@ -1090,10 +1077,6 @@
   .ov-matrix td.flag-over12 {
     background: #fdecec;
     box-shadow: inset 0 0 0 2px #e57373;
-  }
-  .ov-missing {
-    color: #c62828;
-    font-weight: 700;
   }
   .ov-none {
     color: #a0a8b3;

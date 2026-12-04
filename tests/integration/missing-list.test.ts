@@ -77,6 +77,25 @@ describe('Missing list (L2, L3)', () => {
   });
 });
 
+describe('Missing list dates in the project time zone (plan 10, 6.2)', () => {
+  it('"yesterday" is the project\'s yesterday, not the server\'s', () => {
+    const { f, owner } = setup();
+    // 22:30 UTC on Thu 19 Nov is already Fri 20 Nov 01:30 in Riyadh (UTC+3).
+    const now = new Date('2026-11-19T22:30:00.000Z');
+    const build = () =>
+      buildMissingList(f.sqlite, owner, { visibleProjectIds: [f.project.id], now });
+    f.sqlite.prepare("UPDATE project SET timezone='Asia/Riyadh' WHERE id=?").run(f.project.id);
+    const riyadh = build();
+    expect(riyadh).toMatchObject({ from: '2026-11-06', to: '2026-11-19' });
+    expect(riyadh.rows[0]?.hoursDays).toContain('2026-11-19');
+    // The same instant in UTC: Thursday is still today, so it is not missing yet.
+    f.sqlite.prepare("UPDATE project SET timezone='UTC' WHERE id=?").run(f.project.id);
+    const utc = build();
+    expect(utc).toMatchObject({ from: '2026-11-05', to: '2026-11-18' });
+    expect(utc.rows[0]?.hoursDays).not.toContain('2026-11-19');
+  });
+});
+
 describe('Missing list access (L4)', () => {
   it('a project outside the viewer scope answers an empty list, never data', () => {
     const { f, owner } = setup();

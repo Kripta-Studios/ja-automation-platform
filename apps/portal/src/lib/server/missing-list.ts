@@ -1,4 +1,4 @@
-import { expectedWorkDays, workerMessageSchemaReady } from '@ja/database';
+import { expectedWorkDays, projectCalendarDate, workerMessageSchemaReady } from '@ja/database';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Principal } from '@ja/domain';
 
@@ -10,8 +10,9 @@ import type { Principal } from '@ja/domain';
  * Who: owner, finance (with or without the back-office capability) and a project manager on
  * his own projects. The caller passes the project ids this viewer may see; a `project` that is
  * not among them answers an empty list, never data.
- * Range: the last 14 days up to yesterday (today is not missing yet). Dates are UTC calendar
- * days; projects far from UTC see "yesterday" move a few hours earlier or later.
+ * Range: the last 14 days up to yesterday (today is not missing yet), counted in each
+ * project's own time zone: at 01:00 in Riyadh "yesterday" is already the Riyadh yesterday,
+ * whatever the server clock says. A project without a valid time zone uses UTC.
  * No money in this payload: names, project names and dates only.
  */
 
@@ -28,6 +29,14 @@ function shift(date: string, days: number): string {
   return value.toISOString().slice(0, 10);
 }
 
+function safeCalendarDate(timezone: string | null | undefined, instant: Date): string {
+  try {
+    return projectCalendarDate(timezone || 'UTC', instant);
+  } catch {
+    return projectCalendarDate('UTC', instant);
+  }
+}
+
 export function canSeeMissingList(principal: Pick<Principal, 'role'>): boolean {
   return (MISSING_LIST_ROLES as readonly string[]).includes(principal.role);
 }
@@ -39,15 +48,24 @@ export function buildMissingList(
     visibleProjectIds: readonly string[];
     projectId?: string | null;
     reports?: boolean;
+    /** Fixed calendar day for every project (tests). */
     today?: string;
+    /** The instant "now"; each project turns it into its own calendar day. */
+    now?: Date;
   }>,
 ): MissingList {
-  const today =
-    options.today && DATE_PATTERN.test(options.today)
-      ? options.today
-      : new Date().toISOString().slice(0, 10);
-  const to = shift(today, -1);
-  const from = shift(today, -DEFAULT_DAYS);
+  const fixedToday = options.today && DATE_PATTERN.test(options.today) ? options.today : null;
+  const now = options.now ?? new Date();
+  const timezoneOf = sqlite.prepare('SELECT timezone FROM project WHERE id=?');
+  const projectToday = (projectId: string) =>
+    fixedToday ??
+    safeCalendarDate(
+      (timezoneOf.get(projectId) as { timezone?: string | null } | undefined)?.timezone,
+      now,
+    );
+  const viewerToday = fixedToday ?? safeCalendarDate('UTC', now);
+  let to = shift(viewerToday, -1);
+  let from = shift(viewerToday, -DEFAULT_DAYS);
   const reports = options.reports === true;
   const canMessage =
     (principal.role === 'owner_admin' || Boolean(principal.backOffice)) &&
@@ -67,7 +85,21 @@ export function buildMissingList(
   const projectIds = requested ? [requested] : [...visible];
   if (!projectIds.length) return empty(requested);
 
-  const days = expectedWorkDays(sqlite, { projectIds, from, to });
+  // One expectedWorkDays call per project calendar day (projects in the same zone share it).
+  const byToday = new Map<string, string[]>();
+  for (const projectId of projectIds) {
+    const day = projectToday(projectId);
+    byToday.set(day, [...(byToday.get(day) ?? []), projectId]);
+  }
+  const ranges = [...byToday.keys()].map((day) => ({
+    from: shift(day, -DEFAULT_DAYS),
+    to: shift(day, -1),
+  }));
+  from = ranges.map((range) => range.from).sort()[0] ?? from;
+  to = ranges.map((range) => range.to).sort().at(-1) ?? to;
+  const days = [...byToday.entries()].flatMap(([day, ids]) =>
+    expectedWorkDays(sqlite, { projectIds: ids, from: shift(day, -DEFAULT_DAYS), to: shift(day, -1) }),
+  );
   const grouped = new Map<string, { workerId: string; projectId: string; hours: string[]; reports: string[] }>();
   for (const day of days) {
     const missingHours = !day.hoursSent;
@@ -118,7 +150,13 @@ export function buildMissingList(
       projectName: projectNames.get(entry.projectId)!,
       hoursDays: entry.hours,
       reportDays: entry.reports,
-      askedOn: askedRow?.created_at ? askedRow.created_at.slice(0, 10) : null,
+      askedOn: askedRow?.created_at
+        ? safeCalendarDate(
+            (timezoneOf.get(entry.projectId) as { timezone?: string | null } | undefined)
+              ?.timezone,
+            new Date(askedRow.created_at),
+          )
+        : null,
     };
   });
   rows.sort(

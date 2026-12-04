@@ -986,6 +986,7 @@ export const PORTAL_LITERAL_KEYS = [
   'Billing',
   'Billing address',
   'Billing contact',
+  'Office',
   'Billing model',
   'Billing rules',
   'Billing stream',

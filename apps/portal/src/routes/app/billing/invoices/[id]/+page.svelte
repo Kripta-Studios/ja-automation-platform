@@ -3,7 +3,9 @@
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
   import StatusBadge from '$lib/portal/ui/StatusBadge.svelte';
   import { beforeNavigate, invalidateAll, goto } from '$app/navigation';
-  import { enhance } from '$app/forms';
+  import { enhance, deserialize } from '$app/forms';
+  import QuickInvoiceBillTo, { type BillToOptions } from '$lib/portal/sections/QuickInvoiceBillTo.svelte';
+  import { clientOfficesText } from '$lib/portal/client-offices-copy';
   import { base } from '$app/paths';
   import OwnerTestDataDelete from '$lib/portal/OwnerTestDataDelete.svelte';
   import { page } from '$app/stores';
@@ -115,6 +117,45 @@
       (invoice.invoice_number === null || invoice.invoice_number === undefined) &&
       (invoice.issued_at === null || invoice.issued_at === undefined),
   );
+  // R3 "Bill to" of this draft: start from what the draft chose for itself.
+  const billToOptions = $derived((data.billToOptions ?? null) as BillToOptions | null);
+  const draftBillTo = $derived(
+    (invoice.bill_to ?? null) as {
+      officeId: string | null;
+      officeSource: string;
+      recipients: { to: string[] };
+      recipientsSource: string;
+    } | null,
+  );
+  let billToOffice = $state('project');
+  let billToRecipients = $state<string[] | null>(null);
+  let billToMessage = $state('');
+  let billToSeed = '';
+  $effect(() => {
+    const seed = `${invoiceId}:${String(invoice.version ?? '')}`;
+    if (seed === billToSeed || !draftBillTo) return;
+    billToSeed = seed;
+    billToOffice =
+      draftBillTo.officeSource === 'invoice'
+        ? (draftBillTo.officeId ?? '')
+        : draftBillTo.officeSource === 'none' && billToOptions?.projectOfficeId
+          ? ''
+          : 'project';
+    billToRecipients = draftBillTo.recipientsSource === 'invoice' ? [...draftBillTo.recipients.to] : null;
+  });
+  async function addDraftBillToContact(input: { name: string; email: string; officeId: string | null }) {
+    const body = new FormData();
+    body.set('name', input.name);
+    body.set('email', input.email);
+    if (input.officeId) body.set('officeId', input.officeId);
+    const response = await fetch('?/addBillToContact', {
+      method: 'POST',
+      body,
+      headers: { 'x-sveltekit-action': 'true' },
+    });
+    const result = deserialize(await response.text());
+    return result.type === 'success' ? input.email : null;
+  }
   const canEditDraft = $derived(
     invoiceState === 'draft' &&
       hasDraftPreview &&
@@ -1915,6 +1956,37 @@
       {:else}<p>{t('invoice.numberingOwnerOnly')}</p>{/if}
     </details>
   {/if}
+  {#if invoiceState === 'draft' && canEditDraft && billToOptions}
+    <form
+      method="POST"
+      action="?/setInvoiceBillTo"
+      class="no-print invoice-bill-to"
+      data-invoice-bill-to
+      use:enhance={() =>
+        async ({ result }) => {
+          if (result.type === 'success') {
+            billToMessage = clientOfficesText(locale, 'saved');
+            billToSeed = '';
+            await invalidateAll();
+          } else {
+            billToMessage = clientOfficesText(locale, 'failed');
+          }
+        }}
+    >
+      <QuickInvoiceBillTo
+        options={billToOptions}
+        {locale}
+        bind:officeChoice={billToOffice}
+        bind:recipientChoice={billToRecipients}
+        onAddContact={addDraftBillToContact}
+      />
+      <input type="hidden" name="office" value={billToOffice} />
+      <input type="hidden" name="recipientsMode" value={billToRecipients === null ? 'default' : 'list'} />
+      <input type="hidden" name="recipients" value={(billToRecipients ?? []).join(',')} />
+      <button type="submit" class="secondary-button" data-invoice-bill-to-save>{t('Save')}</button>
+      {#if billToMessage}<p role="status">{billToMessage}</p>{/if}
+    </form>
+  {/if}
   {#if invoiceState === 'draft' && canEditDraft}
     {#key `${invoiceId}:${invoice.version}:${draftDetailsForm?.correlationId ?? ''}`}
       <details
@@ -2410,6 +2482,12 @@
 </main>
 
 <style>
+  .invoice-bill-to {
+    display: grid;
+    gap: 0.5rem;
+    margin-block: 1rem;
+    justify-items: start;
+  }
   .invoice-correction-email {
     max-width: 70rem;
     margin: 0.5rem auto;

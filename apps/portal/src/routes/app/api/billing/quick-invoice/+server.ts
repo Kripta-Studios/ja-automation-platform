@@ -11,6 +11,7 @@ import {
   ValidationError,
 } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
+import { quickInvoiceBillTo } from '$lib/server/quick-invoice-bill-to';
 import { billingActionFailure } from '$lib/server/actions/billing-actions';
 import { RateSaveError, amountMinor } from '$lib/server/rates-core';
 import {
@@ -140,6 +141,16 @@ const companionGuard = z.string().regex(/^\d{1,18}$/u).nullable().optional();
 const requestKey = z.string().trim().min(8).max(200);
 /** Time lines one row per worker (default) or one row per time entry. */
 const lineGrouping = z.enum(['worker', 'detailed']).optional();
+/** R3 "Bill to": another office (null = no office, the client address) for this invoice only. */
+const officeChoice = idSchema.nullable().optional();
+/** R3 "Send to": the people this invoice is addressed to (may be empty); absent = the default. */
+const recipientsChoice = z
+  .object({
+    to: z.array(z.email().max(254)).max(5),
+    cc: z.array(z.email().max(254)).max(5).default([]),
+  })
+  .strict()
+  .optional();
 const refSchema = z
   .object({ type: z.enum(['time', 'expense']), id: z.string().min(1).max(200), version: z.number().int().positive() })
   .strict();
@@ -153,6 +164,8 @@ const createSchema = z
     expectedCompanionTotalMinor: companionGuard,
     replacesInvoiceId: idSchema.optional(),
     lineGrouping,
+    officeId: officeChoice,
+    recipients: recipientsChoice,
   })
   .strict();
 /** One request per fix; every write re-checks scope server side and returns the new preview. */
@@ -167,6 +180,8 @@ const operationSchema = z.discriminatedUnion('operation', [
       expectedCompanionTotalMinor: companionGuard,
       replacesInvoiceId: idSchema.optional(),
       lineGrouping,
+      officeId: officeChoice,
+      recipients: recipientsChoice,
     })
     .strict(),
   z
@@ -181,6 +196,17 @@ const operationSchema = z.discriminatedUnion('operation', [
       expectedCompanionTotalMinor: companionGuard,
       replacesInvoiceId: idSchema.optional(),
       lineGrouping,
+      officeId: officeChoice,
+      recipients: recipientsChoice,
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('addContact'),
+      ...scopeFields,
+      name: z.string().trim().min(2).max(160),
+      email: z.email().max(254),
+      officeId: idSchema.nullable().optional(),
     })
     .strict(),
   z.object({ operation: z.literal('includePending'), ...scopeFields, sources: z.array(refSchema).min(1).max(1000), requestKey }).strict(),
@@ -285,6 +311,16 @@ const operationSchema = z.discriminatedUnion('operation', [
     .strict(),
 ]);
 
+function billToFields(command: {
+  officeId?: string | null;
+  recipients?: { to: string[]; cc: string[] };
+}) {
+  return {
+    ...(command.officeId !== undefined ? { officeId: command.officeId } : {}),
+    ...(command.recipients ? { recipients: command.recipients } : {}),
+  };
+}
+
 function denied(status: number, code: string, correlationId: string) {
   return json({ success: false, code, correlationId }, { status, headers });
 }
@@ -373,15 +409,19 @@ export const GET: RequestHandler = ({ locals, url }) => {
         { headers },
       );
     }
+    const preview = quickInvoicePreview(context, {
+      ...parsed.data,
+      overrides,
+      excludedExpenseIds: excluded,
+      leaveOut,
+    });
     return json(
       {
         success: true,
-        preview: quickInvoicePreview(context, {
-          ...parsed.data,
-          overrides,
-          excludedExpenseIds: excluded,
-          leaveOut,
-        }),
+        preview: {
+          ...preview,
+          billTo: quickInvoiceBillTo(context, parsed.data.projectId, preview.stream?.id ?? null),
+        },
       },
       { headers },
     );
@@ -436,6 +476,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
         expectedSplit: command.expectedSplit ?? null,
         expectedCompanionTotalMinor: command.expectedCompanionTotalMinor ?? null,
         ...(command.lineGrouping ? { lineGrouping: command.lineGrouping } : {}),
+        ...billToFields(command),
       });
       if (result.ok && command.replacesInvoiceId)
         linkReplacement(context, command.projectId, result.invoiceId, command.replacesInvoiceId);
@@ -452,6 +493,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
         expectedCompanionTotalMinor: command.expectedCompanionTotalMinor ?? null,
         replacesInvoiceId: command.replacesInvoiceId ?? null,
         ...(command.lineGrouping ? { lineGrouping: command.lineGrouping } : {}),
+        ...billToFields(command),
       });
       return json({ success: result.ok, ...result }, { status: result.ok ? 200 : 409, headers });
     }
@@ -487,6 +529,20 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
       case 'setIssuerBank':
         quickInvoiceSetIssuerBank(context, command);
         break;
+      case 'addContact': {
+        // Inline "Add contact" on Bill to: a real, audited client contact of the project client.
+        const project = context.sqlite
+          .prepare('SELECT client_id FROM project WHERE id=?')
+          .get(command.projectId) as { client_id: string } | undefined;
+        if (!project) throw new ValidationError('Project not found');
+        result = context.repository.createClientContact(context.principal, {
+          clientId: project.client_id,
+          name: command.name,
+          email: command.email,
+          ...(command.officeId ? { officeId: command.officeId } : {}),
+        });
+        break;
+      }
       case 'setTax':
         result = quickInvoiceSetTax(context, { ...scope, scope: command.scope, tax: command.tax });
         break;
@@ -510,7 +566,17 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
           ? { ...scope, billingRuleId: (result as { billingRuleId: string }).billingRuleId }
           : scope,
     );
-    return json({ success: true, result, preview }, { headers });
+    return json(
+      {
+        success: true,
+        result,
+        preview: {
+          ...preview,
+          billTo: quickInvoiceBillTo(context, command.projectId, preview.stream?.id ?? null),
+        },
+      },
+      { headers },
+    );
   } catch (caught) {
     if (caught instanceof RateSaveError)
       return json(

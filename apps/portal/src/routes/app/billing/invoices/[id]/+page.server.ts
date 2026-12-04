@@ -1,4 +1,4 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { assertLiveSession, AccessDeniedError } from '@ja/database';
 import { invoiceDocumentSnapshot } from '$lib/server/invoice-draft-preview';
@@ -9,6 +9,7 @@ import { formObject } from '$lib/server/action-utils';
 import { base } from '$app/paths';
 import { ConflictError, ValidationError, queueInvoiceEmail } from '@ja/database';
 import { ensureInvoiceRevisionPdf } from '$lib/server/invoice-revision-pdf';
+import { quickInvoiceBillTo } from '$lib/server/quick-invoice-bill-to';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, params, url }) => {
@@ -63,9 +64,20 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
           ].sort((a, b) => a.date.localeCompare(b.date)),
         };
     }
+    // R3 "Bill to" options for an unissued draft (finance roles only).
+    const invoiceRow = preview.invoice as Record<string, unknown>;
+    const billToOptions =
+      state === 'draft' && ['owner_admin', 'finance_admin'].includes(context.principal.role)
+        ? quickInvoiceBillTo(
+            context,
+            String(invoiceRow.project_id ?? ''),
+            invoiceRow.billing_rule_id ? String(invoiceRow.billing_rule_id) : null,
+          )
+        : null;
     return {
       user: locals.user,
       preview,
+      billToOptions,
       issueCheck,
       balance,
       documentSnapshot: invoiceDocumentSnapshot(preview, locale),
@@ -83,6 +95,62 @@ const asBilling = <T extends { params: Record<string, string> }>(event: T) => ({
 });
 
 export const actions: Actions = {
+  /** R3: office and recipients of this unissued draft ('project' / '' / office id; list or default). */
+  setInvoiceBillTo: async ({ locals, request, params }) => {
+    if (!locals.user) return fail(401, { success: false, action: 'setInvoiceBillTo' });
+    const form = await request.formData();
+    const office = String(form.get('office') ?? 'project');
+    const recipientsMode = String(form.get('recipientsMode') ?? 'default');
+    const to = String(form.get('recipients') ?? '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const context = openPortalRepository(locals);
+    try {
+      context.repository.setInvoiceDraftBillTo(context.principal, params.id, {
+        office: office === 'project' ? 'default' : { officeId: office || null },
+        recipients: recipientsMode === 'list' ? { to } : 'default',
+      });
+      return { success: true, action: 'setInvoiceBillTo' };
+    } catch (caught) {
+      if (caught instanceof AccessDeniedError)
+        return fail(403, { success: false, action: 'setInvoiceBillTo', message: caught.message });
+      if (caught instanceof ValidationError || caught instanceof ConflictError)
+        return fail(400, { success: false, action: 'setInvoiceBillTo', message: caught.message });
+      throw caught;
+    } finally {
+      context.sqlite.close();
+    }
+  },
+  /** R3: inline "Add contact" from Bill to: a real, audited contact of the invoice client. */
+  addBillToContact: async ({ locals, request, params }) => {
+    if (!locals.user) return fail(401, { success: false, action: 'addBillToContact' });
+    const form = await request.formData();
+    const context = openPortalRepository(locals);
+    try {
+      const row = context.sqlite
+        .prepare('SELECT p.client_id FROM invoice i JOIN project p ON p.id=i.project_id WHERE i.id=?')
+        .get(params.id) as { client_id: string } | undefined;
+      if (!row) throw new ValidationError('Invoice not found');
+      const email = String(form.get('email') ?? '').trim();
+      const officeId = String(form.get('officeId') ?? '').trim();
+      context.repository.createClientContact(context.principal, {
+        clientId: row.client_id,
+        name: String(form.get('name') ?? ''),
+        email,
+        ...(officeId ? { officeId } : {}),
+      });
+      return { success: true, action: 'addBillToContact', email: email.toLowerCase() };
+    } catch (caught) {
+      if (caught instanceof AccessDeniedError)
+        return fail(403, { success: false, action: 'addBillToContact', message: caught.message });
+      if (caught instanceof ValidationError || caught instanceof ConflictError)
+        return fail(400, { success: false, action: 'addBillToContact', message: caught.message });
+      throw caught;
+    } finally {
+      context.sqlite.close();
+    }
+  },
   updateInvoiceDraftDetails: (event) => billingActions.updateInvoiceDraftDetails(asBilling(event)),
   issueInvoice: (event) => billingActions.issueReviewedInvoice(asBilling(event)),
   sendInvoice: (event) => billingActions.sendInvoice(asBilling(event)),

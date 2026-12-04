@@ -20,6 +20,11 @@
   import { extrasText, type AssignmentExtrasCopyKey } from '$lib/portal/assignment-extras-copy';
   import { expenseInvoiceSummary, expenseInvoiceText, type ExpenseInvoiceCopyKey } from '$lib/portal/expense-invoice-copy';
   import { invoiceLineGroupingText, type InvoiceLineGroupingCopyKey } from '$lib/portal/invoice-line-grouping-copy';
+  import QuickInvoiceBillTo, {
+    type BillToOptions,
+    type OfficeChoice,
+    type RecipientChoice,
+  } from './QuickInvoiceBillTo.svelte';
   import { goto, invalidateAll } from '$app/navigation';
   import {
     lastCompletePeriodForCadence,
@@ -174,6 +179,8 @@
   };
   type Entry = { ref: { type: 'time'; id: string; version: number }; date: string; minutes: number; state: string; summary: string };
   type Preview = {
+    /** R3 "Bill to" options (offices, contacts, default recipients); null before migration 0104. */
+    billTo?: BillToOptions | null;
     state: 'ready' | 'blocked' | 'empty' | 'existing';
     stream: Stream | null;
     alternatives: Stream[];
@@ -317,6 +324,30 @@
     groupByWorker = !['detail', 'by_day'].includes(stream.groupingMode ?? '');
   });
   const lg = (key: InvoiceLineGroupingCopyKey) => invoiceLineGroupingText(locale, key);
+  /** R3 "Bill to" for this invoice only; reset when the project changes. */
+  let officeChoice = $state<OfficeChoice>('project');
+  let recipientChoice = $state<RecipientChoice>(null);
+  let billToFor = '';
+  $effect(() => {
+    if (projectId === billToFor) return;
+    billToFor = projectId;
+    officeChoice = 'project';
+    recipientChoice = null;
+  });
+  function billToPayload(): Record<string, unknown> {
+    return {
+      ...(officeChoice !== 'project' ? { officeId: officeChoice || null } : {}),
+      ...(recipientChoice !== null ? { recipients: { to: recipientChoice, cc: [] } } : {}),
+    };
+  }
+  async function addBillToContact(input: { name: string; email: string; officeId: string | null }) {
+    const outcome = await run('addContact', {
+      name: input.name,
+      email: input.email,
+      ...(input.officeId ? { officeId: input.officeId } : {}),
+    });
+    return outcome.success ? input.email : null;
+  }
   const noOverrides = (): Overrides => ({ people: [], tax: null, purchaseNo: null });
   let overrides = $state<Overrides>(noOverrides());
   /** People whose hours / expenses are left out of this invoice (they stay open). */
@@ -701,6 +732,7 @@
           ...splitGuard(),
           ...(replacesInvoiceId ? { replacesInvoiceId } : {}),
           lineGrouping: groupByWorker ? 'worker' : 'detailed',
+          ...billToPayload(),
           requestKey,
         }),
       });
@@ -864,6 +896,7 @@
           ...splitGuard(),
           ...(replacesInvoiceId ? { replacesInvoiceId } : {}),
           lineGrouping: groupByWorker ? 'worker' : 'detailed',
+          ...billToPayload(),
           requestKey,
           locale: locale === 'es' ? 'es' : locale === 'pt' ? 'pt' : 'en',
         }),
@@ -1817,6 +1850,16 @@
                   <p class="quick-invoice__amber">{e('choiceOpen', { count: choice.openCount })}</p>
                 {/if}
               </fieldset>
+            {/if}
+            {#if shown && preview?.billTo}
+              <QuickInvoiceBillTo
+                options={preview.billTo}
+                {locale}
+                disabled={creating || issuing}
+                bind:officeChoice
+                bind:recipientChoice
+                onAddContact={addBillToContact}
+              />
             {/if}
             {#if shown && labor.length}
               <fieldset class="quick-invoice__expchoice" data-quick-invoice-line-grouping disabled={creating || issuing}>

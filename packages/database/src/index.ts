@@ -14,7 +14,9 @@ export {
   type IssuerReadyResult,
 } from './domains/billing/issuer-readiness.ts';
 export {
+  clientOfficesAvailable,
   draftBillToChoice,
+  resolveBillTo,
   resolveInvoiceBillTo,
   MAX_INVOICE_RECIPIENTS,
   type ClientOfficeInput,

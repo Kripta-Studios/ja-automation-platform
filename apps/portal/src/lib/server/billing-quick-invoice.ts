@@ -2759,6 +2759,10 @@ type CreateInput = QuickInvoiceInput & {
   expectedCompanionTotalMinor?: string | null;
   /** Time lines one row per worker (default) or one row per time entry ('detailed'). */
   lineGrouping?: 'worker' | 'detailed';
+  /** R3 "Bill to" for this invoice only: an office, or null = no office (client address). */
+  officeId?: string | null;
+  /** R3 "Send to" for this invoice only (may be empty). Absent = the default recipients. */
+  recipients?: { to: readonly string[]; cc?: readonly string[] };
 };
 
 /**
@@ -2814,6 +2818,13 @@ export function quickInvoiceCreate(context: Context, input: CreateInput): QuickI
     // The line layout chosen on New invoice is saved on every draft of this action.
     for (const invoiceId of ids)
       context.repository.setInvoiceDraftLineGrouping(context.principal, invoiceId, input.lineGrouping ?? 'worker');
+    // So is the "Bill to" office and the recipients chosen there (frozen at issue).
+    if (input.officeId !== undefined || input.recipients)
+      for (const invoiceId of ids)
+        context.repository.setInvoiceDraftBillTo(context.principal, invoiceId, {
+          ...(input.officeId !== undefined ? { office: { officeId: input.officeId } } : {}),
+          ...(input.recipients ? { recipients: input.recipients } : {}),
+        });
     sqlite.exec('COMMIT');
     committed = true;
     return {

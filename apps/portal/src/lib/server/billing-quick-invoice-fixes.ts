@@ -701,6 +701,8 @@ export function quickInvoiceIssue(
     expectedCompanionTotalMinor?: string | null;
     replacesInvoiceId?: string | null;
     lineGrouping?: 'worker' | 'detailed';
+    officeId?: string | null;
+    recipients?: { to: readonly string[]; cc?: readonly string[] };
   },
 ): QuickInvoiceIssueResult {
   authorize(context);

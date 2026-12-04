@@ -70,6 +70,28 @@ export type OwnerTimeEditInput = Readonly<{
   summary: string;
 }>;
 
+/**
+ * SQL condition: the time entry aliased `t` is currently marked "invoiced outside the system"
+ * (still non-billable, and its latest mark/undo audit event is a mark). For per diem and
+ * allowance pricing, which must skip those days to avoid billing them twice.
+ * Uses the audit_entity_time_idx index (entity_type, entity_id, occurred_at).
+ */
+export const EXTERNALLY_INVOICED_TIME_SQL = `(t.billability_state='non_billable' AND (
+  SELECT e.action FROM audit_event e
+   WHERE e.entity_type='time_entry' AND e.entity_id=t.id
+     AND e.action IN ('time.external_invoice_mark','time.external_invoice_revert')
+   ORDER BY e.occurred_at DESC, e.rowid DESC LIMIT 1
+) = 'time.external_invoice_mark')`;
+
+/** True when the time entry is currently marked "invoiced outside the system". */
+export function isExternallyInvoiced(sqlite: DatabaseSync, timeEntryId: string): boolean {
+  return Boolean(
+    sqlite
+      .prepare(`SELECT 1 FROM time_entry t WHERE t.id=? AND ${EXTERNALLY_INVOICED_TIME_SQL}`)
+      .get(timeEntryId),
+  );
+}
+
 const TIME_CATEGORIES = ['regular', 'overtime', 'travel', 'standby'];
 const fail = (message: string): never => {
   throw new ValidationError(message);

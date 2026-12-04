@@ -5,6 +5,7 @@ import {
   OwnerRecordManagement,
   OwnerTimeControls,
   ValidationError,
+  isExternallyInvoiced,
 } from '@ja/database';
 import {
   closeB5LifecycleSecurityFixture,
@@ -144,6 +145,7 @@ describe('Invoiced outside the system', () => {
       version: row(id).version,
       reason: 'Invoiced outside',
     });
+    expect(isExternallyInvoiced(f.sqlite, id)).toBe(true);
     expect(() =>
       controls.revertInvoicedExternally(f.owner, {
         timeEntryId: id,
@@ -157,6 +159,7 @@ describe('Invoiced outside the system', () => {
       reason: 'Marked by mistake',
     });
     expect(row(id).billability_state).toBe('billable');
+    expect(isExternallyInvoiced(f.sqlite, id)).toBe(false);
     expect(billableMinutes()).toBe(630);
     expect(audits(id, 'time.external_invoice_revert')[0]?.reason).toBe('Marked by mistake');
     expect(controls.status(f.owner, id)).toMatchObject({

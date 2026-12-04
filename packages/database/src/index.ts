@@ -1284,6 +1284,8 @@ export {
 
 export {
   OwnerTimeControls,
+  EXTERNALLY_INVOICED_TIME_SQL,
+  isExternallyInvoiced,
   type ExternalInvoiceMark,
   type OwnerTimeControlStatus,
   type OwnerTimeEditInput,

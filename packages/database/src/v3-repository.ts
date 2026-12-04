@@ -126,6 +126,7 @@ import { assertNoSupplierFinancialAccess } from './domains/workforce/supplier-ac
 import { validateEffectiveTimeEntry } from './domains/time/time-entry-repository.ts';
 import { ProjectCompensationAllocator } from './domains/compensation/project-compensation-allocator.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from './domains/owner/owner-time-controls.ts';
+import { receiptsAppendixOfSnapshot } from './domains/invoices/invoice-receipts-snapshot.ts';
 
 export class V3AccessDeniedError extends Error {}
 export class V3ConflictError extends Error {}
@@ -494,7 +495,7 @@ const CUSTOMER_PERIOD_REPORT_PRIVACY_VERSION = '2026.08.24.customer-period-safe-
  * one place so reservation finalization and every authorization path cannot
  * drift into different interpretations of the deployment contract.
  */
-function malwareScannerRequired(): boolean {
+export function malwareScannerRequired(): boolean {
   return (
     process.env.NODE_ENV === 'production' &&
     (process.env.JA_MALWARE_SCANNER_REQUIRED === 'true' ||
@@ -510,7 +511,7 @@ function malwareScannerRequired(): boolean {
  * shared by every private download boundary prevents one route from silently
  * becoming an arbitrary-scan-status bypass.
  */
-function scannerStatusAllowsPrivateDownload(
+export function scannerStatusAllowsPrivateDownload(
   status: string | null | undefined,
   scannerRequired: boolean,
 ): boolean {
@@ -11458,6 +11459,66 @@ export class V3Repository {
         payloadTarget: { invoiceId },
       });
       return this.invoiceSnapshotCore(invoiceId);
+    });
+  }
+
+  /**
+   * Storage locations of the receipts frozen in an issued invoice's `receiptsAppendix` (plan 04
+   * §11), for the claimed invoice-PDF job only. Authorization is the snapshot itself: only
+   * documents that were the receipts of this invoice's expense lines at issue are returned, and
+   * each must still carry the frozen sha256/byte length or the render stops.
+   */
+  invoiceReceiptFilesFromJob(
+    invoiceId: string,
+    execution: FencedJobExecution,
+  ): readonly {
+    documentId: string;
+    storageKey: string;
+    sha256: string;
+    byteLength: number;
+    mediaType: string;
+  }[] {
+    return this.transaction(() => {
+      assertFencedJobExecution(this.sqlite, execution, {
+        kind: 'invoice_pdf',
+        capability: 'artifact.invoice.render',
+        payloadTarget: { invoiceId },
+      });
+      const appendix = receiptsAppendixOfSnapshot(this.invoiceSnapshotCore(invoiceId));
+      if (!appendix?.included) return [];
+      return appendix.items
+        .filter((item) => item.included && item.documentId)
+        .map((item) => {
+          const document = this.sqlite
+            .prepare(
+              'SELECT id,storage_key,sha256,byte_length,media_type,state FROM document WHERE id=?',
+            )
+            .get(item.documentId) as
+            | {
+                id: string;
+                storage_key: string;
+                sha256: string;
+                byte_length: number;
+                media_type: string;
+                state: string;
+              }
+            | undefined;
+          if (
+            !document ||
+            document.state !== 'committed' ||
+            document.sha256 !== item.sha256 ||
+            Number(document.byte_length) !== item.byteLength
+          )
+            throw new V3ConflictError('Invoice receipt no longer matches the issued snapshot');
+          this.assertStorageKey(document.storage_key);
+          return {
+            documentId: document.id,
+            storageKey: document.storage_key,
+            sha256: document.sha256,
+            byteLength: Number(document.byte_length),
+            mediaType: document.media_type,
+          };
+        });
     });
   }
 

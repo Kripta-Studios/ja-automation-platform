@@ -232,7 +232,15 @@ import {
   type InvoiceCompositionScope,
   type InvoiceCompositionSourceRef,
 } from './domains/billing/invoice-composition.ts';
-import { V3Repository } from './v3-repository.ts';
+import {
+  V3Repository,
+  malwareScannerRequired,
+  scannerStatusAllowsPrivateDownload,
+} from './v3-repository.ts';
+import {
+  buildReceiptsAppendixSnapshot,
+  receiptsAppendixSettingsOf,
+} from './domains/invoices/invoice-receipts-snapshot.ts';
 
 /**
  * An expense J&A recovers from a supplier (on a live invoice to the supplier, or deducted from
@@ -12402,6 +12410,16 @@ export class PortalRepository {
           return { purchaseNo: null, projectPo: null };
         }
       })();
+      const scannerRequired = malwareScannerRequired();
+      const receiptsAppendix = creditNoteFor
+        ? undefined
+        : buildReceiptsAppendixSnapshot(
+            this.sqlite,
+            invoiceId,
+            invoice.currency,
+            receiptsAppendixSettingsOf(invoice.snapshot_json),
+            (scanStatus) => scannerStatusAllowsPrivateDownload(scanStatus, scannerRequired),
+          );
       // Header texts edited inline on the draft (client name/address, project, cost center).
       const issueHeader = presentationOverridesOf(draftCustomizations);
       const poIdentity = {
@@ -12549,6 +12567,9 @@ export class PortalRepository {
         ),
         sources,
         commercialSourceManifest,
+        // Plan 04 §11: the receipts of this invoice's expense lines, frozen by document hash.
+        // Invoices without expense lines (and credit notes) keep the snapshot unchanged.
+        ...(receiptsAppendix ? { receiptsAppendix } : {}),
         generatedAt: issuedAt,
       };
       const snapshotJson = JSON.stringify(snapshot);
@@ -12647,11 +12668,39 @@ export class PortalRepository {
             );
         }
       }
+      // The appendix reads private receipts on the invoice's behalf: record the access like a
+      // download, with the invoice as the reason (plan 04 §11.6).
+      const appendedReceipts = (receiptsAppendix?.items ?? []).filter(
+        (item) => item.included && item.documentId,
+      );
+      for (const item of appendedReceipts)
+        this.sqlite
+          .prepare(
+            'INSERT INTO document_access_event(id,document_id,user_id,action,occurred_at) VALUES(?,?,?,?,?)',
+          )
+          .run(newId(), item.documentId, principal.userId, 'invoice_receipts_appendix', issuedAt);
       const jobKey = `invoice-pdf:${invoiceId}:${calculationHash}`;
       this.enqueueDurableJob('invoice_pdf', jobKey, { invoiceId }, issuedAt);
       this.audit(principal, 'invoice.issue', 'invoice', invoiceId, {
         invoiceNumber,
         calculationHash,
+        // Receipts frozen into the issued PDF and the owner's ticks (plan 04 §11.4/§11.6).
+        ...(receiptsAppendix
+          ? {
+              receiptsAppendix: {
+                included: receiptsAppendix.included,
+                printMissingNote: receiptsAppendix.printMissingNote,
+                items: receiptsAppendix.items.map((item) => ({
+                  expenseId: item.expenseId,
+                  documentId: item.documentId,
+                  sha256: item.sha256,
+                  included: item.included,
+                  sensitive: item.sensitive,
+                  ...(item.reason ? { reason: item.reason } : {}),
+                })),
+              },
+            }
+          : {}),
       });
       return { invoiceNumber, issued: true };
     });

@@ -1,0 +1,320 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+import sharp from 'sharp';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ExpenseInvoiceSettingsRepository } from '@ja/database';
+import { invoicePdf, runArtifactJobs, type InvoiceTemplateSnapshot } from '@ja/reporting';
+import {
+  createB5LifecycleSecurityFixture,
+  closeB5LifecycleSecurityFixture,
+  stepUpB5Principal,
+  type B5LifecycleSecurityFixture,
+} from '../fixtures/b5-lifecycle-security-fixture.ts';
+import {
+  quickInvoiceCreate,
+  quickInvoicePreview,
+} from '../../apps/portal/src/lib/server/billing-quick-invoice.ts';
+import { quickInvoiceSetExpenseTreatment } from '../../apps/portal/src/lib/server/billing-quick-invoice-fixes.ts';
+
+/**
+ * Plan 04 §11 / owner answer 19: an issued expenses invoice carries the receipts the workers sent,
+ * together at the end of its PDF. The issue freezes the receipt documents by sha256; the PDF job
+ * appends exactly those files. An hours invoice is unchanged.
+ */
+const fixtures: B5LifecycleSecurityFixture[] = [];
+afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
+const period = { periodStart: '2026-08-01', periodEnd: '2026-08-31' };
+const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+function setup() {
+  const f = createB5LifecycleSecurityFixture();
+  fixtures.push(f);
+  const root = join(f.directory, 'documents');
+  mkdirSync(root, { recursive: true });
+  const finance = stepUpB5Principal(f.sqlite, f.finance, 'receipts-appendix');
+  const worker = stepUpB5Principal(f.sqlite, f.worker, 'receipts-appendix');
+  const owner = stepUpB5Principal(f.sqlite, f.owner, 'receipts-appendix');
+  f.v3.createClientLaborRate(finance, {
+    projectId: f.project.id,
+    workerId: f.worker.userId,
+    currency: 'EUR',
+    hourlyRateMinor: 10000n,
+    overtimeMethod: 'NONE',
+    effectiveFrom: '2026-08-01',
+  });
+  const entity = f.repository.createLegalEntity(owner, {
+    code: 'RCPT',
+    legalName: 'Receipts appendix issuer',
+    currency: 'EUR',
+    billingAddress: 'Madrid test address',
+    companyIdentifiers: 'RCPT-ISSUER',
+  });
+  const revision = f.v3.createCanonicalLegalEntityRevision(finance, {
+    legacyLegalEntityId: entity.id,
+    effectiveFrom: '2026-01-01',
+    legalName: 'Receipts appendix issuer',
+    taxIdentifier: 'RCPT-ISSUER',
+    addressLine1: 'Madrid test address',
+    locality: 'Madrid',
+    postalCode: '28001',
+    countryCode: 'ES',
+    baseCurrency: 'EUR',
+    timezone: 'Europe/Madrid',
+    reason: 'Receipts appendix fixture authority',
+    idempotencyKey: 'rcpt-issuer-revision',
+  });
+  f.v3.assignCanonicalLegalEntityToProject(finance, {
+    projectId: f.project.id,
+    legalEntityRevisionId: revision.revisionId,
+    effectiveFrom: '2026-01-01',
+    reason: 'Receipts appendix fixture authority',
+    idempotencyKey: 'rcpt-issuer-assignment',
+  });
+  f.repository.createInvoiceNumberPolicy(owner, {
+    legalEntityId: entity.id,
+    prefix: '123',
+    digits: 6,
+    effectiveFrom: '2026-01-01',
+    accountantApprovedAt: '2026-01-01T00:00:00.000Z',
+    numberFormat: 'client_project_sequence',
+  });
+  const tax = f.repository.createTaxProfile(finance, {
+    legalEntityId: entity.id,
+    name: 'IVA 21',
+    currency: 'EUR',
+    effectiveFrom: '2026-01-01',
+    components: [{ name: 'IVA', basisPoints: 2100 }],
+  }) as { id: string };
+  f.repository.createBillingRule(finance, {
+    projectId: f.project.id,
+    legalEntityId: entity.id,
+    streamType: 'labor',
+    cadenceType: 'monthly',
+    currency: 'EUR',
+    effectiveFrom: '2026-08-01',
+    paymentTermsDays: 45,
+    taxProfileId: tax.id,
+  });
+  const time = (date: string, minutes: number) => {
+    const row = f.repository.createTimeEntry(worker, {
+      projectId: f.project.id,
+      workDate: date,
+      category: 'regular',
+      minutes,
+      summary: 'Receipts appendix labor',
+    });
+    f.repository.submitTime(worker, row.id, row.version);
+    f.repository.operationalApproveTime(f.manager, row.id, 'approved');
+    f.repository.financeApproveTime(finance, row.id, true);
+  };
+  const version = (id: string) =>
+    (f.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(id) as { version: number })
+      .version;
+  const context = (principal: typeof finance) =>
+    ({ sqlite: f.sqlite, repository: f.repository, v3: f.v3, principal }) as unknown as Parameters<
+      typeof quickInvoicePreview
+    >[0];
+  /** A stored, committed receipt document owned by the worker. */
+  const receipt = (bytes: Uint8Array, mediaType: string, options: { sensitive?: boolean } = {}) => {
+    const id = randomUUID();
+    const storageKey = `receipts/${id}`;
+    mkdirSync(dirname(join(root, storageKey)), { recursive: true });
+    writeFileSync(join(root, storageKey), bytes);
+    const now = new Date().toISOString();
+    f.sqlite
+      .prepare(
+        `INSERT INTO document(id,project_id,owner_id,sha256,media_type,byte_length,state,storage_key,
+                              original_filename,sensitive,sensitivity,scan_status,
+                              artifact_classification,classification_provenance,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,'committed',?,?,?,?,'not_scanned','receipt','native',?,?)`,
+      )
+      .run(
+        id,
+        f.project.id,
+        f.worker.userId,
+        sha(bytes),
+        mediaType,
+        bytes.byteLength,
+        storageKey,
+        `receipt-${id}`,
+        options.sensitive ? 1 : 0,
+        options.sensitive ? 'sensitive' : 'internal',
+        now,
+        now,
+      );
+    return id;
+  };
+  const expense = (
+    date: string,
+    amountMinor: bigint,
+    category: string,
+    receiptDocumentId: string | null,
+  ) => {
+    const row = f.repository.createExpense(worker, {
+      projectId: f.project.id,
+      spentOn: date,
+      vendor: 'Vendor',
+      category,
+      description: 'Worker paid expense',
+      currency: 'EUR',
+      amountMinor,
+      whoPaid: 'worker',
+      receiptRequired: false,
+    });
+    if (receiptDocumentId)
+      f.sqlite
+        .prepare('UPDATE expense SET receipt_document_id=? WHERE id=?')
+        .run(receiptDocumentId, row.id);
+    f.repository.submitExpense(worker, row.id, version(row.id));
+    quickInvoiceSetExpenseTreatment(context(owner), {
+      projectId: f.project.id,
+      source: { type: 'expense', id: row.id, version: version(row.id) },
+      treatment: 'reimbursable',
+      markupBps: 0,
+      requestKey: `rcpt-classify-${row.id}`,
+    });
+    f.repository.operationalApproveExpense(f.manager, row.id, 'approved');
+    f.repository.financeApproveExpense(finance, row.id);
+    return row.id;
+  };
+  const settings = new ExpenseInvoiceSettingsRepository(f.sqlite, f.repository);
+  return { f, root, finance, owner, worker, time, expense, receipt, context, settings };
+}
+
+async function receiptPdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (const text of ['Hotel folio page 1', 'Hotel folio page 2'])
+    doc.addPage([595.28, 841.89]).drawText(text, { x: 50, y: 700, font });
+  return doc.save();
+}
+
+const image = (color: string, format: 'jpeg' | 'png') =>
+  sharp({ create: { width: 320, height: 240, channels: 3, background: color } })
+    [format]()
+    .toBuffer()
+    .then((buffer) => new Uint8Array(buffer));
+
+describe('issued expenses invoice with the receipts appendix', () => {
+  it('freezes the receipts at issue, appends them to the PDF and leaves the hours invoice unchanged', async () => {
+    const env = setup();
+    const { f, root, finance, owner, time, expense, receipt, context, settings } = env;
+    const clientId = (
+      f.sqlite.prepare('SELECT client_id FROM project WHERE id=?').get(f.project.id) as {
+        client_id: string;
+      }
+    ).client_id;
+    settings.setClientMode(owner, { clientId, mode: 'separate', expectedVersion: 0 });
+    time('2026-08-03', 480);
+    const taxiReceipt = receipt(await image('#cc0000', 'jpeg'), 'image/jpeg');
+    const mealReceipt = receipt(await image('#00aa00', 'png'), 'image/png');
+    const hotelReceipt = receipt(await receiptPdf(), 'application/pdf');
+    const privateReceipt = receipt(await image('#0000cc', 'jpeg'), 'image/jpeg', {
+      sensitive: true,
+    });
+    const taxi = expense('2026-08-04', 5006n, 'ground_transport', taxiReceipt);
+    const meal = expense('2026-08-05', 2500n, 'meals', mealReceipt);
+    const hotel = expense('2026-08-06', 12000n, 'hotel', hotelReceipt);
+    const parking = expense('2026-08-07', 800n, 'parking', null);
+    const privateOne = expense('2026-08-08', 900n, 'other', privateReceipt);
+    // An approved expense of the same project that is not on the invoice: never appended.
+    const unbilledReceipt = receipt(await image('#999999', 'jpeg'), 'image/jpeg');
+
+    const input = { projectId: f.project.id, ...period, expenseInvoice: 'setting' as const };
+    const preview = quickInvoicePreview(context(owner), input);
+    const created = quickInvoiceCreate(context(owner), {
+      ...input,
+      expectedTotalMinor: preview.totalMinor,
+      expectedCompanionTotalMinor: preview.companion!.totalMinor,
+      requestKey: 'rcpt-two-drafts',
+    });
+    if (!created.ok) throw new Error(created.reason);
+    const hoursId = created.invoiceId;
+    const expensesId = created.companion!.invoiceId;
+    for (const id of [hoursId, expensesId]) {
+      f.repository.approveInvoiceDraft(finance, id);
+      f.repository.issueInvoice(finance, id, 'en');
+    }
+
+    const snapshotOf = (id: string) =>
+      JSON.parse(
+        (
+          f.sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(id) as {
+            snapshot_json: string;
+          }
+        ).snapshot_json,
+      ) as Record<string, unknown>;
+    const hoursSnapshot = snapshotOf(hoursId);
+    const expensesSnapshot = snapshotOf(expensesId);
+    expect(hoursSnapshot).not.toHaveProperty('receiptsAppendix');
+    const appendix = expensesSnapshot.receiptsAppendix as {
+      included: boolean;
+      printMissingNote: boolean;
+      items: Array<Record<string, unknown>>;
+    };
+    expect(appendix).toMatchObject({ version: 1, included: true, printMissingNote: true });
+    // Only the invoice's own expenses, in line order, each with its frozen document hash.
+    expect(appendix.items.map((item) => item.expenseId).sort()).toEqual(
+      [taxi, meal, hotel, parking, privateOne].sort(),
+    );
+    const byExpense = new Map(appendix.items.map((item) => [item.expenseId, item]));
+    expect(byExpense.get(taxi)).toMatchObject({
+      documentId: taxiReceipt,
+      included: true,
+      mediaType: 'image/jpeg',
+      sha256: expect.stringMatching(/^[a-f0-9]{64}$/u),
+    });
+    expect(byExpense.get(parking)).toMatchObject({ documentId: null, included: false, reason: 'missing' });
+    expect(byExpense.get(privateOne)).toMatchObject({
+      included: false,
+      sensitive: true,
+      reason: 'sensitive',
+    });
+    const appendixJson = JSON.stringify(appendix);
+    expect(appendixJson).not.toContain(unbilledReceipt);
+    // Worker privacy: no worker identity, reimbursement or cost data in the frozen appendix.
+    expect(appendixJson).not.toContain(f.worker.userId);
+    expect(appendixJson).not.toMatch(/reimburs|whoPaid|worker/iu);
+    // The appendix reads private receipts on the invoice's behalf, like a download.
+    expect(
+      f.sqlite
+        .prepare(
+          "SELECT document_id,user_id FROM document_access_event WHERE action='invoice_receipts_appendix' ORDER BY document_id",
+        )
+        .all(),
+    ).toEqual(
+      [taxiReceipt, mealReceipt, hotelReceipt]
+        .sort()
+        .map((id) => ({ document_id: id, user_id: finance.userId })),
+    );
+
+    const run = runArtifactJobs({ repository: f.repository, v3: f.v3, documentRoot: root });
+    expect(run.failed).toBe(0);
+    const pdfOf = (id: string) => {
+      const row = f.sqlite
+        .prepare('SELECT pdf_status,pdf_storage_key,pdf_sha256,pdf_byte_length FROM invoice WHERE id=?')
+        .get(id) as {
+        pdf_status: string;
+        pdf_storage_key: string;
+        pdf_sha256: string;
+        pdf_byte_length: number;
+      };
+      expect(row.pdf_status).toBe('ready');
+      const bytes = new Uint8Array(readFileSync(join(root, row.pdf_storage_key)));
+      expect(sha(bytes)).toBe(row.pdf_sha256);
+      expect(bytes.byteLength).toBe(Number(row.pdf_byte_length));
+      return bytes;
+    };
+
+    // Hours invoice: exactly the plain invoice render, byte for byte.
+    const hoursPdf = pdfOf(hoursId);
+    expect(sha(hoursPdf)).toBe(sha(invoicePdf(hoursSnapshot as InvoiceTemplateSnapshot)));
+
+    // Expenses invoice: invoice pages, the note (parking), then 1 + 1 + 2 receipt pages.
+    const plain = await PDFDocument.load(invoicePdf(expensesSnapshot as InvoiceTemplateSnapshot));
+    const merged = await PDFDocument.load(pdfOf(expensesId));
+    expect(merged.getPageCount()).toBe(plain.getPageCount() + 1 + 4);
+  }, 300_000);
+});

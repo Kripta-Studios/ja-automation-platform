@@ -22,6 +22,13 @@ export {
 } from '@ja/invoice-templates';
 
 export { runArtifactJobs } from './artifact-jobs.ts';
+export {
+  appendInvoiceReceipts,
+  receiptsAppendixOf,
+  RECEIPTS_APPENDIX_MAX_BYTES,
+  type InvoiceReceiptFile,
+  type ReceiptsAppendixResult,
+} from './invoice-receipts-appendix.ts';
 export type {
   AccountingPackArtifactResult,
   AccountingPackExportType,

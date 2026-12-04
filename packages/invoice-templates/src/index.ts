@@ -754,6 +754,12 @@ const EXPENSE_CATEGORY_WORDS: Readonly<Record<string, readonly [es: string, pt: 
   Other: ['Otros', 'Outros'],
 };
 
+/** An expense category label ("Ground transport") in the invoice language. */
+export const expenseCategoryWord = (label: string, locale: InvoiceLanguage): string => {
+  const words = locale === 'en' ? undefined : EXPENSE_CATEGORY_WORDS[label];
+  return words ? words[locale === 'es' ? 0 : 1] : label;
+};
+
 /**
  * Hour types of new hours lines (owner request 2026-12-04), in Spanish and Portuguese. Older
  * issued lines keep their stored words ("overtime", "regular → double time"), handled below.

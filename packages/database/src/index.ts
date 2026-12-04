@@ -1301,6 +1301,13 @@ export {
 } from './domains/invoices/invoice-email.ts';
 
 export {
+  RECEIPTS_APPENDIX_MEDIA_TYPES,
+  receiptsAppendixOfSnapshot,
+  type ReceiptsAppendixItem,
+  type ReceiptsAppendixSnapshot,
+} from './domains/invoices/invoice-receipts-snapshot.ts';
+
+export {
   OwnerRecordManagement,
   ownerRecordTypes,
 } from './domains/owner/owner-record-management.ts';

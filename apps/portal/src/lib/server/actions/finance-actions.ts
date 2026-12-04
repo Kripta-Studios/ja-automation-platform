@@ -531,6 +531,23 @@ export function financeFailure(
         'The customer labor rate currency must match the selected project currency. Review the project currency before choosing this rate currency.',
     },
   } as const;
+  // R1: pay and internal cost rules are in the person's pay currency on the project.
+  const payCurrencyRule =
+    /^(?:Compensation|Internal cost) currency must match this person's pay currency on the project \(([A-Z]{3})\)$/u.exec(
+      message,
+    );
+  if (payCurrencyRule)
+    return problem(
+      409,
+      'problem.finance.ruleCurrencyMustBePayCurrency',
+      { payCurrency: payCurrencyRule[1]! },
+      `This person is paid in ${payCurrencyRule[1]} on this project. Enter the pay rule and the internal cost in ${payCurrencyRule[1]}; client rates stay in the project currency.`,
+      {
+        code: 'FINANCE_RULE_PAY_CURRENCY_MISMATCH',
+        fieldErrors: { currency: ['problem.finance.ruleCurrencyMustBePayCurrency'] },
+        remedies: [{ id: 'correct_field' }],
+      },
+    );
   const currencyProblem = currencyProblems[message as keyof typeof currencyProblems];
   if (
     currencyProblem &&
@@ -999,6 +1016,37 @@ export function financeFailure(
         'Approved time in this period has no effective worker compensation rule. Configure the worker pay rule before settling.',
         {
           code: 'FINANCE_SETTLEMENT_COMPENSATION_RULE_MISSING',
+          remedies: [{ id: 'review_compensation_rules' }],
+        },
+      );
+    // R1: one settlement is one currency (the person's pay currency); the fix is named.
+    const payMismatch =
+      /^Pay currency mismatch for \S+: pay rule \S+ is in ([A-Z]{3}) but this person's pay currency on the project is ([A-Z]{3})\./u.exec(
+        message,
+      );
+    if (payMismatch)
+      return problem(
+        409,
+        'problem.finance.settlementPayCurrencyMismatch',
+        { currency: payMismatch[1]!, payCurrency: payMismatch[2]! },
+        `A pay rule is in ${payMismatch[1]} but this person's pay currency on the project is ${payMismatch[2]}. One settlement is one currency: add a pay rule in ${payMismatch[2]} (Team › person › Worker pay) or set the pay currency back to ${payMismatch[1]}, then settle again.`,
+        {
+          code: 'FINANCE_SETTLEMENT_PAY_CURRENCY_MISMATCH',
+          remedies: [{ id: 'review_compensation_rules' }],
+        },
+      );
+    const extrasMismatch =
+      /^Extras currency mismatch: .* is saved in ([A-Z]{3}) but this person's pay currency on the project is ([A-Z]{3})\./u.exec(
+        message,
+      );
+    if (extrasMismatch)
+      return problem(
+        409,
+        'problem.finance.settlementExtrasCurrencyMismatch',
+        { currency: extrasMismatch[1]!, payCurrency: extrasMismatch[2]! },
+        `Worker extras are saved in ${extrasMismatch[1]} but this person's pay currency on the project is ${extrasMismatch[2]}. Open Team › person › Extras, enter the worker amounts in ${extrasMismatch[2]} and save, then settle again.`,
+        {
+          code: 'FINANCE_SETTLEMENT_EXTRAS_CURRENCY_MISMATCH',
           remedies: [{ id: 'review_compensation_rules' }],
         },
       );

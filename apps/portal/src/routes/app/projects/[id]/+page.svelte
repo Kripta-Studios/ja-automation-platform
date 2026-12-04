@@ -1913,6 +1913,7 @@
             supplierExpenses={data.supplierExpenseRules ?? null}
             supplierPayers={data.supplierExpensePayers ?? null}
             payIntervals={data.assignmentPayIntervals ?? null}
+            payCurrencies={data.assignmentPayCurrencies ?? null}
             viewerId={String(data.user?.id ?? '')}
             roleLabel={(value) => controlled('role', value ?? 'worker')}
             formatDate={(value) => formatProjectDate(value)}

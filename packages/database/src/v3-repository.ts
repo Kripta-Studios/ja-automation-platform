@@ -37,6 +37,7 @@ import {
   clientBillingUnit,
 } from './domains/commercial/client-labor-charge.ts';
 import { findIdenticalClientLaborRate } from './domains/commercial/client-rate-equivalence.ts';
+import { payCurrencyFor, payCurrencyForWorker } from './domains/commercial/pay-currency.ts';
 import {
   AssignmentExtrasResolver,
   overtimeRateFromExtra,
@@ -1197,8 +1198,25 @@ export class V3Repository {
         .prepare('SELECT currency FROM project WHERE id=?')
         .get(projectId) as { currency: V3Currency } | undefined;
       if (!project) throw new V3ValidationError('Project not found');
-      if (project.currency !== input.currency)
-        throw new V3ValidationError('Compensation currency must match the project currency');
+      // R1 (plan 02 section 7.3): pay rules are in the person's pay currency on this project
+      // (project_member.pay_currency, NULL = the project currency); client rates stay in the
+      // project currency. Percentage of client labor is only possible in the project currency:
+      // a share of an amount in another currency would be a conversion.
+      const payCurrency = this.payCurrencyOf(projectId, input.workerId, project.currency);
+      if (payCurrency !== input.currency)
+        throw new V3ValidationError(
+          payCurrency === project.currency
+            ? 'Compensation currency must match the project currency'
+            : `Compensation currency must match this person's pay currency on the project (${payCurrency})`,
+        );
+      if (
+        payCurrency !== project.currency &&
+        (input.ruleType === 'PercentageOfEligibleClientLabor' ||
+          input.overtimeMethod === 'PERCENTAGE_OF_ELIGIBLE_CLIENT_OVERTIME')
+      )
+        throw new V3ValidationError(
+          `Percentage of client labor pays a share of an amount in ${project.currency}; it needs the pay currency to be ${project.currency}`,
+        );
     }
     const id = newId();
     const now = timestamp();
@@ -1589,8 +1607,14 @@ export class V3Repository {
         .prepare('SELECT currency FROM project WHERE id=?')
         .get(projectId) as { currency: V3Currency } | undefined;
       if (!project) throw new V3ValidationError('Project not found');
-      if (project.currency !== input.currency)
-        throw new V3ValidationError('Internal cost currency must match the project currency');
+      // R1: the internal cost of a person is in his pay currency (NULL = project currency).
+      const payCurrency = this.payCurrencyOf(projectId, input.workerId, project.currency);
+      if (payCurrency !== input.currency)
+        throw new V3ValidationError(
+          payCurrency === project.currency
+            ? 'Internal cost currency must match the project currency'
+            : `Internal cost currency must match this person's pay currency on the project (${payCurrency})`,
+        );
     }
     const id = newId();
     const now = timestamp();
@@ -2119,7 +2143,11 @@ export class V3Repository {
           | undefined;
         if (
           !rule ||
-          rule.currency !== assignment.currency ||
+          // R1: client rules in the project currency; pay and cost rules in the pay currency.
+          rule.currency !==
+            (kind === 'client'
+              ? assignment.currency
+              : (payCurrencyFor(this.sqlite, assignment.id) as V3Currency)) ||
           (kind === 'client' && rule.project_id !== assignment.project_id) ||
           (kind !== 'client' &&
             rule.project_id !== null &&
@@ -2298,6 +2326,19 @@ export class V3Repository {
     const blocking = issues.find((item) => !item.code.startsWith('missing_'));
     if (blocking)
       throw new V3ConflictError(`Commercial terms require configuration: ${blocking.code}`);
+  }
+
+  /**
+   * R1: the currency a person is paid in on a project (project_member.pay_currency, NULL =
+   * the project currency). Pay and internal cost of that person are in this currency.
+   */
+  private payCurrencyOf(
+    projectId: string,
+    workerId: string,
+    projectCurrency: V3Currency,
+  ): V3Currency {
+    return (payCurrencyForWorker(this.sqlite, projectId, workerId) ??
+      projectCurrency) as V3Currency;
   }
 
   private compensationRuleFor(
@@ -3097,6 +3138,12 @@ export class V3Repository {
         );
       const sourceRows = this.settlementSourceRows(input);
       const rows = this.canonicalEconomicTimeRows(sourceRows);
+      // R1 (plan 14 section 9.2): one settlement = one currency, the person's pay currency on
+      // this project. A pay rule or an Extras amount in another currency is refused with the
+      // fix, never converted and never added to an amount in another currency.
+      const payCurrency = rows.length
+        ? this.payCurrencyOf(input.projectId, input.workerId, rows[0]!.project_currency)
+        : null;
       const byRule = new Map<
         string,
         {
@@ -3116,8 +3163,21 @@ export class V3Repository {
           row.activity_code,
         );
         if (!rule) throw new V3ValidationError(`Missing compensation rule for ${row.id}`);
-        if (rule.currency !== row.project_currency)
+        if (payCurrency === row.project_currency && rule.currency !== row.project_currency)
           throw new V3ValidationError(`Compensation currency mismatch for ${row.id}`);
+        if (rule.currency !== payCurrency)
+          throw new V3ConflictError(
+            `Pay currency mismatch for ${row.id}: pay rule ${rule.id} is in ${rule.currency} but this person's pay currency on the project is ${payCurrency}. One settlement is one currency: add a pay rule in ${payCurrency} (Team, person, Worker pay) or set the pay currency back to ${rule.currency}, then settle again.`,
+          );
+        if (
+          rule.currency !== row.project_currency &&
+          (rule.rule_type === 'PercentageOfEligibleClientLabor' ||
+            (row.category === 'overtime' &&
+              rule.overtime_method === 'PERCENTAGE_OF_ELIGIBLE_CLIENT_OVERTIME'))
+        )
+          throw new V3ConflictError(
+            `Pay currency mismatch for ${row.id}: pay rule ${rule.id} pays a percentage of client labor in ${row.project_currency}, which cannot be paid in ${rule.currency}. Use an hourly or daily pay rule in ${rule.currency}, then settle again.`,
+          );
         if (
           rule.rule_type === 'FixedProjectAmount' &&
           this.sqlite
@@ -3261,6 +3321,13 @@ export class V3Repository {
       // paid with the person's main pay rule. A monthly allowance is paid once per month: by
       // the first settlement that holds approved days of that month.
       const extraCharges = this.settlementExtraCharges(input, rows);
+      const foreignExtra = extraCharges.find(
+        (charge) => charge.amountMinor > 0n && charge.currency !== payCurrency,
+      );
+      if (foreignExtra)
+        throw new V3ConflictError(
+          `Extras currency mismatch: the worker ${foreignExtra.kind === 'per_diem' ? 'per diem' : 'allowance'} from ${foreignExtra.units[0]} is saved in ${foreignExtra.currency} but this person's pay currency on the project is ${payCurrency}. One settlement is one currency: open Team, person, Extras, enter the worker amounts in ${payCurrency} and save, then settle again.`,
+        );
       const extraTotal = extraCharges.reduce((sum, charge) => sum + charge.amountMinor, 0n);
       if (extraTotal > 0n) {
         const values = [...consolidated.values()];
@@ -4341,7 +4408,19 @@ export class V3Repository {
       .all(...ids, input.periodStart, input.periodEnd) as Array<
       TimeRow & { project_number: string; project_name: string; worker_name: string }
     >;
+    const payCurrencies = new Map<string, V3Currency>();
+    const payCurrencyFor = (row: TimeRow) => {
+      const key = `${row.project_id}|${row.worker_id}`;
+      let currency = payCurrencies.get(key);
+      if (!currency) {
+        currency = this.payCurrencyOf(row.project_id, row.worker_id, row.project_currency);
+        payCurrencies.set(key, currency);
+      }
+      return currency;
+    };
     return rows.map((row) => {
+      // R1: the person's pay currency on the project (NULL = the project currency).
+      const payCurrency = payCurrencyFor(row);
       let rule: CompensationRuleRow | null = null;
       try {
         rule = this.compensationRuleFor(
@@ -4355,7 +4434,16 @@ export class V3Repository {
         rule = null;
       }
       let amount: bigint | null = null;
-      if (rule && rule.currency === row.project_currency) {
+      if (
+        rule &&
+        rule.currency === payCurrency &&
+        (rule.currency === row.project_currency ||
+          (rule.rule_type !== 'PercentageOfEligibleClientLabor' &&
+            !(
+              row.category === 'overtime' &&
+              rule.overtime_method === 'PERCENTAGE_OF_ELIGIBLE_CLIENT_OVERTIME'
+            )))
+      ) {
         try {
           const clientRate = this.clientRateFor(
             row.project_id,
@@ -4382,7 +4470,7 @@ export class V3Repository {
         workDate: row.work_date,
         category: row.category,
         minutes: row.minutes,
-        currency: row.project_currency,
+        currency: payCurrency,
         ruleId: rule?.id ?? null,
         ruleType: rule?.rule_type ?? null,
         rateBasis: rule?.rate_basis ?? null,
@@ -4390,7 +4478,7 @@ export class V3Repository {
         amountMinor: amount === null ? null : amount.toString(),
         issue: !rule
           ? ('missing_rule' as const)
-          : rule.currency !== row.project_currency
+          : rule.currency !== payCurrency
             ? ('currency_mismatch' as const)
             : amount === null
               ? ('not_hourly' as const)
@@ -4574,10 +4662,17 @@ export class V3Repository {
       )
       .all(workerId, periodStart, periodEnd) as TimeRow[];
     const rows = this.canonicalEconomicTimeRows(sourceRows);
-    const currencies = new Set<V3Currency>(sourceRows.map((row) => row.project_currency));
-    const projectCurrencies = new Map<string, V3Currency>(
-      sourceRows.map((row) => [row.project_id, row.project_currency]),
-    );
+    // R1: pay is estimated and totalled in the person's pay currency on each project (NULL =
+    // the project currency). Two currencies are never added together; the project currency
+    // of a project paid in another currency is not shown here.
+    const projectCurrencies = new Map<string, V3Currency>();
+    for (const row of sourceRows)
+      if (!projectCurrencies.has(row.project_id))
+        projectCurrencies.set(
+          row.project_id,
+          this.payCurrencyOf(row.project_id, workerId, row.project_currency),
+        );
+    const currencies = new Set<V3Currency>(projectCurrencies.values());
     let approvedMinutes = 0;
     let pendingMinutes = 0;
     // Audit 2026-11-22 T13: "waiting for approval" is what the worker SENT (submitted). Drafts
@@ -4628,7 +4723,15 @@ export class V3Repository {
         row.activity_code,
       );
       if (!rule) missingRules += 1;
-      if (rule && rule.currency !== row.project_currency) {
+      const payCurrency = projectCurrencies.get(row.project_id) ?? row.project_currency;
+      if (
+        rule &&
+        (rule.currency !== payCurrency ||
+          (rule.currency !== row.project_currency &&
+            (rule.rule_type === 'PercentageOfEligibleClientLabor' ||
+              (row.category === 'overtime' &&
+                rule.overtime_method === 'PERCENTAGE_OF_ELIGIBLE_CLIENT_OVERTIME'))))
+      ) {
         missingRules += 1;
         continue;
       }
@@ -4741,7 +4844,15 @@ export class V3Repository {
         }
       }
     }
-    const payExtras = this.workerPayExtras(workerId, rows);
+    // Worker extras saved in another currency than the pay currency (pay currency changed after
+    // the Extras were saved) are left out, never added: settleCompensation names the fix.
+    const payExtras = this.workerPayExtras(workerId, rows).map((group) => {
+      const charges = group.charges.filter(
+        (charge) => charge.currency === projectCurrencies.get(group.projectId),
+      );
+      missingRules += group.charges.length - charges.length;
+      return { ...group, charges };
+    });
     for (const group of payExtras)
       for (const charge of group.charges)
         addProjectAmount(
@@ -4843,7 +4954,8 @@ export class V3Repository {
           projectId,
           projectNumber: project.project_number,
           projectName: project.name,
-          currency: project.currency,
+          // R1: the pay currency of this person on this project (amounts below are pay).
+          currency: projectCurrencies.get(projectId) ?? project.currency,
           plannedMinutes: planned,
           actualMinutes: actual,
           approvedMinutes: ownRows
@@ -10332,7 +10444,9 @@ export class V3Repository {
           row.work_date,
           row.activity_code,
         );
-        if (compensationRule) {
+        // R1: these totals are in the project currency. Pay in another currency (a person's
+        // pay currency) is never added to them; it is reported by settlements in its currency.
+        if (compensationRule && compensationRule.currency === row.project_currency) {
           current.compensationRuleTypes.add(compensationRule.rule_type);
           if (compensationRule.percentage_basis)
             current.compensationBases.add(compensationRule.percentage_basis);
@@ -10481,7 +10595,15 @@ export class V3Repository {
         rule_version: number;
       }>;
       const settledByWorkerProject = new Map<string, bigint>();
+      const segmentCurrency = new Map(
+        timeRows.map((row) => [`${row.worker_id}:${row.project_id}`, row.project_currency]),
+      );
       for (const row of settledRows) {
+        if (
+          (segmentCurrency.get(`${row.worker_id}:${row.project_id}`) ?? row.currency) !==
+          row.currency
+        )
+          continue;
         const key = `${row.worker_id}:${row.project_id}`;
         settledByWorkerProject.set(
           key,

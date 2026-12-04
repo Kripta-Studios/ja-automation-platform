@@ -16,6 +16,7 @@ import {
   supplierOfUser,
   type SupplierExpenseCarrier,
 } from '../expenses/supplier-expense-carrier.ts';
+import { payCurrencyFor } from './pay-currency.ts';
 
 /**
  * Optional extras of one assignment (owner request 2026-11-25): per diem, a safety/hazard
@@ -43,6 +44,11 @@ export type AssignmentExtras = Readonly<{
   projectMemberId: string;
   version: number;
   currency: string;
+  /**
+   * R1 (migration 0102): currency of the worker amounts, derived from the person's pay
+   * currency when saved (`worker_currency`, NULL = same as `currency`).
+   */
+  workerCurrency: string;
   perDiemClientMinor: string | null;
   perDiemWorkerMinor: string | null;
   allowanceBasis: ExtraBasis | null;
@@ -90,6 +96,7 @@ type ExtraRow = {
   project_member_id: string;
   version: number;
   currency: string;
+  worker_currency?: string | null;
   per_diem_client_minor: string | null;
   per_diem_worker_minor: string | null;
   allowance_basis: ExtraBasis | null;
@@ -104,7 +111,7 @@ type ExtraRow = {
   created_at: string;
 };
 
-const SELECT_EXTRA = `SELECT id,project_member_id,version,currency,
+const SELECT_EXTRA = `SELECT id,project_member_id,version,currency,worker_currency,
   CAST(per_diem_client_minor AS TEXT) per_diem_client_minor,CAST(per_diem_worker_minor AS TEXT) per_diem_worker_minor,
   allowance_basis,CAST(allowance_client_minor AS TEXT) allowance_client_minor,
   CAST(allowance_worker_minor AS TEXT) allowance_worker_minor,overtime_client_method,
@@ -161,6 +168,7 @@ function project(row: ExtraRow): AssignmentExtras {
     projectMemberId: row.project_member_id,
     version: Number(row.version),
     currency: row.currency,
+    workerCurrency: row.worker_currency ?? row.currency,
     perDiemClientMinor: row.per_diem_client_minor,
     perDiemWorkerMinor: row.per_diem_worker_minor,
     allowanceBasis: row.allowance_basis,
@@ -400,6 +408,7 @@ function billedUnits(
 function finishCharges(
   buckets: Map<string, Bucket>,
   skip: (bucket: Bucket) => Set<string>,
+  side: 'client' | 'worker' = 'client',
 ): ExtraCharge[] {
   const charges: ExtraCharge[] = [];
   for (const bucket of buckets.values()) {
@@ -413,7 +422,8 @@ function finishCharges(
       projectMemberId: bucket.extras.projectMemberId,
       extraId: bucket.extras.id,
       extraVersion: bucket.extras.version,
-      currency: bucket.extras.currency,
+      // Client amounts in the project currency; worker amounts in the worker currency (R1).
+      currency: side === 'worker' ? bucket.extras.workerCurrency : bucket.extras.currency,
       rateMinor: bucket.rate,
       units,
       amountMinor: bucket.rate * BigInt(units.length),
@@ -513,7 +523,11 @@ export function workerExtraCharges(
       );
   }
   const skip = input.skipMonths ?? new Set<string>();
-  return finishCharges(buckets, (bucket) => (bucket.basis === 'month' ? new Set(skip) : new Set()));
+  return finishCharges(
+    buckets,
+    (bucket) => (bucket.basis === 'month' ? new Set(skip) : new Set()),
+    'worker',
+  );
 }
 
 /** Plain English invoice text (the PDF localizes it from the snapshot). */
@@ -771,7 +785,13 @@ export class AssignmentExtrasRepository {
       const current = versions[0] ?? null;
       if ((current?.version ?? 0) !== input.expectedVersion)
         throw new ConflictError('Extras changed. Reload before saving.');
+      // R1: the worker amounts are in the person's pay currency (no second picker); stored as
+      // NULL when it is the project currency, the meaning of every row saved before.
+      const workerCurrency = payCurrencyFor(this.sqlite, member.id);
+      const hasWorkerAmounts =
+        perDiemWorker !== null || allowanceWorker !== null || overtimeWorker?.method === 'rate';
       const sameAs = (extras: AssignmentExtras | null) =>
+        (!hasWorkerAmounts || (extras?.workerCurrency ?? member.currency) === workerCurrency) &&
         (extras?.perDiemClientMinor ?? null) === perDiemClient &&
         (extras?.perDiemWorkerMinor ?? null) === perDiemWorker &&
         (extras?.allowanceBasis ?? null) === allowanceBasis &&
@@ -798,7 +818,8 @@ export class AssignmentExtrasRepository {
             `INSERT INTO assignment_extra(id,project_member_id,version,currency,per_diem_client_minor,
                per_diem_worker_minor,allowance_basis,allowance_client_minor,allowance_worker_minor,
                overtime_client_method,overtime_client_value,overtime_worker_method,overtime_worker_value,
-               reason,effective_from,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+               reason,effective_from,created_by,created_at,worker_currency)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           )
           .run(
             id,
@@ -818,6 +839,7 @@ export class AssignmentExtrasRepository {
             effectiveFrom,
             principal.userId,
             new Date().toISOString(),
+            workerCurrency === member.currency ? null : workerCurrency,
           );
         projectsWithExtras.get(this.sqlite)?.delete(member.project_id);
         recordAuditEvent(
@@ -832,6 +854,7 @@ export class AssignmentExtrasRepository {
             assignmentExtraId: id,
             version,
             currency: member.currency,
+            workerCurrency,
             effectiveFrom: effectiveFrom ?? member.starts_on,
             before: current
               ? {

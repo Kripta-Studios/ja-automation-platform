@@ -3361,6 +3361,18 @@ const exact: Record<string, readonly [string, string]> = {
     'El tiempo aprobado de este período no tiene una regla de remuneración vigente. Configura la regla de pago del trabajador antes de liquidar.',
     'O tempo aprovado neste período não tem uma regra de remuneração vigente. Configure a regra de pagamento do trabalhador antes da liquidação.',
   ],
+  'problem.finance.settlementPayCurrencyMismatch': [
+    'Una regla de pago está en {currency}, pero la moneda de pago de esta persona en el proyecto es {payCurrency}. Una liquidación es una sola moneda: añade una regla de pago en {payCurrency} (Equipo › persona › Pago del trabajador) o vuelve a poner la moneda de pago en {currency} y liquida de nuevo.',
+    'Uma regra de pagamento está em {currency}, mas a moeda de pagamento desta pessoa no projeto é {payCurrency}. Uma liquidação é uma só moeda: adicione uma regra de pagamento em {payCurrency} (Equipe › pessoa › Pagamento do trabalhador) ou volte a moeda de pagamento para {currency} e liquide novamente.',
+  ],
+  'problem.finance.settlementExtrasCurrencyMismatch': [
+    'Los extras del trabajador están guardados en {currency}, pero la moneda de pago de esta persona en el proyecto es {payCurrency}. Abre Equipo › persona › Extras, introduce los importes del trabajador en {payCurrency}, guarda y liquida de nuevo.',
+    'Os extras do trabalhador estão salvos em {currency}, mas a moeda de pagamento desta pessoa no projeto é {payCurrency}. Abra Equipe › pessoa › Extras, informe os valores do trabalhador em {payCurrency}, salve e liquide novamente.',
+  ],
+  'problem.finance.ruleCurrencyMustBePayCurrency': [
+    'Esta persona cobra en {payCurrency} en este proyecto. Introduce la regla de pago y el coste interno en {payCurrency}; las tarifas del cliente siguen en la moneda del proyecto.',
+    'Esta pessoa recebe em {payCurrency} neste projeto. Informe a regra de pagamento e o custo interno em {payCurrency}; as tarifas do cliente continuam na moeda do projeto.',
+  ],
   'problem.finance.settlementCompensationCurrencyMismatch': [
     'Una regla de remuneración del trabajador tiene una moneda distinta a la del proyecto. Revisa la regla de pago vigente antes de liquidar.',
     'Uma regra de remuneração do trabalhador tem moeda diferente da do projeto. Revise a regra de pagamento vigente antes da liquidação.',
@@ -8869,6 +8881,7 @@ const actionExact: Record<string, readonly [string, string]> = {
     'Frecuencia de pago guardada.',
     'Frequência de pagamento salva.',
   ],
+  'action.finance.payCurrencySaved': ['Moneda de pago guardada.', 'Moeda de pagamento salva.'],
   'action.finance.billingIntervalSaved': [
     'Frecuencia de facturación guardada.',
     'Frequência de faturamento salva.',
@@ -9497,6 +9510,7 @@ function englishActionMessage(key: string): string {
     'action.validation.compensationRule': 'Invalid compensation rule.',
     'action.finance.compensationRuleSaved': 'Worker compensation rule saved.',
     'action.finance.payIntervalSaved': 'Pay interval saved.',
+    'action.finance.payCurrencySaved': 'Pay currency saved.',
     'action.finance.billingIntervalSaved': 'Invoice interval saved.',
     'action.validation.compensationRuleId': 'Compensation rule ID is invalid.',
     'action.validation.replacementCompensationRule': 'Invalid replacement compensation rule.',
@@ -10509,6 +10523,12 @@ const problemEnglish: Record<string, string> = {
     'The customer labor rate configuration is ambiguous or unavailable for approved time. Review effective customer rates and assignment references before settling.',
   'problem.finance.settlementCompensationRuleMissing':
     'Approved time in this period has no effective worker compensation rule. Configure the worker pay rule before settling.',
+  'problem.finance.settlementPayCurrencyMismatch':
+    "A pay rule is in {currency} but this person's pay currency on the project is {payCurrency}. One settlement is one currency: add a pay rule in {payCurrency} (Team › person › Worker pay) or set the pay currency back to {currency}, then settle again.",
+  'problem.finance.settlementExtrasCurrencyMismatch':
+    "Worker extras are saved in {currency} but this person's pay currency on the project is {payCurrency}. Open Team › person › Extras, enter the worker amounts in {payCurrency} and save, then settle again.",
+  'problem.finance.ruleCurrencyMustBePayCurrency':
+    'This person is paid in {payCurrency} on this project. Enter the pay rule and the internal cost in {payCurrency}; client rates stay in the project currency.',
   'problem.finance.settlementCompensationCurrencyMismatch':
     'A worker compensation rule has a different currency from this project. Review the effective pay rule before settling.',
   'problem.finance.settlementClientRateMissing':

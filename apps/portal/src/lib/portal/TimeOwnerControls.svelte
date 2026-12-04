@@ -39,6 +39,9 @@
     ownerEditBlock: string | null;
     canOwnerManage: boolean;
     ownerManageBlock: string | null;
+    /** R5: the viewer is the back office (edit only; proposal while the owner switch is on). */
+    backOffice?: boolean;
+    backOfficeProposes?: boolean;
   };
   let {
     id,

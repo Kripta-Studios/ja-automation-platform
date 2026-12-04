@@ -56,7 +56,7 @@ describe('digital work coordination migration77', () => {
     process.env.JA_MIGRATIONS_PATH = resolve('migrations');
     f.sqlite = createDatabase(join(f.directory, 'app.db')).sqlite;
     expect(f.sqlite.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
-      version: 101,
+      version: 102,
     });
     // Later additive columns (0079 client.tax_id) start empty; existing values are unchanged.
     for (const name of names)
@@ -72,6 +72,16 @@ describe('digital work coordination migration77', () => {
               // 0081 assignment PO starts empty.
               expect(copy.po_number).toBeNull();
               delete copy.po_number;
+              // 0102 pay currency starts empty (= project currency).
+              expect(copy.pay_currency).toBeNull();
+              delete copy.pay_currency;
+            }
+            if (name === 'expense') {
+              // 0102 quantity x unit and extras item link start empty.
+              for (const column of ['quantity', 'unit_amount_minor', 'assignment_extra_item_id']) {
+                expect(copy[column]).toBeNull();
+                delete copy[column];
+              }
             }
             return copy;
           },

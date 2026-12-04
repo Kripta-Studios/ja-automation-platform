@@ -9,6 +9,7 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import { users } from './identity.ts';
 import { projects } from './projects.ts';
+import { assignmentExtraItems } from './commercial.ts';
 import { timeEntries } from './time.ts';
 import { crewLeaderGrants, projectMembers } from './workforce-planning.ts';
 import { lifecycle } from './shared.ts';
@@ -65,6 +66,13 @@ export const expenses = sqliteTable(
       .default(false),
     assignmentExpensePolicyId: text('assignment_expense_policy_id').references(
       () => assignmentExpensePolicies.id,
+    ),
+    /** Quantity x unit (migration 0102): both NULL, or amount_minor = quantity x unit_amount_minor. */
+    quantity: integer('quantity'),
+    unitAmountMinor: integer('unit_amount_minor'),
+    /** Extras item this claim is billed by (counted='quantity'); NULL = a normal expense. */
+    assignmentExtraItemId: text('assignment_extra_item_id').references(
+      () => assignmentExtraItems.id,
     ),
     version: integer('version').notNull().default(1),
     ...lifecycle,

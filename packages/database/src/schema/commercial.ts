@@ -176,3 +176,48 @@ export const assignmentRateOverrides = sqliteTable('assignment_rate_override', {
   version: integer('version').notNull().default(1),
   ...lifecycle,
 });
+
+/** Columns shared by an Extras item and a project default item (migration 0102). */
+const extraItemColumns = () => ({
+  position: integer('position').notNull(),
+  /** per_diem | meals | safety | hotel | travel | other */
+  kind: text('kind').notNull(),
+  name: text('name'),
+  /** day | month | quantity */
+  counted: text('counted').notNull(),
+  clientUnitMinor: integer('client_unit_minor'),
+  workerUnitMinor: integer('worker_unit_minor'),
+  invoiceText: text('invoice_text'),
+  replacesCategoriesJson: text('replaces_categories_json').notNull().default('[]'),
+});
+
+/** Named items of one append-only assignment_extra version (migration 0102). */
+export const assignmentExtraItems = sqliteTable('assignment_extra_item', {
+  id: text('id').primaryKey(),
+  assignmentExtraId: text('assignment_extra_id').notNull(),
+  ...extraItemColumns(),
+});
+
+/** Append-only versions of a project's "Defaults for new people" (migration 0102). */
+export const projectExtraDefaults = sqliteTable('project_extra_default', {
+  id: text('id').primaryKey(),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id),
+  version: integer('version').notNull(),
+  effectiveFrom: text('effective_from'),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: text('created_at').notNull(),
+});
+
+export const projectExtraDefaultItems = sqliteTable('project_extra_default_item', {
+  id: text('id').primaryKey(),
+  projectExtraDefaultId: text('project_extra_default_id')
+    .notNull()
+    .references(() => projectExtraDefaults.id),
+  ...extraItemColumns(),
+  /** Currency of worker_unit_minor; applies only to people paid in it. NULL = project currency. */
+  workerCurrency: text('worker_currency'),
+});

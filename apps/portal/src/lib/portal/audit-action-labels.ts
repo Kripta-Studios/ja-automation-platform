@@ -261,6 +261,10 @@ const SPECIAL: Record<string, Tuple> = {
   'time.external_invoice_mark': ['Hours marked as invoiced outside the system', 'Horas marcadas como facturadas fuera del sistema', 'Horas marcadas como faturadas fora do sistema'],
   'time.external_invoice_revert': ['Hours made billable again', 'Horas vueltas a facturables', 'Horas tornadas faturáveis novamente'],
   'time.owner_edit': ['Approved hours edited by the owner', 'Horas aprobadas editadas por el propietario', 'Horas aprovadas editadas pelo proprietário'],
+  // R1 (migration 0102): pay currency, project extras defaults, claim vs per diem.
+  'assignment.pay_currency_set': ['Pay currency changed', 'Cambio de moneda de pago', 'Alteração da moeda de pagamento'],
+  'project.extra_defaults_set': ['Extras defaults for new people saved', 'Extras por defecto para personas nuevas guardados', 'Extras padrão para novas pessoas salvos'],
+  'expense.claim_cover_choice': ['Claim or per diem chosen for payment', 'Elección entre gasto y viáticos para el pago', 'Escolha entre despesa e diária para o pagamento'],
   'expense.create': ['Expense recorded', 'Registro de gasto', 'Registro de despesa'],
   'user.bootstrap': ['First administrator set up', 'Configuración del primer administrador', 'Configuração do primeiro administrador'],
   'user.create': ['Person added', 'Alta de persona', 'Cadastro de pessoa'],

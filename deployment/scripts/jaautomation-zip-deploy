@@ -656,6 +656,28 @@ process_archive() (
   [[ -n "$backup_dir" && -d "$backup_dir" ]] \
     || die 'El backup previo no devolvió un directorio verificable'
 
+  # Rollback is "restore this backup" (owner decision 2026-12-04): prove it is usable before the
+  # new release migrates the live database. quick_check must be ok and the copied file must hash
+  # to the manifest's sha256; otherwise stop here, before any container or schema changes.
+  log "Verificando el backup previo: $backup_dir"
+  "$NODE" --input-type=module -e '
+    import { DatabaseSync } from "node:sqlite";
+    import { createHash } from "node:crypto";
+    import { readFileSync } from "node:fs";
+    const dir = process.argv[1];
+    const manifest = JSON.parse(readFileSync(dir + "/manifest.json", "utf8"));
+    const bytes = readFileSync(dir + "/database.db");
+    const sha = createHash("sha256").update(bytes).digest("hex");
+    if (sha !== manifest.database.sha256) throw new Error("backup sha256 differs from manifest");
+    const db = new DatabaseSync(dir + "/database.db", { readOnly: true });
+    const rows = db.prepare("PRAGMA quick_check").all();
+    db.close();
+    if (rows.length !== 1 || Object.values(rows[0])[0] !== "ok")
+      throw new Error("backup quick_check failed: " + JSON.stringify(rows.slice(0, 3)));
+    console.log("backup_verified=" + dir + " sha256=" + sha + " quick_check=ok");
+  ' "$backup_dir" || die "El backup previo no supera quick_check/sha256; no se despliega: $backup_dir"
+  log "Rollback de este despliegue: restaurar $backup_dir/database.db (y documentos) + imágenes ja-automation-*:$rollback_tag"
+
   # The previous release's backup creator may preserve unreadable source modes.
   # Normalize only backup snapshots before updated jobs inspect them.
   "$NODE" "$release_dir/deployment/scripts/configure-backup-reader.mjs" \
@@ -697,6 +719,8 @@ process_archive() (
   rollback_needed=0
   mark_state "$PROCESSED_FILE" "$sha"
   log "DESPLIEGUE COMPLETADO: $archive -> $release_dir"
+  # Old images and build cache: cleaned 2 minutes later, once this deploy has released its lock (2026-12-03).
+  systemd-run --quiet --no-block --on-active=120 --unit="jaautomation-post-deploy-cleanup-$(date +%s)" /usr/bin/systemctl start jaautomation-runtime-cleanup.service || log "Aviso: no se pudo programar la limpieza posterior al despliegue"
   log "Web: $PUBLIC_SITE_URL"
   log "Portal: $PUBLIC_PORTAL_URL"
   exit 0

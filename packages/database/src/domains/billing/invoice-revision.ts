@@ -26,6 +26,8 @@ export type InvoiceRevisionErrors = {
 export const REVISION_TEXT_FIELDS = {
   client: { path: ['client', 'legalName'], max: 300, required: true },
   clientAddress: { path: ['client', 'billingAddress'], max: 2000, required: false },
+  /** R3: the office name printed under the client name (frozen at issue). */
+  billToOffice: { path: ['billTo', 'officeName'], max: 120, required: false },
   projectName: { path: ['project', 'name'], max: 300, required: true },
   costCenter: { path: ['project', 'costCenterCode'], max: 120, required: false },
   purchaseNo: { path: ['purchaseNo'], max: 200, required: false },

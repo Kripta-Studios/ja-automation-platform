@@ -286,6 +286,14 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
         projectRow.client_id && context.principal.role !== 'worker'
           ? context.repository.listClientContacts(context.principal, projectRow.client_id)
           : [],
+      // R3: offices of the project client for the "Office" select (invoices go to this office).
+      clientOffices:
+        projectRow.client_id &&
+        (context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin')
+          ? context.repository.listClientOffices(context.principal, projectRow.client_id, {
+              includeArchived: true,
+            })
+          : [],
       billingRules,
       clientBillingInterval: clientInterval,
       // Owner request 2026-11-26: expenses on the same invoice or on a separate invoice.
@@ -2234,6 +2242,7 @@ export const actions: Actions = {
       onsiteManager: text('onsiteManager'),
       siteLocation: text('siteLocation'),
       onsiteContactId: text('onsiteContactId'),
+      clientOfficeId: text('clientOfficeId'),
       country: text('country'),
       projectManagerId: text('projectManagerId') || null,
       // Blank expected hours = no expectation.

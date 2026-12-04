@@ -13,6 +13,15 @@ export {
   type IssuerReadyInput,
   type IssuerReadyResult,
 } from './domains/billing/issuer-readiness.ts';
+export {
+  draftBillToChoice,
+  resolveInvoiceBillTo,
+  MAX_INVOICE_RECIPIENTS,
+  type ClientOfficeInput,
+  type ClientOfficeRow,
+  type InvoiceRecipients,
+  type ResolvedBillTo,
+} from './domains/clients/client-offices.ts';
 import {
   accessSync,
   constants,

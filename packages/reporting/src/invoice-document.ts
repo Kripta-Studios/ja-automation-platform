@@ -229,6 +229,7 @@ export function renderInvoiceDocument(
         companyEmail: 'Email',
         companyWebsite: 'Website',
         clientAddress: 'Client address',
+        billToOffice: 'Office',
         projectName: 'Project',
         costCenter: 'Cost center',
       },
@@ -242,6 +243,7 @@ export function renderInvoiceDocument(
         companyEmail: 'Correo electrónico',
         companyWebsite: 'Sitio web',
         clientAddress: 'Dirección del cliente',
+        billToOffice: 'Oficina',
         projectName: 'Proyecto',
         costCenter: 'Centro de coste',
       },
@@ -255,6 +257,7 @@ export function renderInvoiceDocument(
         companyEmail: 'E-mail',
         companyWebsite: 'Site',
         clientAddress: 'Endereço do cliente',
+        billToOffice: 'Escritório',
         projectName: 'Projeto',
         costCenter: 'Centro de custo',
       },
@@ -317,6 +320,9 @@ export function renderInvoiceDocument(
   // Client number/code, project and cost center: shown on drafts and on invoices issued with
   // header version 2. Older issued invoices keep exactly the header their PDF was frozen with.
   const showIdentifiers = draft || Number(snapshot.documentHeaderVersion ?? 0) >= 2;
+  // R3: the office the invoice is addressed to, printed under the client name. Invoices
+  // without an office (every invoice issued before offices) render exactly as before.
+  const billToOffice = text(record(snapshot.billTo).officeName);
   const id = identifierLabels[rendered.locale];
   const clientNumber = text(client.number ?? client.clientNumber);
   const clientCode = text(client.code ?? client.clientCode);
@@ -389,7 +395,7 @@ export function renderInvoiceDocument(
         '<tr data-invoice-source-type="$1" data-invoice-source-id="$2" data-invoice-line-id="$3" data-invoice-line-key="$4" data-invoice-edit="line" role="button" tabindex="0" class="invoice-edit-line">',
       )
     : rendered.lineBody;
-  const bodyHtml = `<article id="ja-invoice-document" class="invoice-canonical" data-invoice-template="${escape(rendered.definition.id)}"><header><div class="brand-block"><img src="${escape(options.logoUrl ?? '/j-aautomation/app/logo.png')}" alt="J&amp;A Automation"><div class="company-details"><strong>${field('issuingAuthority', issuerName, fieldContext.name)}</strong>${companyLines}</div></div><div class="invoice-identity"><span>${escape(documentLabel)}</span><strong>${field('invoiceNumber', number, fieldContext.heading)}</strong>${numberNotice}<small data-invoice-document-state="${escape(text(snapshot.state))}">${escape(invoiceDocumentStateLabel(snapshot.state, rendered.locale))}</small></div></header>${documentTitle}<section class="invoice-parties"><div><span>${escape(l[3])}</span><strong>${field('client', client.legalName ?? client.legal_name ?? client.name)}</strong>${clientIdentity ? `<p class="invoice-client-identity" data-invoice-client-identity>${escape(clientIdentity)}</p>` : ''}${partyLines.join('')}</div></section><section class="invoice-meta">${metadata}</section>${identifierMeta === '<section class="invoice-references"></section>' ? '' : identifierMeta}${terms}<section class="invoice-line-items">${lineBody}</section>${totals}<footer><span>J&amp;A AUTOMATION · ${escape(creditNote ? cn.title : expenseDocument ? ex.title : l[1])}</span><span>${escape([project.number, project.name].filter((v) => text(v)).join(' / '))}</span></footer></article>`;
+  const bodyHtml = `<article id="ja-invoice-document" class="invoice-canonical" data-invoice-template="${escape(rendered.definition.id)}"><header><div class="brand-block"><img src="${escape(options.logoUrl ?? '/j-aautomation/app/logo.png')}" alt="J&amp;A Automation"><div class="company-details"><strong>${field('issuingAuthority', issuerName, fieldContext.name)}</strong>${companyLines}</div></div><div class="invoice-identity"><span>${escape(documentLabel)}</span><strong>${field('invoiceNumber', number, fieldContext.heading)}</strong>${numberNotice}<small data-invoice-document-state="${escape(text(snapshot.state))}">${escape(invoiceDocumentStateLabel(snapshot.state, rendered.locale))}</small></div></header>${documentTitle}<section class="invoice-parties"><div><span>${escape(l[3])}</span><strong>${field('client', client.legalName ?? client.legal_name ?? client.name)}</strong>${billToOffice ? `<p class="invoice-client-identity" data-invoice-bill-to-office>${draft ? escape(billToOffice) : field('billToOffice', billToOffice)}</p>` : ''}${clientIdentity ? `<p class="invoice-client-identity" data-invoice-client-identity>${escape(clientIdentity)}</p>` : ''}${partyLines.join('')}</div></section><section class="invoice-meta">${metadata}</section>${identifierMeta === '<section class="invoice-references"></section>' ? '' : identifierMeta}${terms}<section class="invoice-line-items">${lineBody}</section>${totals}<footer><span>J&amp;A AUTOMATION · ${escape(creditNote ? cn.title : expenseDocument ? ex.title : l[1])}</span><span>${escape([project.number, project.name].filter((v) => text(v)).join(' / '))}</span></footer></article>`;
   return {
     bodyHtml,
     css: invoiceDocumentCss,

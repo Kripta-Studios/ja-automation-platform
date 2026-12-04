@@ -594,6 +594,14 @@
         };
       }
     }
+    // R3: the office printed on an issued invoice is corrected like the address (new version).
+    if (name === 'billToOffice' && canCorrectIssued)
+      return {
+        field: name,
+        label: t('Office'),
+        value: String((documentSnapshot.billTo as { officeName?: unknown } | undefined)?.officeName ?? ''),
+        kind: 'text',
+      };
     if (name === 'invoiceNumber' && canEditDraft && isOwner)
       return {
         field: name,

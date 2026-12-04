@@ -1101,6 +1101,7 @@ export const projectActions = {
         onsiteManager: text('onsiteManager'),
         siteLocation: text('siteLocation'),
         onsiteContactId: text('onsiteContactId'),
+        clientOfficeId: text('clientOfficeId'),
         country: text('country'),
         // Absent field (finance commercial-only edit) keeps the current manager.
         projectManagerId: data.has('projectManagerId') ? text('projectManagerId') || null : undefined,

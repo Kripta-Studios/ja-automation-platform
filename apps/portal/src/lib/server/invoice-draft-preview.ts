@@ -17,6 +17,11 @@ function creditNoteFields(invoice: Row): Record<string, unknown> {
     : {};
 }
 
+function billToOfficeName(invoice: Row): string | null {
+  const billTo = invoice.bill_to as { officeName?: unknown } | null | undefined;
+  return typeof billTo?.officeName === 'string' && billTo.officeName ? billTo.officeName : null;
+}
+
 /** A read-only PDF projection of the same mutable lines shown on the draft page. */
 export function draftInvoiceTemplateSnapshot(
   preview: Preview,
@@ -75,6 +80,8 @@ export function draftInvoiceTemplateSnapshot(
       billingAddress: address || invoice.display_issuer_address || invoice.issuer_address,
       companyIdentifiers: identifiers || invoice.company_identifiers,
     },
+    // R3: the office this draft is billed to (its address is already the client address).
+    ...(billToOfficeName(invoice) ? { billTo: { officeName: billToOfficeName(invoice) } } : {}),
     client: {
       legalName: invoice.client_legal_name ?? invoice.client_name,
       billingAddress: invoice.client_billing_address,
@@ -169,6 +176,8 @@ export function invoiceDocumentSnapshot(
     locale,
     legalEntity: object(frozen.legalEntity),
     client: object(frozen.client),
+    // R3: the office frozen at issue (absent on invoices without an office).
+    ...(frozen.billTo && typeof frozen.billTo === 'object' ? { billTo: object(frozen.billTo) } : {}),
     project: object(frozen.project),
     commercial: object(frozen.commercial),
     calculation: object(frozen.calculation),

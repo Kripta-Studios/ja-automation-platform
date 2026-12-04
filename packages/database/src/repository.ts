@@ -9,6 +9,7 @@ import {
   supplierExpenseTreatment,
 } from './domains/expenses/supplier-expense-carrier.ts';
 import { ownReimbursementSql } from './domains/expenses/own-reimbursement.ts';
+import { findOtherLiveExpenseForReceipt } from './domains/expenses/receipt-reuse.ts';
 import {
   hasSupplierRecovery,
   normalizeSupplierBilling,
@@ -5336,6 +5337,8 @@ export class PortalRepository {
         if (!receipt) throw new AccessDeniedError('Committed owned receipt required');
         if (String(receipt.project_id ?? '') !== input.projectId)
           throw new AccessDeniedError('Receipt must belong to the expense project');
+        if (findOtherLiveExpenseForReceipt(this.sqlite, input.receiptDocumentId, null))
+          throw new ConflictError('This receipt is already attached to another expense');
         receiptSha256 = receipt.sha256;
       }
       let payloadHash: string | null = null;
@@ -6069,6 +6072,8 @@ export class PortalRepository {
           String((receipt as { project_id: string | null }).project_id ?? '') !== current.project_id
         )
           throw new AccessDeniedError('Receipt must belong to the expense project');
+        if (findOtherLiveExpenseForReceipt(this.sqlite, input.receiptDocumentId, input.id))
+          throw new ConflictError('This receipt is already attached to another expense');
       }
       const amountMinor = input.amountMinor === undefined ? null : safeInteger(input.amountMinor);
       const vendor = input.vendor?.trim();

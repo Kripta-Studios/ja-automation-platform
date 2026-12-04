@@ -64,7 +64,7 @@ const en = {
   packReadyAuditor: 'Available for review or download',
   managerNotBilled: 'Project manager · not billed',
   issuerMissingForCurrency:
-    'There is no invoice issuer in {currency} yet, so this setup cannot be saved. Create one first, then come back here.',
+    'There is no company that invoices in {currency} yet. You can still save each person’s rates and pay now; the invoice part is saved once a company in {currency} exists.',
   createIssuerForCurrency: 'Create a {currency} invoice issuer',
 };
 
@@ -136,7 +136,7 @@ const es: Record<BillingFixCopyKey, string> = {
   packReadyAuditor: 'Disponible para revisar o descargar',
   managerNotBilled: 'Jefe de proyecto · no se factura',
   issuerMissingForCurrency:
-    'Aún no hay un emisor de facturas en {currency}, así que esta configuración no se puede guardar. Créalo primero y vuelve aquí.',
+    'Aún no hay una empresa que facture en {currency}. Ya puedes guardar las tarifas y el pago de cada persona; la parte de facturas se guarda cuando exista una empresa en {currency}.',
   createIssuerForCurrency: 'Crear un emisor de facturas en {currency}',
 };
 
@@ -207,7 +207,7 @@ const pt: Record<BillingFixCopyKey, string> = {
   packReadyAuditor: 'Disponível para revisar ou baixar',
   managerNotBilled: 'Gerente de projeto · não faturado',
   issuerMissingForCurrency:
-    'Ainda não há um emissor de faturas em {currency}, então esta configuração não pode ser salva. Crie um primeiro e volte aqui.',
+    'Ainda não há uma empresa que fature em {currency}. Você já pode salvar as tarifas e o pagamento de cada pessoa; a parte de faturas é salva quando existir uma empresa em {currency}.',
   createIssuerForCurrency: 'Criar um emissor de faturas em {currency}',
 };
 

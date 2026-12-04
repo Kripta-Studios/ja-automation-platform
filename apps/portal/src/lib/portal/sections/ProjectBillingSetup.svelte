@@ -47,6 +47,7 @@
     requestKey,
     canEdit,
     canEditProject,
+    canAddIssuerCurrency = false,
     onEditProject,
     form,
     t,
@@ -104,6 +105,8 @@
     requestKey: string;
     canEdit: boolean;
     canEditProject: boolean;
+    /** Owner only: "Add EUR to J&A Automation LLC" (existing add-currency path). */
+    canAddIssuerCurrency?: boolean;
     onEditProject: () => void;
     form?: unknown;
     t: (key: string) => string;
@@ -171,12 +174,36 @@
     fieldErrors?: Record<string, string[]>;
     messageKey?: string;
     values?: Record<string, string>;
+    /** Split save (plan 04-invoicing.md section 2). */
+    saved?: string[];
+    pending?: string[];
+    reason?: string;
   };
   const feedback = $derived.by((): ActionFeedback | null => {
     if (!form || typeof form !== 'object' || !('action' in form)) return null;
     return form as ActionFeedback;
   });
   let editingSetup = $state(false);
+  // Plan 04-invoicing.md section 2: rates were saved and the invoice part waits for a company
+  // in the project currency.
+  const invoicePending = $derived(
+    feedback?.action === 'saveBillingSetup' &&
+      feedback.success === true &&
+      feedback.reason === 'no_issuer',
+  );
+  /** Companies (one per legal name) in another currency that the project currency can be added to. */
+  const issuerSources = $derived.by(() => {
+    const seen: string[] = [];
+    const sources: Row[] = [];
+    for (const entity of legalEntities) {
+      if (String(entity.currency) === currency) continue;
+      const name = String(entity.legal_name ?? '').trim().toLowerCase();
+      if (!name || seen.includes(name)) continue;
+      seen.push(name);
+      sources.push(entity);
+    }
+    return sources;
+  });
   const setupFailure = $derived(
     feedback?.action === 'saveBillingSetup' && !feedback.success ? feedback : null,
   );
@@ -841,6 +868,13 @@
     };
   }
 
+  /** Part A of the split save: every person whose rates, pay or expense rules changed. */
+  const dirtyPeopleRows = $derived(
+    people
+      .filter((person) => personIsDirty(person.id))
+      .map(personPayload)
+      .filter((row) => row !== null),
+  );
   const availableTaxes = $derived(matchingTax(legalEntityId));
   /** T65: people by display name ("Gabriel Lamoglia", not the login). */
   const personLabel = (name: string): string => personDisplayName(name) || name;
@@ -1205,18 +1239,39 @@
         {/if}
       </div>
     {/if}
+    {#if invoicePending}
+      <div class="warning" role="status" data-invoice-pending>
+        <p>{projectCopy(locale, 'ratesSavedInvoicePending', { currency })}</p>
+        {#if entityChoices.length === 0}
+          {#if canAddIssuerCurrency && issuerSources.length === 1}
+            <form method="POST" action="?/addIssuerCurrency&tab=billing" data-add-issuer-currency>
+              <input type="hidden" name="sourceLegalEntityId" value={issuerSources[0]!.id} />
+              <button type="submit" class="secondary-button"
+                >{projectCopy(locale, 'addCurrencyToCompany', {
+                  currency,
+                  company: String(issuerSources[0]!.legal_name),
+                })}</button
+              >
+            </form>
+          {:else if issuerSources.length > 1}
+            <a class="secondary-button" href={`${base}/app/billing?view=setup&setup=entity`}
+              >{projectCopy(locale, 'chooseCompany')}</a
+            >
+          {:else}
+            <a href={`${base}/app/billing?view=setup&setup=entity`}
+              >{billingFixText(locale, 'createIssuerForCurrency', { currency })}</a
+            >
+          {/if}
+        {/if}
+      </div>
+    {/if}
     <form
       method="POST"
       action="?/saveBillingSetup&tab=billing"
       bind:this={billingSetupForm}
       onsubmit={(event) => {
-        if (
-          personSaveBusy ||
-          (Object.keys(personDrafts).some(personIsDirty) &&
-            !window.confirm(
-              t('Discard your unsaved changes? Your entered information will be lost.'),
-            ))
-        ) {
+        // Unsaved person rates travel with this form (part A), so nothing is discarded.
+        if (personSaveBusy) {
           event.preventDefault();
           return;
         }
@@ -1266,6 +1321,12 @@
       <input type="hidden" name="roundPaidHoursUp" value={roundPaidHoursUp ? 'true' : 'false'} />
       <input type="hidden" name="saveAsTemplate" value={saveAsTemplate ? 'true' : 'false'} />
       <input type="hidden" name="templateName" value={templateName} />
+      <!-- Part A: unsaved per-person rates and pay are saved with this form, issuer or not. -->
+      <input
+        type="hidden"
+        name="peopleRows"
+        value={dirtyPeopleRows.length ? JSON.stringify(dirtyPeopleRows) : ''}
+      />
 
       {#if step === 1 || setupFailure}
         <fieldset>
@@ -1361,7 +1422,7 @@
               <select
                 data-recovery-field="legalEntityId"
                 bind:value={legalEntityId}
-                required
+                required={entityChoices.length > 0}
                 aria-invalid={Boolean(fieldError('legalEntityId'))}
                 aria-describedby={fieldError('legalEntityId')
                   ? errorId('legalEntityId')
@@ -1703,9 +1764,7 @@
           <p class="hint">{projectCopy(locale, 'roundPayHelp')}</p>
           {#if entityChoices.length === 0}
             <p class="warning" role="alert">
-              {t(
-                'An active invoice issuer in the project currency is required before invoices can be configured.',
-              )}
+              {billingFixText(locale, 'issuerMissingForCurrency', { currency })}
               <a
                 href={`${base}/app/finance?view=commercial&project=${encodeURIComponent(projectId)}`}
                 >{t('Configure invoice issuers')}</a
@@ -2410,9 +2469,7 @@
       {/if}
       {#if step === 4 && entityChoices.length === 0}
         <p class="warning" role="alert" data-issuer-required-to-save>
-          {t(
-            'An active invoice issuer in the project currency is required before invoices can be configured.',
-          )}
+          {billingFixText(locale, 'issuerMissingForCurrency', { currency })}
           <a
             href={`${base}/app/finance?view=commercial&project=${encodeURIComponent(projectId)}`}
             >{t('Configure invoice issuers')}</a
@@ -2431,7 +2488,7 @@
         {:else}<button
             type="submit"
             class="primary-button"
-            disabled={submitted || entityChoices.length === 0}
+            disabled={submitted}
             >{submitted ? t('Saving…') : t('Save billing setup')}</button
           >{/if}
       </div>

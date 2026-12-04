@@ -16,6 +16,7 @@ import {
 import { error, isActionFailure, redirect } from '@sveltejs/kit';
 import { randomUUID } from 'node:crypto';
 import {
+  isCurrency,
   lastCompletePeriodForCadence,
   type BillingCadence,
   type Currency,
@@ -510,6 +511,7 @@ type DetailAction =
   | 'savePeopleTerms'
   | 'savePersonTerms'
   | 'saveBillingSetup'
+  | 'addIssuerCurrency'
   | 'createInvoiceDraft'
   | 'updateProject'
   | 'deleteProject'
@@ -1931,7 +1933,14 @@ export const actions: Actions = {
         selectedTemplateId: z.union([z.literal(''), z.uuid()]).optional(),
         mode: z.enum(['combined', 'separate']),
         effectiveFrom: z.iso.date(),
-        legalEntityId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/),
+        // Empty when no company invoices in the project currency yet: the invoice part is then
+        // skipped and only the rates are saved (plan 04-invoicing.md section 2).
+        legalEntityId: z.union([
+          z.literal(''),
+          z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/),
+        ]),
+        // Part A: unsaved per-person rates, pay and expense rules (JSON rows), saved first.
+        peopleRows: z.string().max(200_000).optional(),
         laborTaxProfileId: z.union([
           z.literal(''),
           z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/),
@@ -2059,13 +2068,46 @@ export const actions: Actions = {
           remedies: [{ id: 'review_billing_setup', projectId: params.id }],
         },
       );
+    let peopleTerms: z.infer<typeof personTermsSchema>[] = [];
+    if (schema.data.peopleRows) {
+      let candidate: unknown;
+      try {
+        candidate = JSON.parse(schema.data.peopleRows);
+      } catch {
+        candidate = null;
+      }
+      const parsedPeople = z.array(personTermsSchema).max(50).safeParse(candidate);
+      if (!parsedPeople.success || parsedPeople.data.some((row) => row.projectId !== params.id))
+        return actionFail(
+          400,
+          'problem.projectDetail.peopleTermsInvalid',
+          {},
+          'The selected people terms are invalid. Review the selection and try again.',
+          {
+            code: 'PROJECT_PEOPLE_TERMS_INVALID',
+            action: 'saveBillingSetup',
+            actionName: 'saveBillingSetup',
+            values,
+            fieldErrors: { peopleRows: ['problem.projectDetail.peopleTermsInvalid'] },
+            remedies: [{ id: 'review_person_terms', projectId: params.id }],
+          },
+        );
+      peopleTerms = parsedPeople.data;
+    }
     let context: ReturnType<typeof openPortalRepository> | undefined;
     try {
       context = openPortalRepository(locals);
       const setup = new ProjectBillingSetupRepository(context.sqlite, context.repository);
-      const { hoursTaxEnabled, hoursTaxName, hoursTaxPercent, ...setupFields } = schema.data;
-      const issuerWasReady = issuerHasCanonicalRevision(context.sqlite, schema.data.legalEntityId);
-      const result = setup.save(context.principal, {
+      const { hoursTaxEnabled, hoursTaxName, hoursTaxPercent, peopleRows, ...setupFields } =
+        schema.data;
+      void peopleRows;
+      const issuerWasReady =
+        schema.data.legalEntityId !== '' &&
+        issuerHasCanonicalRevision(context.sqlite, schema.data.legalEntityId);
+      const outcome = setup.saveRatesAndInvoice(context.principal, {
+        projectId: params.id,
+        peopleTerms,
+        invoice: {
         ...setupFields,
         ...(hoursTaxEnabled
           ? { hoursTax: { name: hoursTaxName ?? '', percent: hoursTaxPercent ?? '' } }
@@ -2084,7 +2126,30 @@ export const actions: Actions = {
             : undefined,
         billingContactId: schema.data.billingContactId || undefined,
         recipientEmail: schema.data.recipientEmail || undefined,
+        },
       });
+      if (!outcome.invoice) {
+        const projectCurrency = String(
+          (
+            context.sqlite.prepare('SELECT currency FROM project WHERE id=?').get(params.id) as
+              | { currency?: string }
+              | undefined
+          )?.currency ?? '',
+        );
+        return {
+          ...actionSuccess(
+            'action.billing.ratesSavedInvoicePending',
+            { currency: projectCurrency },
+            `Rates are saved. Invoices need a company in ${projectCurrency}.`,
+          ),
+          action: 'saveBillingSetup',
+          saved: outcome.saved,
+          pending: outcome.pending,
+          reason: outcome.reason,
+        };
+      }
+      const result = outcome.invoice;
+      const split = { action: 'saveBillingSetup', saved: outcome.saved, pending: outcome.pending };
       // N1: say so when this save made the issuer able to invoice in the project currency.
       const issuerCurrency = String(
         (
@@ -2097,18 +2162,92 @@ export const actions: Actions = {
         !issuerWasReady &&
         issuerHasCanonicalRevision(context.sqlite, schema.data.legalEntityId)
       )
-        return actionSuccess(
-          'action.billing.streamSavedIssuerReady',
-          { version: result.version, currency: issuerCurrency },
-          `Project billing setup saved. This company can now invoice in ${issuerCurrency}.`,
-        );
-      return actionSuccess(
-        'action.billing.streamSaved',
-        { version: result.version },
-        'Project billing setup saved',
-      );
+        return {
+          ...actionSuccess(
+            'action.billing.streamSavedIssuerReady',
+            { version: result.version, currency: issuerCurrency },
+            `Project billing setup saved. This company can now invoice in ${issuerCurrency}.`,
+          ),
+          ...split,
+        };
+      return {
+        ...actionSuccess('action.billing.setupSaved', { version: result.version }, 'Saved.'),
+        ...split,
+      };
     } catch (caught) {
       return detailFailure(caught, 'saveBillingSetup', values, params.id ?? '');
+    } finally {
+      context?.sqlite.close();
+    }
+  },
+  /**
+   * Plan 04-invoicing.md section 2: the "Add EUR to J&A Automation LLC" button under the yellow
+   * note. Owner only; it is the existing "Add a currency" path (the copy is born ready when the
+   * source company has its canonical identity, N1), in the project currency.
+   */
+  addIssuerCurrency: async ({ request, locals, params }) => {
+    const raw = detailValues(await request.formData());
+    const values = { sourceLegalEntityId: String(raw.sourceLegalEntityId ?? '') };
+    if (!locals.user)
+      return actionFail(401, 'action.error.unauthenticated', {}, undefined, {
+        code: 'PROJECT_DETAIL_SIGN_IN_REQUIRED',
+        action: 'addIssuerCurrency',
+        actionName: 'addIssuerCurrency',
+        values,
+        remedies: [{ id: 'sign_in_again' }],
+      });
+    if (locals.user.role !== 'owner_admin')
+      return detailFailure(
+        new AccessDeniedError('Owner role required'),
+        'addIssuerCurrency',
+        values,
+        params.id ?? '',
+      );
+    const source = z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/)
+      .safeParse(values.sourceLegalEntityId);
+    if (!source.success)
+      return actionFail(
+        400,
+        'problem.projectDetail.billingSetupInvalid',
+        {},
+        'Billing setup has invalid fields. Correct the highlighted settings.',
+        {
+          code: 'PROJECT_ADD_ISSUER_CURRENCY_INVALID',
+          action: 'addIssuerCurrency',
+          actionName: 'addIssuerCurrency',
+          values,
+          remedies: [{ id: 'review_billing_setup', projectId: params.id }],
+        },
+      );
+    let context: ReturnType<typeof openPortalRepository> | undefined;
+    try {
+      context = openPortalRepository(locals);
+      const currency = String(
+        (
+          context.sqlite.prepare('SELECT currency FROM project WHERE id=?').get(params.id) as
+            | { currency?: string }
+            | undefined
+        )?.currency ?? '',
+      );
+      if (!isCurrency(currency)) throw new ValidationError('Project not found');
+      const added = context.repository.addLegalEntityCurrency(context.principal, {
+        sourceLegalEntityId: source.data,
+        currency,
+      });
+      return {
+        ...(added.ready
+          ? actionSuccess(
+              'action.billing.issuerReady',
+              { currency },
+              `This company can now invoice in ${currency}.`,
+            )
+          : actionSuccess('action.billing.legalEntitySaved', {}, 'Legal entity saved')),
+        action: 'addIssuerCurrency',
+      };
+    } catch (caught) {
+      return detailFailure(caught, 'addIssuerCurrency', values, params.id ?? '');
     } finally {
       context?.sqlite.close();
     }

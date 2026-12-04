@@ -8702,6 +8702,11 @@ const actionExact: Record<string, readonly [string, string]> = {
     'Flujo de facturación guardado. Esta empresa ya puede facturar en {currency}.',
     'Fluxo de faturamento salvo. Esta empresa já pode faturar em {currency}.',
   ],
+  'action.billing.setupSaved': ['Guardado.', 'Salvo.'],
+  'action.billing.ratesSavedInvoicePending': [
+    'Tarifas guardadas. Para facturar falta una empresa en {currency}.',
+    'Tarifas salvas. Para faturar falta uma empresa em {currency}.',
+  ],
   'action.billing.legalEntityUpdated': [
     'Entidad jurídica actualizada.',
     'Entidade legal atualizada.',
@@ -9445,6 +9450,9 @@ function englishActionMessage(key: string): string {
     'action.billing.issuerReady': 'This company can now invoice in {currency}.',
     'action.billing.streamSavedIssuerReady':
       'Billing stream saved. This company can now invoice in {currency}.',
+    'action.billing.setupSaved': 'Saved.',
+    'action.billing.ratesSavedInvoicePending':
+      'Rates are saved. Invoices need a company in {currency}.',
     'action.validation.invoiceNumberPolicyFields': 'Check invoice-number policy fields.',
     'action.billing.invoiceNumberPolicySaved': 'Invoice-number policy saved.',
     'action.validation.taxProfileFields': 'Check tax profile fields.',

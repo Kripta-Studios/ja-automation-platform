@@ -2029,6 +2029,36 @@
             <h2 id="hub-expenses-title">{h('tabExpenses')}</h2>
             <a class="primary-button" href={expensesOverviewHref()}>{h('openExpensesOverview')}</a>
           </div>
+          {#if hub.expenses.totals && (hub.expenses.totals.clientCount > 0 || hub.expenses.totals.clientNoRate.count > 0 || hub.expenses.totals.workerOnlyCount > 0)}
+            {@const totals = hub.expenses.totals}
+            <!-- Item 26 (plan 06 section 10.5): two totals, never one mixed figure. -->
+            <dl class="expense-totals" data-project-expense-totals>
+              <div data-expense-total-client>
+                <dt>{expenseCopy(locale, 'totalClient')}</dt>
+                <dd>{money(totals.clientMinor, totals.currency)}</dd>
+              </div>
+              <div data-expense-total-worker-only>
+                <dt>{expenseCopy(locale, 'totalWorkerOnly')}</dt>
+                <dd>
+                  {totals.workerOnly.length
+                    ? totals.workerOnly.map((row) => money(row.amountMinor, row.currency)).join(' · ')
+                    : '—'}
+                </dd>
+              </div>
+            </dl>
+            {#if totals.clientNoRate.count > 0}
+              <p class="expense-totals__note" data-expense-total-no-rate>
+                {expenseCopy(locale, 'totalNoRate', { n: totals.clientNoRate.count })}
+                ({totals.clientNoRate.amounts
+                  .map((row) => money(row.amountMinor, row.currency))
+                  .join(' · ')})
+                {#if isOwner || isFinance}<a href={`${base}/app/finance/conversions`}
+                    >{expenseCopy(locale, 'totalNoRateFix')}</a
+                  >{/if}
+              </p>
+            {/if}
+            <p class="expense-totals__help">{expenseCopy(locale, 'totalHelp')}</p>
+          {/if}
           {#if hub.expenses.people.length === 0}
             <p class="empty-state">{h('noExpenses')}</p>
           {:else}
@@ -2760,6 +2790,7 @@
               requestKey={billingSetup.requestKey}
               canEdit={canWriteFinance}
               canEditProject={canEditProjectDetails}
+              canAddIssuerCurrency={isOwner}
               onEditProject={() => (editOpen = true)}
               form={visibleForm}
               {t}
@@ -4607,6 +4638,36 @@
   .hub-table td.hub-warn {
     color: #9a3412;
     font-weight: 600;
+  }
+  .expense-totals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 2rem;
+    margin: 0 0 0.5rem;
+  }
+  .expense-totals div {
+    min-width: 0;
+  }
+  .expense-totals dt {
+    color: var(--project-muted);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  .expense-totals dd {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .expense-totals__note {
+    color: #9a3412;
+    font-weight: 600;
+    margin: 0 0 0.25rem;
+  }
+  .expense-totals__help {
+    color: var(--project-muted);
+    font-size: 0.85rem;
+    margin: 0 0 0.75rem;
   }
   .hub-plain-list {
     list-style: none;

@@ -5,6 +5,7 @@ export {
   projectCalendarDate,
   type ProjectBillingSetupInput,
   type ProjectPersonTermsInput,
+  type ProjectBillingSetupSaveOutcome,
 } from './domains/billing/project-billing-setup-repository.ts';
 export {
   ensureIssuerReady,

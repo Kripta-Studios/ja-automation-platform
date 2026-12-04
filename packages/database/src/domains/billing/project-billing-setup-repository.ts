@@ -75,6 +75,27 @@ export type ProjectBillingSetupInput = Readonly<{
   templateName?: string;
 }>;
 
+/** Result of the split billing setup save (plan 04-invoicing.md section 2). */
+export type ProjectBillingSetupSaveOutcome =
+  | Readonly<{
+      saved: readonly ['rates'];
+      pending: readonly ['invoice'];
+      reason: 'no_issuer';
+      ratesSaved: number;
+      invoice: null;
+    }>
+  | Readonly<{
+      saved: readonly ['rates', 'invoice'];
+      pending: readonly [];
+      ratesSaved: number;
+      invoice: Readonly<{
+        version: number;
+        laborRuleId: string;
+        expenseRuleId: string | null;
+        templateId: string | null;
+      }>;
+    }>;
+
 export type ProjectPersonTermsInput = Readonly<{
   projectId: string;
   projectMemberId: string;
@@ -1026,6 +1047,57 @@ export class ProjectBillingSetupRepository {
       for (const input of inputs) this.savePersonTerms(principal, input);
       return { saved: inputs.length };
     });
+  }
+
+  /** True when an active invoice issuer (company) uses the project currency. */
+  hasIssuerInProjectCurrency(projectId: string): boolean {
+    return Boolean(
+      this.sqlite
+        .prepare(
+          `SELECT 1 ok FROM project p JOIN legal_entity le
+             ON le.currency=p.currency AND le.status='active'
+           WHERE p.id=? LIMIT 1`,
+        )
+        .get(projectId),
+    );
+  }
+
+  /**
+   * Plan 04-invoicing.md section 2, "Billing setup never blocks rates": one form, two parts.
+   * Part A (money rules: each person's rates, pay and expense rules) is always saved through
+   * the existing person-terms path; it never needed an issuer. Part B (the invoice part, the
+   * setup revision with issuer, interval, contact, terms, layout, tax on hours and round hours
+   * up) is today's `save` and runs only when an active issuer uses the project currency.
+   * Without one it is skipped, not failed: `{ saved: ['rates'], pending: ['invoice'],
+   * reason: 'no_issuer' }`. Part A commits on its own so a part B error never loses rates.
+   */
+  saveRatesAndInvoice(
+    principal: Principal,
+    input: Readonly<{
+      projectId: string;
+      peopleTerms: readonly ProjectPersonTermsInput[];
+      invoice: ProjectBillingSetupInput;
+    }>,
+  ): ProjectBillingSetupSaveOutcome {
+    // Every path checks the writer: savePeopleTerms and save do, the skip path below too.
+    if (input.invoice.projectId !== input.projectId)
+      throw new ValidationError('The billing setup belongs to another project');
+    if (input.peopleTerms.some((row) => row.projectId !== input.projectId))
+      throw new ValidationError('All people must belong to the same project');
+    const ratesSaved =
+      input.peopleTerms.length > 0 ? this.savePeopleTerms(principal, input.peopleTerms).saved : 0;
+    if (!this.hasIssuerInProjectCurrency(input.projectId)) {
+      if (ratesSaved === 0) this.assertWritable(principal);
+      return {
+        saved: ['rates'],
+        pending: ['invoice'],
+        reason: 'no_issuer',
+        ratesSaved,
+        invoice: null,
+      };
+    }
+    const invoice = this.save(principal, input.invoice);
+    return { saved: ['rates', 'invoice'], pending: [], ratesSaved, invoice };
   }
 
   save(

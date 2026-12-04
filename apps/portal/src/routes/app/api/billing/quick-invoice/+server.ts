@@ -45,6 +45,8 @@ const scopeSchema = z
     billingRuleId: z.string().min(1).max(200).optional(),
     /** Expenses on the same or a separate invoice ('setting' = the project's setting). */
     expenseInvoice: z.enum(['setting', 'same', 'separate']).optional(),
+    /** Per diem and allowances with a separate expense invoice ('setting' = the project's). */
+    extrasOn: z.enum(['setting', 'hours', 'expenses']).optional(),
   })
   .strict()
   .refine((value) => value.periodEnd >= value.periodStart, { path: ['periodEnd'] });
@@ -120,6 +122,7 @@ const scopeFields = {
   periodEnd: z.iso.date(),
   billingRuleId: z.string().min(1).max(200).optional(),
   expenseInvoice: z.enum(['setting', 'same', 'separate']).optional(),
+  extrasOn: z.enum(['setting', 'hours', 'expenses']).optional(),
   overrides: overridesSchema.optional(),
   /** Unclassified expenses left out of this invoice (they stay unclassified). */
   excludedExpenseIds: z.array(idSchema).max(200).optional(),
@@ -423,6 +426,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
       periodEnd: command.periodEnd,
       ...(command.billingRuleId ? { billingRuleId: command.billingRuleId } : {}),
       ...(command.expenseInvoice ? { expenseInvoice: command.expenseInvoice } : {}),
+      ...(command.extrasOn ? { extrasOn: command.extrasOn } : {}),
       overrides: engineOverrides(command.overrides),
       excludedExpenseIds: command.excludedExpenseIds ?? [],
       leaveOut: command.leaveOut ?? null,

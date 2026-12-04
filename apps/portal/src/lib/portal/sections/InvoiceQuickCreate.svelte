@@ -104,6 +104,12 @@
     blockedFrom: string | null;
     stayOpen: boolean;
   };
+  /** Per diem and allowances with a separate expense invoice: which invoice carries them. */
+  type ExtrasChoice = {
+    placement: 'hours' | 'expenses';
+    projectPlacement: 'hours' | 'expenses';
+    on: 'setting' | 'hours' | 'expenses';
+  };
   type Companion = {
     state: 'ready' | 'blocked' | 'empty' | 'existing';
     billingRuleId: string | null;
@@ -226,6 +232,7 @@
     split?: Split | null;
     expenseChoice?: ExpenseChoice | null;
     companion?: Companion | null;
+    extrasChoice?: ExtrasChoice | null;
   };
   type PeriodChoice = { id: string; label: string; start: string; end: string };
 
@@ -300,6 +307,8 @@
   let doneKind = $state<'issued' | 'drafts' | 'pairDrafts' | 'pairIssued'>('issued');
   /** Expenses on the same or a separate invoice: the project's setting until changed here. */
   let expenseInvoice = $state<'setting' | 'same' | 'separate'>('setting');
+  /** Per diem and allowances: null = as the project (or the open drafts) say, else this invoice only. */
+  let extrasOn = $state<'hours' | 'expenses' | null>(null);
   const e = (key: ExpenseInvoiceCopyKey, params: Record<string, string | number> = {}) =>
     expenseInvoiceText(locale, key, params);
   /** Time lines one row per worker (default) or one row per day and worker. */
@@ -529,6 +538,7 @@
     excludedExpenses = [];
     doneInvoices = [];
     expenseInvoice = 'setting';
+    extrasOn = null;
     projectId = id;
     choosingProject = false;
     query = '';
@@ -585,6 +595,7 @@
     previewFailed = false;
     const params = new URLSearchParams({ projectId, periodStart, periodEnd, expenseInvoice });
     if (streamOverride) params.set('billingRuleId', streamOverride);
+    if (extrasOn) params.set('extrasOn', extrasOn);
     const sent = overridesPayload();
     if (sent) params.set('overrides', JSON.stringify(sent));
     if (excludedExpenses.length) params.set('excluded', excludedExpenses.join(','));
@@ -695,6 +706,7 @@
           periodEnd,
           ...(streamOverride ? { billingRuleId: streamOverride } : {}),
           expenseInvoice,
+          ...(extrasOn ? { extrasOn } : {}),
           ...(overridesPayload() ? { overrides: overridesPayload() } : {}),
           ...(excludedExpenses.length ? { excludedExpenseIds: excludedExpenses } : {}),
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
@@ -735,6 +747,7 @@
           },
         ];
         expenseInvoice = 'setting';
+        extrasOn = null;
         void reloadProjects();
         await loadPreview();
         // The register below lists the new drafts without a reload (owner review 2026-11-29).
@@ -787,6 +800,7 @@
           periodEnd,
           ...(streamOverride ? { billingRuleId: streamOverride } : {}),
           expenseInvoice,
+          ...(extrasOn ? { extrasOn } : {}),
           ...(overridesPayload() ? { overrides: overridesPayload() } : {}),
           ...(excludedExpenses.length ? { excludedExpenseIds: excludedExpenses } : {}),
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
@@ -858,6 +872,7 @@
           periodEnd,
           ...(streamOverride ? { billingRuleId: streamOverride } : {}),
           expenseInvoice,
+          ...(extrasOn ? { extrasOn } : {}),
           ...(overridesPayload() ? { overrides: overridesPayload() } : {}),
           ...(excludedExpenses.length ? { excludedExpenseIds: excludedExpenses } : {}),
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
@@ -886,7 +901,10 @@
               label: e(invoice.invoiceId === body.companionInvoiceId ? 'expenseInvoice' : 'hoursInvoice'),
             }))
           : body.invoices;
-        if (pair) expenseInvoice = 'setting';
+        if (pair) {
+          expenseInvoice = 'setting';
+          extrasOn = null;
+        }
         issueOpen = false;
         void reloadProjects();
         await loadPreview();
@@ -924,6 +942,13 @@
     return split
       ? { expectedTotalMinor: split.totalMinor, expectedSplit: split.signature, ...pair }
       : { expectedTotalMinor: preview?.totalMinor ?? '0', ...pair };
+  }
+
+  /** "Put them on the hours invoice" / back: per diem and allowances of this invoice only. */
+  function moveExtras(placement: 'hours' | 'expenses'): void {
+    extrasOn = placement;
+    doneInvoices = [];
+    schedulePreview(0);
   }
 
   /** "Put expenses on a separate invoice": priced again with the other choice. */
@@ -1815,6 +1840,20 @@
                 {/if}
                 {#if choice.stayOpen && choice.openCount}
                   <p class="quick-invoice__amber">{e('choiceOpen', { count: choice.openCount })}</p>
+                {/if}
+                {#if choice.separate && preview.extrasChoice}
+                  {@const extras = preview.extrasChoice}
+                  <p class="quick-invoice__muted" data-quick-invoice-extras-placement={extras.placement}>
+                    {e('extrasLabel')}: <strong>{e(extras.placement === 'hours' ? 'extrasHours' : 'extrasExpenses')}</strong>.
+                    {e('extrasHelp')}
+                    <button
+                      type="button"
+                      class="quick-invoice__linkbtn"
+                      onclick={() => moveExtras(extras.placement === 'hours' ? 'expenses' : 'hours')}
+                      data-quick-invoice-extras-move
+                      >{e(extras.placement === 'hours' ? 'extrasToExpenses' : 'extrasToHours')}</button
+                    >
+                  </p>
                 {/if}
               </fieldset>
             {/if}

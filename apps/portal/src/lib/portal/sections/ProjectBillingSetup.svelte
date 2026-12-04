@@ -120,6 +120,8 @@
       clientMode: 'same' | 'separate' | null;
       sameFrom: string | null;
       separateFrom: string | null;
+      /** Per diem and allowances while expenses are on a separate invoice (owner answer 14). */
+      extrasPlacement?: 'hours' | 'expenses';
     } | null;
     personDraftStatus?: (() => { dirty: boolean; pending: boolean }) | null;
   } = $props();
@@ -129,6 +131,7 @@
   let expenseChoice = $state<'same' | 'separate'>('same');
   let expenseSaving = $state(false);
   let expenseMessage = $state('');
+  let extrasSaving = $state(false);
   const expenseDate = (value: string) =>
     new Date(`${value}T12:00:00Z`).toLocaleDateString(
       locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-GB',
@@ -1078,6 +1081,46 @@
               data-project-expense-invoice-save>{expenseSaving ? ec('saving') : ec('save')}</button
             >
           </div>
+        </form>
+      {/if}
+      {#if setting.streams === 'separate' && setting.extrasPlacement}
+        {@const placement = setting.extrasPlacement}
+        <form
+          method="POST"
+          action="?/setExtrasPlacement"
+          class="billing-setup__expense-form"
+          data-project-extras-placement={placement}
+          use:enhance={() => {
+            extrasSaving = true;
+            return async ({ result, update }) => {
+              extrasSaving = false;
+              if (result.type === 'success') {
+                expenseMessage = ec('saved');
+                await update({ reset: false });
+              } else {
+                const data = (result.type === 'failure' ? result.data : null) as { expenseInvoiceMessage?: string } | null;
+                expenseMessage = data?.expenseInvoiceMessage ?? ec('saveFailed');
+              }
+            };
+          }}
+        >
+          <fieldset disabled={!canEdit || extrasSaving}>
+            <legend>{ec('extrasLabel')}</legend>
+            {#each ['expenses', 'hours'] as const as option (option)}
+              <label class="billing-setup__expense-option"
+                ><input
+                  type="radio"
+                  name="extrasPlacement"
+                  value={option}
+                  checked={placement === option}
+                  onchange={(event) => (event.currentTarget as HTMLInputElement).form?.requestSubmit()}
+                  data-project-extras-placement-option={option}
+                /><span
+                  ><strong>{ec(option === 'hours' ? 'extrasHours' : 'extrasExpenses')}</strong><small>{ec('extrasHelp')}</small></span
+                ></label
+              >
+            {/each}
+          </fieldset>
         </form>
       {/if}
     </div>

@@ -17,10 +17,17 @@ const copy = {
     'Horas, extras e despesas vão em uma só fatura.',
   ],
   separateHelp: [
-    'Hours and extras on one invoice, expenses on their own invoice.',
-    'Horas y extras en una factura; los gastos en su propia factura.',
-    'Horas e extras em uma fatura; as despesas em uma fatura própria.',
+    'Hours on one invoice, expenses on their own invoice.',
+    'Horas en una factura; los gastos en su propia factura.',
+    'Horas em uma fatura; as despesas em uma fatura própria.',
   ],
+  // Per diem and allowances with a separate expense invoice (owner answer 14, plan 04 §6.7)
+  extrasLabel: ['Per diem and allowances go on', 'Viáticos y complementos van en', 'Diária e adicionais vão em'],
+  extrasExpenses: ['The expenses invoice', 'La factura de gastos', 'A fatura de despesas'],
+  extrasHours: ['The hours invoice', 'La factura de horas', 'A fatura de horas'],
+  extrasHelp: ['They are never taxed.', 'Nunca llevan impuesto.', 'Nunca têm imposto.'],
+  extrasToHours: ['Put them on the hours invoice', 'Ponerlos en la factura de horas', 'Colocar na fatura de horas'],
+  extrasToExpenses: ['Put them on the expenses invoice', 'Ponerlos en la factura de gastos', 'Colocar na fatura de despesas'],
   clientHelp: [
     'Default for this client’s projects. A project can choose otherwise in Settings → Rates, pay and invoicing.',
     'Valor por defecto para los proyectos de este cliente. Cada proyecto puede elegir otra cosa en Ajustes → Tarifas, pagos y facturación.',
@@ -96,7 +103,7 @@ const copy = {
     'Ao ser emitida recebe o número seguinte ao da fatura de horas.',
   ],
   companionReview: ['Review expenses', 'Revisar gastos', 'Revisar despesas'],
-  hoursInvoice: ['Hours and extras', 'Horas y extras', 'Horas e extras'],
+  hoursInvoice: ['Hours', 'Horas', 'Horas'],
   expenseInvoice: ['Expenses', 'Gastos', 'Despesas'],
   twoTotal: ['2 invoices', '2 facturas', '2 faturas'],
   saveTwo: ['Save 2 drafts', 'Guardar 2 borradores', 'Salvar 2 rascunhos'],
@@ -107,14 +114,14 @@ const copy = {
     'Emitir 2 faturas por {amount}?',
   ],
   doneDrafts: [
-    '2 draft invoices saved: hours and extras, and expenses.',
-    '2 borradores guardados: horas y extras, y gastos.',
-    '2 rascunhos salvos: horas e extras, e despesas.',
+    '2 draft invoices saved: hours, and expenses.',
+    '2 borradores guardados: horas, y gastos.',
+    '2 rascunhos salvos: horas, e despesas.',
   ],
   doneIssued: [
-    '2 invoices issued: hours and extras, and expenses.',
-    '2 facturas emitidas: horas y extras, y gastos.',
-    '2 faturas emitidas: horas e extras, e despesas.',
+    '2 invoices issued: hours, and expenses.',
+    '2 facturas emitidas: horas, y gastos.',
+    '2 faturas emitidas: horas, e despesas.',
   ],
   // Composer
   composerSeparate: [

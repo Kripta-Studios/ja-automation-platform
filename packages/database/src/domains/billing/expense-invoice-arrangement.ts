@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { canManageBilling, newId, type Principal } from '@ja/domain';
 import type { Currency } from '@ja/money';
@@ -10,6 +11,7 @@ import {
   ValidationError,
   type PortalRepository,
 } from '../../repository.ts';
+import { projectExtrasPlacement, type ExtrasPlacement } from './extras-placement.ts';
 
 /**
  * Expenses on the same invoice or on a separate invoice (owner request 2026-11-26,
@@ -418,6 +420,82 @@ export class ExpenseInvoiceSettingsRepository {
       projectId: rule.project_id,
       effectiveFrom,
       reason: 'Expenses on the same invoice as the hours',
+    });
+  }
+
+  /**
+   * Where per diem and allowances go while expenses are on a separate invoice (owner answer
+   * 14): the expenses invoice (default) or the hours invoice. Stored as a new billing setup
+   * revision (`config_json.extrasPlacement`, written only when 'hours'); open drafts that follow
+   * the project setting become stale (their calculation fingerprint changes).
+   */
+  setProjectExtrasPlacement(
+    principal: Principal,
+    input: Readonly<{ projectId: string; placement: ExtrasPlacement }>,
+  ): { changed: boolean; placement: ExtrasPlacement } {
+    this.assertFinance(principal);
+    if (input.placement !== 'hours' && input.placement !== 'expenses')
+      throw new ValidationError('Choose where per diem and allowances go');
+    return runImmediateTransaction(this.sqlite, 'project-extras-placement', () => {
+      if (!this.sqlite.prepare('SELECT 1 FROM project WHERE id=?').get(input.projectId))
+        throw new ValidationError('Project not found');
+      const before = projectExtrasPlacement(this.sqlite, input.projectId);
+      if (before === input.placement) return { changed: false, placement: before };
+      const { labor, expense } = openRules(this.sqlite, input.projectId);
+      if (!labor || !expense)
+        throw new ConflictError('Per diem and allowances can only move while expenses are on a separate invoice');
+      const latest = this.sqlite
+        .prepare(
+          `SELECT version,effective_from,config_json,template_id FROM project_billing_setup_revision
+            WHERE project_id=? ORDER BY version DESC LIMIT 1`,
+        )
+        .get(input.projectId) as
+        | { version: number; effective_from: string; config_json: string; template_id: string | null }
+        | undefined;
+      const { extrasPlacement: _previous, ...kept } = latest
+        ? (JSON.parse(latest.config_json) as Record<string, unknown>)
+        : ({} as Record<string, unknown>);
+      const config = {
+        ...kept,
+        mode: 'separate',
+        // Only present when 'hours', so earlier request payloads keep their hashes.
+        ...(input.placement === 'hours' ? { extrasPlacement: 'hours' } : {}),
+      };
+      const payload = JSON.stringify(config);
+      const id = newId();
+      const version = Number(latest?.version ?? 0) + 1;
+      this.sqlite
+        .prepare(
+          `INSERT INTO project_billing_setup_revision(id,project_id,version,effective_from,mode,config_json,
+             labor_rule_id,expense_rule_id,template_id,request_key,payload_hash,created_by_user_id,created_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        )
+        .run(
+          id,
+          input.projectId,
+          version,
+          latest?.effective_from ?? labor.effective_from,
+          'separate',
+          payload,
+          labor.id,
+          expense.id,
+          latest?.template_id ?? null,
+          `extras-placement:${id}`,
+          createHash('sha256').update(payload).digest('hex'),
+          principal.userId,
+          new Date().toISOString(),
+        );
+      recordAuditEvent(this.sqlite, principal, 'project_billing_setup.save', 'project_billing_setup_revision', id, {
+        projectId: input.projectId,
+        version,
+        mode: 'separate',
+        laborRuleId: labor.id,
+        expenseRuleId: expense.id,
+        field: 'extrasPlacement',
+        before: { extrasPlacement: before },
+        after: { extrasPlacement: input.placement },
+      });
+      return { changed: true, placement: input.placement };
     });
   }
 }

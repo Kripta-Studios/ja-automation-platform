@@ -933,5 +933,18 @@
       "displayDate": "Ano não especificado",
       "outcome": ""
     }
+  },
+  "emailPreview": {
+    "title": "Confira o e-mail antes de enviar",
+    "lead": "Nada é enviado até você clicar em Enviar e-mail. Se cancelar, nada é enviado nem salvo.",
+    "to": "Destinatários (Para)",
+    "cc": "Cópia (CC)",
+    "subject": "Assunto",
+    "message": "Texto da mensagem",
+    "attachments": "Anexos",
+    "none": "Nenhum",
+    "send": "Enviar e-mail",
+    "sending": "Enviando…",
+    "cancel": "Cancelar"
   }
 }

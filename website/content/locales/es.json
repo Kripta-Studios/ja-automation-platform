@@ -933,5 +933,18 @@
       "displayDate": "Año no especificado",
       "outcome": ""
     }
+  },
+  "emailPreview": {
+    "title": "Revisa el correo antes de enviarlo",
+    "lead": "No se envía nada hasta que pulses Enviar correo. Si cancelas, no se envía ni se guarda nada.",
+    "to": "Destinatarios (Para)",
+    "cc": "Copia (CC)",
+    "subject": "Asunto",
+    "message": "Texto del mensaje",
+    "attachments": "Adjuntos",
+    "none": "Ninguno",
+    "send": "Enviar correo",
+    "sending": "Enviando…",
+    "cancel": "Cancelar"
   }
 }

@@ -933,5 +933,18 @@
       "outcome": "",
       "displayDate": "Year not specified"
     }
+  },
+  "emailPreview": {
+    "title": "Check the email before sending",
+    "lead": "Nothing is sent until you press Send email. If you cancel, nothing is sent or saved.",
+    "to": "Recipients (To)",
+    "cc": "Copy (CC)",
+    "subject": "Subject",
+    "message": "Message text",
+    "attachments": "Attachments",
+    "none": "None",
+    "send": "Send email",
+    "sending": "Sending…",
+    "cancel": "Cancel"
   }
 }

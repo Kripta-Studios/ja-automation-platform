@@ -4,6 +4,12 @@ import { useRef, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { publicApiPath, publicBasePath } from '@/lib/portal';
+import EmailPreviewDialog from '@/components/ui/EmailPreviewDialog';
+import {
+  confirmedEmailBody,
+  requestPublicEmailPreview,
+  type PublicEmailPreview,
+} from '@/lib/public-email-preview';
 
 type FormStatus = 'idle' | 'submitting' | 'error' | 'queued';
 
@@ -24,6 +30,37 @@ export default function AquarexDatasheetForm({ locale }: AquarexDatasheetFormPro
   const [status, setStatus] = useState<FormStatus>('idle');
   const [errorMessage, setErrorMessage] = useState('');
   const idempotencyKey = useRef<string | undefined>(undefined);
+  // "Yes, also send the email" first shows the exact email; it is sent only from the dialog.
+  const [pendingEmail, setPendingEmail] = useState<{
+    body: Record<string, unknown>;
+    preview: PublicEmailPreview;
+  } | null>(null);
+
+  const send = async (body: Record<string, unknown>) => {
+    setStatus('submitting');
+    setErrorMessage('');
+    const requestKey = idempotencyKey.current ?? createIdempotencyKey();
+    idempotencyKey.current = requestKey;
+    try {
+      const response = await fetch(publicApiPath('api/public/aquarex'), {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'Idempotency-Key': requestKey,
+        },
+        body: JSON.stringify(body),
+      });
+      const data = (await response.json().catch(() => null)) as { accepted?: boolean } | null;
+      if (response.status === 409) idempotencyKey.current = undefined;
+      if (!response.ok || data?.accepted !== true) throw new Error('Request was not accepted');
+      setPendingEmail(null);
+      setStatus('queued');
+    } catch {
+      setPendingEmail(null);
+      setStatus('error');
+      setErrorMessage(page('errorBody'));
+    }
+  };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -52,22 +89,16 @@ export default function AquarexDatasheetForm({ locale }: AquarexDatasheetFormPro
       website: String(form.get('website') ?? ''),
     };
 
-    const requestKey = idempotencyKey.current ?? createIdempotencyKey();
-    idempotencyKey.current = requestKey;
-
+    const emailChoice = String(form.get('emailChoice') ?? '');
+    const body = { ...payload, emailChoice };
+    if (emailChoice !== 'yes') {
+      await send(body);
+      return;
+    }
     try {
-      const response = await fetch(publicApiPath('api/public/aquarex'), {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'Idempotency-Key': requestKey,
-        },
-        body: JSON.stringify({ ...payload, emailChoice: form.get('emailChoice') }),
-      });
-      const body = (await response.json().catch(() => null)) as { accepted?: boolean } | null;
-      if (response.status === 409) idempotencyKey.current = undefined;
-      if (!response.ok || body?.accepted !== true) throw new Error('Request was not accepted');
-      setStatus('queued');
+      const preview = await requestPublicEmailPreview(publicApiPath('api/public/aquarex'), body);
+      setPendingEmail({ body, preview });
+      setStatus('idle');
     } catch {
       setStatus('error');
       setErrorMessage(page('errorBody'));
@@ -227,6 +258,14 @@ export default function AquarexDatasheetForm({ locale }: AquarexDatasheetFormPro
       </button>
 
       <p className="text-[11px] text-ja-steel-700 text-center mt-4">{page('privacyNote')}</p>
+      <EmailPreviewDialog
+        preview={pendingEmail?.preview ?? null}
+        busy={status === 'submitting'}
+        onCancel={() => setPendingEmail(null)}
+        onConfirm={() => {
+          if (pendingEmail) void send(confirmedEmailBody(pendingEmail.body, pendingEmail.preview));
+        }}
+      />
     </form>
   );
 }

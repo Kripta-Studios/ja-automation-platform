@@ -55,7 +55,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(openPortalRepository).mockReturnValue({
     principal: { userId: 'worker-1', role: 'worker' },
-    sqlite: { close },
+    // The expense update action reads the stored currency to scale the typed amount.
+    sqlite: { close, prepare: () => ({ get: () => ({ currency: 'EUR' }) }) },
   } as unknown as ReturnType<typeof openPortalRepository>);
 });
 

@@ -1400,6 +1400,11 @@ export {
   type DraftReleaseSourceType,
 } from './domains/owner/owner-draft-release.ts';
 
+export {
+  BackOfficeChanges,
+  type BackOfficeTimeEditResult,
+} from './domains/owner/back-office-changes.ts';
+
 export { OwnerCatalogManagement, ownerCatalogs } from './domains/owner/owner-catalog-management.ts';
 export {
   OwnerTestDataPurge,

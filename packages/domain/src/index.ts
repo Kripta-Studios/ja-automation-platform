@@ -41,6 +41,19 @@ export type Principal = Readonly<{
   projectIds: ReadonlySet<string>;
   sessionId?: string;
   correlationId?: string;
+  /**
+   * R5: present only for a finance_admin who holds the active `back_office` capability
+   * (table user_capability). Absent = not back office. The server re-reads the row on
+   * every request (principalFor), so a revoke takes effect on the next request.
+   */
+  backOffice?: BackOfficeSwitches;
+}>;
+/** The two owner switches of a back-office user (plan 10, section 4). */
+export type BackOfficeSwitches = Readonly<{
+  /** On (default): a change to an approved record is a proposal the owner approves. */
+  approvedEditsNeedOwner: boolean;
+  /** Off (default): no worker pay, cost or profit. */
+  seesWorkerPay: boolean;
 }>;
 export type OwnedRecord = Readonly<{ ownerId: string; projectId: string }>;
 
@@ -88,6 +101,57 @@ export const canDecideOperationalApproval = (principal: Pick<Principal, 'role'>)
 export const canManageAssignments = (principal: Principal, projectId: string): boolean =>
   principal.role === 'owner_admin' ||
   (principal.role === 'project_manager' && principal.projectIds.has(projectId));
+
+/*
+ * R5 back office (plan 10, sections 2-3). A back-office user is a finance_admin with one
+ * capability row. These helpers are the only place that decides the back-office rights;
+ * the removal list (void, invoiced outside, issuer, pay, profit) is short on purpose.
+ */
+type CapabilityPrincipal = Pick<Principal, 'role'> & Partial<Pick<Principal, 'backOffice'>>;
+
+export const isBackOffice = (principal: CapabilityPrincipal): boolean =>
+  principal.role === 'finance_admin' && Boolean(principal.backOffice);
+
+/** Edit hours or expenses that are not approved (draft, waiting, sent back), with a reason. */
+export const canEditUnapprovedRecords = (principal: CapabilityPrincipal): boolean =>
+  principal.role === 'owner_admin' || isBackOffice(principal);
+
+/** Change an approved record in place (it stays approved). Back office only with switch 1 off. */
+export const canEditApprovedDirectly = (principal: CapabilityPrincipal): boolean =>
+  principal.role === 'owner_admin' ||
+  (isBackOffice(principal) && principal.backOffice?.approvedEditsNeedOwner === false);
+
+/** Propose a change to an approved record (a correction the owner approves). */
+export const canProposeApprovedChange = (principal: CapabilityPrincipal): boolean =>
+  principal.role === 'finance_admin';
+
+/** Mark hours "invoiced outside the system" and undo it: owner and plain finance. */
+export const canMarkInvoicedOutside = (principal: CapabilityPrincipal): boolean =>
+  principal.role === 'owner_admin' ||
+  (principal.role === 'finance_admin' && !isBackOffice(principal));
+
+/** Cancel (void) an issued invoice: owner and plain finance. */
+export const canVoidInvoice = (principal: CapabilityPrincipal): boolean =>
+  principal.role === 'owner_admin' ||
+  (principal.role === 'finance_admin' && !isBackOffice(principal));
+
+/** Issuer (company that invoices) writes: owner and plain finance; bank/payee stay owner-only. */
+export const canEditIssuer = (principal: CapabilityPrincipal): boolean =>
+  principal.role === 'owner_admin' ||
+  (principal.role === 'finance_admin' && !isBackOffice(principal));
+
+/** Worker pay (hourly pay, worker-side extras, settlements). Back office only with switch 2 on. */
+export const canSeeWorkerPay = (principal: CapabilityPrincipal): boolean =>
+  principal.role === 'owner_admin' ||
+  (principal.role === 'finance_admin' &&
+    (!isBackOffice(principal) || principal.backOffice?.seesWorkerPay === true));
+
+/** Cost, profit and margin follow worker pay: whoever sees profit can work out the pay. */
+export const canSeeProfit = (principal: CapabilityPrincipal): boolean => canSeeWorkerPay(principal);
+
+/** Typed messages to workers and the "Missing" list actions. */
+export const canMessageWorkers = (principal: CapabilityPrincipal): boolean =>
+  principal.role === 'owner_admin' || isBackOffice(principal);
 
 const transitions: Record<ApprovalState, readonly ApprovalState[]> = {
   draft: ['submitted'],

@@ -1,3 +1,4 @@
+import { assertNotBackOffice } from './core/back-office-read.ts';
 import {
   currentInvoiceColumnSql,
   invoiceVersions,
@@ -7962,6 +7963,13 @@ export class V3Repository {
     // Owner and finance admins may void (spec CORE-11.7); the reason is mandatory and audited.
     if (principal.role !== 'owner_admin' && principal.role !== 'finance_admin')
       throw new V3AccessDeniedError('Finance role required');
+    // R5: the back office never cancels an invoice (canVoidInvoice); "Ask the owner".
+    assertNotBackOffice(
+      this.sqlite,
+      principal,
+      V3AccessDeniedError,
+      'Only the owner or finance can cancel an invoice.',
+    );
     this.assertLiveSession(principal);
     const normalizedReason = requireText(reason, 'Void reason', 2000);
     const normalizedKey = idempotencyKey.trim();

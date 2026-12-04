@@ -3,6 +3,12 @@ import { isStrictIsoCalendarDate } from '@ja/billing-engine';
 import { PERIOD_REPORT_TEMPLATE_VERSION, newId, type Principal } from '@ja/domain';
 import { AccessDeniedError, ConflictError, ValidationError } from '../../repository.ts';
 import { assertLiveSession } from '../../core/authorization.ts';
+import {
+  BACK_OFFICE_CANNOT,
+  assertNotBackOffice,
+  isBackOfficeUser,
+  readBackOffice,
+} from '../../core/back-office-read.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { recordAuditEvent } from '../../core/audit.ts';
 import { V3Repository } from '../../v3-repository.ts';
@@ -362,6 +368,12 @@ function block(
   return { code, message, invoice, fix: null };
 }
 
+/** R5: a back-office user never marks hours as invoiced outside the system or undoes it. */
+function backOfficeOps(ops: Record<OwnerTimeBatchOperation, OwnerTimeBlock | null>): void {
+  ops.mark_external = block('owner_only', BACK_OFFICE_CANNOT);
+  ops.revert_external = block('owner_only', BACK_OFFICE_CANNOT);
+}
+
 function chunks<T>(values: ReadonlyArray<T>): T[][] {
   const out: T[][] = [];
   for (let index = 0; index < values.length; index += CHUNK)
@@ -466,6 +478,12 @@ export class OwnerTimeControls {
     )
       throw new AccessDeniedError('Owner or Finance role required');
     assertLiveSession(this.sqlite, principal, AccessDeniedError);
+  }
+
+  /** R5: "invoiced outside the system" and its undo stay owner and plain finance (canMarkInvoicedOutside). */
+  private assertCanMarkInvoicedOutside(principal: Principal): void {
+    this.assertOwnerOrFinance(principal);
+    assertNotBackOffice(this.sqlite, principal, AccessDeniedError);
   }
 
   private row(id: string): TimeRow {
@@ -1004,6 +1022,7 @@ export class OwnerTimeControls {
     this.assertOwnerOrFinance(principal);
     const row = this.row(timeEntryId);
     const facts = this.factsOf(row);
+    const backOffice = isBackOfficeUser(this.sqlite, principal);
     const isOwner = principal.role === 'owner_admin';
     const externalInvoice = this.externalMark(row, facts);
     const billing = this.billingBlockInfo(row, facts);
@@ -1013,6 +1032,7 @@ export class OwnerTimeControls {
         this.finish(this.operationBlock(operation, row, facts, isOwner), row, facts, isOwner),
       ]),
     ) as Record<OwnerTimeBatchOperation, OwnerTimeBlock | null>;
+    if (backOffice) backOfficeOps(ops);
     const mark = ops.mark_external;
     const revert = ops.revert_external;
     const edit = ops.edit;
@@ -1022,7 +1042,7 @@ export class OwnerTimeControls {
       externalInvoice,
       canMarkExternal: mark === null,
       markExternalBlock: mark?.message ?? null,
-      canRevertExternal: Boolean(externalInvoice) && billing === null,
+      canRevertExternal: !backOffice && Boolean(externalInvoice) && billing === null,
       canOwnerEdit: isOwner && edit === null,
       ownerEditBlock: edit?.message ?? null,
       canOwnerManage: isOwner && manage === null && row.approval_state !== 'void',
@@ -1051,6 +1071,7 @@ export class OwnerTimeControls {
     const rows = this.rows(unique);
     const facts = this.facts([...rows.values()]);
     const isOwner = principal.role === 'owner_admin';
+    const backOffice = isBackOfficeUser(this.sqlite, principal);
     for (const id of unique) {
       const row = rows.get(id);
       if (!row) continue;
@@ -1067,6 +1088,7 @@ export class OwnerTimeControls {
           ),
         ]),
       ) as Record<OwnerTimeBatchOperation, OwnerTimeBlock | null>;
+      if (backOffice) backOfficeOps(ops);
       out.set(id, {
         id,
         version: row.version,
@@ -1176,7 +1198,7 @@ export class OwnerTimeControls {
     extra?: ApplyExtra,
   ): { id: string; version: number; releasedDrafts?: DraftReleaseResult[] } {
     return runImmediateTransaction(this.sqlite, 'owner-time-controls', () => {
-      this.assertOwnerOrFinance(principal);
+      this.assertCanMarkInvoicedOutside(principal);
       const reason = cleanReason(input.reason);
       const reference = String(input.reference ?? '').trim();
       if (reference.length > 200)
@@ -1245,7 +1267,7 @@ export class OwnerTimeControls {
     extra?: ApplyExtra,
   ): { id: string; version: number } {
     return runImmediateTransaction(this.sqlite, 'owner-time-controls', () => {
-      this.assertOwnerOrFinance(principal);
+      this.assertCanMarkInvoicedOutside(principal);
       const reason = cleanReason(input.reason);
       const row = this.row(input.timeEntryId);
       if (row.version !== input.version) throw this.staleError();
@@ -1414,8 +1436,12 @@ export class OwnerTimeControls {
     },
     reason: string,
     extra: ApplyExtra | undefined,
-    auditAction: 'time.owner_edit' | 'time.owner_edit_approve' = 'time.owner_edit',
+    auditAction:
+      | 'time.owner_edit'
+      | 'time.owner_edit_approve'
+      | 'record.back_office_edit' = 'time.owner_edit',
     assignment: { check?: boolean; ensure?: boolean } = {},
+    auditExtra: Record<string, unknown> = {},
   ): { id: string; version: number; changedFields: string[] } {
     if (values.workDate !== row.work_date) {
       const dateBlocked = this.newDateBlockInfo(row, values.workDate);
@@ -1549,6 +1575,7 @@ export class OwnerTimeControls {
       after: { ...after, version: row.version + 1 },
       refreshedReports: reports,
       ...this.batchAudit(principal, extra),
+      ...auditExtra,
     });
     return { id: row.id, version: row.version + 1, changedFields };
   }
@@ -1562,6 +1589,36 @@ export class OwnerTimeControls {
   editApprovedTime(principal: Principal, input: OwnerTimeEditInput) {
     return runImmediateTransaction(this.sqlite, 'owner-time-controls', () => {
       this.records.assertOwner(principal);
+      return this.applyApprovedEdit(principal, input, 'time.owner_edit', {});
+    });
+  }
+
+  /**
+   * R5: a back-office user with "Changes to approved records need my approval" switched off
+   * changes approved hours directly (canEditApprovedDirectly). Same blocks as the owner; the
+   * record stays approved; audited as record.back_office_edit with actorRole 'back_office'.
+   * The caller (BackOfficeChanges) checks the capability and notifies the owner.
+   */
+  backOfficeEditApprovedTime(principal: Principal, input: OwnerTimeEditInput) {
+    return runImmediateTransaction(this.sqlite, 'owner-time-controls', () => {
+      const backOffice = readBackOffice(this.sqlite, principal.userId);
+      if (principal.role !== 'finance_admin' || !backOffice || backOffice.approvedEditsNeedOwner)
+        throw new AccessDeniedError(BACK_OFFICE_CANNOT);
+      assertLiveSession(this.sqlite, principal, AccessDeniedError);
+      return this.applyApprovedEdit(principal, input, 'record.back_office_edit', {
+        actorRole: 'back_office',
+        approved: true,
+      });
+    });
+  }
+
+  private applyApprovedEdit(
+    principal: Principal,
+    input: OwnerTimeEditInput,
+    action: 'time.owner_edit' | 'record.back_office_edit',
+    auditExtra: Record<string, unknown>,
+  ) {
+    {
       const reason = cleanReason(input.reason);
       let row = this.row(input.timeEntryId);
       if (row.version !== input.version) throw this.staleError();
@@ -1581,11 +1638,12 @@ export class OwnerTimeControls {
         input,
         reason,
         { releasedFrom: release.released.map((draft) => draft.invoiceId) } as ApplyExtra,
-        'time.owner_edit',
+        action,
         { ensure: input.ensureAssignment === true },
+        auditExtra,
       );
       return release.released.length ? { ...result, releasedDrafts: release.released } : result;
-    });
+    }
   }
 
   /**
@@ -1766,6 +1824,8 @@ export class OwnerTimeControls {
 
     return runImmediateTransaction(this.sqlite, 'owner-time-batch', () => {
       this.assertOwnerOrFinance(principal);
+      if (operation === 'mark_external' || operation === 'revert_external')
+        assertNotBackOffice(this.sqlite, principal, AccessDeniedError);
       if (operation === 'delete' || operation === 'reopen' || operation === 'edit')
         this.records.assertOwner(principal);
       const isOwner = principal.role === 'owner_admin';

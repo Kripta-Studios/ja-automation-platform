@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { canManageBilling, type Principal } from '@ja/domain';
 import { recordAuditEvent } from '../../core/audit.ts';
+import { BACK_OFFICE_CANNOT, isBackOfficeUser } from '../../core/back-office-read.ts';
 import { canonicalJson, sha256 } from '../../core/canonical-json.ts';
 import {
   ensureCommand,
@@ -441,6 +442,9 @@ export class CanonicalProjectLegalEntityRepository {
     input: CanonicalLegalEntityInput,
   ): CanonicalLegalEntityRevisionResult {
     this.assertActiveFinancePrincipal(principal);
+    // R5: issuer details are read-only for the back office (canEditIssuer).
+    if (isBackOfficeUser(this.deps.sqlite, principal))
+      return this.deps.errors.accessDenied(BACK_OFFICE_CANNOT);
     const normalized = this.normalizeRevisionInput(input);
     return this.deps.transaction(() => {
       const deployment = this.deployment();

@@ -3,6 +3,7 @@ import { canEditIssuerPayeeDetails, canManageBilling, newId, type Principal } fr
 import { issuerDocumentSettingsInputSchema } from '@ja/schemas';
 import { assertActiveAccount, assertLiveSession } from '../../core/authorization.ts';
 import { recordAuditEvent } from '../../core/audit.ts';
+import { assertNotBackOffice } from '../../core/back-office-read.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { issuerPaymentDefaults } from './issuer-payment-defaults.ts';
 
@@ -127,6 +128,8 @@ export function updateIssuerDocumentSettings(
   assertActiveAccount(sqlite, principal, errors.access);
   assertLiveSession(sqlite, principal, errors.access);
   if (!canManageBilling(principal)) throw new errors.access('Finance role required');
+  // R5: issuer details are read-only for the back office (canEditIssuer).
+  assertNotBackOffice(sqlite, principal, errors.access);
   const parsed = issuerDocumentSettingsInputSchema.safeParse(input);
   if (!parsed.success)
     throw new errors.validation('Check the issuing company payment and contact fields.');

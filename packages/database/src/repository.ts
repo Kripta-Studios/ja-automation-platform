@@ -3,6 +3,7 @@ import {
   type ProjectSiteInput,
 } from './domains/projects/project-site-settings.ts';
 import { releaseVoidInvoiceSources } from './domains/billing/invoice-void-release.ts';
+import { assertNotBackOffice, readBackOffice } from './core/back-office-read.ts';
 import {
   effectiveSupplierExpenseRule,
   supplierCarriesExpenseSql,
@@ -1369,6 +1370,8 @@ export class PortalRepository {
       starts_on: string;
       ends_on: string | null;
     }>;
+    // R5: a finance user with the active back-office capability carries its switches.
+    const backOffice = user.role === 'finance_admin' ? readBackOffice(this.sqlite, userId) : undefined;
     return {
       userId,
       role: user.role,
@@ -1382,6 +1385,7 @@ export class PortalRepository {
           })
           .map((row) => row.project_id),
       ),
+      ...(backOffice ? { backOffice } : {}),
     };
   }
 
@@ -13629,6 +13633,13 @@ export class PortalRepository {
     this.assertActive(principal);
     if (principal.role !== 'owner_admin' && principal.role !== 'finance_admin')
       throw new AccessDeniedError('Finance role required');
+    // R5: the back office never cancels an invoice (canVoidInvoice); "Ask the owner".
+    assertNotBackOffice(
+      this.sqlite,
+      principal,
+      AccessDeniedError,
+      'Only the owner or finance can cancel an invoice.',
+    );
     this.assertLiveSession(principal);
     if (idempotencyKey.trim().length < 8)
       throw new ValidationError('Void idempotency key is required');

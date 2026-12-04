@@ -27,6 +27,15 @@ import { OwnerTimeControls, type OwnerTimeEditInput } from './owner-time-control
  *   in-app notice of kind `back_office_change` (never an email).
  *
  * The switch never gives the right to approve: approval keeps canDecideOperationalApproval.
+ *
+ * TODO(R5 after R2, plan 10 4.2): expenses. The same three outcomes apply to expenses, but the
+ * owner's expense edit path (R2, `editApprovedExpense` / the expense owner-controls route) is
+ * not on this base. When R2 lands: add `editExpense` here with the same split (unapproved:
+ * direct with reason; approved + switch on: createCorrectionDraft for the expense and submit;
+ * approved + switch off: R2's direct path + `back_office_change` notice). The audit registry
+ * row `record.back_office_change_request` for `expense` is already in
+ * docs/r-migrations/r5-schema.sql; `record.back_office_edit` exists for `time_entry` only and
+ * needs an `expense` row then.
  */
 
 const TIME_CATEGORIES = ['regular', 'overtime', 'travel', 'standby'];

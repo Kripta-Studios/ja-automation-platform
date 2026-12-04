@@ -1247,7 +1247,7 @@
       "version": 104,
       "canonicalName": "client_offices_issuer_group",
       "file": "0104_client_offices_issuer_group.sql",
-      "sha256": "940189e386419b0e786e721b3bdbfb94eb12c8784a1f09f6945a01c3d6211209",
+      "sha256": "b2fc4d7f5c4d80bd772704def3d9dc97fbfdb914419a06a4d4a1e01490d8d6eb",
       "descriptor": "J&A B5 migration 104 client_offices_issuer_group",
       "descriptorSha256": "18458ff06a25c1861fa0e06ff54fe07fb494ed387152aa3b3dcd5e98b229ab2e",
       "projectionSha256": "dc0322e062bffce4ae3385824c2ed892c90e61448387a42a8f7f38fec5f3c029",

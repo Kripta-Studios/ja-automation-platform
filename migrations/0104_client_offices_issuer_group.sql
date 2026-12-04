@@ -10,7 +10,16 @@
 --    (102 and 103 are reserved for R1 and R2 on other branches).
 -- 2. client_office (archived, never deleted), client_contact.office_id,
 --    project.client_office_id, legal_entity.issuer_group_id (plan 04 section 1.4).
--- 3. Reviewed audit actions for offices and the issuer group.
+-- 3. project_member.bill_to_client (plan 10 section 7, plan 14 section 9.4): "Not billed to
+--    the client" per person on a project. Default 1 = billed = today. project_member has no
+--    column-listing trigger, so none is recreated.
+-- 4. invoice_extra_adjustment (plan 14 section 9.4): per-invoice per diem / allowance days.
+--    A new table instead of the two columns of plan 04 section 14, so the append-only
+--    invoice_line_override and its column-listing trigger stay exactly as they are. Its three
+--    triggers copy invoice_line_override's (draft-only insert, append-only update where only
+--    superseded_at may be set and only on a draft, retained once the invoice leaves draft).
+-- 5. Reviewed audit actions for offices, the issuer group, the per-person billing switch and
+--    the per-invoice days adjustment.
 
 DROP TRIGGER migration_contract_metadata_no_update;
 DROP TRIGGER migration_contract_metadata_no_delete;
@@ -132,13 +141,53 @@ BEGIN SELECT RAISE(ABORT,'project office must belong to the project client'); EN
 ALTER TABLE legal_entity ADD COLUMN issuer_group_id TEXT CHECK(issuer_group_id IS NULL OR length(issuer_group_id) BETWEEN 1 AND 100);
 CREATE INDEX legal_entity_issuer_group_idx ON legal_entity(issuer_group_id) WHERE issuer_group_id IS NOT NULL;
 
+-- "Not billed to the client" per person on a project (1 = billed, as today).
+ALTER TABLE project_member ADD COLUMN bill_to_client INTEGER NOT NULL DEFAULT 1 CHECK(bill_to_client IN (0,1));
+
+-- Per diem / allowance days added to or removed from one invoice, with a required reason.
+CREATE TABLE invoice_extra_adjustment(
+  id TEXT PRIMARY KEY CHECK(length(id)>0),
+  invoice_id TEXT NOT NULL REFERENCES invoice(id) ON UPDATE RESTRICT ON DELETE CASCADE,
+  worker_id TEXT NOT NULL REFERENCES user(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
+  item_kind TEXT NOT NULL CHECK(length(item_kind) BETWEEN 1 AND 64),
+  item_name TEXT CHECK(item_name IS NULL OR length(item_name)<=60),
+  add_units_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(add_units_json) AND json_type(add_units_json)='array'),
+  remove_units_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(remove_units_json) AND json_type(remove_units_json)='array'),
+  reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 3 AND 2000),
+  created_by TEXT NOT NULL REFERENCES user(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
+  created_at TEXT NOT NULL CHECK(length(created_at)>0),
+  superseded_at TEXT CHECK(superseded_at IS NULL OR length(superseded_at)>0)
+) STRICT;
+CREATE UNIQUE INDEX invoice_extra_adjustment_active_uq
+  ON invoice_extra_adjustment(invoice_id,worker_id,item_kind,COALESCE(item_name,''))
+  WHERE superseded_at IS NULL;
+CREATE INDEX invoice_extra_adjustment_invoice_idx ON invoice_extra_adjustment(invoice_id,created_at);
+CREATE TRIGGER invoice_extra_adjustment_draft_insert BEFORE INSERT ON invoice_extra_adjustment
+WHEN NEW.superseded_at IS NOT NULL OR NOT EXISTS(
+  SELECT 1 FROM invoice WHERE id=NEW.invoice_id AND state='draft' AND invoice_number IS NULL AND issued_at IS NULL
+)
+BEGIN SELECT RAISE(ABORT,'invoice extra adjustments can only be added to an unissued draft'); END;
+CREATE TRIGGER invoice_extra_adjustment_append_only BEFORE UPDATE ON invoice_extra_adjustment
+WHEN OLD.superseded_at IS NOT NULL OR NEW.superseded_at IS NULL
+  OR NEW.id IS NOT OLD.id OR NEW.invoice_id IS NOT OLD.invoice_id OR NEW.worker_id IS NOT OLD.worker_id
+  OR NEW.item_kind IS NOT OLD.item_kind OR NEW.item_name IS NOT OLD.item_name
+  OR NEW.add_units_json IS NOT OLD.add_units_json OR NEW.remove_units_json IS NOT OLD.remove_units_json
+  OR NEW.reason IS NOT OLD.reason OR NEW.created_by IS NOT OLD.created_by OR NEW.created_at IS NOT OLD.created_at
+  OR NOT EXISTS(SELECT 1 FROM invoice WHERE id=OLD.invoice_id AND state='draft' AND invoice_number IS NULL AND issued_at IS NULL)
+BEGIN SELECT RAISE(ABORT,'invoice extra adjustments are append-only and frozen once the invoice leaves draft'); END;
+CREATE TRIGGER invoice_extra_adjustment_retained BEFORE DELETE ON invoice_extra_adjustment
+WHEN EXISTS(SELECT 1 FROM invoice WHERE id=OLD.invoice_id AND (state<>'draft' OR invoice_number IS NOT NULL OR issued_at IS NOT NULL))
+BEGIN SELECT RAISE(ABORT,'invoice extra adjustments of an approved or issued invoice are retained'); END;
+
 DROP TRIGGER audit_action_registry_manifest_guard;
 INSERT INTO audit_action_registry(contract_version,action,entity_type,actor_kind,owner_packet,data_classification) VALUES
  ('B5-R4','client_office.create','client_office','user','R3_OFFICES','confidential'),
  ('B5-R4','client_office.update','client_office','user','R3_OFFICES','confidential'),
  ('B5-R4','client_office.archive','client_office','user','R3_OFFICES','confidential'),
  ('B5-R4','client_office.restore','client_office','user','R3_OFFICES','confidential'),
- ('B5-R4','legal_entity.group_set','legal_entity','user','R3_OFFICES','restricted');
+ ('B5-R4','legal_entity.group_set','legal_entity','user','R3_OFFICES','restricted'),
+ ('B5-R4','assignment.bill_to_client_change','project_member','user','R3_OFFICES','confidential'),
+ ('B5-R4','invoice.extra_days_adjust','invoice','user','R3_OFFICES','restricted');
 CREATE TRIGGER audit_action_registry_manifest_guard BEFORE INSERT ON audit_action_registry WHEN NOT EXISTS(
  SELECT 1 FROM audit_action_registry reviewed WHERE reviewed.contract_version=NEW.contract_version
  AND reviewed.action=NEW.action AND reviewed.entity_type=NEW.entity_type AND reviewed.actor_kind=NEW.actor_kind

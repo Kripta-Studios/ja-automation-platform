@@ -29,6 +29,8 @@ export const projectMembers = sqliteTable(
     workerExpenseReimbursementOverride: text('worker_expense_reimbursement_override'),
     /** PO the client gave for this person's work on the project (migration 0081). */
     poNumber: text('po_number'),
+    /** "Not billed to the client" switch per person on the project; 1 = billed (migration 0104). */
+    billToClient: integer('bill_to_client', { mode: 'boolean' }).notNull().default(true),
     allowGlobalCompensationFallback: integer('allow_global_compensation_fallback', {
       mode: 'boolean',
     })

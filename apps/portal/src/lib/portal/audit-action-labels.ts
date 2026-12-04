@@ -266,6 +266,8 @@ const SPECIAL: Record<string, Tuple> = {
   'client_office.update': ['Office changed', 'Oficina cambiada', 'Escritório alterado'],
   'client_office.archive': ['Office archived', 'Oficina archivada', 'Escritório arquivado'],
   'client_office.restore': ['Office restored', 'Oficina restaurada', 'Escritório restaurado'],
+  'assignment.bill_to_client_change': ['"Not billed to the client" changed for a person', '"No se factura al cliente" cambiado para una persona', '"Não faturado ao cliente" alterado para uma pessoa'],
+  'invoice.extra_days_adjust': ['Per diem / allowance days changed on this invoice', 'Días de viáticos / complemento cambiados en esta factura', 'Dias de diária / adicional alterados nesta fatura'],
   'legal_entity.group_set': ['Issuing company grouped with its other currencies', 'Empresa emisora agrupada con sus otras monedas', 'Empresa emissora agrupada com as suas outras moedas'],
   'expense.create': ['Expense recorded', 'Registro de gasto', 'Registro de despesa'],
   'user.bootstrap': ['First administrator set up', 'Configuración del primer administrador', 'Configuração do primeiro administrador'],

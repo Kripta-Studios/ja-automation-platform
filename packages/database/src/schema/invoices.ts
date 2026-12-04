@@ -190,3 +190,22 @@ export const invoiceAdjustments = sqliteTable('invoice_adjustment', {
   adjustmentHash: text('adjustment_hash'),
   idempotencyKey: text('idempotency_key'),
 });
+
+/**
+ * Per diem / allowance days added to or removed from one draft invoice, with a required reason
+ * (migration 0104). Append-only: only superseded_at may be set, and only while the invoice is
+ * an unissued draft; rows are retained once it leaves draft.
+ */
+export const invoiceExtraAdjustments = sqliteTable('invoice_extra_adjustment', {
+  id: text('id').primaryKey(),
+  invoiceId: text('invoice_id').notNull(),
+  workerId: text('worker_id').notNull(),
+  itemKind: text('item_kind').notNull(),
+  itemName: text('item_name'),
+  addUnitsJson: text('add_units_json').notNull().default('[]'),
+  removeUnitsJson: text('remove_units_json').notNull().default('[]'),
+  reason: text('reason').notNull(),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull(),
+  supersededAt: text('superseded_at'),
+});

@@ -398,7 +398,7 @@ const EXPECTED_PROJECTIONS: Record<string, { rowCount: number; sha256: string }>
     sha256: '1b4d05f536d30146c62eaeb83cd3a3f4d698c829fa11675f0c80aeeb0600a0e2',
   },
 };
-const EXPECTED_MANIFEST_SHA256 = '1cf80bb8677fe585077115735685ca05eea98bc44c371ed110756df925e0a8a1';
+const EXPECTED_MANIFEST_SHA256 = 'b082063ac2f028f7f1561e0b3db29f24a619d4423baf8cdcacd3a0e6d6713f80';
 const EXPECTED_MIGRATION_HASHES: Record<string, string> = {
   '0019_lifecycle_security.sql': '93a56b070237e6be436ff1b0b2ae3bf3a78767bdef58f03619f634520dac1b8c',
   '0020_finance_v2.sql': '21c8e230e98c71d96dbf790284ed56fa6d417638443d17e0ccd9b580655824db',
@@ -552,7 +552,7 @@ const EXPECTED_MIGRATION_HASHES: Record<string, string> = {
   '0101_owner_time_billing_controls.sql':
     '28569aabca76a4819971b5c02c1b0fe19e34cfb657113c1b05d2ae826f515a74',
   '0104_client_offices_issuer_group.sql':
-    '940189e386419b0e786e721b3bdbfb94eb12c8784a1f09f6945a01c3d6211209',
+    'b2fc4d7f5c4d80bd772704def3d9dc97fbfdb914419a06a4d4a1e01490d8d6eb',
 };
 const EXPECTED_METADATA = Object.keys(EXPECTED_MIGRATION_HASHES)
   .sort()

@@ -47,7 +47,17 @@ const NEW_OBJECTS = [
   'project_client_office_insert',
   'project_client_office_update',
   'legal_entity_issuer_group_idx',
+  'invoice_extra_adjustment',
+  'invoice_extra_adjustment_active_uq',
+  'invoice_extra_adjustment_invoice_idx',
+  'invoice_extra_adjustment_draft_insert',
+  'invoice_extra_adjustment_append_only',
+  'invoice_extra_adjustment_retained',
 ];
+/** Added NOT NULL with a default that keeps today's meaning. */
+const DEFAULTED_COLUMNS: Record<string, [string, unknown]> = {
+  project_member: ['bill_to_client', 1],
+};
 
 function migrationsUpTo(version: number) {
   const directory = mkdtempSync(join(tmpdir(), `ja-offices-schema${version}-`));
@@ -78,7 +88,15 @@ describe('client offices migration 104', () => {
       billingAddress: 'Address',
       companyIdentifiers: 'IDs',
     });
-    const tables = ['client', 'client_contact', 'project', 'legal_entity', 'invoice', 'audit_event'];
+    const tables = [
+      'client',
+      'client_contact',
+      'project',
+      'project_member',
+      'legal_entity',
+      'invoice',
+      'audit_event',
+    ];
     const before = Object.fromEntries(
       tables.map((name) => [name, f.sqlite.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all()]),
     );
@@ -115,15 +133,28 @@ describe('client offices migration 104', () => {
         Record<string, unknown>
       >;
       const column = NEW_COLUMNS[name];
+      const defaulted = DEFAULTED_COLUMNS[name];
       const stripped = rows.map((row) => {
-        if (!column) return row;
-        expect(row[column], `${name}.${column}`).toBeNull();
-        const { [column]: _new, ...rest } = row;
+        const rest = { ...row };
+        if (column) {
+          expect(rest[column], `${name}.${column}`).toBeNull();
+          delete rest[column];
+        }
+        if (defaulted) {
+          expect(rest[defaulted[0]], `${name}.${defaulted[0]}`).toBe(defaulted[1]);
+          delete rest[defaulted[0]];
+        }
         return rest;
       });
       expect(stripped, name).toEqual(before[name]);
     }
     expect(sqlite.prepare('SELECT COUNT(*) count FROM client_office').get()).toEqual({ count: 0 });
+    expect(sqlite.prepare('SELECT COUNT(*) count FROM invoice_extra_adjustment').get()).toEqual({
+      count: 0,
+    });
+    expect(
+      (sqlite.prepare('SELECT COUNT(*) count FROM project_member').get() as { count: number }).count,
+    ).toBeGreaterThan(0);
     const after = sqlite
       .prepare(
         "SELECT type,name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ('migration_contract_metadata','finance_v2_cutover') AND tbl_name NOT IN ('migration_contract_metadata','finance_v2_cutover') ORDER BY type,name",
@@ -158,12 +189,21 @@ describe('client offices migration 104', () => {
           .all() as Array<{ action: string }>
       ).map((row) => row.action),
     ).toEqual([
+      'assignment.bill_to_client_change',
       'client_office.archive',
       'client_office.create',
       'client_office.restore',
       'client_office.update',
+      'invoice.extra_days_adjust',
       'legal_entity.group_set',
     ]);
+    expect(
+      sqlite
+        .prepare(
+          "SELECT entity_type FROM audit_action_registry WHERE contract_version='B5-R4' AND action='assignment.bill_to_client_change'",
+        )
+        .get(),
+    ).toEqual({ entity_type: 'project_member' });
     expect(() =>
       sqlite
         .prepare(
@@ -171,6 +211,18 @@ describe('client offices migration 104', () => {
         )
         .run(),
     ).toThrow(/reviewed manifest/);
+
+    // "Not billed to the client": 0 or 1 only; existing assignments stay billed.
+    expect(() => sqlite.prepare('UPDATE project_member SET bill_to_client=2').run()).toThrow(/CHECK/);
+    expect(() => sqlite.prepare('UPDATE project_member SET bill_to_client=0').run()).not.toThrow();
+    // Days adjustments only on an unissued draft, with a reason.
+    expect(() =>
+      sqlite
+        .prepare(
+          "INSERT INTO invoice_extra_adjustment(id,invoice_id,worker_id,item_kind,reason,created_by,created_at) VALUES('a1','missing','b5-worker','per_diem','Agreed with the client','b5-owner','2026-12-04T00:00:00Z')",
+        )
+        .run(),
+    ).toThrow(/unissued draft/);
 
     // U6: offices are never deleted; office, contact and project stay under one client.
     expect(() => sqlite.prepare('DELETE FROM client_office WHERE id=?').run(office.id)).toThrow(

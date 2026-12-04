@@ -451,6 +451,15 @@ export const versionedRecordSchema = z.object({
   version: z.coerce.number().int().positive(),
 });
 
+/** Plan 02 section 11 / plan 12 4.9: the forms accept 1 to 999 of the same thing. */
+export const EXPENSE_QUANTITY_MAX = 999;
+export const EXPENSE_QUANTITY_MISMATCH = 'Expense amount must equal quantity x unit amount';
+export const expenseQuantitySchema = z.coerce
+  .number()
+  .int('Enter a whole number from 1 to 999')
+  .min(1, 'Enter a whole number from 1 to 999')
+  .max(EXPENSE_QUANTITY_MAX, 'Enter a whole number from 1 to 999');
+
 export const expenseInputSchema = z
   .object({
     projectId: projectRecordIdSchema,
@@ -484,12 +493,31 @@ export const expenseInputSchema = z
     description: z.string().trim().min(3).max(5000),
     currency: currencySchema,
     amountMinor: minorUnitsSchema.transform((value) => BigInt(value)),
+    /**
+     * Plan 02 section 11: several of the same thing (4 meals). The amount is then the total and
+     * equals quantity x unitAmountMinor exactly. Both absent: a single amount (unchanged).
+     */
+    quantity: expenseQuantitySchema.optional(),
+    unitAmountMinor: minorUnitsSchema.transform((value) => BigInt(value)).optional(),
     whoPaid: z.enum(['worker', 'company_card', 'company_direct', 'client', 'third_party']),
     paymentMethod: z.string().trim().max(80).optional(),
     receiptRequired: z.coerce.boolean().default(false),
     receiptDocumentId: z.union([z.literal(''), uuidSchema]).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (value.quantity === undefined && value.unitAmountMinor === undefined) return;
+    if (
+      value.quantity === undefined ||
+      value.unitAmountMinor === undefined ||
+      BigInt(value.quantity) * value.unitAmountMinor !== value.amountMinor
+    )
+      context.addIssue({
+        code: 'custom',
+        path: ['quantity'],
+        message: EXPENSE_QUANTITY_MISMATCH,
+      });
+  });
 
 export const approvalDecisionSchema = z
   .object({

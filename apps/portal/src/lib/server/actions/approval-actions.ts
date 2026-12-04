@@ -262,6 +262,37 @@ function assertNotOwnRecord(
     throw new AccessDeniedError('Own record review not allowed');
 }
 
+/**
+ * Optional owner-only fields of the approval dialog. Null when one is malformed (nothing is
+ * guessed); the repository refuses them for anyone but the owner approving.
+ */
+function ownerApprovalOptions(object: Record<string, unknown>): {
+  confirmation: { rate: string; rateSource: 'ECB' | 'manual' } | null;
+  claimCover: 'per_diem' | 'claim' | null;
+} | null {
+  const rate =
+    typeof object.confirmRate === 'string' ? object.confirmRate.trim().replace(',', '.') : '';
+  const proposed = typeof object.proposedRate === 'string' ? object.proposedRate.trim() : '';
+  // The ECB proposal kept as shown is an ECB confirmation; a typed rate is a manual one. The
+  // server re-checks an ECB claim against the stored rate (a stale one refuses the approval).
+  const source =
+    typeof object.rateSource === 'string' && object.rateSource
+      ? object.rateSource
+      : rate && proposed && rate === proposed
+        ? 'ECB'
+        : rate
+          ? 'manual'
+          : '';
+  const cover = typeof object.claimCover === 'string' ? object.claimCover : '';
+  if (rate && !/^\d{1,6}(?:\.\d{1,12})?$/u.test(rate)) return null;
+  if (rate && source !== 'ECB' && source !== 'manual') return null;
+  if (cover && cover !== 'per_diem' && cover !== 'claim') return null;
+  return {
+    confirmation: rate ? { rate, rateSource: source as 'ECB' | 'manual' } : null,
+    claimCover: cover ? (cover as 'per_diem' | 'claim') : null,
+  };
+}
+
 export const approvalActions = {
   approveRecord: async ({ locals, request, params }: PortalActionEvent) => {
     if (params.section !== 'approvals')
@@ -307,6 +338,22 @@ export const approvalActions = {
         },
       );
     }
+    // Owner approval dialog (plan 04 section 7.2, plan 02 section 10): the rate he confirmed for
+    // a foreign receipt, and "Pay the per diem" / "Pay the claim instead".
+    const ownerOptions = ownerApprovalOptions(object);
+    if (ownerOptions === null)
+      return actionFail(
+        400,
+        'problem.approval.decisionFieldsInvalid',
+        {},
+        'Review the decision fields before recording this decision.',
+        {
+          code: 'APPROVAL_DECISION_FIELDS_INVALID',
+          actionName: 'approveRecord',
+          values,
+          remedies: [{ id: 'review_approval_queue' }],
+        },
+      );
     let context: ReturnType<typeof openPortalRepository> | undefined;
     try {
       context = openPortalRepository(locals);
@@ -324,7 +371,38 @@ export const approvalActions = {
           parsed.data.id,
           parsed.data.decision,
           parsed.data.reason,
+          ownerOptions,
         );
+        if (ownerClassification?.state === 'needs_confirmation')
+          return actionSuccess(
+            'action.approval.ownerExpenseNeedsConfirmation',
+            {
+              rate: ownerClassification.proposedRate,
+              from: ownerClassification.sourceCurrency,
+              to: ownerClassification.projectCurrency,
+              date: ownerClassification.rateDate,
+            },
+            `Approved. The expense is not billed yet: confirm the ECB rate ${ownerClassification.proposedRate} (${ownerClassification.sourceCurrency} to ${ownerClassification.projectCurrency}, ${ownerClassification.rateDate}) to charge it to the client.`,
+          );
+        if (ownerOptions.claimCover)
+          return actionSuccess(
+            'action.approval.claimCoverRecorded',
+            {},
+            'Choice saved. The worker is not paid twice.',
+          );
+        if (ownerClassification?.state === 'classified' && !ownerClassification.perDiemCovered) {
+          const charged = context.sqlite
+            .prepare(
+              "SELECT client_treatment FROM expense WHERE id=? AND client_treatment='reimbursable'",
+            )
+            .get(parsed.data.id);
+          if (charged)
+            return actionSuccess(
+              'action.approval.ownerExpenseCharged',
+              {},
+              'Approved and charged to the client.',
+            );
+        }
         // Approved, but a foreign receipt without a stored ECB rate stays unclassified.
         if (ownerClassification?.state === 'needs_rate')
           return actionSuccess(

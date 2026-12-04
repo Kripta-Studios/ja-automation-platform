@@ -106,6 +106,13 @@ export function applyProjectExpenseConditions(
       reason: plan.overrideReason ? `${REASON}. ${plan.overrideReason}` : REASON,
       idempotencyKey: input.requestKey,
       overrideExpensePolicy: plan.overrideReason !== null,
+      clientUnitPricing: plan.clientUnitPricing
+        ? {
+            assignmentExtraItemId: plan.clientUnitPricing.assignmentExtraItemId,
+            quantity: plan.clientUnitPricing.quantity,
+            unitMinor: Number(plan.clientUnitPricing.unitMinor),
+          }
+        : null,
     });
   });
 }

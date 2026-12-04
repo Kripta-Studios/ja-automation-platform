@@ -222,9 +222,16 @@ import {
   ownerTimeFinanceConfigurationReasons,
 } from './domains/approval/owner-finance-approval.ts';
 import {
+  applyClaimCoverChoice,
   classifyOnOwnerApproval,
   type OwnerApprovalClassificationOutcome,
+  type OwnerRateConfirmation,
 } from './domains/expenses/policy-auto-classification.ts';
+import {
+  normalizeExpenseQuantity,
+  QUANTITY_FORM_MAX,
+  type ClaimCoverChoice,
+} from './domains/expenses/expense-quantity.ts';
 import {
   billingTimeReadinessRecords,
   nearbyBillingTimeDates,
@@ -554,6 +561,13 @@ const shiftIsoDate = (value: string, days: number): string => {
   return date.toISOString().slice(0, 10);
 };
 
+export type OwnerExpenseApprovalOptions = Readonly<{
+  /** The conversion rate the owner confirmed for a foreign receipt (ECB proposal or typed). */
+  confirmation?: OwnerRateConfirmation | null;
+  /** "Pay the per diem" / "Pay the claim instead" for a claim the per diem covers. */
+  claimCover?: ClaimCoverChoice | null;
+}>;
+
 type ExpenseInput = Readonly<{
   projectId: string;
   spentOn: string;
@@ -564,6 +578,9 @@ type ExpenseInput = Readonly<{
   description: string;
   currency: Currency;
   amountMinor: bigint;
+  /** Plan 02 section 11: several of the same thing; amountMinor = quantity x unitAmountMinor. */
+  quantity?: number | null;
+  unitAmountMinor?: bigint | null;
   projectCurrencyAmountMinor?: bigint;
   fxRateBps?: number;
   taxAmountMinor?: bigint;
@@ -5354,6 +5371,12 @@ export class PortalRepository {
         .get(input.projectId) as { currency: Currency } | undefined;
       if (!project) throw new ValidationError('Project not found');
       if (input.amountMinor <= 0n) throw new ValidationError('Expense amount must be positive');
+      const quantity = normalizeExpenseQuantity(
+        input.amountMinor,
+        input.quantity,
+        input.unitAmountMinor,
+        QUANTITY_FORM_MAX,
+      );
       const vendor = input.vendor?.trim() ?? '';
       if (vendor.length > 200) throw new ValidationError('Vendor must be 200 characters or fewer');
       const normalizedWhoPaid = input.whoPaid === 'company' ? 'company_direct' : input.whoPaid;
@@ -5393,6 +5416,13 @@ export class PortalRepository {
               category: input.category,
               currency: input.currency,
               amountMinor: input.amountMinor.toString(),
+              // Absent for single-amount expenses: earlier retry hashes stay the same.
+              ...(quantity
+                ? {
+                    quantity: quantity.quantity,
+                    unitAmountMinor: quantity.unitAmountMinor.toString(),
+                  }
+                : {}),
               vendor,
               description: input.description.trim(),
               whoPaid: normalizedWhoPaid,
@@ -5483,7 +5513,7 @@ export class PortalRepository {
       // authoritative classification in a separate finance-authorized command.
       this.sqlite
         .prepare(
-          'INSERT INTO expense(id,project_id,worker_id,spent_on,occurred_time_local,time_entry_id,category,currency,amount_minor,client_treatment,vendor,description,who_paid,payment_method,receipt_required,receipt_document_id,approval_state,reimbursement_state,billing_treatment,markup_bps,billing_amount_minor,project_currency_amount_minor,tax_amount_minor,fx_rate_bps,reimbursement_amount_minor,commercial_classification_state,expense_policy_required,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO expense(id,project_id,worker_id,spent_on,occurred_time_local,time_entry_id,category,currency,amount_minor,client_treatment,vendor,description,who_paid,payment_method,receipt_required,receipt_document_id,approval_state,reimbursement_state,billing_treatment,markup_bps,billing_amount_minor,project_currency_amount_minor,tax_amount_minor,fx_rate_bps,reimbursement_amount_minor,commercial_classification_state,expense_policy_required,created_at,updated_at,quantity,unit_amount_minor) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         )
         .run(
           id,
@@ -5515,6 +5545,8 @@ export class PortalRepository {
           1,
           timestamp,
           timestamp,
+          quantity?.quantity ?? null,
+          quantity === null ? null : safeInteger(quantity.unitAmountMinor),
         );
       if (grantId) {
         this.sqlite
@@ -5531,6 +5563,9 @@ export class PortalRepository {
       this.audit(principal, 'expense.create', 'expense', id, {
         ...(options.auditDetails ?? {}),
         amountMinor: input.amountMinor.toString(),
+        ...(quantity
+          ? { quantity: quantity.quantity, unitAmountMinor: quantity.unitAmountMinor.toString() }
+          : {}),
         ...(grantId ? { recordedForWorkerId: workerId, crewGrantId: grantId } : {}),
       });
       return { id, version: 1 };
@@ -5989,6 +6024,13 @@ export class PortalRepository {
       category?: string;
       description?: string;
       amountMinor?: bigint;
+      /**
+       * Plan 02 section 11. Undefined: keep the stored quantity when the amount still equals
+       * quantity x unit, else clear it. Null: a single amount. A number: amountMinor is the
+       * total and must equal quantity x unitAmountMinor.
+       */
+      quantity?: number | null;
+      unitAmountMinor?: bigint | null;
       paymentMethod?: string;
       receiptDocumentId?: string;
     }>,
@@ -5997,7 +6039,8 @@ export class PortalRepository {
     return this.transaction(() => {
       const current = this.sqlite
         .prepare(
-          `SELECT project_id,worker_id,spent_on,time_entry_id,approval_state,invoice_id,billing_state,receipt_required,version
+          `SELECT project_id,worker_id,spent_on,time_entry_id,approval_state,invoice_id,billing_state,receipt_required,version,
+                  CAST(amount_minor AS TEXT) amount_minor,quantity,CAST(unit_amount_minor AS TEXT) unit_amount_minor
            FROM expense WHERE id=?`,
         )
         .get(input.id) as
@@ -6011,6 +6054,9 @@ export class PortalRepository {
             billing_state: string;
             receipt_required: number;
             version: number;
+            amount_minor: string;
+            quantity: number | null;
+            unit_amount_minor: string | null;
           }
         | undefined;
       if (!current) throw new ValidationError('Expense not found');
@@ -6113,6 +6159,22 @@ export class PortalRepository {
           throw new ConflictError('This receipt is already attached to another expense');
       }
       const amountMinor = input.amountMinor === undefined ? null : safeInteger(input.amountMinor);
+      const nextAmount = input.amountMinor ?? BigInt(current.amount_minor);
+      let nextQuantity: { quantity: number; unitAmountMinor: bigint } | null;
+      if (input.quantity !== undefined)
+        nextQuantity = normalizeExpenseQuantity(
+          nextAmount,
+          input.quantity,
+          input.quantity === null ? null : input.unitAmountMinor,
+          QUANTITY_FORM_MAX,
+        );
+      else
+        nextQuantity =
+          current.quantity !== null &&
+          current.unit_amount_minor !== null &&
+          BigInt(current.quantity) * BigInt(current.unit_amount_minor) === nextAmount
+            ? { quantity: current.quantity, unitAmountMinor: BigInt(current.unit_amount_minor) }
+            : null;
       const vendor = input.vendor?.trim();
       if (vendor && vendor.length > 200)
         throw new ValidationError('Vendor must be 200 characters or fewer');
@@ -6123,7 +6185,7 @@ export class PortalRepository {
             time_entry_id=CASE WHEN ?=1 THEN ? ELSE time_entry_id END,
             vendor=CASE WHEN ?=1 THEN ? ELSE vendor END,
             category=COALESCE(?,category),description=COALESCE(?,description),
-            amount_minor=COALESCE(?,amount_minor),
+            amount_minor=COALESCE(?,amount_minor),quantity=?,unit_amount_minor=?,
             reimbursement_amount_minor=CASE
               WHEN ? IS NULL THEN reimbursement_amount_minor
               WHEN expense_policy_required=1 THEN NULL
@@ -6149,6 +6211,8 @@ export class PortalRepository {
           input.category?.trim() || null,
           input.description?.trim() || null,
           amountMinor,
+          nextQuantity?.quantity ?? null,
+          nextQuantity === null ? null : safeInteger(nextQuantity.unitAmountMinor),
           amountMinor,
           amountMinor,
           input.paymentMethod?.trim() || null,
@@ -6186,9 +6250,29 @@ export class PortalRepository {
     id: string,
     decision: 'approved' | 'needs_changes' | 'rejected',
     reason?: string,
+    options: OwnerExpenseApprovalOptions = {},
   ): { ownerClassification: OwnerApprovalClassificationOutcome | null } {
     this.assertOperationalApprovalRole(principal);
-    return this.decideOperationalExpense(principal, id, decision, reason);
+    return this.decideOperationalExpense(principal, id, decision, reason, options);
+  }
+
+  /**
+   * Plan 02 section 10: "Pay the per diem" / "Pay the claim instead" on a claim the per diem
+   * covers, after it was approved (until then an approved claim stands as the payment).
+   */
+  chooseClaimCover(principal: Principal, id: string, choice: ClaimCoverChoice) {
+    this.assertActive(principal);
+    if (principal.role !== 'owner_admin')
+      throw new AccessDeniedError('Only the owner chooses how a covered claim is paid');
+    this.assertLiveSession(principal);
+    this.transaction(() => {
+      const row = this.sqlite.prepare('SELECT project_id FROM expense WHERE id=?').get(id) as
+        | { project_id: string }
+        | undefined;
+      if (!row) throw new ValidationError('Expense not found');
+      this.assertOperationalReviewer(principal, row.project_id);
+      applyClaimCoverChoice(this.sqlite, principal, id, choice);
+    });
   }
 
   private decideOperationalExpense(
@@ -6196,10 +6280,16 @@ export class PortalRepository {
     id: string,
     decision: 'approved' | 'needs_changes' | 'rejected',
     reason?: string,
+    options: OwnerExpenseApprovalOptions = {},
   ): { ownerClassification: OwnerApprovalClassificationOutcome | null } {
     this.assertActive(principal);
     const reviewReason = reason?.trim() || undefined;
     if (decision !== 'approved' && !reviewReason) throw new ValidationError('A reason is required');
+    if (
+      (options.confirmation || options.claimCover) &&
+      (principal.role !== 'owner_admin' || decision !== 'approved')
+    )
+      throw new AccessDeniedError('Only the owner confirms a rate or a claim cover on approval');
     return this.transaction(() => {
       if (principal.role === 'owner_admin' && decision === 'approved')
         this.assertCombinedApprovalOwner(principal);
@@ -6244,12 +6334,18 @@ export class PortalRepository {
         return { ownerClassification: null };
       // Owner approval is also the financial review (call 2026-12-04, items 8 and 10): the
       // expense is classified from the person's expense policy in this same transaction,
-      // converted at the stored ECB rate when foreign. It never blocks the approval.
+      // A foreign receipt is converted at the ECB rate the owner confirmed in the approval
+      // dialog (plan 04 section 7.2); without it the expense is approved and stays
+      // unclassified. The claim cover choice (plan 02 section 10) is applied first so the
+      // worker refund follows it.
+      if (options.claimCover)
+        applyClaimCoverChoice(this.sqlite, principal, id, options.claimCover);
       const ownerClassification = classifyOnOwnerApproval(
         this.sqlite,
         principal,
         id,
         (actor, input) => this.classifyExpenseCommercially(actor, input),
+        options.confirmation ?? null,
       );
       if (
         !acceptOwnerFinanceApproval(
@@ -10142,7 +10238,7 @@ export class PortalRepository {
       ) {
         const rows = this.sqlite
           .prepare(
-            `SELECT id,spent_on,vendor,category,description,currency,amount_minor,project_currency_amount_minor,billing_amount_minor,billing_treatment,commercial_classification_state,version FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ? AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem')) AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
+            `SELECT id,spent_on,vendor,category,description,currency,amount_minor,project_currency_amount_minor,billing_amount_minor,billing_treatment,commercial_classification_state,version,quantity,unit_amount_minor,assignment_extra_item_id FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ? AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem')) AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
           )
           .all(rule.project_id, periodStart, periodEnd) as Array<{
           id: string;
@@ -10157,6 +10253,9 @@ export class PortalRepository {
           billing_treatment: string;
           commercial_classification_state: string;
           version: number;
+          quantity: number | null;
+          unit_amount_minor: number | null;
+          assignment_extra_item_id: string | null;
         }>;
         const expenseLabels = new InvoiceLineLabels(this.sqlite, rule.project_id);
         for (const row of rows.filter((row) =>
@@ -10180,12 +10279,20 @@ export class PortalRepository {
             row.billing_amount_minor ?? row.project_currency_amount_minor ?? row.amount_minor,
           );
           subtotal = add(subtotal, money(rule.currency, billedMinor));
+          // Plan 02 section 11: a per-unit expense bills its quantity x the unit (the Extras
+          // item's client unit, or the receipt unit in the invoice currency) when exact.
+          const lineQuantity =
+            row.quantity !== null &&
+            (row.assignment_extra_item_id !== null || row.currency === rule.currency) &&
+            billedMinor % BigInt(row.quantity) === 0n
+              ? row.quantity
+              : 1;
           this.insertInvoiceLine(
             id,
             expenseLabels.expenseDescription(row, rule.currency),
+            lineQuantity,
             1,
-            1,
-            safeInteger(billedMinor),
+            safeInteger(billedMinor / BigInt(lineQuantity)),
             billedMinor,
             'expense',
             row.id,
@@ -15490,11 +15597,11 @@ export class PortalRepository {
       ? 'e.*'
       : principal.role === 'worker' && !restrictedSupplier
         ? `e.id,e.project_id,e.worker_id,e.spent_on,e.occurred_time_local,e.time_entry_id,e.vendor,e.category,e.description,
-           e.amount_minor,e.currency,e.payment_method,e.approval_state,e.who_paid,
+           e.amount_minor,e.quantity,e.unit_amount_minor,e.currency,e.payment_method,e.approval_state,e.who_paid,
            e.receipt_document_id,e.receipt_required,e.reimbursement_state,
            e.reimbursement_amount_minor,e.expected_reimbursement_on,e.reimbursed_at,e.reimbursement_reference,e.version`
         : `e.id,e.project_id,e.worker_id,e.spent_on,e.occurred_time_local,e.time_entry_id,e.vendor,e.category,e.description,
-           e.amount_minor,e.currency,e.payment_method,e.approval_state,e.who_paid,
+           e.amount_minor,e.quantity,e.unit_amount_minor,e.currency,e.payment_method,e.approval_state,e.who_paid,
            e.receipt_document_id,e.receipt_required,e.version`;
     const ownedRows = this.sqlite
       .prepare(
@@ -15536,7 +15643,7 @@ export class PortalRepository {
     const delegatedRows = this.sqlite
       .prepare(
         `SELECT e.id,e.project_id,e.worker_id,e.spent_on,e.occurred_time_local,e.time_entry_id,
-              e.vendor,e.category,e.description,e.amount_minor,e.currency,e.payment_method,
+              e.vendor,e.category,e.description,e.amount_minor,e.quantity,e.unit_amount_minor,e.currency,e.payment_method,
               e.approval_state,e.who_paid,e.receipt_document_id,e.receipt_required,e.version,
               CASE WHEN e.invoice_id IS NOT NULL OR e.billing_lock_id IS NOT NULL
                      OR e.billing_state IN ('locked','invoiced') THEN 1 ELSE 0 END correction_locked,

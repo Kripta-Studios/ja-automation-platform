@@ -213,13 +213,33 @@ export class InvoiceLineLabels {
       currency: string;
       amount_minor: number | bigint | string;
       project_currency_amount_minor: number | bigint | string | null;
+      /** Plan 02 section 11: "4 x 40.00" (at cost) or "4 x 50.00" (Extras item client unit). */
+      quantity?: number | null;
+      unit_amount_minor?: number | bigint | string | null;
+      assignment_extra_item_id?: string | null;
+      billing_amount_minor?: number | bigint | string | null;
     },
     invoiceCurrency: string,
   ): string {
     const what = meaningfulText(input.vendor) || meaningfulText(input.description);
     const category = expenseCategoryLabel(input.category);
+    const quantity = input.quantity ?? null;
+    const itemPriced =
+      quantity !== null &&
+      Boolean(input.assignment_extra_item_id) &&
+      input.billing_amount_minor != null &&
+      BigInt(input.billing_amount_minor) % BigInt(quantity) === 0n;
+    let perUnit: string | null = null;
+    if (itemPriced)
+      // The client unit price: the worker's own amount never reaches the invoice.
+      perUnit = `${quantity} x ${groupedMinor(
+        BigInt(input.billing_amount_minor!) / BigInt(quantity!),
+        invoiceCurrency,
+      )}`;
+    else if (quantity !== null && input.unit_amount_minor != null)
+      perUnit = `${quantity} x ${input.currency !== invoiceCurrency ? `${input.currency} ` : ''}${groupedMinor(input.unit_amount_minor, input.currency)}`;
     let original: string | null = null;
-    if (input.currency !== invoiceCurrency) {
+    if (input.currency !== invoiceCurrency && !itemPriced) {
       const conversion = currentCurrencyConversion(this.sqlite, 'expense', input.id, invoiceCurrency);
       let rate =
         conversion && conversion.sourceAmountMinor === String(input.amount_minor) ? conversion.rate : null;
@@ -241,7 +261,13 @@ export class InvoiceLineLabels {
       const shown = rate ? displayRate(rate) : null;
       original = `${input.currency} ${groupedMinor(input.amount_minor, input.currency)}${shown ? ` @ ${shown}` : ''}`;
     }
-    return [input.spent_on, what && what !== category ? what : null, category || null, original]
+    return [
+      input.spent_on,
+      what && what !== category ? what : null,
+      category || null,
+      perUnit,
+      original,
+    ]
       .filter((part): part is string => Boolean(part))
       .join(' · ');
   }

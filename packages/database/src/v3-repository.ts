@@ -5136,7 +5136,10 @@ export class V3Repository {
     // records its own configuration reason.
     const ruleResolutions = new Map<string, { value: unknown } | { failure: unknown }>();
     const resolvedRule = <T>(kind: string, args: readonly unknown[], resolve: () => T): T => {
-      const key = `${kind}:${JSON.stringify(args)}`;
+      // Plain join (not JSON.stringify): this runs several times per entry. null and
+      // undefined share one marker, as they did in the JSON key.
+      let key = kind;
+      for (const arg of args) key += `\u0000${arg === null || arg === undefined ? '\u0001' : String(arg)}`;
       let cached = ruleResolutions.get(key);
       if (!cached) {
         try {
@@ -5151,16 +5154,19 @@ export class V3Repository {
     };
     const policyByDate = new Map<string, EffectiveTimeCommercialPolicy | null>();
     const commercialSlicesBySource = new Map<string, readonly TimeCommercialSlice[]>();
-    for (const workDate of new Set(time.map((row) => row.work_date))) {
+    // Rows grouped by date in one pass: filtering every row again per date was quadratic.
+    const timeByDate = new Map<string, typeof time>();
+    for (const row of time) {
+      const list = timeByDate.get(row.work_date);
+      if (list) list.push(row);
+      else timeByDate.set(row.work_date, [row]);
+    }
+    for (const [workDate, dayRows] of timeByDate) {
       const policy = this.timeCommercialPolicyFor(projectId, workDate);
       policyByDate.set(workDate, policy);
       if (!policy) continue;
-      const eligibleEntries = time
-        .filter(
-          (row) =>
-            row.work_date === workDate &&
-            (row.category === 'regular' || row.category === 'commissioning'),
-        )
+      const eligibleEntries = dayRows
+        .filter((row) => row.category === 'regular' || row.category === 'commissioning')
         .map((row) => ({
           id: row.id,
           projectId: row.project_id,
@@ -5172,8 +5178,9 @@ export class V3Repository {
       if (eligibleEntries.length === 0) continue;
       const derived = deriveTimeCommercialSlices({ entries: eligibleEntries, policy });
       for (const slice of derived) {
-        const existing = commercialSlicesBySource.get(slice.sourceEntryId) ?? [];
-        commercialSlicesBySource.set(slice.sourceEntryId, [...existing, slice]);
+        const existing = commercialSlicesBySource.get(slice.sourceEntryId);
+        if (existing) (existing as TimeCommercialSlice[]).push(slice);
+        else commercialSlicesBySource.set(slice.sourceEntryId, [slice]);
       }
     }
     let laborRevenue = 0n;

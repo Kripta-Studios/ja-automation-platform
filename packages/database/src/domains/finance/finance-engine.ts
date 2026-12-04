@@ -23,6 +23,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { canManageBilling, type Principal } from '@ja/domain';
 import { convertExact, hourlyRateForMinutes, isCurrency, money, type Currency } from '@ja/money';
 import { workerExtraCharges, type ExtraCharge } from '../commercial/assignment-extras.ts';
+import { withCommercialRuleSnapshot } from '../commercial/assignment-commercial-terms.ts';
 import { proposeExchangeRate } from '../fx/exchange-rates.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-controls.ts';
 import { PortalRepository } from '../../repository.ts';
@@ -231,6 +232,19 @@ export class FinanceEngine {
     from: string,
     to: string,
     principal: Principal | null = null,
+  ): ProjectEconomics {
+    // One rule snapshot for the whole read: the pay side (projectFinanceCore) and the income
+    // not invoiced yet (the draft's rate steps) resolve the same rules for every entry.
+    return withCommercialRuleSnapshot(this.sqlite, () =>
+      this.readProjectEconomics(projectId, from, to, principal),
+    );
+  }
+
+  private readProjectEconomics(
+    projectId: string,
+    from: string,
+    to: string,
+    principal: Principal | null,
   ): ProjectEconomics {
     const project = this.sqlite
       .prepare(
@@ -672,6 +686,16 @@ export class FinanceEngine {
       sourceId: string;
     };
     const livePay: PayLine[] = [];
+    const payCurrencies = new Map<string, string>();
+    const payCurrencyOn = (workerId: string, date: string): string => {
+      const key = `${workerId}\u0000${date}`;
+      let value = payCurrencies.get(key);
+      if (value === undefined) {
+        value = payCurrencyFor(this.sqlite, { projectId, workerId, date, projectCurrency: currency });
+        payCurrencies.set(key, value);
+      }
+      return value;
+    };
     const daysByWorker = new Map<string, Map<string, { basis: Set<EconomicLineBasis>; invoices: Set<string> }>>();
     for (const entry of (finance.timeEconomics ?? []) as Array<Record<string, unknown>>) {
       if (entry.approved !== true) continue;
@@ -730,7 +754,7 @@ export class FinanceEngine {
         const amount = item.amountMinor + (index === 0 ? topUp : 0n);
         const payCurrency = item.configured
           ? item.currency
-          : payCurrencyFor(this.sqlite, { projectId, workerId, date, projectCurrency: currency });
+          : payCurrencyOn(workerId, date);
         const kind: EconomicLineKind =
           item.payCategory === 'travel' ? 'travel' : item.payCategory === 'overtime' ? 'overtime' : 'hours';
         livePay.push({

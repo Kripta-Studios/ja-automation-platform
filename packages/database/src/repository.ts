@@ -911,6 +911,30 @@ export class PortalRepository {
    */
   private extrasPlacementScope: ExtrasOn | null = null;
 
+  /**
+   * Answers of the pure configuration reads (client rate, billing policy, billing unit,
+   * assignment extras) for one read-only finance pass. Entries of the same person, day and
+   * category share them, so a year of entries resolves each key once instead of per slice.
+   * Failures are replayed so every slice still sees its own error. Null outside such a pass.
+   */
+  private financeReadMemo: Map<string, { value: unknown } | { failure: unknown }> | null = null;
+
+  private memoizedRead<T>(key: string, compute: () => T): T {
+    const memo = this.financeReadMemo;
+    if (!memo) return compute();
+    let cached = memo.get(key);
+    if (!cached) {
+      try {
+        cached = { value: compute() };
+      } catch (failure) {
+        cached = { failure };
+      }
+      memo.set(key, cached);
+    }
+    if ('failure' in cached) throw cached.failure;
+    return cached.value as T;
+  }
+
   constructor(sqlite: DatabaseSync) {
     this.sqlite = sqlite;
     this.clients = new ClientRepository({
@@ -7142,6 +7166,12 @@ export class PortalRepository {
     projectId: string,
     workDate: string,
   ): EffectiveBillingTimePolicy | null {
+    return this.memoizedRead(`policy\u0000${projectId}\u0000${workDate}`, () =>
+      this.readBillingTimePolicy(projectId, workDate),
+    );
+  }
+
+  private readBillingTimePolicy(projectId: string, workDate: string): EffectiveBillingTimePolicy | null {
     const row = this.sqlite
       .prepare(
         `SELECT id,overtime_enabled,overtime_threshold_minutes,travel_client_billable,
@@ -7235,16 +7265,21 @@ export class PortalRepository {
     const slicesBySource = new Map<string, BillingTimeSlice[]>();
     const policyByDate = new Map<string, EffectiveBillingTimePolicy | null>();
     const policyOn = this.billingTimePolicyCache(projectId);
-    for (const workDate of new Set(rows.map((row) => row.work_date))) {
+    // One pass groups the rows by date (rows are ordered by date): filtering every row again
+    // for each date was quadratic on a year of entries.
+    const rowsByDate = new Map<string, BillingTimeRow[]>();
+    for (const row of rows) {
+      const list = rowsByDate.get(row.work_date);
+      if (list) list.push(row);
+      else rowsByDate.set(row.work_date, [row]);
+    }
+    const sourceRows = new Map(rows.map((row) => [row.id, row] as const));
+    for (const [workDate, dayRows] of rowsByDate) {
       const policy = policyOn(workDate);
       policyByDate.set(workDate, policy);
       if (!policy) continue;
-      const eligible = rows
-        .filter(
-          (row) =>
-            row.work_date === workDate &&
-            (row.category === 'regular' || row.category === 'commissioning'),
-        )
+      const eligible = dayRows
+        .filter((row) => row.category === 'regular' || row.category === 'commissioning')
         .map((row) => ({
           id: row.id,
           projectId: row.project_id,
@@ -7253,7 +7288,6 @@ export class PortalRepository {
           category: row.category,
           minutes: row.minutes,
         }));
-      const sourceRows = new Map(rows.map((row) => [row.id, row] as const));
       for (const slice of deriveTimeCommercialSlices({ entries: eligible, policy })) {
         const row = sourceRows.get(slice.sourceEntryId);
         if (!row) throw new ValidationError('Commercial time source is missing');
@@ -7304,10 +7338,13 @@ export class PortalRepository {
     daily: readonly BillingTimeSlice[],
     policyOn: (workDate: string) => EffectiveBillingTimePolicy | null,
   ): BillingTimeSlice[] {
+    // Code-point order (not localeCompare, slow on a year of entries): only the grouping per
+    // worker and the date order inside it matter; the output keeps the source order below.
+    const compare = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
     const ordered = [...daily].sort(
       (left, right) =>
-        left.row.worker_id.localeCompare(right.row.worker_id) ||
-        left.row.work_date.localeCompare(right.row.work_date),
+        compare(left.row.worker_id, right.row.worker_id) ||
+        compare(left.row.work_date, right.row.work_date),
     );
     const reclassified = applyWeeklyOvertimeRules(
       ordered.map((slice) => ({
@@ -7392,6 +7429,14 @@ export class PortalRepository {
   }
 
   private billingSliceClientUnit(projectId: string, slice: BillingTimeSlice) {
+    const row = slice.row;
+    return this.memoizedRead(
+      `unit\u0000${JSON.stringify([projectId, row.worker_id, row.work_date, row.activity_code ?? null, row.category, slice.category])}`,
+      () => this.readBillingSliceClientUnit(projectId, slice),
+    );
+  }
+
+  private readBillingSliceClientUnit(projectId: string, slice: BillingTimeSlice) {
     const context = {
       projectId,
       workerId: slice.row.worker_id,
@@ -7587,9 +7632,9 @@ export class PortalRepository {
       // Assignment extras (owner request 2026-11-25): an overtime rate or multiplier set for
       // this person on this project wins over the project rules. A multiplier needs the
       // regular rate: without one the overtime rate is missing (D12), never $0.
-      const extra = new AssignmentExtrasResolver(this.sqlite, projectId).on(
-        row.worker_id,
-        row.work_date,
+      const extra = this.memoizedRead(
+        `extra\u0000${projectId}\u0000${row.worker_id}\u0000${row.work_date}`,
+        () => new AssignmentExtrasResolver(this.sqlite, projectId).on(row.worker_id, row.work_date),
       )?.overtimeClient;
       if (extra)
         return overtimeRateFromExtra(
@@ -11423,6 +11468,35 @@ export class PortalRepository {
     execution?: FencedJobExecution,
     billingRuleId?: string,
   ): bigint | null {
+    if (this.financeReadMemo && !execution && principal)
+      return this.memoizedRead(
+        `rate\u0000${JSON.stringify([principal.userId, principal.role, projectId, workerId, category, date, activityCode ?? null, effectiveCategory])}`,
+        () => this.readClientRateMinor(principal, projectId, workerId, category, date, activityCode, effectiveCategory),
+      );
+    return this.readClientRateMinor(
+      principal,
+      projectId,
+      workerId,
+      category,
+      date,
+      activityCode,
+      effectiveCategory,
+      execution,
+      billingRuleId,
+    );
+  }
+
+  private readClientRateMinor(
+    principal: Principal | null,
+    projectId: string,
+    workerId: string,
+    category: string,
+    date: string,
+    activityCode?: string | null,
+    effectiveCategory: 'regular' | 'overtime' = category === 'overtime' ? 'overtime' : 'regular',
+    execution?: FencedJobExecution,
+    billingRuleId?: string,
+  ): bigint | null {
     const resolved = execution
       ? new V3Repository(this.sqlite).resolveClientLaborRateFromJob(
           execution,
@@ -11553,6 +11627,23 @@ export class PortalRepository {
     missingRate: string[];
     extras: ExtraCharge[];
   } {
+    if (this.financeReadMemo)
+      return this.readUninvoicedLabor(principal, projectId, periodStart, periodEnd, heldByDraft);
+    this.financeReadMemo = new Map();
+    try {
+      return this.readUninvoicedLabor(principal, projectId, periodStart, periodEnd, heldByDraft);
+    } finally {
+      this.financeReadMemo = null;
+    }
+  }
+
+  private readUninvoicedLabor(
+    principal: Principal,
+    projectId: string,
+    periodStart: string,
+    periodEnd: string,
+    heldByDraft: ReadonlySet<string>,
+  ): ReturnType<PortalRepository['financeEngineUninvoicedLabor']> {
     const project = this.sqlite
       .prepare('SELECT currency,billing_model,fixed_price_minor FROM project WHERE id=?')
       .get(projectId) as { currency: Currency; billing_model: string; fixed_price_minor: number | null } | undefined;
@@ -11581,15 +11672,33 @@ export class PortalRepository {
     const charges = new ClientLaborChargeAllocator(this.sqlite, '');
     const hours: ReturnType<PortalRepository['financeEngineUninvoicedLabor']>['hours'] = [];
     const missingRate: string[] = [];
+    // Rate and unit depend on (person, day, hour type, activity) only: one lookup per key.
+    const priceByKey = new Map<string, { rate: bigint | null; unit: ReturnType<typeof clientBillingUnit> } | { failure: unknown }>();
+    const missingSeen = new Set<string>();
     for (const slice of slices) {
       const row = slice.row;
       if (slice.minutes <= 0) continue;
-      const rate = this.billingSliceClientRate(principal, projectId, slice);
+      const priceKey = `${row.worker_id}\u0000${row.work_date}\u0000${row.category}\u0000${slice.category}\u0000${row.activity_code ?? ''}\u0000${row.activity_code === null ? 0 : 1}`;
+      let price = priceByKey.get(priceKey);
+      if (!price) {
+        try {
+          const rate = this.billingSliceClientRate(principal, projectId, slice);
+          price = { rate, unit: rate === null ? 'hourly' : this.billingSliceClientUnit(projectId, slice) };
+        } catch (failure) {
+          price = { failure };
+        }
+        priceByKey.set(priceKey, price);
+      }
+      if ('failure' in price) throw price.failure;
+      const rate = price.rate;
       if (rate === null) {
-        if (!missingRate.includes(row.id)) missingRate.push(row.id);
+        if (!missingSeen.has(row.id)) {
+          missingSeen.add(row.id);
+          missingRate.push(row.id);
+        }
         continue;
       }
-      const unit = this.billingSliceClientUnit(projectId, slice);
+      const unit = price.unit;
       const charge = charges.charge({
         sourceId: row.id,
         projectId,

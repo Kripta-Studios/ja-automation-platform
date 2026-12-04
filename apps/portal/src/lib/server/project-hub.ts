@@ -11,6 +11,7 @@ import { isSupplierTimeEntry, projectCalendarDate, projectWeekFor } from '@ja/da
 import { personDisplayName } from '$lib/portal/display-name';
 import type { openPortalRepository } from './portal-repository';
 import { invoiceOpenBalance, netOutstandingByInvoice } from './invoice-balance';
+import { projectExpenseTotals, type ProjectExpenseTotals } from './project-expense-totals';
 import {
   showWeeklyMarker,
   type WeeklyHoursMarkerData,
@@ -99,7 +100,15 @@ export type ProjectHubData = {
      */
     weeks?: WeeklyHoursMarkerData[];
   };
-  expenses: { month: HubMoney[]; people: HubPersonExpenses[] };
+  expenses: {
+    month: HubMoney[];
+    people: HubPersonExpenses[];
+    /**
+     * Item 26: total in the project currency, billable to the client vs worker only;
+     * foreign amounts without a stored conversion apart. Finance-visible roles only.
+     */
+    totals?: ProjectExpenseTotals | null;
+  };
   pending: { timeCount: number; timeMinutes: number; expenseCount: number; reportCount: number };
   /**
    * The part of `pending` this viewer may approve: everything for the owner;
@@ -350,7 +359,9 @@ export function projectHubData(
   let invoices: HubInvoice[] | null = null;
   let finance: ProjectHubData['finance'] = null;
   let clientBilling: ProjectHubData['clientBilling'] = null;
+  let expenseTotals: ProjectExpenseTotals | null = null;
   if (options.financeVisible) {
+    expenseTotals = projectExpenseTotals(sqlite, projectId);
     clientBilling =
       (sqlite
         .prepare(
@@ -425,6 +436,7 @@ export function projectHubData(
     expenses: {
       month: sumByCurrency(expenseRows.filter((row) => inMonth(row) && row.state !== 'draft')),
       people: expensePeople,
+      totals: expenseTotals,
     },
     pending,
     reviewable,

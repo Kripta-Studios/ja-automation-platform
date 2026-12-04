@@ -188,6 +188,13 @@ const en = {
   saveOthersOne: 'Remove {rows} and save the other one',
   receiptUsed: 'This receipt is already used — remove the row or choose another photo.',
   itemsOne: '1 expense',
+  // Item 26 (plan 06 section 10.5): project Expenses tab totals, owner and finance only.
+  totalClient: 'Charge to client',
+  totalWorkerOnly: 'Worker only',
+  totalHelp: 'Totals are never mixed between currencies.',
+  totalNoRate: '{n} expenses have no exchange rate yet.',
+  totalNoRateOne: '1 expense has no exchange rate yet.',
+  totalNoRateFix: 'Set the rate',
 };
 
 type Copy = Record<keyof typeof en, string>;
@@ -378,6 +385,12 @@ const es: Copy = {
   saveOthersOne: 'Quitar {rows} y guardar el otro',
   receiptUsed: 'Este ticket ya está usado: quita la fila o elige otra foto.',
   itemsOne: '1 gasto',
+  totalClient: 'Cobrar al cliente',
+  totalWorkerOnly: 'Solo del trabajador',
+  totalHelp: 'Los totales nunca mezclan monedas.',
+  totalNoRate: '{n} gastos aún no tienen tipo de cambio.',
+  totalNoRateOne: '1 gasto aún no tiene tipo de cambio.',
+  totalNoRateFix: 'Poner el tipo de cambio',
 };
 
 const pt: Copy = {
@@ -567,6 +580,12 @@ const pt: Copy = {
   saveOthersOne: 'Remover {rows} e salvar a outra',
   receiptUsed: 'Este recibo já foi usado — remova a linha ou escolha outra foto.',
   itemsOne: '1 despesa',
+  totalClient: 'Cobrar do cliente',
+  totalWorkerOnly: 'Só do trabalhador',
+  totalHelp: 'Os totais nunca misturam moedas.',
+  totalNoRate: '{n} despesas ainda não têm taxa de câmbio.',
+  totalNoRateOne: '1 despesa ainda não tem taxa de câmbio.',
+  totalNoRateFix: 'Definir a taxa',
 };
 
 const catalogs: Record<PortalLocale, Copy> = { en, es, pt };

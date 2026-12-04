@@ -309,12 +309,16 @@
         String(rule.effective_from) <= String(labor.effective_from) &&
         (!rule.effective_to || String(rule.effective_to) >= String(labor.effective_from)),
     );
+    // N1 auto-pick: the issuer already stored on the billing rule (asked once) stays; otherwise
+    // one is picked only when exactly one active issuer uses the project currency. With two or
+    // more the select starts empty and asks which company sends these invoices.
+    const sameCurrency = legalEntities.filter((item) => String(item.currency) === currency);
     const firstEntityId = String(
-      legalEntities.find(
-        (item) => String(item.currency) === currency && String(item.code) === 'JA-USA',
-      )?.id ??
-        labor?.legal_entity_id ??
-        legalEntities.find((item) => String(item.currency) === currency)?.id ??
+      (labor?.legal_entity_id &&
+      sameCurrency.some((item) => String(item.id) === String(labor.legal_entity_id))
+        ? labor.legal_entity_id
+        : undefined) ??
+        (sameCurrency.length === 1 ? sameCurrency[0]!.id : undefined) ??
         '',
     );
     return {
@@ -1281,7 +1285,7 @@
               >
                 <option value="">{t('Select entity')}</option>
                 {#each entityChoices as entity}<option value={entity.id}
-                    >{entity.legal_name} ({entity.currency})</option
+                    >{entity.legal_name} · {entity.currency}</option
                   >{/each}
               </select>
             </label>
@@ -2163,10 +2167,10 @@
             <div>
               <dt>{t('Invoice issuer (J&A Automation)')}</dt>
               <dd>
-                {String(
-                  entityChoices.find((entity) => String(entity.id) === legalEntityId)?.legal_name ??
-                    '—',
-                )}
+                {(() => {
+                  const chosen = entityChoices.find((entity) => String(entity.id) === legalEntityId);
+                  return chosen ? `${String(chosen.legal_name)} · ${String(chosen.currency)}` : '—';
+                })()}
               </dd>
             </div>
             <div>

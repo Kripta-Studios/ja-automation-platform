@@ -191,6 +191,10 @@ import {
   draftTermsWithoutStalePayee,
   releaseCopiedStreamPurchaseOrders,
 } from './domains/billing/issuer-document-settings.ts';
+import {
+  ensureIssuerReady,
+  issuerHasCanonicalRevision,
+} from './domains/billing/issuer-readiness.ts';
 import { pendingTimeFinanceReviewSourceIds } from './domains/billing/time-finance-review.ts';
 import {
   formatDocumentNumber,
@@ -6418,7 +6422,13 @@ export class PortalRepository {
   addLegalEntityCurrency(
     principal: Principal,
     input: { sourceLegalEntityId: string; currency: Currency; code?: string },
-  ): { id: string; code: string; copiedNumberPolicies: number } {
+  ): {
+    id: string;
+    code: string;
+    copiedNumberPolicies: number;
+    /** N1: the copy is born ready when the source issuer has a canonical revision. */
+    ready: boolean;
+  } {
     this.assertActive(principal);
     if (principal.role !== 'owner_admin') throw new AccessDeniedError('Owner role required');
     this.assertLiveSession(principal);
@@ -6558,7 +6568,18 @@ export class PortalRepository {
         copiedContactSettings: Number(settings.changes) > 0,
         copiedNumberPolicyIds: policies.map((policy) => policy.id),
       });
-      return { id, code, copiedNumberPolicies: policies.length };
+      // N1: the copy gets its canonical revision and bridge from the source issuer's identity
+      // (named in the audit event above), so it can issue without a separate setup step.
+      const readiness = ensureIssuerReady(this.sqlite, principal, {
+        legalEntityId: id,
+        sourceLegalEntityId: source.id,
+      });
+      return {
+        id,
+        code,
+        copiedNumberPolicies: policies.length,
+        ready: readiness.status === 'ready',
+      };
     });
   }
 
@@ -6898,6 +6919,8 @@ export class PortalRepository {
           String(row.id),
           String(row.currency),
         ),
+        /** N1: false = no canonical revision/bridge yet; "Finish setup" makes it ready. */
+        issuer_ready: issuerHasCanonicalRevision(this.sqlite, String(row.id)),
       }));
   }
 

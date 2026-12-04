@@ -10,6 +10,7 @@ import { projectCalendarDate } from '../../core/project-calendar.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { resolveAssignmentCommercialTerms } from '../commercial/assignment-commercial-terms.ts';
 import { V3Repository } from '../../v3-repository.ts';
+import { ensureIssuerReady } from './issuer-readiness.ts';
 import {
   AssignmentExpensePolicyRepository,
   type ExpensePayer,
@@ -1123,6 +1124,15 @@ export class ProjectBillingSetupRepository {
             'Choose active tax profiles for the issuing entity and project currency',
           );
       }
+      // N1 (owner request 2026-12-04): the chosen issuer gets its canonical revision and bridge
+      // when missing, and this project its assignment, so the invoices of this setup can issue.
+      // An issuer with no canonical identity to copy stays as before (readiness reports it); a
+      // project that already invoices from another company in the period is a conflict.
+      ensureIssuerReady(this.sqlite, principal, {
+        legalEntityId: input.legalEntityId,
+        projectId: input.projectId,
+        effectiveFrom: input.effectiveFrom,
+      });
       const active = this.sqlite
         .prepare(
           `SELECT * FROM billing_rule WHERE project_id=? AND enabled=1 AND stream_type IN ('labor','expense')

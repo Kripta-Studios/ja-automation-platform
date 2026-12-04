@@ -8682,6 +8682,14 @@ const actionExact: Record<string, readonly [string, string]> = {
     'Entidade legal arquivada.',
   ],
   'action.billing.legalEntitySaved': ['Entidad jurídica guardada.', 'Entidade legal salva.'],
+  'action.billing.issuerReady': [
+    'Esta empresa ya puede facturar en {currency}.',
+    'Esta empresa já pode faturar em {currency}.',
+  ],
+  'action.billing.streamSavedIssuerReady': [
+    'Flujo de facturación guardado. Esta empresa ya puede facturar en {currency}.',
+    'Fluxo de faturamento salvo. Esta empresa já pode faturar em {currency}.',
+  ],
   'action.billing.legalEntityUpdated': [
     'Entidad jurídica actualizada.',
     'Entidade legal atualizada.',
@@ -9421,6 +9429,9 @@ function englishActionMessage(key: string): string {
     'action.billing.streamSaved': 'Billing stream saved.',
     'action.validation.legalEntityFields': 'Check legal entity fields.',
     'action.billing.legalEntitySaved': 'Legal entity saved.',
+    'action.billing.issuerReady': 'This company can now invoice in {currency}.',
+    'action.billing.streamSavedIssuerReady':
+      'Billing stream saved. This company can now invoice in {currency}.',
     'action.validation.invoiceNumberPolicyFields': 'Check invoice-number policy fields.',
     'action.billing.invoiceNumberPolicySaved': 'Invoice-number policy saved.',
     'action.validation.taxProfileFields': 'Check tax profile fields.',

@@ -1213,6 +1213,7 @@ export {
   type LeaveOutComponent,
 } from './domains/billing/invoice-line-overrides.ts';
 export * from './domains/commercial/assignment-extras.ts';
+export * from './domains/commercial/assignment-extras-check.ts';
 export * from './domains/commercial/pay-billing-intervals.ts';
 export * from './domains/billing/expense-invoice-arrangement.ts';
 export {

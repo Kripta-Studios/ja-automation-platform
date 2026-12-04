@@ -1,5 +1,9 @@
 import { setAssignmentPurchaseOrder } from '$lib/server/assignment-po';
-import { projectExtrasValues, saveAssignmentExtras } from '$lib/server/assignment-extras-form';
+import {
+  projectExtrasChecks,
+  projectExtrasValues,
+  saveAssignmentExtras,
+} from '$lib/server/assignment-extras-form';
 import {
   parsePayIntervalForm,
   projectAssignmentPayIntervals,
@@ -175,7 +179,11 @@ function projectExpenseListRows(
             `SELECT e.id,e.receipt_required,u.name AS worker_name FROM expense e
                LEFT JOIN user u ON u.id=e.worker_id WHERE e.project_id=?`,
           )
-          .all(projectId) as Array<{ id: string; receipt_required: number | null; worker_name: string | null }>
+          .all(projectId) as Array<{
+          id: string;
+          receipt_required: number | null;
+          worker_name: string | null;
+        }>
       ).map((row) => [String(row.id), row]),
     );
     const note = sqlite.prepare(
@@ -192,7 +200,10 @@ function projectExpenseListRows(
             }
           : {}),
         ...(String(row.approval_state) === 'needs_changes'
-          ? { review_note: (note.get(String(row.id)) as { reason?: string } | undefined)?.reason ?? null }
+          ? {
+              review_note:
+                (note.get(String(row.id)) as { reason?: string } | undefined)?.reason ?? null,
+            }
           : {}),
       };
     });
@@ -290,6 +301,8 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
         context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin'
           ? projectExtrasValues(context, params.id, String(overview.project.currency))
           : null,
+      // Owner request 2026-12-04: per diem check per person and day (owner/finance only).
+      assignmentExtrasChecks: projectExtrasChecks(context, params.id),
       // D4 (2026-11-26): who pays external technicians' expenses (project rule + people).
       supplierExpenseRules:
         context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin'
@@ -301,7 +314,11 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
         context.principal.role === 'project_manager'
           ? (() => {
               try {
-                return supplierExpensePayersForManager(context.sqlite, context.principal, params.id);
+                return supplierExpensePayersForManager(
+                  context.sqlite,
+                  context.principal,
+                  params.id,
+                );
               } catch (cause) {
                 console.error('Supplier expense payers unavailable', cause);
                 return null;
@@ -1398,7 +1415,10 @@ function projectSupplierExpenseRules(
 }
 
 /** The project's expense invoice setting in plain terms, with the day each choice would start. */
-function projectExpenseInvoiceView(sqlite: ReturnType<typeof openPortalRepository>['sqlite'], projectId: string) {
+function projectExpenseInvoiceView(
+  sqlite: ReturnType<typeof openPortalRepository>['sqlite'],
+  projectId: string,
+) {
   try {
     const arrangement = projectExpenseArrangement(sqlite, projectId);
     return {
@@ -1427,7 +1447,10 @@ export const actions: Actions = {
       });
     const carrier = String(data.get('carrier') ?? '');
     const effectiveFrom = String(data.get('effectiveFrom') ?? '').trim();
-    if (!['', 'ja', 'supplier'].includes(carrier) || (effectiveFrom && !/^\d{4}-\d{2}-\d{2}$/u.test(effectiveFrom)))
+    if (
+      !['', 'ja', 'supplier'].includes(carrier) ||
+      (effectiveFrom && !/^\d{4}-\d{2}-\d{2}$/u.test(effectiveFrom))
+    )
       return actionFail(400, 'action.error.validation', {}, 'Choose who pays and the start date', {
         ...extras,
         code: 'SUPPLIER_EXPENSE_RULE_INVALID',
@@ -1467,7 +1490,11 @@ export const actions: Actions = {
       const reason = cause instanceof Error ? cause.message : undefined;
       return actionFail(
         status,
-        status === 409 ? 'action.error.conflict' : status === 403 ? 'action.error.forbidden' : 'action.error.validation',
+        status === 409
+          ? 'action.error.conflict'
+          : status === 403
+            ? 'action.error.forbidden'
+            : 'action.error.validation',
         {},
         reason,
         {
@@ -1498,10 +1525,10 @@ export const actions: Actions = {
     let context: ReturnType<typeof openPortalRepository> | undefined;
     try {
       context = openPortalRepository(locals);
-      const change = new ExpenseInvoiceSettingsRepository(context.sqlite, context.repository).setProjectMode(
-        context.principal,
-        { projectId: params.id, mode },
-      );
+      const change = new ExpenseInvoiceSettingsRepository(
+        context.sqlite,
+        context.repository,
+      ).setProjectMode(context.principal, { projectId: params.id, mode });
       return {
         ...actionSuccess('action.projects.projectUpdated', {}, 'Expense invoicing saved'),
         ...extras,
@@ -1526,10 +1553,18 @@ export const actions: Actions = {
       const reason = cause instanceof Error ? cause.message : undefined;
       return actionFail(
         status,
-        status === 409 ? 'action.error.conflict' : status === 403 ? 'action.error.forbidden' : 'action.error.validation',
+        status === 409
+          ? 'action.error.conflict'
+          : status === 403
+            ? 'action.error.forbidden'
+            : 'action.error.validation',
         {},
         reason,
-        { ...extras, code: 'EXPENSE_INVOICE_FAILED', ...(reason ? { expenseInvoiceMessage: reason } : {}) },
+        {
+          ...extras,
+          code: 'EXPENSE_INVOICE_FAILED',
+          ...(reason ? { expenseInvoiceMessage: reason } : {}),
+        },
       );
     } finally {
       context?.sqlite.close();

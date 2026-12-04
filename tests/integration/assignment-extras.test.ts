@@ -3,6 +3,7 @@ import {
   AccessDeniedError,
   AssignmentExtrasRepository,
   ConflictError,
+  assignmentExtrasCheck,
   ValidationError,
 } from '@ja/database';
 import {
@@ -583,6 +584,84 @@ describe('assignment extras', () => {
     expect(f.v3.workerPay(f.worker, '2026-08-01', '2026-08-16').estimatedApprovedMinor).toBe(
       String(6000 + 6000 + 4000),
     );
+  });
+
+  it('shows the per diem check per day and finds days before the extras start', () => {
+    const f = setup();
+    // Owner report 2026-12-04: extras saved later than the work started price nothing earlier.
+    f.extras.set(f.owner, {
+      projectMemberId: f.member,
+      expectedVersion: 0,
+      perDiemClientMinor: '5000',
+      perDiemWorkerMinor: '4000',
+      allowanceBasis: 'day',
+      allowanceClientMinor: '10000',
+      effectiveFrom: '2026-08-10',
+    });
+    f.time('2026-08-03');
+    f.time('2026-08-04');
+    f.time('2026-08-12');
+    const pending = f.repository.createTimeEntry(f.worker, {
+      projectId: f.project.id,
+      workDate: '2026-08-13',
+      category: 'travel',
+      minutes: 300,
+      summary: 'Travel home',
+    });
+    f.repository.submitTime(f.worker, pending.id, pending.version);
+
+    const before = assignmentExtrasCheck(f.sqlite, f.member);
+    expect(before.firstExtrasFrom).toBe('2026-08-10');
+    expect(before.daysBeforeExtras).toBe(2);
+    expect(before.days.map((day) => [day.date, day.status, day.clientPerDiemMinor])).toEqual([
+      ['2026-08-03', 'approved', null],
+      ['2026-08-04', 'approved', null],
+      ['2026-08-12', 'approved', '5000'],
+      ['2026-08-13', 'waiting_approval', '5000'],
+    ]);
+    expect(before.totals).toMatchObject({
+      approvedDays: 3,
+      waitingDays: 1,
+      clientMinor: '15000',
+      workerMinor: '4000',
+      clientWaitingMinor: '15000',
+      workerWaitingMinor: '4000',
+    });
+
+    f.repository.operationalApproveTime(f.manager, pending.id, 'approved');
+    f.repository.financeApproveTime(f.finance, pending.id, true);
+    // The owner moves the start back to the first day: every approved day is priced, and the
+    // check matches what the invoice charges (same resolver, same days).
+    f.extras.set(f.owner, {
+      projectMemberId: f.member,
+      expectedVersion: 1,
+      perDiemClientMinor: '5000',
+      perDiemWorkerMinor: '4000',
+      allowanceBasis: 'day',
+      allowanceClientMinor: '10000',
+      effectiveFrom: '2026-01-01',
+    });
+    const after = assignmentExtrasCheck(f.sqlite, f.member);
+    expect(after.daysBeforeExtras).toBe(0);
+    expect(after.totals).toMatchObject({ clientMinor: '60000', workerMinor: '16000' });
+    const draft = f.repository.createInvoiceDraft(f.finance, f.rule.id, '2026-08-01', '2026-08-15');
+    const extrasOnInvoice = f.sqlite
+      .prepare(
+        "SELECT SUM(subtotal_minor) total FROM invoice_line WHERE invoice_id=? AND snapshot_json LIKE '%extraKind%'",
+      )
+      .get(draft.id) as { total: number };
+    expect(String(extrasOnInvoice.total)).toBe(after.totals.clientMinor);
+    const invoiced = assignmentExtrasCheck(f.sqlite, f.member);
+    expect(invoiced.days.filter((day) => day.invoicedPerDiem).map((day) => day.date)).toEqual([
+      '2026-08-03',
+      '2026-08-04',
+      '2026-08-12',
+      '2026-08-13',
+    ]);
+    expect(invoiced.totals).toMatchObject({
+      clientInvoicedMinor: '60000',
+      clientNotInvoicedMinor: '0',
+    });
   });
 
   it('charges a monthly allowance once at the terms of the first worked day of the month', () => {

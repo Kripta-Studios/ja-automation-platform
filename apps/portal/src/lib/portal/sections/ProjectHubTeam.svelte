@@ -49,16 +49,24 @@
     endsOn: string | null;
     poNumber?: string | null;
   };
-  type RatePerson = { id: string; customerRate: string | null; customerRateAmount: string; customerRateBasis: string };
+  type RatePerson = {
+    id: string;
+    customerRate: string | null;
+    customerRateAmount: string;
+    customerRateBasis: string;
+  };
   // Office review 2026-11-30: amounts in the page's number format ("US$ 70,00", not "USD 70.00").
   const rateMoney = (amount: string): string => {
     const value = Number(amount);
     if (!Number.isFinite(value)) return `${currency} ${amount}`;
     try {
-      return new Intl.NumberFormat(locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-US', {
-        style: 'currency',
-        currency,
-      }).format(value);
+      return new Intl.NumberFormat(
+        locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-US',
+        {
+          style: 'currency',
+          currency,
+        },
+      ).format(value);
     } catch {
       return `${currency} ${amount}`;
     }
@@ -81,6 +89,7 @@
     today,
     canSetRates = false,
     extras = null,
+    extrasChecks = null,
     supplierExpenses = null,
     supplierPayers = null,
     payIntervals = null,
@@ -107,6 +116,37 @@
     canSetRates?: boolean;
     /** Owner/Finance: optional per-person extras by assignment id (null: not shown). */
     extras?: Record<string, ExtrasValues> | null;
+    /** Owner/Finance: per diem check per assignment id (owner request 2026-12-04). */
+    extrasChecks?: Record<
+      string,
+      {
+        currency: string;
+        startsOn: string;
+        firstExtrasFrom: string | null;
+        daysBeforeExtras: number;
+        days: Array<{
+          date: string;
+          hours: string;
+          status: string;
+          version: number | null;
+          clientPerDiem: string;
+          clientAllowance: string;
+          workerPerDiem: string;
+          workerAllowance: string;
+          invoice: string;
+        }>;
+        totals: {
+          approvedDays: number;
+          waitingDays: number;
+          client: string;
+          worker: string;
+          clientInvoiced: string;
+          clientNotInvoiced: string;
+          clientWaiting: string;
+          workerWaiting: string;
+        };
+      }
+    > | null;
     /** D4, Owner/Finance: who pays external technicians' expenses (null: not shown). */
     supplierExpenses?: {
       project: { carrier: 'ja' | 'supplier' | null; effectiveFrom: string | null };
@@ -334,8 +374,11 @@
             });
             if (saved.type !== 'success') {
               const name = available.find((worker) => worker.id === workerId)?.name ?? workerId;
-              const data = saved.type === 'failure' ? (saved.data as { extrasMessage?: string } | null) : null;
-              addErrors.push(x('addedNoExtras', { name, message: data?.extrasMessage ?? describe(data) }));
+              const data =
+                saved.type === 'failure' ? (saved.data as { extrasMessage?: string } | null) : null;
+              addErrors.push(
+                x('addedNoExtras', { name, message: data?.extrasMessage ?? describe(data) }),
+              );
             }
           }
         } else {
@@ -420,8 +463,14 @@
     }
     extrasFor = row.id;
     extrasError = '';
-    // New values apply from today unless the owner picks another day.
-    extrasDraft = { ...(extras?.[row.id] ?? emptyExtras()), effectiveFrom: today };
+    // Changed values apply from today unless the owner picks another day. The first extras of
+    // an assignment apply from its first day (owner report 2026-12-04: per diem set on 4 Dec
+    // for work since 6 Nov priced nothing before 4 Dec).
+    const saved = extras?.[row.id] ?? emptyExtras();
+    extrasDraft = {
+      ...saved,
+      effectiveFrom: saved.version > 0 ? today : row.startsOn || today,
+    };
     endingId = '';
     datesId = '';
   }
@@ -440,7 +489,8 @@
         extrasFor = '';
         await invalidateAll();
       } else {
-        const data = result.type === 'failure' ? (result.data as { extrasMessage?: string } | null) : null;
+        const data =
+          result.type === 'failure' ? (result.data as { extrasMessage?: string } | null) : null;
         extrasError = data?.extrasMessage ?? describe(data);
       }
     } catch {
@@ -479,7 +529,9 @@
         await invalidateAll();
       } else {
         const data =
-          result.type === 'failure' ? (result.data as { supplierExpenseMessage?: string } | null) : null;
+          result.type === 'failure'
+            ? (result.data as { supplierExpenseMessage?: string } | null)
+            : null;
         supplierError = data?.supplierExpenseMessage ?? describe(data);
       }
     } catch {
@@ -694,7 +746,11 @@
         <div class="hub-people-pick" role="group" aria-label={h('addPeopleTitle')}>
           {#each visible as worker (worker.id)}
             <label class="hub-pick"
-              ><input type="checkbox" bind:checked={selected[worker.id]} data-hub-pick={worker.id} />
+              ><input
+                type="checkbox"
+                bind:checked={selected[worker.id]}
+                data-hub-pick={worker.id}
+              />
               <span
                 >{worker.name}{#if worker.email}<small class="hub-pick-email">{worker.email}</small
                   >{/if}{#if lastEndedOn[worker.id]}{#if overlapsEarlier(worker.id)}<small
@@ -738,7 +794,9 @@
             <legend>{h('payTerms')}</legend>
             {#if hasPersonDefaults}
               <label class="hub-radio"
-                ><input type="radio" value="defaults" bind:group={payMode} />{h('payDefaults')}</label
+                ><input type="radio" value="defaults" bind:group={payMode} />{h(
+                  'payDefaults',
+                )}</label
               >
             {/if}
             <label class="hub-radio"
@@ -773,7 +831,11 @@
         </div>
         {#if extras !== null}
           <details class="hub-extras" data-hub-add-extras>
-            <summary>{x('extras')}{#if extrasChosen(addExtras)}<small>{' '}· {extrasSummary(locale, addExtras)}</small>{/if}</summary>
+            <summary
+              >{x('extras')}{#if extrasChosen(addExtras)}<small
+                  >{' '}· {extrasSummary(locale, addExtras)}</small
+                >{/if}</summary
+            >
             <AssignmentExtrasFields bind:values={addExtras} {currency} {locale} idPrefix="add" />
           </details>
         {/if}
@@ -857,14 +919,31 @@
       </div>
     {/if}
     {#if bulkOpen && pickedRows.length}
-      <div class="hub-row-panel hub-bulk-panel" role="group" aria-label={a('bulkTitle', { count: pickedRows.length })} data-hub-bulk-panel>
+      <div
+        class="hub-row-panel hub-bulk-panel"
+        role="group"
+        aria-label={a('bulkTitle', { count: pickedRows.length })}
+        data-hub-bulk-panel
+      >
         <strong>{a('bulkTitle', { count: pickedRows.length })}</strong>
         <p>{a('bulkHelp')}</p>
         <div class="hub-bulk-fields">
           <label
-            >{a('lastDay')}<input type="date" bind:value={bulkEnd} max={today} required data-hub-bulk-date /></label
+            >{a('lastDay')}<input
+              type="date"
+              bind:value={bulkEnd}
+              max={today}
+              required
+              data-hub-bulk-date
+            /></label
           >
-          <label>{a('reasonOptional')}<input bind:value={bulkReason} maxlength="2000" placeholder={h('reasonDefault')} /></label>
+          <label
+            >{a('reasonOptional')}<input
+              bind:value={bulkReason}
+              maxlength="2000"
+              placeholder={h('reasonDefault')}
+            /></label
+          >
         </div>
         <ul class="hub-bulk-list" role="status">
           {#each pickedRows as row (row.id)}
@@ -880,7 +959,11 @@
               {:else if preview.cancelBeforeStart}
                 <span>{a('notStarted')}</span>
               {:else if preview.resolvableLaterTime > 0}
-                <span>{preview.resolvableLaterTime === 1 ? a('laterOne') : a('laterMany', { count: preview.resolvableLaterTime })}</span>
+                <span
+                  >{preview.resolvableLaterTime === 1
+                    ? a('laterOne')
+                    : a('laterMany', { count: preview.resolvableLaterTime })}</span
+                >
               {:else}
                 <span>{a('nothingLater')}</span>
               {/if}
@@ -888,13 +971,16 @@
           {/each}
         </ul>
         <div class="hub-inline-actions">
-          <button type="button" class="secondary-button" onclick={() => (bulkOpen = false)}>{h('cancel')}</button>
+          <button type="button" class="secondary-button" onclick={() => (bulkOpen = false)}
+            >{h('cancel')}</button
+          >
           <button
             type="button"
             class="danger-button"
             disabled={busy || bulkChecking || !bulkEnd}
             onclick={removeSelected}
-            data-hub-bulk-confirm>{busy ? a('working') : a('confirmEndCount', { count: pickedRows.length })}</button
+            data-hub-bulk-confirm
+            >{busy ? a('working') : a('confirmEndCount', { count: pickedRows.length })}</button
           >
         </div>
       </div>
@@ -937,7 +1023,11 @@
           <small class="surface-intro">{se('noTechnicians')}</small>
         {/if}
         {#if supplierEditing}
-          <form class="hub-supplier-expenses__form" onsubmit={saveSupplierRule} data-hub-supplier-expenses-form>
+          <form
+            class="hub-supplier-expenses__form"
+            onsubmit={saveSupplierRule}
+            data-hub-supplier-expenses-form
+          >
             <fieldset class="hub-supplier-expenses__choices">
               <legend class="hub-sr-only">{se('title')}</legend>
               {#each [['ja', se('ja'), se('jaHelp')], ['supplier', se('supplier'), se('supplierHelp')], ['', se('notSet'), '']] as [value, label, help] (value)}
@@ -948,7 +1038,9 @@
                     {value}
                     bind:group={supplierChoice}
                     data-hub-supplier-expenses-option={value || 'none'}
-                  /><span><strong>{label}</strong>{#if help}<small>{help}</small>{/if}</span></label
+                  /><span
+                    ><strong>{label}</strong>{#if help}<small>{help}</small>{/if}</span
+                  ></label
                 >
               {/each}
             </fieldset>
@@ -963,11 +1055,16 @@
             <small class="surface-intro">{se('appliesFromHelp')} {se('intro')}</small>
             {#if supplierError}<p class="hub-warn" role="alert">{supplierError}</p>{/if}
             <div class="hub-inline-actions">
-              <button type="button" class="secondary-button" onclick={() => (supplierEditing = false)}
-                >{se('cancel')}</button
+              <button
+                type="button"
+                class="secondary-button"
+                onclick={() => (supplierEditing = false)}>{se('cancel')}</button
               >
-              <button type="submit" class="primary-button" disabled={busy} data-hub-supplier-expenses-save
-                >{busy ? se('saving') : se('save')}</button
+              <button
+                type="submit"
+                class="primary-button"
+                disabled={busy}
+                data-hub-supplier-expenses-save>{busy ? se('saving') : se('save')}</button
               >
             </div>
           </form>
@@ -993,7 +1090,9 @@
             {/if}
             <small
               >{roleLabel(row.role)} · {h('since')}
-              {formatDate(row.startsOn)}{row.endsOn ? ' ' + h('until', { date: formatDate(row.endsOn) }) : ''}</small
+              {formatDate(row.startsOn)}{row.endsOn
+                ? ' ' + h('until', { date: formatDate(row.endsOn) })
+                : ''}</small
             >
           </div>
           {#if ratePeople}
@@ -1003,7 +1102,11 @@
                 <!-- D3: management and coordinator scopes record no billable client hours. -->
                 <span class="hub-missing-text" data-hub-not-billed>{h('notBilledRole')}</span>
               {:else if rate?.customerRate !== null && rate}
-                <strong>{rateMoney(rate.customerRateAmount)}/{rate.customerRateBasis === 'hourly' ? 'h' : rate.customerRateBasis}</strong>
+                <strong
+                  >{rateMoney(rate.customerRateAmount)}/{rate.customerRateBasis === 'hourly'
+                    ? 'h'
+                    : rate.customerRateBasis}</strong
+                >
               {:else if canSetRates}
                 <button
                   type="button"
@@ -1020,7 +1123,9 @@
           {#if canSetRates || row.poNumber}
             <div class="hub-team-rate" data-hub-po={row.workerId}>
               <span class="hub-label">{h('poLabel')}</span>
-              {#if row.poNumber}<strong>{row.poNumber}</strong>{:else}<span class="hub-missing-text">{h('poProjectDefault')}</span>{/if}
+              {#if row.poNumber}<strong>{row.poNumber}</strong>{:else}<span class="hub-missing-text"
+                  >{h('poProjectDefault')}</span
+                >{/if}
               {#if canSetRates}
                 <button
                   type="button"
@@ -1046,7 +1151,8 @@
                     >{x('appliesFrom', { date: formatDate(saved.appliesFrom) })}</small
                   ><small class="hub-extras-from"
                     >{x('before', {
-                      summary: extrasSummary(locale, saved.previous ?? undefined) || x('extrasNone'),
+                      summary:
+                        extrasSummary(locale, saved.previous ?? undefined) || x('extrasNone'),
                     })}</small
                   >{/if}</span
               >
@@ -1058,6 +1164,86 @@
                 data-hub-extras-edit={row.workerId}>{x('edit')}</button
               >
             </div>
+            {@const check = extrasChecks?.[row.id]}
+            {#if check}
+              {#if check.daysBeforeExtras > 0 && check.firstExtrasFrom}
+                <p class="hub-extras-warning" role="status" data-hub-extras-before={row.workerId}>
+                  {x('checkBeforeStart', {
+                    count: check.daysBeforeExtras,
+                    date: formatDate(check.firstExtrasFrom),
+                    start: formatDate(check.startsOn),
+                  })}
+                </p>
+              {/if}
+              <details class="hub-extras-check" data-hub-extras-check={row.workerId}>
+                <summary>{x('checkTitle')}</summary>
+                <p class="hub-extras-from">
+                  {x('checkTotals', {
+                    days: check.totals.approvedDays,
+                    client: check.totals.client,
+                    invoiced: check.totals.clientInvoiced,
+                    open: check.totals.clientNotInvoiced,
+                    worker: check.totals.worker,
+                    currency: check.currency,
+                  })}
+                  {#if check.totals.waitingDays > 0}<br />{x('checkWaitingTotals', {
+                      days: check.totals.waitingDays,
+                      client: check.totals.clientWaiting,
+                      worker: check.totals.workerWaiting,
+                      currency: check.currency,
+                    })}{/if}
+                </p>
+                {#if check.days.length}
+                  <div class="hub-extras-check-scroll">
+                    <table class="hub-extras-check-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">{x('checkDate')}</th>
+                          <th scope="col">{x('checkHours')}</th>
+                          <th scope="col">{x('checkStatus')}</th>
+                          <th scope="col">{x('checkClientPerDiem')}</th>
+                          <th scope="col">{x('checkClientAllowance')}</th>
+                          <th scope="col">{x('checkWorkerPerDiem')}</th>
+                          <th scope="col">{x('checkWorkerAllowance')}</th>
+                          <th scope="col">{x('checkInvoice')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {#each check.days as day (day.date)}
+                          <tr class:hub-extras-check-none={day.version === null}>
+                            <td data-label={x('checkDate')}>{formatDate(day.date)}</td>
+                            <td data-label={x('checkHours')}>{day.hours}</td>
+                            <td data-label={x('checkStatus')}
+                              >{x(
+                                day.status === 'approved'
+                                  ? 'checkApproved'
+                                  : day.status === 'waiting_approval'
+                                    ? 'checkWaiting'
+                                    : day.status === 'sent_back'
+                                      ? 'checkSentBack'
+                                      : 'checkDraft',
+                              )}</td
+                            >
+                            <td data-label={x('checkClientPerDiem')}>{day.clientPerDiem || '—'}</td>
+                            <td data-label={x('checkClientAllowance')}
+                              >{day.clientAllowance || '—'}</td
+                            >
+                            <td data-label={x('checkWorkerPerDiem')}>{day.workerPerDiem || '—'}</td>
+                            <td data-label={x('checkWorkerAllowance')}
+                              >{day.workerAllowance || '—'}</td
+                            >
+                            <td data-label={x('checkInvoice')}>{day.invoice || '—'}</td>
+                          </tr>
+                        {/each}
+                      </tbody>
+                    </table>
+                  </div>
+                {:else}
+                  <p class="hub-extras-from">{x('checkNoDays')}</p>
+                {/if}
+                <p class="hub-extras-from">{x('checkPrivacy')}</p>
+              </details>
+            {/if}
           {/if}
           {#if technicianRule(row.id)}
             {@const own = technicianRule(row.id)!}
@@ -1066,7 +1252,10 @@
               <span
                 >{supplierCarrierLabel(locale, own.effective.carrier)}
                 <small class="hub-extras-from"
-                  >{supplierSourceLabel(locale, own.effective.source)}{#if own.effective.effectiveFrom}&nbsp;· {se('since', {
+                  >{supplierSourceLabel(
+                    locale,
+                    own.effective.source,
+                  )}{#if own.effective.effectiveFrom}&nbsp;· {se('since', {
                       date: formatDate(own.effective.effectiveFrom),
                     })}{/if}</small
                 ></span
@@ -1130,15 +1319,21 @@
           {/if}
           {#if supplierPayers?.find((payer) => payer.workerId === row.workerId)}
             {@const payer = supplierPayers.find((item) => item.workerId === row.workerId)!}
-            <div class="hub-team-rate hub-team-payer" data-hub-supplier-expense-payer={row.workerId}>
+            <div
+              class="hub-team-rate hub-team-payer"
+              data-hub-supplier-expense-payer={row.workerId}
+            >
               <span class="hub-label">{se('title')}</span>
               <span
-                >{payerLabel(payer.carrier, payer.supplierName)}{#if payer.since || payer.next}<small
-                    class="hub-extras-from"
-                    >{#if payer.since}{se('since', { date: formatDate(payer.since) })}{#if payer.previousCarrier}&nbsp;· {se(
-                          'pmBefore',
-                          { value: payerLabel(payer.previousCarrier, payer.supplierName) },
-                        )}{/if}{/if}{#if payer.next}{payer.since ? ' · ' : ''}{se('next', {
+                >{payerLabel(
+                  payer.carrier,
+                  payer.supplierName,
+                )}{#if payer.since || payer.next}<small class="hub-extras-from"
+                    >{#if payer.since}{se('since', {
+                        date: formatDate(payer.since),
+                      })}{#if payer.previousCarrier}&nbsp;· {se('pmBefore', {
+                          value: payerLabel(payer.previousCarrier, payer.supplierName),
+                        })}{/if}{/if}{#if payer.next}{payer.since ? ' · ' : ''}{se('next', {
                         date: formatDate(payer.next.from),
                         value: payerLabel(payer.next.carrier, payer.supplierName),
                       })}{/if}</small
@@ -1176,7 +1371,11 @@
           {/if}
           {#if poFor === row.id}
             <div class="hub-row-panel">
-              <form class="hub-inline-form" onsubmit={(event) => savePo(event, row)} data-hub-po-form>
+              <form
+                class="hub-inline-form"
+                onsubmit={(event) => savePo(event, row)}
+                data-hub-po-form
+              >
                 <label
                   >{h('poFor', { name: row.name })}<input
                     name="poNumber"
@@ -1189,8 +1388,12 @@
                 >
                 <small class="surface-intro">{h('poHelp')}</small>
                 <div class="hub-inline-actions">
-                  <button type="button" class="secondary-button" onclick={() => (poFor = '')}>{h('cancel')}</button>
-                  <button type="submit" class="primary-button" disabled={busy} data-hub-po-save>{h('poSave')}</button>
+                  <button type="button" class="secondary-button" onclick={() => (poFor = '')}
+                    >{h('cancel')}</button
+                  >
+                  <button type="submit" class="primary-button" disabled={busy} data-hub-po-save
+                    >{h('poSave')}</button
+                  >
                 </div>
               </form>
             </div>
@@ -1210,7 +1413,9 @@
                 />
                 {#if extrasError}<p class="hub-warn" role="alert">{extrasError}</p>{/if}
                 <div class="hub-inline-actions">
-                  <button type="button" class="secondary-button" onclick={() => (extrasFor = '')}>{x('cancel')}</button>
+                  <button type="button" class="secondary-button" onclick={() => (extrasFor = '')}
+                    >{x('cancel')}</button
+                  >
                   <button type="submit" class="primary-button" disabled={busy} data-hub-extras-save
                     >{busy ? x('saving') : x('save')}</button
                   >
@@ -1298,7 +1503,9 @@
   {/if}
   <p class="hub-links">
     {#if canSetRates}
-      <a href={`${projectHref}?tab=settings&group=billing#project-person-conditions`}>{h('allRates')} →</a>
+      <a href={`${projectHref}?tab=settings&group=billing#project-person-conditions`}
+        >{h('allRates')} →</a
+      >
     {/if}
     {#if isOwner}
       <!-- Crew hours is an owner screen (a project manager gets 403 there, Y5). -->
@@ -1698,6 +1905,58 @@
   .hub-extras-from {
     display: block;
     color: var(--project-muted, #77756d);
+  }
+  /* Per diem check (owner request 2026-12-04). */
+  .hub-extras-warning {
+    margin: 0.25rem 0;
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid var(--project-warning, #b45309);
+    background: var(--project-warning-surface, #fff7ed);
+  }
+  .hub-extras-check > summary {
+    cursor: pointer;
+    min-height: 2.75rem;
+    display: flex;
+    align-items: center;
+  }
+  .hub-extras-check-scroll {
+    overflow-x: auto;
+  }
+  .hub-extras-check-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  .hub-extras-check-table th,
+  .hub-extras-check-table td {
+    padding: 0.35rem 0.5rem;
+    border-bottom: 1px solid var(--project-line, #e4e4e2);
+    text-align: left;
+    white-space: nowrap;
+  }
+  .hub-extras-check-none td {
+    color: var(--project-muted, #77756d);
+  }
+  @media (max-width: 640px) {
+    .hub-extras-check-table thead {
+      display: none;
+    }
+    .hub-extras-check-table tr {
+      display: block;
+      padding: 0.5rem 0;
+      border-bottom: 1px solid var(--project-line, #e4e4e2);
+    }
+    .hub-extras-check-table td {
+      display: flex;
+      justify-content: space-between;
+      border: 0;
+      white-space: normal;
+    }
+    .hub-extras-check-table td::before {
+      content: attr(data-label);
+      color: var(--project-muted, #77756d);
+      margin-right: 1rem;
+    }
   }
   .hub-extras {
     border: 1px solid var(--project-line, #e4e4e2);

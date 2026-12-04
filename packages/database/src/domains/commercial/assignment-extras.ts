@@ -191,7 +191,7 @@ export function latestAssignmentExtras(
 }
 
 /** Every version of one assignment, newest first. */
-function assignmentExtrasVersions(
+export function assignmentExtrasVersions(
   sqlite: DatabaseSync,
   projectMemberId: string,
 ): AssignmentExtras[] {
@@ -683,7 +683,9 @@ export class AssignmentExtrasRepository {
         `SELECT carrier FROM supplier_expense_rule WHERE project_id=? AND project_member_id=?
             AND effective_from<=? ORDER BY effective_from DESC,version DESC LIMIT 1`,
       )
-      .get(member.project_id, member.id, on) as { carrier: SupplierExpenseCarrier | null } | undefined;
+      .get(member.project_id, member.id, on) as
+      | { carrier: SupplierExpenseCarrier | null }
+      | undefined;
     return row?.carrier ?? 'project';
   }
 

@@ -39,7 +39,13 @@
   import { page } from '$app/state';
   import { onDestroy, onMount, tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { ResponsiveSheet, StatusBadge, ToastRegion, formValidation, type ToastItem } from '$lib/portal/ui';
+  import {
+    ResponsiveSheet,
+    StatusBadge,
+    ToastRegion,
+    formValidation,
+    type ToastItem,
+  } from '$lib/portal/ui';
   import {
     expenseStatusLabel,
     expenseStatusOf,
@@ -136,10 +142,7 @@
       roleValue === 'finance_admin' ||
       roleValue === 'auditor_read_only';
     if (!commercialRole && tab === 'invoices') return 'overview';
-    if (
-      roleValue === 'worker' &&
-      (tab === 'hours' || tab === 'expenses' || tab === 'settings')
-    )
+    if (roleValue === 'worker' && (tab === 'hours' || tab === 'expenses' || tab === 'settings'))
       return 'overview';
     if (!commercialRole && raw !== tab && tab === 'settings') return 'overview';
     return tab;
@@ -333,7 +336,8 @@
     return people
       .map((person) => ({
         ...person,
-        label: (counts.get(person.name) ?? 0) > 1 ? `${person.name} (${person.email})` : person.name,
+        label:
+          (counts.get(person.name) ?? 0) > 1 ? `${person.name} (${person.email})` : person.name,
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
   });
@@ -625,13 +629,20 @@
         id: 'approvals-others',
         tone: 'info',
         // Singular and plural agree in EN/ES/PT ("1 record … waits", final verify 2026-11-26).
-        text: h(pendingTotal - reviewableTotal === 1 ? 'attApprovalsOthersOne' : 'attApprovalsOthers', {
-          hours: hours(hub.pending.timeMinutes - reviewable.timeMinutes),
-          count: pendingTotal - reviewableTotal,
-        }),
+        text: h(
+          pendingTotal - reviewableTotal === 1 ? 'attApprovalsOthersOne' : 'attApprovalsOthers',
+          {
+            hours: hours(hub.pending.timeMinutes - reviewable.timeMinutes),
+            count: pendingTotal - reviewableTotal,
+          },
+        ),
       });
     const fin = hub.finance;
-    if (fin && canWriteFinance && (fin.unbilledMinutes > 0 || (fin.approvedUnbilledMinor !== '0' && fin.openDrafts === 0)))
+    if (
+      fin &&
+      canWriteFinance &&
+      (fin.unbilledMinutes > 0 || (fin.approvedUnbilledMinor !== '0' && fin.openDrafts === 0))
+    )
       items.push({
         id: 'unbilled',
         tone: 'warn',
@@ -747,7 +758,10 @@
   // T32: arriving from "New project" (…?created=1) confirms the creation once.
   onMount(() => {
     if (page.url.searchParams.get('created') !== '1') return;
-    hubNotify(hubText(locale, 'projectCreatedToast', { number: String(project.project_number ?? '') }), 'success');
+    hubNotify(
+      hubText(locale, 'projectCreatedToast', { number: String(project.project_number ?? '') }),
+      'success',
+    );
     const url = new URL(page.url);
     url.searchParams.delete('created');
     replaceState(url, page.state);
@@ -1002,7 +1016,6 @@
         }).format(date);
   }
 
-
   function expenseAmount(row: Row): string {
     return money(row.amount_minor, String(row.currency ?? project.currency ?? 'USD'));
   }
@@ -1237,7 +1250,10 @@
       action === 'savePeopleTerms' ||
       action === 'createInvoiceDraft'
     )
-      restoredTab = { projectId: String(data.overview.project.id), tab: action === 'createInvoiceDraft' ? 'invoices' : 'settings' };
+      restoredTab = {
+        projectId: String(data.overview.project.id),
+        tab: action === 'createInvoiceDraft' ? 'invoices' : 'settings',
+      };
     else if (
       action === 'submitMilestone' ||
       (action === 'updateProject' && !preserveBillingDrafts) ||
@@ -1462,7 +1478,11 @@
         >
       </a>
       {#if hub.finance.budgetConsumedBps !== null}
-        <a class="hub-figure" href={tabHref('settings')} onclick={(event) => tabLink(event, 'settings')}>
+        <a
+          class="hub-figure"
+          href={tabHref('settings')}
+          onclick={(event) => tabLink(event, 'settings')}
+        >
           <span>{h('figBudget')}</span>
           <strong>{percentageFromBps(hub.finance.budgetConsumedBps)}</strong>
           <small
@@ -1474,14 +1494,22 @@
       {/if}
     {/if}
     {#if !isWorker}
-      <a class="hub-figure" href={tabHref('expenses')} onclick={(event) => tabLink(event, 'expenses')}>
+      <a
+        class="hub-figure"
+        href={tabHref('expenses')}
+        onclick={(event) => tabLink(event, 'expenses')}
+      >
         <span>{h('figExpensesMonth')}</span>
         <strong>{moneyList(hub.expenses.month)}</strong>
         <small>{h('total')}: {moneyList(expenseTotals)}</small>
       </a>
     {/if}
     {#if hub.finance && hub.invoices}
-      <a class="hub-figure" href={tabHref('invoices')} onclick={(event) => tabLink(event, 'invoices')}>
+      <a
+        class="hub-figure"
+        href={tabHref('invoices')}
+        onclick={(event) => tabLink(event, 'invoices')}
+      >
         <span>{h('figOpenInvoices')}</span>
         <strong>{money(hub.finance.receivableMinor, hub.finance.currency)}</strong>
         <small
@@ -1512,7 +1540,9 @@
             }),
           })}</small
         >
-        {#if waitingFigure.others > 0}<small>{h('figWaitingOthers', { count: waitingFigure.others })}</small>{/if}
+        {#if waitingFigure.others > 0}<small
+            >{h('figWaitingOthers', { count: waitingFigure.others })}</small
+          >{/if}
       </svelte:element>
     {/if}
   </section>
@@ -1630,137 +1660,140 @@
   </div>
 
   {#snippet planningPanel()}
-          <section class="project-surface" aria-labelledby="planning-title">
-            <div class="surface-heading">
-              <div>
-                <p class="portal-kicker">{t('PLANNING CONTEXT')}</p>
-                <h2 id="planning-title">
-                  <a
-                    href={`${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${encodeURIComponent(locale)}`}
-                    >{t('Published schedule')}</a
-                  >
-                </h2>
-              </div>
-              <span class="surface-count planning-assignment-count"
-                >{overview.planning.length}
-                {t(overview.planning.length === 1 ? 'field assignment' : 'field assignments')}</span
-              >
-            </div>
-            {#if overview.schedule}
-              <p class="portal-kicker">{t('Expected working schedule')}</p>
-              <dl class="schedule-facts">
-                <div>
-                  <dt>{t('Timezone')}</dt>
-                  <dd>{display(overview.schedule.timezone)}</dd>
-                </div>
-                <div>
-                  <dt>{t('Effective from')}</dt>
-                  <dd>{formatProjectDate(overview.schedule.effective_from)}</dd>
-                </div>
-                <div>
-                  <dt>{t('Weekday hours')}</dt>
-                  <dd class="schedule-weekday-list">
-                    {#if scheduleWeekdays.every((day) => !Number(day.minutes))}
-                      <span data-no-expected-hours>{pc('noExpectation')}</span>
-                    {:else}
-                      {#each scheduleWeekdays as day}
-                        <span><strong>{day.label}</strong> {hours(day.minutes)}</span>
-                      {/each}
-                    {/if}
-                  </dd>
-                </div>
-              </dl>
-              <p class="surface-intro">
-                {t('Planning context only; actual time remains independently recorded.')}
-              </p>
-            {:else}
-              <div class="empty-state project-empty-action">
-                <span>{t('No published schedule is configured.')}</span>
-                <a
-                  class="secondary-button"
-                  href={`${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${locale}`}
-                >
-                  {t('Open planning')}
-                  <DirectionIcon />
-                </a>
-              </div>
-            {/if}
-            <PlanningCalendar
-              translate={t}
-              {locale}
-              zoneNote={!isWorker}
-              zoneText={`${({ es: 'Horas en', pt: 'Horários em' } as Record<string, string>)[String(locale)] ?? 'Times in'} ${zoneLabel(String(project.timezone ?? 'UTC'))}`}
-              onselectdate={selectProjectPlanningDate}
-              events={overview.planning.map((plan) => ({
-                id: String(plan.id),
-                title: `${display(plan.worker_name)}${plan.planned_minutes == null ? '' : ` · ${hours(plan.planned_minutes)}`}`,
-                startsAt: utcToZonedLocal(String(plan.starts_at), String(project.timezone ?? 'UTC')),
-                endsAt:
-                  plan.ends_at == null
-                    ? undefined
-                    : utcToZonedLocal(String(plan.ends_at), String(project.timezone ?? 'UTC')),
-                href:
-                  data.user.role === 'owner_admin'
-                    ? `${base}/app/manage?area=planning_assignment&project=${encodeURIComponent(String(project.id))}&focus=${encodeURIComponent(String(plan.id))}&lang=${encodeURIComponent(locale)}`
-                    : `${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${encodeURIComponent(locale)}`,
-              }))}
-            />
-            {#if selectedPlanningDate}
-              <nav
-                id="project-day-actions"
-                class="project-day-actions"
-                aria-label={t('Actions for selected day')}
-                tabindex="-1"
-              >
-                <strong>{formatProjectDate(selectedPlanningDate)}</strong>
-                <a
-                  class="secondary-button"
-                  href={`${base}/app/planning?project=${encodeURIComponent(String(project.id))}&date=${encodeURIComponent(selectedPlanningDate)}&lang=${encodeURIComponent(locale)}#${role === 'owner_admin' || role === 'project_manager' ? 'planning-create-form' : 'planning-day-agenda'}`}
-                  >{t('Open planning for this day')} <DirectionIcon /></a
-                >
-                {#if role === 'worker' || role === 'project_manager'}
-                  <a
-                    class="secondary-button"
-                    href={timeDayHref(base, { day: selectedPlanningDate, project: String(project.id), lang: locale })}
-                    >{t('Record time for this day')} <DirectionIcon /></a
-                  >
-                  <a
-                    class="secondary-button"
-                    href={`${base}/app/expenses?project=${encodeURIComponent(String(project.id))}&date=${encodeURIComponent(selectedPlanningDate)}&action=record-expense&lang=${encodeURIComponent(locale)}`}
-                    >{t('Add expense for this day')} <DirectionIcon /></a
-                  >
-                {/if}
-              </nav>
-            {/if}
-            <div class="planning-list">
-              {#each overview.planning as plan}
-                <article class="planning-record">
-                  <a
-                    href={data.user.role === 'owner_admin'
-                      ? `${base}/app/manage?area=planning_assignment&project=${encodeURIComponent(String(project.id))}&focus=${encodeURIComponent(String(plan.id))}&lang=${encodeURIComponent(locale)}`
-                      : `${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${encodeURIComponent(locale)}`}
-                  >
-                    <strong>{display(plan.worker_name, t('Assigned worker'))}</strong></a
-                  ><small>{display(plan.site)} · {display(plan.required_skill)}</small><span
-                    >{formatPlanTime(plan.starts_at)}{plan.ends_at
-                      ? ` → ${formatPlanTime(plan.ends_at)}`
-                      : ''} · {zoneLabel(String(project.timezone ?? 'UTC'))}</span
-                  >
-                </article>
+    <section class="project-surface" aria-labelledby="planning-title">
+      <div class="surface-heading">
+        <div>
+          <p class="portal-kicker">{t('PLANNING CONTEXT')}</p>
+          <h2 id="planning-title">
+            <a
+              href={`${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${encodeURIComponent(locale)}`}
+              >{t('Published schedule')}</a
+            >
+          </h2>
+        </div>
+        <span class="surface-count planning-assignment-count"
+          >{overview.planning.length}
+          {t(overview.planning.length === 1 ? 'field assignment' : 'field assignments')}</span
+        >
+      </div>
+      {#if overview.schedule}
+        <p class="portal-kicker">{t('Expected working schedule')}</p>
+        <dl class="schedule-facts">
+          <div>
+            <dt>{t('Timezone')}</dt>
+            <dd>{display(overview.schedule.timezone)}</dd>
+          </div>
+          <div>
+            <dt>{t('Effective from')}</dt>
+            <dd>{formatProjectDate(overview.schedule.effective_from)}</dd>
+          </div>
+          <div>
+            <dt>{t('Weekday hours')}</dt>
+            <dd class="schedule-weekday-list">
+              {#if scheduleWeekdays.every((day) => !Number(day.minutes))}
+                <span data-no-expected-hours>{pc('noExpectation')}</span>
               {:else}
-                <div class="empty-state project-empty-action">
-                  <span>{t('No planning assignments recorded.')}</span>
-                  <a
-                    class="secondary-button"
-                    href={`${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${locale}`}
-                  >
-                    {t('Open planning')}
-                    <DirectionIcon />
-                  </a>
-                </div>
-              {/each}
-            </div>
-          </section>
+                {#each scheduleWeekdays as day}
+                  <span><strong>{day.label}</strong> {hours(day.minutes)}</span>
+                {/each}
+              {/if}
+            </dd>
+          </div>
+        </dl>
+        <p class="surface-intro">
+          {t('Planning context only; actual time remains independently recorded.')}
+        </p>
+      {:else}
+        <div class="empty-state project-empty-action">
+          <span>{t('No published schedule is configured.')}</span>
+          <a
+            class="secondary-button"
+            href={`${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${locale}`}
+          >
+            {t('Open planning')}
+            <DirectionIcon />
+          </a>
+        </div>
+      {/if}
+      <PlanningCalendar
+        translate={t}
+        {locale}
+        zoneNote={!isWorker}
+        zoneText={`${({ es: 'Horas en', pt: 'Horários em' } as Record<string, string>)[String(locale)] ?? 'Times in'} ${zoneLabel(String(project.timezone ?? 'UTC'))}`}
+        onselectdate={selectProjectPlanningDate}
+        events={overview.planning.map((plan) => ({
+          id: String(plan.id),
+          title: `${display(plan.worker_name)}${plan.planned_minutes == null ? '' : ` · ${hours(plan.planned_minutes)}`}`,
+          startsAt: utcToZonedLocal(String(plan.starts_at), String(project.timezone ?? 'UTC')),
+          endsAt:
+            plan.ends_at == null
+              ? undefined
+              : utcToZonedLocal(String(plan.ends_at), String(project.timezone ?? 'UTC')),
+          href:
+            data.user.role === 'owner_admin'
+              ? `${base}/app/manage?area=planning_assignment&project=${encodeURIComponent(String(project.id))}&focus=${encodeURIComponent(String(plan.id))}&lang=${encodeURIComponent(locale)}`
+              : `${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${encodeURIComponent(locale)}`,
+        }))}
+      />
+      {#if selectedPlanningDate}
+        <nav
+          id="project-day-actions"
+          class="project-day-actions"
+          aria-label={t('Actions for selected day')}
+          tabindex="-1"
+        >
+          <strong>{formatProjectDate(selectedPlanningDate)}</strong>
+          <a
+            class="secondary-button"
+            href={`${base}/app/planning?project=${encodeURIComponent(String(project.id))}&date=${encodeURIComponent(selectedPlanningDate)}&lang=${encodeURIComponent(locale)}#${role === 'owner_admin' || role === 'project_manager' ? 'planning-create-form' : 'planning-day-agenda'}`}
+            >{t('Open planning for this day')} <DirectionIcon /></a
+          >
+          {#if role === 'worker' || role === 'project_manager'}
+            <a
+              class="secondary-button"
+              href={timeDayHref(base, {
+                day: selectedPlanningDate,
+                project: String(project.id),
+                lang: locale,
+              })}>{t('Record time for this day')} <DirectionIcon /></a
+            >
+            <a
+              class="secondary-button"
+              href={`${base}/app/expenses?project=${encodeURIComponent(String(project.id))}&date=${encodeURIComponent(selectedPlanningDate)}&action=record-expense&lang=${encodeURIComponent(locale)}`}
+              >{t('Add expense for this day')} <DirectionIcon /></a
+            >
+          {/if}
+        </nav>
+      {/if}
+      <div class="planning-list">
+        {#each overview.planning as plan}
+          <article class="planning-record">
+            <a
+              href={data.user.role === 'owner_admin'
+                ? `${base}/app/manage?area=planning_assignment&project=${encodeURIComponent(String(project.id))}&focus=${encodeURIComponent(String(plan.id))}&lang=${encodeURIComponent(locale)}`
+                : `${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${encodeURIComponent(locale)}`}
+            >
+              <strong>{display(plan.worker_name, t('Assigned worker'))}</strong></a
+            ><small>{display(plan.site)} · {display(plan.required_skill)}</small><span
+              >{formatPlanTime(plan.starts_at)}{plan.ends_at
+                ? ` → ${formatPlanTime(plan.ends_at)}`
+                : ''} · {zoneLabel(String(project.timezone ?? 'UTC'))}</span
+            >
+          </article>
+        {:else}
+          <div class="empty-state project-empty-action">
+            <span>{t('No planning assignments recorded.')}</span>
+            <a
+              class="secondary-button"
+              href={`${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${locale}`}
+            >
+              {t('Open planning')}
+              <DirectionIcon />
+            </a>
+          </div>
+        {/each}
+      </div>
+    </section>
   {/snippet}
 
   <div class="project-tab-panels">
@@ -1772,14 +1805,22 @@
         aria-labelledby="project-tab-overview"
         tabindex="0"
       >
-        <section class="project-surface hub-attention" aria-labelledby="hub-attention-title" data-hub-attention>
+        <section
+          class="project-surface hub-attention"
+          aria-labelledby="hub-attention-title"
+          data-hub-attention
+        >
           <h2 id="hub-attention-title">{h('attentionTitle')}</h2>
           {#if attention.length === 0}
             <p class="hub-clear" data-hub-attention-clear>{h('attentionClear')}</p>
           {:else}
             <ul class="hub-attention-list">
               {#each attention as item (item.id)}
-                <li class="hub-attention-item" data-tone={item.tone} data-hub-attention-item={item.id}>
+                <li
+                  class="hub-attention-item"
+                  data-tone={item.tone}
+                  data-hub-attention-item={item.id}
+                >
                   <span>{item.text}</span>
                   {#if item.action && item.href}
                     <a
@@ -1813,45 +1854,45 @@
             >
           </nav>
         {/if}
-          {#if data.user.role === 'project_manager' && overview.milestones.length > 0}
-            <section class="project-surface" aria-labelledby="operational-milestones-title">
-              <div class="surface-heading">
-                <div>
-                  <p class="portal-kicker">{t('PROJECT RECORDS')}</p>
-                  <h2 id="operational-milestones-title">{t('Milestones')}</h2>
+        {#if data.user.role === 'project_manager' && overview.milestones.length > 0}
+          <section class="project-surface" aria-labelledby="operational-milestones-title">
+            <div class="surface-heading">
+              <div>
+                <p class="portal-kicker">{t('PROJECT RECORDS')}</p>
+                <h2 id="operational-milestones-title">{t('Milestones')}</h2>
+              </div>
+              <span class="surface-count">{overview.milestones.length}</span>
+            </div>
+            <div class="compact-record-list">
+              {#each overview.milestones as milestone}
+                <div class="compact-record">
+                  <span class="record-mark" aria-hidden="true">M</span>
+                  <span class="record-copy">
+                    <strong>{display(milestone.name, t('Milestone'))}</strong>
+                    <small
+                      >{display(milestone.due_on, t('No due date'))} · {status(
+                        milestone.approval_state,
+                      )}</small
+                    >
+                  </span>
+                  {#if ['draft', 'rejected'].includes(String(milestone.approval_state ?? ''))}
+                    <form
+                      method="POST"
+                      action="?/submitMilestone&tab=overview"
+                      use:enhance={submitDetail}
+                    >
+                      <input type="hidden" name="id" value={milestone.id} />
+                      <input type="hidden" name="version" value={milestone.version} />
+                      <button type="submit" class="secondary-button"
+                        >{t('Submit for approval now')}</button
+                      >
+                    </form>
+                  {/if}
                 </div>
-                <span class="surface-count">{overview.milestones.length}</span>
-              </div>
-              <div class="compact-record-list">
-                {#each overview.milestones as milestone}
-                  <div class="compact-record">
-                    <span class="record-mark" aria-hidden="true">M</span>
-                    <span class="record-copy">
-                      <strong>{display(milestone.name, t('Milestone'))}</strong>
-                      <small
-                        >{display(milestone.due_on, t('No due date'))} · {status(
-                          milestone.approval_state,
-                        )}</small
-                      >
-                    </span>
-                    {#if ['draft', 'rejected'].includes(String(milestone.approval_state ?? ''))}
-                      <form
-                        method="POST"
-                        action="?/submitMilestone&tab=overview"
-                        use:enhance={submitDetail}
-                      >
-                        <input type="hidden" name="id" value={milestone.id} />
-                        <input type="hidden" name="version" value={milestone.version} />
-                        <button type="submit" class="secondary-button"
-                          >{t('Submit for approval now')}</button
-                        >
-                      </form>
-                    {/if}
-                  </div>
-                {/each}
-              </div>
-            </section>
-          {/if}
+              {/each}
+            </div>
+          </section>
+        {/if}
         {#if isWorker}
           {@render planningPanel()}
         {/if}
@@ -1870,7 +1911,12 @@
             <ul class="hub-plain-list">
               {#each overview.workers as worker}
                 <li>
-                  <strong>{display(personDisplayName(worker.name, worker.email), t('Assigned worker'))}</strong>
+                  <strong
+                    >{display(
+                      personDisplayName(worker.name, worker.email),
+                      t('Assigned worker'),
+                    )}</strong
+                  >
                   <small>{controlled('role', worker.assignment_role ?? worker.role)}</small>
                 </li>
               {/each}
@@ -1893,6 +1939,7 @@
             today={hub.today}
             canSetRates={canWriteFinance}
             extras={data.assignmentExtras ?? null}
+            extrasChecks={data.assignmentExtrasChecks ?? null}
             supplierExpenses={data.supplierExpenseRules ?? null}
             supplierPayers={data.supplierExpensePayers ?? null}
             payIntervals={data.assignmentPayIntervals ?? null}
@@ -1935,9 +1982,7 @@
                 <tbody>
                   {#each hub.hours.people as row (row.workerId)}
                     <tr>
-                      <th scope="row"
-                        ><a href={hoursOverviewHref(row.workerId)}>{row.name}</a></th
-                      >
+                      <th scope="row"><a href={hoursOverviewHref(row.workerId)}>{row.name}</a></th>
                       <td data-label={h('thisMonth')}>{hours(row.monthMinutes)}</td>
                       <td data-label={h('total')}>{hours(row.totalMinutes)}</td>
                       <td data-label={h('waiting')} class:hub-warn={row.waitingMinutes > 0}
@@ -1961,11 +2006,15 @@
                     <td data-label={h('thisMonth')}>{hours(hub.hours.monthMinutes)}</td>
                     <td data-label={h('total')}>{hours(hub.hours.totalMinutes)}</td>
                     <td data-label={h('waiting')}
-                      >{hours(hub.hours.people.reduce((sum, row) => sum + row.waitingMinutes, 0))}</td
+                      >{hours(
+                        hub.hours.people.reduce((sum, row) => sum + row.waitingMinutes, 0),
+                      )}</td
                     >
                     {#if hubSentBack}
                       <td data-label={h('sentBack')}
-                        >{hours(hub.hours.people.reduce((sum, row) => sum + row.sentBackMinutes, 0))}</td
+                        >{hours(
+                          hub.hours.people.reduce((sum, row) => sum + row.sentBackMinutes, 0),
+                        )}</td
                       >
                     {/if}
                     <td data-label={h('drafts')}
@@ -2026,113 +2075,110 @@
             </div>
           {/if}
         </section>
-          <section class="project-surface" aria-labelledby="operational-expenses-title">
-            <div class="surface-heading">
-              <div>
-                <p class="portal-kicker">{t('OPERATIONS')}</p>
-                <h2 id="operational-expenses-title">
-                  {isFinance || isOwner || isAuditor
-                    ? t('Expense review')
-                    : t('Operational expenses')}
-                </h2>
-              </div>
-              <span class="surface-count">{filteredExpenses.length}</span>
+        <section class="project-surface" aria-labelledby="operational-expenses-title">
+          <div class="surface-heading">
+            <div>
+              <p class="portal-kicker">{t('OPERATIONS')}</p>
+              <h2 id="operational-expenses-title">
+                {isFinance || isOwner || isAuditor
+                  ? t('Expense review')
+                  : t('Operational expenses')}
+              </h2>
             </div>
-            <p class="surface-intro">
-              {isFinance || isOwner || isAuditor
-                ? t('Commercial classification is shown only in the Finance view.')
-                : t('Reported expense amounts, receipt evidence and operational review state.')}
-            </p>
-            <label class="expense-filter">
-              <span>{t('Filter by category')}</span>
-              <select bind:value={expenseCategoryFilter}>
-                <option value="">{t('All categories')}</option>
-                {#each expenseCategories as category}
-                  <option value={category}>{controlled('expenseCategory', category)}</option>
-                {/each}
-              </select>
-            </label>
-            <div class="compact-record-list">
-              {#each filteredExpenses.slice(0, expenseListShown) as expense (String(expense.id))}
-                {@const expenseStatus = expenseStatusOf(expense)}
-                {@const receiptState = expenseReceiptState(expense)}
-                <a
-                  class="compact-record"
-                  href={base + '/app/expenses/' + String(expense.id)}
-                  data-expense-record
-                >
-                  <span class="record-mark" aria-hidden="true">E</span>
-                  <span class="record-copy"
-                    ><strong
-                      >{display(
-                        expense.vendor,
-                        display(
-                          expense.description,
-                          controlled('expenseCategory', expense.category),
-                        ),
-                      )}</strong
-                    ><small
-                      >{display(expense.spent_on)} · {controlled(
-                        'expenseCategory',
-                        expense.category,
-                      )}{expense.worker_name
-                        ? ` · ${personDisplayName(expense.worker_name)}`
-                        : ''}</small
-                    ><span class="record-badges">
-                      <StatusBadge
-                        variant={expenseStatusVariant[expenseStatus]}
-                        text={expenseCopy(locale, expenseStatusLabel[expenseStatus])}
-                      />
-                      {#if receiptState === 'attached'}
-                        <span class="record-receipt" data-receipt="attached"
-                          >{expenseCopy(locale, 'receiptLink')}</span
-                        >
-                      {:else if receiptState === 'missing'}
-                        <span class="record-receipt is-missing" data-receipt="missing"
-                          >{expenseCopy(locale, 'noReceiptShort')}</span
-                        >
-                      {/if}
-                    </span>
-                    {#if expenseStatus === 'needs_changes' && expense.review_note}
-                      <small class="record-note" data-expense-review-note
-                        >{expenseCopy(locale, 'reviewerNote')}: {String(expense.review_note)}</small
-                      >
-                    {/if}</span
-                  >
-                  <span class="record-value">{expenseAmount(expense)}</span>
-                </a>
-              {:else}
-                <div class="empty-state project-empty-action">
-                  <span>
-                    {expenseCategoryFilter
-                      ? t('No expenses match this category.')
-                      : t('No expenses recorded for this project.')}
-                  </span>
-                  {#if !expenseCategoryFilter && !isAuditor}
-                    <a
-                      class="secondary-button"
-                      href={`${base}/app/expenses?action=record-expense&project=${encodeURIComponent(String(project.id))}&lang=${locale}`}
-                      >{t('Add expense')} <DirectionIcon /></a
-                    >
-                  {/if}
-                </div>
+            <span class="surface-count">{filteredExpenses.length}</span>
+          </div>
+          <p class="surface-intro">
+            {isFinance || isOwner || isAuditor
+              ? t('Commercial classification is shown only in the Finance view.')
+              : t('Reported expense amounts, receipt evidence and operational review state.')}
+          </p>
+          <label class="expense-filter">
+            <span>{t('Filter by category')}</span>
+            <select bind:value={expenseCategoryFilter}>
+              <option value="">{t('All categories')}</option>
+              {#each expenseCategories as category}
+                <option value={category}>{controlled('expenseCategory', category)}</option>
               {/each}
-            </div>
-            {#if filteredExpenses.length > expenseListShown}
-              <button
-                type="button"
-                class="secondary-button expense-show-more"
-                data-expense-show-more
-                onclick={() => (expenseListShown += EXPENSE_LIST_STEP)}
-                >{h('showMoreExpenses', {
-                  count: Math.min(EXPENSE_LIST_STEP, filteredExpenses.length - expenseListShown),
-                })}</button
+            </select>
+          </label>
+          <div class="compact-record-list">
+            {#each filteredExpenses.slice(0, expenseListShown) as expense (String(expense.id))}
+              {@const expenseStatus = expenseStatusOf(expense)}
+              {@const receiptState = expenseReceiptState(expense)}
+              <a
+                class="compact-record"
+                href={base + '/app/expenses/' + String(expense.id)}
+                data-expense-record
               >
-            {/if}
-            <a class="inline-link" href={expensesOverviewHref()} data-expense-view-all
-              >{t('View all expenses')} <DirectionIcon /></a
+                <span class="record-mark" aria-hidden="true">E</span>
+                <span class="record-copy"
+                  ><strong
+                    >{display(
+                      expense.vendor,
+                      display(expense.description, controlled('expenseCategory', expense.category)),
+                    )}</strong
+                  ><small
+                    >{display(expense.spent_on)} · {controlled(
+                      'expenseCategory',
+                      expense.category,
+                    )}{expense.worker_name
+                      ? ` · ${personDisplayName(expense.worker_name)}`
+                      : ''}</small
+                  ><span class="record-badges">
+                    <StatusBadge
+                      variant={expenseStatusVariant[expenseStatus]}
+                      text={expenseCopy(locale, expenseStatusLabel[expenseStatus])}
+                    />
+                    {#if receiptState === 'attached'}
+                      <span class="record-receipt" data-receipt="attached"
+                        >{expenseCopy(locale, 'receiptLink')}</span
+                      >
+                    {:else if receiptState === 'missing'}
+                      <span class="record-receipt is-missing" data-receipt="missing"
+                        >{expenseCopy(locale, 'noReceiptShort')}</span
+                      >
+                    {/if}
+                  </span>
+                  {#if expenseStatus === 'needs_changes' && expense.review_note}
+                    <small class="record-note" data-expense-review-note
+                      >{expenseCopy(locale, 'reviewerNote')}: {String(expense.review_note)}</small
+                    >
+                  {/if}</span
+                >
+                <span class="record-value">{expenseAmount(expense)}</span>
+              </a>
+            {:else}
+              <div class="empty-state project-empty-action">
+                <span>
+                  {expenseCategoryFilter
+                    ? t('No expenses match this category.')
+                    : t('No expenses recorded for this project.')}
+                </span>
+                {#if !expenseCategoryFilter && !isAuditor}
+                  <a
+                    class="secondary-button"
+                    href={`${base}/app/expenses?action=record-expense&project=${encodeURIComponent(String(project.id))}&lang=${locale}`}
+                    >{t('Add expense')} <DirectionIcon /></a
+                  >
+                {/if}
+              </div>
+            {/each}
+          </div>
+          {#if filteredExpenses.length > expenseListShown}
+            <button
+              type="button"
+              class="secondary-button expense-show-more"
+              data-expense-show-more
+              onclick={() => (expenseListShown += EXPENSE_LIST_STEP)}
+              >{h('showMoreExpenses', {
+                count: Math.min(EXPENSE_LIST_STEP, filteredExpenses.length - expenseListShown),
+              })}</button
             >
-          </section>
+          {/if}
+          <a class="inline-link" href={expensesOverviewHref()} data-expense-view-all
+            >{t('View all expenses')} <DirectionIcon /></a
+          >
+        </section>
       </div>
     {:else if activeTab === 'invoices' && canViewCommercial}
       <div
@@ -2205,178 +2251,178 @@
           <div class="hub-group__body">
             {#if canWriteFinance}
               <div id="project-panel-work">
-        <ProjectInvoiceComposer
-          projectId={String(project.id)}
-          projectTimezone={String(project.timezone ?? '')}
-          rules={billingRules}
-          {locale}
-          {role}
-          userId={String(data.user.id)}
-          initialDate={[
-            ...overview.time.map((row) => String(row.work_date ?? '')),
-            ...overview.expenses.map((row) => String(row.spent_on ?? '')),
-          ]
-            .filter(Boolean)
-            .sort()
-            .at(-1) ?? String(project.start_date ?? '')}
-        />
-              </div>
-            {/if}
-        <section class="project-surface" aria-labelledby="billing-title">
-          <div class="surface-heading">
-            <div>
-              <p class="portal-kicker">{t('FINANCE WORKFLOW')}</p>
-              <h2 id="billing-title">{t('Invoices and advanced settings')}</h2>
-            </div>
-            <a
-              class="secondary-button"
-              href={`${base}/app/billing?project=${encodeURIComponent(String(project.id))}`}
-              >{t('Open Billing')}</a
-            >
-          </div>
-          <p class="surface-intro">
-            {t(
-              'Review drafts and issued invoices here. Advanced billing rules remain available for Finance.',
-            )}
-          </p>
-          <div class="billing-stream-list">
-            {#each billingRules as rule}
-              <a
-                class="billing-stream"
-                href={`${base}/app/billing?view=streams&project=${encodeURIComponent(String(project.id))}&focus=${encodeURIComponent(String(rule.id))}`}
-              >
-                <div>
-                  <strong>{controlled('billingStream', rule.stream_type)}</strong><small
-                    >{intervalLabel(locale, String(rule.cadence_type ?? ''))} · {display(
-                      rule.currency,
-                    )}</small
-                  >
-                </div>
-                <span class="state-badge"
-                  >{status(
-                    String(rule.enabled) === '1'
-                      ? 'active'
-                      : String(rule.enabled) === '0'
-                        ? 'archived'
-                        : 'unknown',
-                  )}</span
-                >
-              </a>
-            {:else}
-              <div class="empty-state project-empty-action">
-                <span>{t('No billing stream is configured for this project.')}</span>
-                <a
-                  class="secondary-button"
-                  href={`${base}/app/billing?project=${encodeURIComponent(String(project.id))}&lang=${locale}`}
-                >
-                  {t('Open Billing')}
-                  <DirectionIcon />
-                </a>
-              </div>
-            {/each}
-          </div>
-          {#if canWriteFinance || isAuditor}
-            {#if canWriteFinance && !activeBillingRules.length}
-              <div class="empty-state project-empty-action">
-                <span
-                  >{t(
-                    'No active billing streams. Configure a new stream to create invoice drafts.',
-                  )}</span
-                >
-                <a
-                  class="secondary-button"
-                  href={`${base}/app/billing?project=${encodeURIComponent(String(project.id))}&lang=${locale}`}
-                >
-                  {t('Open Billing')}
-                  <DirectionIcon />
-                </a>
-              </div>
-            {/if}
-            <div class="billing-action-row">
-              {#if canWriteFinance && activeBillingRules.length}<button
-                  type="button"
-                  class="primary-button"
-                  onclick={() => (invoiceOpen = true)}>{t('Create invoice draft')}</button
-                >{/if}{#if !periodProblem}<a
-                  id="finance-export-button"
-                  class="secondary-button"
-                  href={financeExportUrl}
-                  download
-                  aria-disabled={financeExportBusy}
-                  onclick={(event) => {
-                    event.preventDefault();
-                    void downloadFinanceExport((event.currentTarget as HTMLAnchorElement).href);
-                  }}>{t('Download finance export')}</a
-                >{/if}
-            </div>
-            {#if financeExportProblem}
-              <div data-finance-export-problem>
-                <ProblemNotice
-                  problem={financeExportProblem}
-                  remedyLinks={financeExportRemedyLinks}
+                <ProjectInvoiceComposer
+                  projectId={String(project.id)}
+                  projectTimezone={String(project.timezone ?? '')}
+                  rules={billingRules}
+                  {locale}
+                  {role}
+                  userId={String(data.user.id)}
+                  initialDate={[
+                    ...overview.time.map((row) => String(row.work_date ?? '')),
+                    ...overview.expenses.map((row) => String(row.spent_on ?? '')),
+                  ]
+                    .filter(Boolean)
+                    .sort()
+                    .at(-1) ?? String(project.start_date ?? '')}
                 />
-                {#if financeExportPeriodIssue}
-                  <form
-                    id="finance-export-period-fields"
-                    class="project-period-form"
-                    method="GET"
-                    action={projectHref}
-                    onsubmit={rememberPeriodScroll}
-                  >
-                    <input type="hidden" name="tab" value="billing" />
-                    <input type="hidden" name="lang" value={locale} />
-                    <label for="finance-export-periodStart">
-                      {t('Period start')}
-                      <input
-                        id="finance-export-periodStart"
-                        name="periodStart"
-                        type="text"
-                        inputmode="numeric"
-                        autocomplete="off"
-                        bind:value={exportPeriodStart}
-                        aria-invalid={Boolean(financeExportProblem.fieldErrors.periodStart)}
-                        aria-describedby={financeExportProblem.fieldErrors.periodStart
-                          ? 'finance-export-periodStart-error'
-                          : undefined}
-                      />
-                      {#if financeExportProblem.fieldErrors.periodStart}
-                        <small id="finance-export-periodStart-error" class="field-error"
-                          >{t(financeExportProblem.fieldErrors.periodStart[0] ?? '')}</small
-                        >
-                      {/if}
-                    </label>
-                    <label for="finance-export-periodEnd">
-                      {t('Period end')}
-                      <input
-                        id="finance-export-periodEnd"
-                        name="periodEnd"
-                        type="text"
-                        inputmode="numeric"
-                        autocomplete="off"
-                        bind:value={exportPeriodEnd}
-                        aria-invalid={Boolean(financeExportProblem.fieldErrors.periodEnd)}
-                        aria-describedby={financeExportProblem.fieldErrors.periodEnd
-                          ? 'finance-export-periodEnd-error'
-                          : undefined}
-                      />
-                      {#if financeExportProblem.fieldErrors.periodEnd}
-                        <small id="finance-export-periodEnd-error" class="field-error"
-                          >{t(financeExportProblem.fieldErrors.periodEnd[0] ?? '')}</small
-                        >
-                      {/if}
-                    </label>
-                    <button class="primary-button" type="submit"
-                      >{t('problem.projectFinanceExport.reviewPeriod')}</button
-                    >
-                  </form>
-                {/if}
               </div>
             {/if}
-            {#if isAuditor}<p class="read-only-note">{h('auditorExportNote')}</p>{/if}
-          {:else}<p class="read-only-note">
-              {t('Auditor access is read only. Finance actions remain unavailable.')}
-            </p>{/if}
-        </section>
+            <section class="project-surface" aria-labelledby="billing-title">
+              <div class="surface-heading">
+                <div>
+                  <p class="portal-kicker">{t('FINANCE WORKFLOW')}</p>
+                  <h2 id="billing-title">{t('Invoices and advanced settings')}</h2>
+                </div>
+                <a
+                  class="secondary-button"
+                  href={`${base}/app/billing?project=${encodeURIComponent(String(project.id))}`}
+                  >{t('Open Billing')}</a
+                >
+              </div>
+              <p class="surface-intro">
+                {t(
+                  'Review drafts and issued invoices here. Advanced billing rules remain available for Finance.',
+                )}
+              </p>
+              <div class="billing-stream-list">
+                {#each billingRules as rule}
+                  <a
+                    class="billing-stream"
+                    href={`${base}/app/billing?view=streams&project=${encodeURIComponent(String(project.id))}&focus=${encodeURIComponent(String(rule.id))}`}
+                  >
+                    <div>
+                      <strong>{controlled('billingStream', rule.stream_type)}</strong><small
+                        >{intervalLabel(locale, String(rule.cadence_type ?? ''))} · {display(
+                          rule.currency,
+                        )}</small
+                      >
+                    </div>
+                    <span class="state-badge"
+                      >{status(
+                        String(rule.enabled) === '1'
+                          ? 'active'
+                          : String(rule.enabled) === '0'
+                            ? 'archived'
+                            : 'unknown',
+                      )}</span
+                    >
+                  </a>
+                {:else}
+                  <div class="empty-state project-empty-action">
+                    <span>{t('No billing stream is configured for this project.')}</span>
+                    <a
+                      class="secondary-button"
+                      href={`${base}/app/billing?project=${encodeURIComponent(String(project.id))}&lang=${locale}`}
+                    >
+                      {t('Open Billing')}
+                      <DirectionIcon />
+                    </a>
+                  </div>
+                {/each}
+              </div>
+              {#if canWriteFinance || isAuditor}
+                {#if canWriteFinance && !activeBillingRules.length}
+                  <div class="empty-state project-empty-action">
+                    <span
+                      >{t(
+                        'No active billing streams. Configure a new stream to create invoice drafts.',
+                      )}</span
+                    >
+                    <a
+                      class="secondary-button"
+                      href={`${base}/app/billing?project=${encodeURIComponent(String(project.id))}&lang=${locale}`}
+                    >
+                      {t('Open Billing')}
+                      <DirectionIcon />
+                    </a>
+                  </div>
+                {/if}
+                <div class="billing-action-row">
+                  {#if canWriteFinance && activeBillingRules.length}<button
+                      type="button"
+                      class="primary-button"
+                      onclick={() => (invoiceOpen = true)}>{t('Create invoice draft')}</button
+                    >{/if}{#if !periodProblem}<a
+                      id="finance-export-button"
+                      class="secondary-button"
+                      href={financeExportUrl}
+                      download
+                      aria-disabled={financeExportBusy}
+                      onclick={(event) => {
+                        event.preventDefault();
+                        void downloadFinanceExport((event.currentTarget as HTMLAnchorElement).href);
+                      }}>{t('Download finance export')}</a
+                    >{/if}
+                </div>
+                {#if financeExportProblem}
+                  <div data-finance-export-problem>
+                    <ProblemNotice
+                      problem={financeExportProblem}
+                      remedyLinks={financeExportRemedyLinks}
+                    />
+                    {#if financeExportPeriodIssue}
+                      <form
+                        id="finance-export-period-fields"
+                        class="project-period-form"
+                        method="GET"
+                        action={projectHref}
+                        onsubmit={rememberPeriodScroll}
+                      >
+                        <input type="hidden" name="tab" value="billing" />
+                        <input type="hidden" name="lang" value={locale} />
+                        <label for="finance-export-periodStart">
+                          {t('Period start')}
+                          <input
+                            id="finance-export-periodStart"
+                            name="periodStart"
+                            type="text"
+                            inputmode="numeric"
+                            autocomplete="off"
+                            bind:value={exportPeriodStart}
+                            aria-invalid={Boolean(financeExportProblem.fieldErrors.periodStart)}
+                            aria-describedby={financeExportProblem.fieldErrors.periodStart
+                              ? 'finance-export-periodStart-error'
+                              : undefined}
+                          />
+                          {#if financeExportProblem.fieldErrors.periodStart}
+                            <small id="finance-export-periodStart-error" class="field-error"
+                              >{t(financeExportProblem.fieldErrors.periodStart[0] ?? '')}</small
+                            >
+                          {/if}
+                        </label>
+                        <label for="finance-export-periodEnd">
+                          {t('Period end')}
+                          <input
+                            id="finance-export-periodEnd"
+                            name="periodEnd"
+                            type="text"
+                            inputmode="numeric"
+                            autocomplete="off"
+                            bind:value={exportPeriodEnd}
+                            aria-invalid={Boolean(financeExportProblem.fieldErrors.periodEnd)}
+                            aria-describedby={financeExportProblem.fieldErrors.periodEnd
+                              ? 'finance-export-periodEnd-error'
+                              : undefined}
+                          />
+                          {#if financeExportProblem.fieldErrors.periodEnd}
+                            <small id="finance-export-periodEnd-error" class="field-error"
+                              >{t(financeExportProblem.fieldErrors.periodEnd[0] ?? '')}</small
+                            >
+                          {/if}
+                        </label>
+                        <button class="primary-button" type="submit"
+                          >{t('problem.projectFinanceExport.reviewPeriod')}</button
+                        >
+                      </form>
+                    {/if}
+                  </div>
+                {/if}
+                {#if isAuditor}<p class="read-only-note">{h('auditorExportNote')}</p>{/if}
+              {:else}<p class="read-only-note">
+                  {t('Auditor access is read only. Finance actions remain unavailable.')}
+                </p>{/if}
+            </section>
           </div>
         </details>
       </div>
@@ -2536,117 +2582,117 @@
                 {h('editDetails')}
               </button>
             {/if}
-          <section class="project-surface" aria-label={h('setDetails')}>
-            <dl class="project-facts">
-              <div>
-                <dt>{t('Client')}</dt>
-                <dd>
-                  {#if canViewCommercial && project.client_id}
-                    <a
-                      href={`${base}/app/projects?view=clients&focus=${encodeURIComponent(String(project.client_id))}&lang=${encodeURIComponent(locale)}#client-directory-client-${encodeURIComponent(String(project.client_id))}`}
-                      >{display(project.client_name, t('Client'))}</a
-                    >
-                  {:else}{display(project.client_name)}{/if}
-                </dd>
-              </div>
-              <div>
-                <dt>{t('Client number')}</dt>
-                <dd>{display(project.client_number)}</dd>
-              </div>
-              <div>
-                <dt>{t('Project number')}</dt>
-                <dd>{display(project.project_number)}</dd>
-              </div>
-              <div>
-                <dt>{t('Cost center')}</dt>
-                <dd>{display(project.cost_center_code, t('Not configured'))}</dd>
-              </div>
-              <div>
-                <dt>{t('PO / reference')}</dt>
-                <dd>{display(project.po_number, t('Not configured'))}</dd>
-              </div>
-              <div>
-                <dt>{t('Site / plant')}</dt>
-                <dd>{display(project.site_name, t('Not configured'))}</dd>
-              </div>
-              <div>
-                <dt>{t('Location (optional)')}</dt>
-                <dd>{display(project.site_location, t('Not configured'))}</dd>
-              </div>
-              <div>
-                <dt>{t('On-site manager (optional)')}</dt>
-                <dd>{display(project.onsite_manager, t('Not configured'))}</dd>
-              </div>
-              <div>
-                <dt>{t('On-site contact (optional)')}</dt>
-                <dd data-project-site-contact>
-                  {#if siteContact}
-                    <div class="project-contact-details">
+            <section class="project-surface" aria-label={h('setDetails')}>
+              <dl class="project-facts">
+                <div>
+                  <dt>{t('Client')}</dt>
+                  <dd>
+                    {#if canViewCommercial && project.client_id}
                       <a
-                        href={`${siteContactDirectoryHref}#client-contact-${encodeURIComponent(String(siteContact.id))}`}
-                        >{display(siteContact.name)}</a
+                        href={`${base}/app/projects?view=clients&focus=${encodeURIComponent(String(project.client_id))}&lang=${encodeURIComponent(locale)}#client-directory-client-${encodeURIComponent(String(project.client_id))}`}
+                        >{display(project.client_name, t('Client'))}</a
                       >
-                      {#each ([['role', 'Role'], ['company', 'Company'], ['location', 'Location']] as const) as [field, label]}
-                        {#if display(siteContact[field], '')}
-                          <p><span>{t(label)}:</span> {display(siteContact[field])}</p>
+                    {:else}{display(project.client_name)}{/if}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('Client number')}</dt>
+                  <dd>{display(project.client_number)}</dd>
+                </div>
+                <div>
+                  <dt>{t('Project number')}</dt>
+                  <dd>{display(project.project_number)}</dd>
+                </div>
+                <div>
+                  <dt>{t('Cost center')}</dt>
+                  <dd>{display(project.cost_center_code, t('Not configured'))}</dd>
+                </div>
+                <div>
+                  <dt>{t('PO / reference')}</dt>
+                  <dd>{display(project.po_number, t('Not configured'))}</dd>
+                </div>
+                <div>
+                  <dt>{t('Site / plant')}</dt>
+                  <dd>{display(project.site_name, t('Not configured'))}</dd>
+                </div>
+                <div>
+                  <dt>{t('Location (optional)')}</dt>
+                  <dd>{display(project.site_location, t('Not configured'))}</dd>
+                </div>
+                <div>
+                  <dt>{t('On-site manager (optional)')}</dt>
+                  <dd>{display(project.onsite_manager, t('Not configured'))}</dd>
+                </div>
+                <div>
+                  <dt>{t('On-site contact (optional)')}</dt>
+                  <dd data-project-site-contact>
+                    {#if siteContact}
+                      <div class="project-contact-details">
+                        <a
+                          href={`${siteContactDirectoryHref}#client-contact-${encodeURIComponent(String(siteContact.id))}`}
+                          >{display(siteContact.name)}</a
+                        >
+                        {#each [['role', 'Role'], ['company', 'Company'], ['location', 'Location']] as const as [field, label]}
+                          {#if display(siteContact[field], '')}
+                            <p><span>{t(label)}:</span> {display(siteContact[field])}</p>
+                          {/if}
+                        {/each}
+                        {#if display(siteContact.phone, '')}
+                          <p>
+                            <span>{t('Phone')}:</span>
+                            <a href={`tel:${display(siteContact.phone, '')}`}
+                              >{display(siteContact.phone)}</a
+                            >
+                          </p>
                         {/if}
-                      {/each}
-                      {#if display(siteContact.phone, '')}
-                        <p>
-                          <span>{t('Phone')}:</span>
-                          <a href={`tel:${display(siteContact.phone, '')}`}
-                            >{display(siteContact.phone)}</a
+                        {#if display(siteContact.email, '')}
+                          <p>
+                            <span>{t('Email')}:</span>
+                            <a href={`mailto:${display(siteContact.email, '')}`}
+                              >{display(siteContact.email)}</a
+                            >
+                          </p>
+                        {/if}
+                        {#if Number(siteContact.is_primary) === 1}<p>{t('Primary contact')}</p>{/if}
+                        {#if Number(siteContact.is_billing_contact) === 1}<p>
+                            {t('Billing contact')}
+                          </p>{/if}
+                        {#if display(siteContact.notes, '')}
+                          <p class="project-contact-notes">
+                            <span>{t('Notes')}:</span>
+                            {display(siteContact.notes)}
+                          </p>
+                        {/if}
+                        {#if isOwner || isFinance}
+                          <a
+                            href={`${siteContactDirectoryHref}#client-contact-edit-${encodeURIComponent(String(siteContact.id))}`}
+                            >{t('Edit contact')}</a
                           >
-                        </p>
-                      {/if}
-                      {#if display(siteContact.email, '')}
-                        <p>
-                          <span>{t('Email')}:</span>
-                          <a href={`mailto:${display(siteContact.email, '')}`}
-                            >{display(siteContact.email)}</a
+                        {/if}
+                        {#if canViewCommercial}
+                          <a
+                            class="project-contact-directory-link"
+                            href={`${siteContactDirectoryHref}#client-contacts-${encodeURIComponent(String(siteContact.client_id))}`}
+                            >{t('Open client contacts')} <DirectionIcon /></a
                           >
-                        </p>
-                      {/if}
-                      {#if Number(siteContact.is_primary) === 1}<p>{t('Primary contact')}</p>{/if}
-                      {#if Number(siteContact.is_billing_contact) === 1}<p>
-                          {t('Billing contact')}
-                        </p>{/if}
-                      {#if display(siteContact.notes, '')}
-                        <p class="project-contact-notes">
-                          <span>{t('Notes')}:</span>
-                          {display(siteContact.notes)}
-                        </p>
-                      {/if}
-                      {#if isOwner || isFinance}
-                        <a
-                          href={`${siteContactDirectoryHref}#client-contact-edit-${encodeURIComponent(String(siteContact.id))}`}
-                          >{t('Edit contact')}</a
-                        >
-                      {/if}
-                      {#if canViewCommercial}
-                        <a
-                          class="project-contact-directory-link"
-                          href={`${siteContactDirectoryHref}#client-contacts-${encodeURIComponent(String(siteContact.client_id))}`}
-                          >{t('Open client contacts')} <DirectionIcon /></a
-                        >
-                      {/if}
-                    </div>
-                  {:else}{t('Not configured')}{/if}
-                </dd>
-              </div>
-              <div>
-                <dt>{t('Timezone')}</dt>
-                <dd>{display(project.timezone)}</dd>
-              </div>
-              <div>
-                <dt>{t('Schedule')}</dt>
-                <dd>{display(project.start_date)} → {display(project.planned_end_date)}</dd>
-              </div>
-            </dl>
-            {#if display(project.description, '')}<p class="project-description">
-                {display(project.description)}
-              </p>{/if}
-          </section>
+                        {/if}
+                      </div>
+                    {:else}{t('Not configured')}{/if}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('Timezone')}</dt>
+                  <dd>{display(project.timezone)}</dd>
+                </div>
+                <div>
+                  <dt>{t('Schedule')}</dt>
+                  <dd>{display(project.start_date)} → {display(project.planned_end_date)}</dd>
+                </div>
+              </dl>
+              {#if display(project.description, '')}<p class="project-description">
+                  {display(project.description)}
+                </p>{/if}
+            </section>
           </div>
         </details>
         {#if billingSetup}
@@ -2658,57 +2704,57 @@
           >
             <summary>{h('setBilling')} <small>{h('setBillingHint')}</small></summary>
             <div class="hub-group__body">
-        {#if data.invoiceCounter}
-          <ProjectInvoiceCounter
-            counter={data.invoiceCounter}
-            canEdit={String(data.user?.role) === 'owner_admin'}
-            form={form as Record<string, unknown> | null}
-            {locale}
-          />
-        {/if}
-        {#if billingSetup}
-          {#key data.personDefaultsRevision}
-            <ProjectEconomicsDefaults
-              projectId={String(project.id)}
-              currency={String(project.currency)}
-              defaults={data.personDefaults}
-              revision={data.personDefaultsRevision}
-              projectStart={String(project.start_date ?? '')}
-              canEdit={canWriteFinance}
-              {form}
-              {t}
-            />
-          {/key}
-          {#key billingEditorKey}
-            <ProjectBillingSetup
-              bind:personDraftStatus
-              projectId={String(project.id)}
-              currency={String(project.currency)}
-              timezone={String(project.timezone)}
-              commercialModel={String(project.billing_model ?? t('Not configured'))}
-              poCap={money(project.po_cap_minor, String(project.currency))}
-              rules={billingRules}
-              clientInterval={data.clientBillingInterval ?? null}
-              expenseInvoice={data.expenseInvoice ?? null}
-              legalEntities={billingSetup.legalEntities}
-              taxProfiles={billingSetup.taxProfiles}
-              contacts={billingSetup.contacts}
-              templates={billingSetup.templates}
-              people={billingSetup.people}
-              personDefaults={data.personDefaults}
-              version={billingSetup.version}
-              rulesFingerprint={billingSetup.rulesFingerprint}
-              issuingPrerequisites={billingSetup.issuingPrerequisites}
-              requestKey={billingSetup.requestKey}
-              canEdit={canWriteFinance}
-              canEditProject={canEditProjectDetails}
-              onEditProject={() => (editOpen = true)}
-              form={visibleForm}
-              {t}
-              {locale}
-            />
-          {/key}
-        {/if}
+              {#if data.invoiceCounter}
+                <ProjectInvoiceCounter
+                  counter={data.invoiceCounter}
+                  canEdit={String(data.user?.role) === 'owner_admin'}
+                  form={form as Record<string, unknown> | null}
+                  {locale}
+                />
+              {/if}
+              {#if billingSetup}
+                {#key data.personDefaultsRevision}
+                  <ProjectEconomicsDefaults
+                    projectId={String(project.id)}
+                    currency={String(project.currency)}
+                    defaults={data.personDefaults}
+                    revision={data.personDefaultsRevision}
+                    projectStart={String(project.start_date ?? '')}
+                    canEdit={canWriteFinance}
+                    {form}
+                    {t}
+                  />
+                {/key}
+                {#key billingEditorKey}
+                  <ProjectBillingSetup
+                    bind:personDraftStatus
+                    projectId={String(project.id)}
+                    currency={String(project.currency)}
+                    timezone={String(project.timezone)}
+                    commercialModel={String(project.billing_model ?? t('Not configured'))}
+                    poCap={money(project.po_cap_minor, String(project.currency))}
+                    rules={billingRules}
+                    clientInterval={data.clientBillingInterval ?? null}
+                    expenseInvoice={data.expenseInvoice ?? null}
+                    legalEntities={billingSetup.legalEntities}
+                    taxProfiles={billingSetup.taxProfiles}
+                    contacts={billingSetup.contacts}
+                    templates={billingSetup.templates}
+                    people={billingSetup.people}
+                    personDefaults={data.personDefaults}
+                    version={billingSetup.version}
+                    rulesFingerprint={billingSetup.rulesFingerprint}
+                    issuingPrerequisites={billingSetup.issuingPrerequisites}
+                    requestKey={billingSetup.requestKey}
+                    canEdit={canWriteFinance}
+                    canEditProject={canEditProjectDetails}
+                    onEditProject={() => (editOpen = true)}
+                    form={visibleForm}
+                    {t}
+                    {locale}
+                  />
+                {/key}
+              {/if}
             </div>
           </details>
         {/if}
@@ -2722,236 +2768,258 @@
           </details>
         {/if}
         {#if canViewCommercial}
-          <details class="hub-group" open={settingsGroup === 'commercial'} data-hub-group="commercial">
+          <details
+            class="hub-group"
+            open={settingsGroup === 'commercial'}
+            data-hub-group="commercial"
+          >
             <summary>{h('setCommercial')}</summary>
             <div class="hub-group__body project-panel-grid">
-          <section class="project-surface" aria-labelledby="commercial-policy-title">
-            <div class="surface-heading">
-              <div>
-                <p class="portal-kicker">{t('FINANCE / ADMIN')}</p>
-                <h2 id="commercial-policy-title">
-                  <a href={`${base}/app/finance?view=commercial&project=${project.id}`}
-                    >{t('Commercial configuration')}</a
+              <section class="project-surface" aria-labelledby="commercial-policy-title">
+                <div class="surface-heading">
+                  <div>
+                    <p class="portal-kicker">{t('FINANCE / ADMIN')}</p>
+                    <h2 id="commercial-policy-title">
+                      <a href={`${base}/app/finance?view=commercial&project=${project.id}`}
+                        >{t('Commercial configuration')}</a
+                      >
+                    </h2>
+                  </div>
+                  <span class="read-only-note"
+                    >{isAuditor ? t('Read only') : t('Authorized view')}</span
                   >
-                </h2>
-              </div>
-              <span class="read-only-note">{isAuditor ? t('Read only') : t('Authorized view')}</span
-              >
-            </div>
-            {#if canWriteFinance}
-              <a
-                class="secondary-button"
-                href={`${base}/app/finance?view=commercial&project=${encodeURIComponent(String(project.id))}`}
-                >{t('Configure commercial terms')} <DirectionIcon /></a
-              >
-            {/if}
-            <dl class="project-facts">
-              <div>
-                <dt>{t('Commercial model')}</dt>
-                <dd>{controlled('billingModel', project.billing_model) || t('Not configured')}</dd>
-              </div>
-              <div>
-                <dt>{t('Reference hours / day')}</dt>
-                <dd>
-                  {!project.expected_minutes_per_day
-                    ? pc('noExpectation')
-                    : hours(project.expected_minutes_per_day)}
-                </dd>
-              </div>
-              <div>
-                <dt>{t('Client minimum')}</dt>
-                <dd>
-                  {project.client_daily_minimum_minutes === null ||
-                  project.client_daily_minimum_minutes === undefined
-                    ? t('Not configured')
-                    : hours(project.client_daily_minimum_minutes)}
-                </dd>
-              </div>
-              <div>
-                <dt>{t('Budget type')}</dt>
-                <dd>{controlled('budgetType', project.budget_type) || t('Not configured')}</dd>
-              </div>
-              <div>
-                <dt>{t('Cost center')}</dt>
-                <dd>{display(project.cost_center_code, t('Not configured'))}</dd>
-              </div>
-              <div>
-                <dt>{t('PO / reference')}</dt>
-                <dd>{display(project.po_number, t('Not configured'))}</dd>
-              </div>
-            </dl>
-            <p class="surface-intro">
-              {t(
-                'Workers and PMs record operational truth. Finance configuration determines its commercial interpretation.',
-              )}
-            </p>
-          </section>
-          <section class="project-surface" aria-labelledby="economics-title">
-            <div class="surface-heading">
-              <div>
-                <p class="portal-kicker">{t('CANONICAL PROJECTION')}</p>
-                <h2 id="economics-title">
-                  <a href={`${base}/app/finance?view=economic&project=${project.id}`}
-                    >{t('Project economics')}</a
+                </div>
+                {#if canWriteFinance}
+                  <a
+                    class="secondary-button"
+                    href={`${base}/app/finance?view=commercial&project=${encodeURIComponent(String(project.id))}`}
+                    >{t('Configure commercial terms')} <DirectionIcon /></a
                   >
-                </h2>
-              </div>
-              <span class="read-only-note"
-                >{isAuditor ? t('Read only') : t('Exact source records')}</span
-              >
-            </div>
-            {#if canWriteFinance}
-              <a
-                class="secondary-button"
-                href={`${base}/app/finance?view=commercial&project=${encodeURIComponent(String(project.id))}`}
-                >{t('Edit economics inputs')} <DirectionIcon /></a
-              >
-            {/if}
-            {#if finance}
-              <dl class="finance-facts">
-                <div>
-                  <dt>{t('Contribution')}</dt>
-                  <dd>
-                    <a
-                      href={`${base}/app/finance?view=economic&project=${encodeURIComponent(String(project.id))}&source=portfolio#finance-source-records`}
-                    >
-                      {money(
-                        finance.contributionMarginMinor,
-                        String(finance.currency ?? project.currency),
-                      )}
-                    </a>
-                  </dd>
+                {/if}
+                <dl class="project-facts">
+                  <div>
+                    <dt>{t('Commercial model')}</dt>
+                    <dd>
+                      {controlled('billingModel', project.billing_model) || t('Not configured')}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t('Reference hours / day')}</dt>
+                    <dd>
+                      {!project.expected_minutes_per_day
+                        ? pc('noExpectation')
+                        : hours(project.expected_minutes_per_day)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t('Client minimum')}</dt>
+                    <dd>
+                      {project.client_daily_minimum_minutes === null ||
+                      project.client_daily_minimum_minutes === undefined
+                        ? t('Not configured')
+                        : hours(project.client_daily_minimum_minutes)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t('Budget type')}</dt>
+                    <dd>{controlled('budgetType', project.budget_type) || t('Not configured')}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('Cost center')}</dt>
+                    <dd>{display(project.cost_center_code, t('Not configured'))}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('PO / reference')}</dt>
+                    <dd>{display(project.po_number, t('Not configured'))}</dd>
+                  </div>
+                </dl>
+                <p class="surface-intro">
+                  {t(
+                    'Workers and PMs record operational truth. Finance configuration determines its commercial interpretation.',
+                  )}
+                </p>
+              </section>
+              <section class="project-surface" aria-labelledby="economics-title">
+                <div class="surface-heading">
+                  <div>
+                    <p class="portal-kicker">{t('CANONICAL PROJECTION')}</p>
+                    <h2 id="economics-title">
+                      <a href={`${base}/app/finance?view=economic&project=${project.id}`}
+                        >{t('Project economics')}</a
+                      >
+                    </h2>
+                  </div>
+                  <span class="read-only-note"
+                    >{isAuditor ? t('Read only') : t('Exact source records')}</span
+                  >
                 </div>
-                <div>
-                  <dt>{t('Contribution Margin %')}</dt>
-                  <dd>
-                    <a
-                      href={`${base}/app/finance?view=economic&project=${encodeURIComponent(String(project.id))}&source=portfolio#finance-source-records`}
-                    >
-                      {String(finance.revenueCandidateMinor ?? '').trim() === '0'
-                        ? t('Not applicable — no revenue candidate')
-                        : percentageFromBps(finance.contributionMarginBps)}
-                    </a>
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t('Direct Project Result')}</dt>
-                  <dd>
-                    <a
-                      href={`${base}/app/finance?view=economic&project=${encodeURIComponent(String(project.id))}&source=portfolio#finance-source-records`}
-                    >
-                      {money(
-                        finance.contributionMarginMinor,
-                        String(finance.currency ?? project.currency),
-                      )}
-                    </a>
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t('Direct cost')}</dt>
-                  <dd>
-                    <a
-                      href={`${base}/app/finance?view=economic&project=${encodeURIComponent(String(project.id))}&source=portfolio#finance-source-records`}
-                    >
-                      {money(
-                        finance.approvedCostMinor,
-                        String(finance.currency ?? project.currency),
-                      )}
-                    </a>
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t('Client receivable')}</dt>
-                  <dd>
-                    <a
-                      href={`${base}/app/ledger?project=${encodeURIComponent(String(project.id))}`}
-                    >
-                      {money(finance.receivableMinor, String(finance.currency ?? project.currency))}
-                    </a>
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t('Invoiced')}</dt>
-                  <dd>
-                    <a
-                      href={`${base}/app/billing?project=${encodeURIComponent(String(project.id))}`}
-                    >
-                      {money(finance.invoicedMinor, String(finance.currency ?? project.currency))}
-                    </a>
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t('Collected')}</dt>
-                  <dd>
-                    <a href={`${base}/app/ledger?project=${encodeURIComponent(String(project.id))}`}
-                      >{money(finance.paidMinor, String(finance.currency ?? project.currency))}</a
-                    >
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t('Approved WIP')}</dt>
-                  <dd>
-                    <a
-                      href={`${base}/app/billing?project=${encodeURIComponent(String(project.id))}&stage=wip`}
-                    >
-                      {money(
-                        finance.approvedUnbilledWipMinor,
-                        String(finance.currency ?? project.currency),
-                      )}
-                    </a>
-                  </dd>
-                </div>
-              </dl>
-            {:else}<p class="empty-state">
-                {periodProblem
-                  ? t('problem.projectDetail.periodNotApplied')
-                  : t('Finance projection is not available for this role.')}
-              </p>{/if}
-          </section>
+                {#if canWriteFinance}
+                  <a
+                    class="secondary-button"
+                    href={`${base}/app/finance?view=commercial&project=${encodeURIComponent(String(project.id))}`}
+                    >{t('Edit economics inputs')} <DirectionIcon /></a
+                  >
+                {/if}
+                {#if finance}
+                  <dl class="finance-facts">
+                    <div>
+                      <dt>{t('Contribution')}</dt>
+                      <dd>
+                        <a
+                          href={`${base}/app/finance?view=economic&project=${encodeURIComponent(String(project.id))}&source=portfolio#finance-source-records`}
+                        >
+                          {money(
+                            finance.contributionMarginMinor,
+                            String(finance.currency ?? project.currency),
+                          )}
+                        </a>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('Contribution Margin %')}</dt>
+                      <dd>
+                        <a
+                          href={`${base}/app/finance?view=economic&project=${encodeURIComponent(String(project.id))}&source=portfolio#finance-source-records`}
+                        >
+                          {String(finance.revenueCandidateMinor ?? '').trim() === '0'
+                            ? t('Not applicable — no revenue candidate')
+                            : percentageFromBps(finance.contributionMarginBps)}
+                        </a>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('Direct Project Result')}</dt>
+                      <dd>
+                        <a
+                          href={`${base}/app/finance?view=economic&project=${encodeURIComponent(String(project.id))}&source=portfolio#finance-source-records`}
+                        >
+                          {money(
+                            finance.contributionMarginMinor,
+                            String(finance.currency ?? project.currency),
+                          )}
+                        </a>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('Direct cost')}</dt>
+                      <dd>
+                        <a
+                          href={`${base}/app/finance?view=economic&project=${encodeURIComponent(String(project.id))}&source=portfolio#finance-source-records`}
+                        >
+                          {money(
+                            finance.approvedCostMinor,
+                            String(finance.currency ?? project.currency),
+                          )}
+                        </a>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('Client receivable')}</dt>
+                      <dd>
+                        <a
+                          href={`${base}/app/ledger?project=${encodeURIComponent(String(project.id))}`}
+                        >
+                          {money(
+                            finance.receivableMinor,
+                            String(finance.currency ?? project.currency),
+                          )}
+                        </a>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('Invoiced')}</dt>
+                      <dd>
+                        <a
+                          href={`${base}/app/billing?project=${encodeURIComponent(String(project.id))}`}
+                        >
+                          {money(
+                            finance.invoicedMinor,
+                            String(finance.currency ?? project.currency),
+                          )}
+                        </a>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('Collected')}</dt>
+                      <dd>
+                        <a
+                          href={`${base}/app/ledger?project=${encodeURIComponent(String(project.id))}`}
+                          >{money(
+                            finance.paidMinor,
+                            String(finance.currency ?? project.currency),
+                          )}</a
+                        >
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('Approved WIP')}</dt>
+                      <dd>
+                        <a
+                          href={`${base}/app/billing?project=${encodeURIComponent(String(project.id))}&stage=wip`}
+                        >
+                          {money(
+                            finance.approvedUnbilledWipMinor,
+                            String(finance.currency ?? project.currency),
+                          )}
+                        </a>
+                      </dd>
+                    </div>
+                  </dl>
+                {:else}<p class="empty-state">
+                    {periodProblem
+                      ? t('problem.projectDetail.periodNotApplied')
+                      : t('Finance projection is not available for this role.')}
+                  </p>{/if}
+              </section>
             </div>
           </details>
-          <details class="hub-group" open={settingsGroup === 'milestones'} data-hub-group="milestones">
+          <details
+            class="hub-group"
+            open={settingsGroup === 'milestones'}
+            data-hub-group="milestones"
+          >
             <summary>{h('setMilestones')} · {overview.milestones.length}</summary>
             <div class="hub-group__body">
-        <section class="project-surface" aria-labelledby="milestones-title">
-          <div class="surface-heading">
-            <div>
-              <p class="portal-kicker">{t('COMMERCIAL RECORDS')}</p>
-              <h2 id="milestones-title">{t('Milestones')}</h2>
-            </div>
-            <span class="surface-count">{overview.milestones.length}</span>
-          </div>
-          {#if isOwner}
-            <a
-              class="secondary-button"
-              href={`${base}/app/manage?area=project_milestone&project=${encodeURIComponent(String(project.id))}`}
-              >{t('Create or edit milestones')} <DirectionIcon /></a
-            >
-          {/if}
-          <div class="compact-record-list">
-            {#each overview.milestones as milestone}
-              <svelte:element
-                this={isOwner ? 'a' : 'div'}
-                class="compact-record"
-                href={isOwner
-                  ? `${base}/app/manage?area=project_milestone&project=${encodeURIComponent(String(project.id))}&focus=${encodeURIComponent(String(milestone.id))}`
-                  : undefined}
-                ><span class="record-mark" aria-hidden="true">M</span><span class="record-copy"
-                  ><strong>{display(milestone.name, t('Milestone'))}</strong><small
-                    >{display(milestone.due_on, t('No due date'))} · {status(
-                      milestone.approval_state,
-                    )}</small
-                  ></span
-                ><span class="record-value"
-                  >{money(
-                    milestone.amount_minor,
-                    String(milestone.currency ?? project.currency),
-                  )}</span
-                ></svelte:element
-              >
-            {:else}<p class="empty-state">{t('No milestones configured.')}</p>{/each}
-          </div>
-        </section>
+              <section class="project-surface" aria-labelledby="milestones-title">
+                <div class="surface-heading">
+                  <div>
+                    <p class="portal-kicker">{t('COMMERCIAL RECORDS')}</p>
+                    <h2 id="milestones-title">{t('Milestones')}</h2>
+                  </div>
+                  <span class="surface-count">{overview.milestones.length}</span>
+                </div>
+                {#if isOwner}
+                  <a
+                    class="secondary-button"
+                    href={`${base}/app/manage?area=project_milestone&project=${encodeURIComponent(String(project.id))}`}
+                    >{t('Create or edit milestones')} <DirectionIcon /></a
+                  >
+                {/if}
+                <div class="compact-record-list">
+                  {#each overview.milestones as milestone}
+                    <svelte:element
+                      this={isOwner ? 'a' : 'div'}
+                      class="compact-record"
+                      href={isOwner
+                        ? `${base}/app/manage?area=project_milestone&project=${encodeURIComponent(String(project.id))}&focus=${encodeURIComponent(String(milestone.id))}`
+                        : undefined}
+                      ><span class="record-mark" aria-hidden="true">M</span><span
+                        class="record-copy"
+                        ><strong>{display(milestone.name, t('Milestone'))}</strong><small
+                          >{display(milestone.due_on, t('No due date'))} · {status(
+                            milestone.approval_state,
+                          )}</small
+                        ></span
+                      ><span class="record-value"
+                        >{money(
+                          milestone.amount_minor,
+                          String(milestone.currency ?? project.currency),
+                        )}</span
+                      ></svelte:element
+                    >
+                  {:else}<p class="empty-state">{t('No milestones configured.')}</p>{/each}
+                </div>
+              </section>
             </div>
           </details>
         {/if}
@@ -2980,8 +3048,10 @@
               <a
                 class="secondary-button"
                 data-project-closeout-link
-                href={base + '/app/projects/' + encodeURIComponent(String(project.id)) + '/closeout'}
-                >{h('openCloseout')}</a
+                href={base +
+                  '/app/projects/' +
+                  encodeURIComponent(String(project.id)) +
+                  '/closeout'}>{h('openCloseout')}</a
               >
             </div>
           </details>
@@ -3065,39 +3135,39 @@
         </div>
         <div class="edit-field-grid">
           {#if !commercialOnlyEdit}
-          <label
-            >{t('Name')}<input
-              name="name"
-              value={projectValue('name', display(project.name, ''))}
-              required
-              maxlength="200"
-            /></label
-          >
-          <label
-            >{pc('costCenter')}<input
-              name="costCenterCode"
-              value={projectValue('costCenterCode', display(project.cost_center_code, ''))}
-              required
-              maxlength="120"
-            /><small>{pc('costCenterHint')}</small></label
-          >
-          <label
-            >{pc('referenceLabel')}<input
-              name="projectNumber"
-              value={projectValue('projectNumber', display(project.project_number, ''))}
-              maxlength="120"
-            /><small>{pc('referenceHint')}</small>{#if data.projectHasInvoices}<small
-                class="edit-field-warning"
-                data-project-invoiced-warning>{pc('invoicedReferenceWarning')}</small
-              >{/if}</label
-          >
-          <label
-            >{t('Project alias')}<input
-              name="projectAlias"
-              value={projectValue('projectAlias', display(project.project_alias, ''))}
-              maxlength="120"
-            /></label
-          >
+            <label
+              >{t('Name')}<input
+                name="name"
+                value={projectValue('name', display(project.name, ''))}
+                required
+                maxlength="200"
+              /></label
+            >
+            <label
+              >{pc('costCenter')}<input
+                name="costCenterCode"
+                value={projectValue('costCenterCode', display(project.cost_center_code, ''))}
+                required
+                maxlength="120"
+              /><small>{pc('costCenterHint')}</small></label
+            >
+            <label
+              >{pc('referenceLabel')}<input
+                name="projectNumber"
+                value={projectValue('projectNumber', display(project.project_number, ''))}
+                maxlength="120"
+              /><small>{pc('referenceHint')}</small>{#if data.projectHasInvoices}<small
+                  class="edit-field-warning"
+                  data-project-invoiced-warning>{pc('invoicedReferenceWarning')}</small
+                >{/if}</label
+            >
+            <label
+              >{t('Project alias')}<input
+                name="projectAlias"
+                value={projectValue('projectAlias', display(project.project_alias, ''))}
+                maxlength="120"
+              /></label
+            >
           {/if}
           <label
             >{pc('poLabel')}<input
@@ -3123,63 +3193,63 @@
         </div>
         <div class="edit-field-grid">
           {#if !commercialOnlyEdit}
-          <TimezoneSelect
-            name="timezone"
-            label={pc('timezone')}
-            value={String(projectValue('timezone', display(project.timezone, '')))}
-            {locale}
-          />
-          <ProjectSiteFields
-            clientId={String(project.client_id)}
-            contacts={data.siteContacts ?? []}
-            values={{
-              siteName: projectValue('siteName', display(project.site_name, '')),
-              onsiteManager: projectValue('onsiteManager', display(project.onsite_manager, '')),
-              siteLocation: projectValue('siteLocation', display(project.site_location, '')),
-              onsiteContactId: projectValue(
-                'onsiteContactId',
-                display(project.onsite_contact_id, ''),
-              ),
-            }}
-            translate={t}
-          />
-          <label
-            >{t('Country')}<input
-              name="country"
-              value={projectValue('country', display(project.country, ''))}
-              maxlength="120"
-            /></label
-          >
-          <label
-            >{t('Start date')}<input
-              name="startDate"
-              type="date"
-              value={projectValue('startDate', display(project.start_date, ''))}
-            /></label
-          >
-          <label
-            >{t('Planned end')}<input
-              name="plannedEndDate"
-              type="date"
-              value={projectValue('plannedEndDate', display(project.planned_end_date, ''))}
-            /></label
-          >
-          <label
-            >{pc('expectedHours')}<input
-              name="expectedHoursPerDay"
-              type="number"
-              step="0.0001"
-              min="0"
-              max="24"
-              inputmode="decimal"
-              value={projectValue(
-                'expectedHoursPerDay',
-                project.expected_minutes_per_day
-                  ? decimalHoursFromMinutes(project.expected_minutes_per_day)
-                  : '',
-              )}
-            /><small>{pc('expectedHint')}</small></label
-          >
+            <TimezoneSelect
+              name="timezone"
+              label={pc('timezone')}
+              value={String(projectValue('timezone', display(project.timezone, '')))}
+              {locale}
+            />
+            <ProjectSiteFields
+              clientId={String(project.client_id)}
+              contacts={data.siteContacts ?? []}
+              values={{
+                siteName: projectValue('siteName', display(project.site_name, '')),
+                onsiteManager: projectValue('onsiteManager', display(project.onsite_manager, '')),
+                siteLocation: projectValue('siteLocation', display(project.site_location, '')),
+                onsiteContactId: projectValue(
+                  'onsiteContactId',
+                  display(project.onsite_contact_id, ''),
+                ),
+              }}
+              translate={t}
+            />
+            <label
+              >{t('Country')}<input
+                name="country"
+                value={projectValue('country', display(project.country, ''))}
+                maxlength="120"
+              /></label
+            >
+            <label
+              >{t('Start date')}<input
+                name="startDate"
+                type="date"
+                value={projectValue('startDate', display(project.start_date, ''))}
+              /></label
+            >
+            <label
+              >{t('Planned end')}<input
+                name="plannedEndDate"
+                type="date"
+                value={projectValue('plannedEndDate', display(project.planned_end_date, ''))}
+              /></label
+            >
+            <label
+              >{pc('expectedHours')}<input
+                name="expectedHoursPerDay"
+                type="number"
+                step="0.0001"
+                min="0"
+                max="24"
+                inputmode="decimal"
+                value={projectValue(
+                  'expectedHoursPerDay',
+                  project.expected_minutes_per_day
+                    ? decimalHoursFromMinutes(project.expected_minutes_per_day)
+                    : '',
+                )}
+              /><small>{pc('expectedHint')}</small></label
+            >
           {/if}
           <label
             >{t('Client minimum hours')}<input
@@ -3202,15 +3272,15 @@
             )}
           </p>
           {#if !commercialOnlyEdit}
-          <ProjectBudgetInput
-            name="plannedMinutes"
-            label={t('Planned hours')}
-            value={String(projectValue('plannedMinutes', String(project.planned_minutes ?? '')))}
-            kind="hours"
-          />
-          {#if projectFieldError('plannedMinutes')}<p role="alert">
-              {projectFieldError('plannedMinutes')}
-            </p>{/if}
+            <ProjectBudgetInput
+              name="plannedMinutes"
+              label={t('Planned hours')}
+              value={String(projectValue('plannedMinutes', String(project.planned_minutes ?? '')))}
+              kind="hours"
+            />
+            {#if projectFieldError('plannedMinutes')}<p role="alert">
+                {projectFieldError('plannedMinutes')}
+              </p>{/if}
           {/if}
         </div>
       </section>
@@ -3222,15 +3292,15 @@
         </div>
         <div class="edit-field-grid">
           {#if !commercialOnlyEdit}
-          <label
-            >{t('Project manager')}<select name="projectManagerId"
-              ><option value="">{t('Unassigned')}</option
-              >{#if failedProjectValues.projectManagerId && !(data.workers ?? []).some((worker) => String(worker.id) === failedProjectValues.projectManagerId)}<option
-                  value={failedProjectValues.projectManagerId}
-                  selected
-                  disabled>{t('problem.projectDetail.optionUnavailable')}</option
-                >{/if}
-              >{#each managerChoices as worker (worker.id)}<option
+            <label
+              >{t('Project manager')}<select name="projectManagerId"
+                ><option value="">{t('Unassigned')}</option
+                >{#if failedProjectValues.projectManagerId && !(data.workers ?? []).some((worker) => String(worker.id) === failedProjectValues.projectManagerId)}<option
+                    value={failedProjectValues.projectManagerId}
+                    selected
+                    disabled>{t('problem.projectDetail.optionUnavailable')}</option
+                  >{/if}
+                >{#each managerChoices as worker (worker.id)}<option
                     value={worker.id}
                     disabled={!worker.active}
                     selected={worker.id ===
@@ -3238,8 +3308,8 @@
                         projectValue('projectManagerId', String(project.project_manager_id ?? '')),
                       )}>{worker.label}{worker.active ? '' : ` · ${t('Inactive')}`}</option
                   >{/each}</select
-            ></label
-          >
+              ></label
+            >
           {/if}
           <label
             >{t('Commercial model')}<select name="billingModel"
@@ -3357,7 +3427,11 @@
       {#if commercialOnlyEdit}
         <!-- Finance edits commercial fields only; keep the other updateProject fields as they are
              (the action treats an absent manager/checkbox as "clear"). -->
-        <input type="hidden" name="projectManagerId" value={String(project.project_manager_id ?? '')} />
+        <input
+          type="hidden"
+          name="projectManagerId"
+          value={String(project.project_manager_id ?? '')}
+        />
         {#if Number(project.weekly_close_enabled ?? 0) === 1}<input
             type="hidden"
             name="weeklyCloseEnabled"
@@ -3374,54 +3448,54 @@
             value="on"
           />{/if}
       {:else}
-      <details class="advanced-edit-fields">
-        <summary>{t('Advanced reporting and notes')}</summary>
-        <div class="edit-field-grid">
-          <label class="wide-field"
-            >{t('Description')}<textarea name="description" rows="3"
-              >{projectValue('description', display(project.description, ''))}</textarea
-            ></label
-          >
-          <label class="wide-field"
-            >{t('Administration notes')}<textarea name="notes" rows="3"
-              >{projectValue('notes', display(project.notes, ''))}</textarea
-            ></label
-          >
-          <label class="check"
-            ><input
-              name="weeklyCloseEnabled"
-              type="checkbox"
-              checked={projectChecked(
-                'weeklyCloseEnabled',
-                Number(project.weekly_close_enabled ?? 0) === 1,
-              )}
-            />
-            {t('Weekly close enabled')}</label
-          >
-          <label class="check"
-            ><input
-              name="dailyReportRequired"
-              type="checkbox"
-              checked={projectChecked(
-                'dailyReportRequired',
-                Number(project.daily_report_required ?? 0) === 1,
-              )}
-            />
-            {t('Daily report required')}</label
-          >
-          <label class="check"
-            ><input
-              name="technicalReportingRequired"
-              type="checkbox"
-              checked={projectChecked(
-                'technicalReportingRequired',
-                Number(project.technical_reporting_required ?? 0) === 1,
-              )}
-            />
-            {t('PLC report required')}</label
-          >
-        </div>
-      </details>
+        <details class="advanced-edit-fields">
+          <summary>{t('Advanced reporting and notes')}</summary>
+          <div class="edit-field-grid">
+            <label class="wide-field"
+              >{t('Description')}<textarea name="description" rows="3"
+                >{projectValue('description', display(project.description, ''))}</textarea
+              ></label
+            >
+            <label class="wide-field"
+              >{t('Administration notes')}<textarea name="notes" rows="3"
+                >{projectValue('notes', display(project.notes, ''))}</textarea
+              ></label
+            >
+            <label class="check"
+              ><input
+                name="weeklyCloseEnabled"
+                type="checkbox"
+                checked={projectChecked(
+                  'weeklyCloseEnabled',
+                  Number(project.weekly_close_enabled ?? 0) === 1,
+                )}
+              />
+              {t('Weekly close enabled')}</label
+            >
+            <label class="check"
+              ><input
+                name="dailyReportRequired"
+                type="checkbox"
+                checked={projectChecked(
+                  'dailyReportRequired',
+                  Number(project.daily_report_required ?? 0) === 1,
+                )}
+              />
+              {t('Daily report required')}</label
+            >
+            <label class="check"
+              ><input
+                name="technicalReportingRequired"
+                type="checkbox"
+                checked={projectChecked(
+                  'technicalReportingRequired',
+                  Number(project.technical_reporting_required ?? 0) === 1,
+                )}
+              />
+              {t('PLC report required')}</label
+            >
+          </div>
+        </details>
       {/if}
       <p class="form-help">{pc('editIdentityNote')}</p>
       <div class="sheet-form-actions">
@@ -3740,7 +3814,6 @@
     overflow-wrap: anywhere;
   }
 
-
   .project-surface {
     border: 1px solid var(--project-line);
     background: var(--project-surface);
@@ -3824,8 +3897,6 @@
     line-height: 1.4;
   }
 
-
-
   .project-contact-directory-link {
     display: inline-flex;
     min-height: 2.75rem;
@@ -3836,9 +3907,6 @@
     text-decoration: underline;
     text-underline-offset: 0.16em;
   }
-
-
-
 
   .project-tabs {
     display: flex;
@@ -4113,7 +4181,6 @@
     margin-top: 0.8rem;
   }
 
-
   .planning-record {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -4317,7 +4384,6 @@
   }
 
   @media (max-width: 900px) {
-
     .project-panel-grid {
       grid-template-columns: 1fr;
     }
@@ -4358,7 +4424,6 @@
       margin-top: 1rem;
     }
 
-
     /* Phones: tabs wrap onto a second row instead of scrolling sideways, so every
        tab (Invoices, Reports, Settings) is visible without swiping. */
     .project-tabs {
@@ -4374,7 +4439,7 @@
       padding: 0.55rem 0.6rem;
     }
     .compact-record,
-  .billing-stream {
+    .billing-stream {
       align-items: flex-start;
     }
     .record-value {
@@ -4426,9 +4491,9 @@
       padding: 0;
     }
     .project-breadcrumb,
-  .project-tabs,
-  .project-context-actions,
-  .no-print {
+    .project-tabs,
+    .project-context-actions,
+    .no-print {
       display: none !important;
     }
     .project-tab-panel:not([id='project-panel-overview']) {

@@ -1,4 +1,5 @@
 import {
+  assignmentExtrasCheck,
   AssignmentExtrasRepository,
   type AssignmentExtras,
   type AssignmentExtrasInput,
@@ -195,6 +196,92 @@ export function projectExtrasValues(
       extrasFormValues(row.extras, row.expenses, currency, row.previous, row.supplierExpenses),
     ]),
   );
+}
+
+/** One day of the per diem check, amounts already formatted in the extras currency. */
+export type ExtrasCheckDayView = {
+  date: string;
+  hours: string;
+  status: string;
+  version: number | null;
+  clientPerDiem: string;
+  clientAllowance: string;
+  workerPerDiem: string;
+  workerAllowance: string;
+  invoice: string;
+};
+
+export type ExtrasCheckView = {
+  currency: string;
+  startsOn: string;
+  firstExtrasFrom: string | null;
+  daysBeforeExtras: number;
+  days: ExtrasCheckDayView[];
+  totals: {
+    approvedDays: number;
+    waitingDays: number;
+    client: string;
+    worker: string;
+    clientInvoiced: string;
+    clientNotInvoiced: string;
+    clientWaiting: string;
+    workerWaiting: string;
+  };
+};
+
+/**
+ * Owner request 2026-12-04: the per diem / allowance calculation per person and day, both
+ * sides, so the owner can check it. Owner and Finance only (client amounts inside).
+ */
+export function projectExtrasChecks(
+  context: Context,
+  projectId: string,
+): Record<string, ExtrasCheckView> | null {
+  if (context.principal.role !== 'owner_admin' && context.principal.role !== 'finance_admin')
+    return null;
+  const members = context.sqlite
+    .prepare(
+      `SELECT DISTINCT pm.id FROM assignment_extra x
+         JOIN project_member pm ON pm.id=x.project_member_id WHERE pm.project_id=?`,
+    )
+    .all(projectId) as Array<{ id: string }>;
+  const views: Record<string, ExtrasCheckView> = {};
+  for (const { id } of members) {
+    const check = assignmentExtrasCheck(context.sqlite, id);
+    const currency = check.currency ?? '';
+    const money = (minor: string | null) =>
+      minor === null || minor === '0' || !currency ? '' : formatMinorPlain(minor, currency);
+    views[id] = {
+      currency,
+      startsOn: check.startsOn,
+      firstExtrasFrom: check.firstExtrasFrom,
+      daysBeforeExtras: check.daysBeforeExtras,
+      days: check.days.map((day) => ({
+        date: day.date,
+        hours: (day.minutes / 60).toFixed(2),
+        status: day.status,
+        version: day.extrasVersion,
+        clientPerDiem: money(day.clientPerDiemMinor),
+        clientAllowance: money(day.clientAllowanceMinor),
+        workerPerDiem: money(day.workerPerDiemMinor),
+        workerAllowance: money(day.workerAllowanceMinor),
+        invoice: [day.invoicedPerDiem, day.invoicedAllowance]
+          .filter((value, index, all): value is string => !!value && all.indexOf(value) === index)
+          .join(', '),
+      })),
+      totals: {
+        approvedDays: check.totals.approvedDays,
+        waitingDays: check.totals.waitingDays,
+        client: money(check.totals.clientMinor) || '0',
+        worker: money(check.totals.workerMinor) || '0',
+        clientInvoiced: money(check.totals.clientInvoicedMinor) || '0',
+        clientNotInvoiced: money(check.totals.clientNotInvoicedMinor) || '0',
+        clientWaiting: money(check.totals.clientWaitingMinor) || '0',
+        workerWaiting: money(check.totals.workerWaitingMinor) || '0',
+      },
+    };
+  }
+  return views;
 }
 
 /**

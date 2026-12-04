@@ -3,6 +3,11 @@ import {
   invoiceVersions,
 } from './domains/billing/invoice-current-version.ts';
 import { quarantineUnconfirmedEmail } from './core/email-policy.ts';
+import {
+  EmailConfirmationError,
+  assertEmailConfirmed,
+  invitationEmailPreview,
+} from './core/email-preview.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
@@ -1252,6 +1257,8 @@ export class V3Repository {
       role: 'owner_admin' | 'finance_admin' | 'project_manager' | 'worker' | 'auditor_read_only';
       expiresInDays?: number;
       emailConfirmed?: boolean;
+      /** Fingerprint of the invitation email preview the owner accepted. */
+      emailFingerprint?: string;
     }>,
     sealToken?: (token: string, invitationId: string) => string,
   ): { id: string; token: string; expiresAt: string } {
@@ -1276,7 +1283,19 @@ export class V3Repository {
     const id = newId();
     const now = timestamp();
     const expiresAt = new Date(Date.now() + expiresInDays * 86_400_000).toISOString();
-    const encryptedToken = input.emailConfirmed === true ? sealToken?.(token, id) : undefined;
+    // No email unless the owner accepted this exact preview (subject, text, recipient).
+    let emailFingerprint: string | undefined;
+    if (input.emailConfirmed === true)
+      try {
+        emailFingerprint = assertEmailConfirmed(
+          invitationEmailPreview({ email, expiresInDays }),
+          input,
+        );
+      } catch (cause) {
+        if (cause instanceof EmailConfirmationError) throw new V3ValidationError(cause.message);
+        throw cause;
+      }
+    const encryptedToken = emailFingerprint ? sealToken?.(token, id) : undefined;
     return this.transaction(() => {
       this.sqlite
         .prepare(
@@ -1295,11 +1314,13 @@ export class V3Repository {
             `invitation:${id}`,
             JSON.stringify({
               emailConfirmed: true,
+              emailFingerprint,
               requestedBy: principal.userId,
               invitationId: id,
               email,
               role: input.role,
               expiresAt,
+              expiresInDays,
               encryptedToken,
             }),
             now,

@@ -261,3 +261,88 @@ it('requires a decision, records declined requests without mail and binds retrie
   );
   expect(changed.status).toBe(409);
 });
+
+it('emails a public inquiry only after the visitor accepted the exact preview', async () => {
+  const previousRecipient = process.env.JA_FORM_RECIPIENT;
+  process.env.JA_FORM_RECIPIENT = 'antonny.luty@j-aautomation.com';
+  try {
+    const counts = () => {
+      const db = createDatabase(process.env.JA_DATABASE_PATH).sqlite;
+      try {
+        return {
+          inquiries: Number(db.prepare('SELECT count(*) n FROM public_inquiry').get()?.n),
+          queued: Number(
+            db
+              .prepare(
+                'SELECT count(*) n FROM outbox_event WHERE failed_at IS NULL AND delivered_at IS NULL',
+              )
+              .get()?.n,
+          ),
+        };
+      } finally {
+        db.close();
+      }
+    };
+    // Step 1: the preview shows recipient, subject and text and stores nothing.
+    const previewResponse = await acceptPublicForm(
+      eventFor(aquarexPayload({ emailPreview: true }), { client: '198.51.100.20' }),
+      'aquarex',
+      aquarexInquirySchema,
+    );
+    expect(previewResponse.status).toBe(200);
+    const { preview } = (await readJson(previewResponse)) as {
+      preview: { to: string[]; cc: string[]; subject: string; body: string; fingerprint: string };
+    };
+    expect(preview).toMatchObject({
+      to: ['antonny.luty@j-aautomation.com'],
+      cc: [],
+      subject: 'New Aquarex inquiry',
+      body: expect.stringContaining('Aquarex Requester'),
+      fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/u),
+    });
+    expect(preview.body).not.toContain('emailChoice');
+    expect(counts()).toEqual({ inquiries: 0, queued: 0 });
+    // "Yes" without the confirmation keeps the request but queues no email.
+    const unconfirmed = await acceptPublicForm(
+      eventFor(aquarexPayload(), { client: '198.51.100.21' }),
+      'aquarex',
+      aquarexInquirySchema,
+    );
+    expect(unconfirmed.status).toBe(202);
+    expect(await readJson(unconfirmed)).toMatchObject({
+      accepted: true,
+      email: 'not_sent',
+      emailReason: 'EMAIL_CONFIRMATION_REQUIRED',
+    });
+    expect(counts()).toEqual({ inquiries: 1, queued: 0 });
+    // A fingerprint for different text is refused and nothing is stored.
+    const changed = await acceptPublicForm(
+      eventFor(
+        aquarexPayload({
+          message: 'A different message than the one that was previewed by the visitor.',
+          emailConfirmed: true,
+          emailFingerprint: preview.fingerprint,
+        }),
+        { client: '198.51.100.22' },
+      ),
+      'aquarex',
+      aquarexInquirySchema,
+    );
+    expect(changed.status).toBe(409);
+    expect(counts()).toEqual({ inquiries: 1, queued: 0 });
+    // Step 2: the accepted preview queues exactly one email.
+    const confirmed = await acceptPublicForm(
+      eventFor(aquarexPayload({ emailConfirmed: true, emailFingerprint: preview.fingerprint }), {
+        client: '198.51.100.23',
+      }),
+      'aquarex',
+      aquarexInquirySchema,
+    );
+    expect(confirmed.status).toBe(202);
+    expect(await readJson(confirmed)).toMatchObject({ accepted: true, email: 'queued' });
+    expect(counts()).toEqual({ inquiries: 2, queued: 1 });
+  } finally {
+    if (previousRecipient === undefined) delete process.env.JA_FORM_RECIPIENT;
+    else process.env.JA_FORM_RECIPIENT = previousRecipient;
+  }
+});

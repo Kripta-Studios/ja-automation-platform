@@ -7,6 +7,15 @@ import { recordAuditEvent } from '../../core/audit.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { verifyPrivatePdfArtifact } from '../../core/private-pdf-proof.ts';
 import { latestInvoiceRevision } from '../billing/invoice-current-version.ts';
+import {
+  EmailConfirmationError,
+  assertEmailConfirmed,
+  invoiceEmailPreview,
+  isEmailFingerprint,
+  withEmailFingerprint,
+  type ConfirmedEmailPreview,
+  type EmailPreview,
+} from '../../core/email-preview.ts';
 
 function authorize(sqlite: DatabaseSync, principal: Principal) {
   const user = sqlite.prepare('SELECT role,status FROM user WHERE id=?').get(principal.userId);
@@ -62,82 +71,128 @@ function deliveryStatus(row: {
         : 'queued';
 }
 
-/** Explicit user command only. Enqueueing never asserts that mail has been transmitted. */
+type SendableInvoice = {
+  invoiceNumber: string;
+  revisionNumber: number | null;
+  pdfSha256: string;
+  pdfByteLength: number;
+};
+
+/** The issued invoice (or its current corrected version) with a verified, ready PDF. */
+function loadSendableInvoice(sqlite: DatabaseSync, invoiceId: string): SendableInvoice {
+  const invoice = sqlite
+    .prepare(
+      `SELECT id,invoice_number,pdf_status,pdf_storage_key,pdf_sha256,pdf_byte_length
+    FROM invoice WHERE id=? AND state IN ('issued','sent','partially_paid','paid','overdue')`,
+    )
+    .get(invoiceId);
+  // A corrected invoice is sent as its current version (migration 0092).
+  const revision = invoice ? latestInvoiceRevision(sqlite, invoiceId) : null;
+  if (revision && invoice) {
+    if (!revision.pdf)
+      throw new ValidationError('The PDF of the corrected version is not ready yet');
+    Object.assign(invoice, {
+      invoice_number: revision.invoiceNumber,
+      pdf_status: 'ready',
+      pdf_storage_key: revision.pdf.storageKey,
+      pdf_sha256: revision.pdf.sha256,
+      pdf_byte_length: revision.pdf.byteLength,
+    });
+  }
+  if (!invoice?.invoice_number || invoice.pdf_status !== 'ready')
+    throw new ValidationError('Issued invoice with ready PDF required');
+  if (Number(invoice.pdf_byte_length) > 20 * 1024 * 1024)
+    throw new ValidationError('Invoice PDF exceeds email size limit');
+  try {
+    verifyPrivatePdfArtifact({
+      storageKey: String(invoice.pdf_storage_key ?? ''),
+      sha256: String(invoice.pdf_sha256 ?? ''),
+      byteLength: Number(invoice.pdf_byte_length),
+    });
+  } catch {
+    throw new ValidationError('Invoice PDF integrity verification failed');
+  }
+  return {
+    invoiceNumber: String(invoice.invoice_number),
+    revisionNumber: revision ? revision.revisionNumber : null,
+    pdfSha256: String(invoice.pdf_sha256),
+    pdfByteLength: Number(invoice.pdf_byte_length),
+  };
+}
+
+function previewFor(invoice: SendableInvoice, recipient: string): EmailPreview {
+  return invoiceEmailPreview({
+    invoiceNumber: invoice.invoiceNumber,
+    revisionNumber: invoice.revisionNumber,
+    recipient,
+    pdfSha256: invoice.pdfSha256,
+    pdfByteLength: invoice.pdfByteLength,
+  });
+}
+
+/**
+ * What the confirmation dialog shows: exact subject, text, attachment name and
+ * recipients. Read only; nothing is queued.
+ */
+export function previewInvoiceEmail(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  input: { invoiceId: string; recipient: string },
+): ConfirmedEmailPreview & { invoiceId: string; revisionNumber: number | null } {
+  authorize(sqlite, principal);
+  const recipient = invoiceEmailRecipient(input.recipient);
+  const invoice = loadSendableInvoice(sqlite, input.invoiceId);
+  return {
+    ...withEmailFingerprint(previewFor(invoice, recipient)),
+    invoiceId: input.invoiceId,
+    revisionNumber: invoice.revisionNumber,
+  };
+}
+
+/**
+ * Explicit user command only: the caller must pass `emailConfirmed: true` and
+ * the fingerprint of the preview the user accepted. Enqueueing never asserts
+ * that mail has been transmitted.
+ */
 export function queueInvoiceEmail(
   sqlite: DatabaseSync,
   principal: Principal,
-  input: { invoiceId: string; recipient: string; emailConfirmed?: boolean },
+  input: {
+    invoiceId: string;
+    recipient: string;
+    emailConfirmed?: boolean;
+    emailFingerprint?: string;
+  },
 ) {
   return runImmediateTransaction(sqlite, 'invoice-email', () => {
     authorize(sqlite, principal);
-    if (input.emailConfirmed !== true) throw new ValidationError('Email confirmation required');
+    if (input.emailConfirmed !== true || !isEmailFingerprint(input.emailFingerprint))
+      throw new ValidationError('Email confirmation required');
     const recipient = invoiceEmailRecipient(input.recipient);
-    const invoice = sqlite
-      .prepare(
-        `SELECT id,invoice_number,pdf_status,pdf_storage_key,pdf_sha256,pdf_byte_length
-      FROM invoice WHERE id=? AND state IN ('issued','sent','partially_paid','paid','overdue')`,
-      )
-      .get(input.invoiceId);
-    // A corrected invoice is sent as its current version (migration 0092).
-    const revision = invoice ? latestInvoiceRevision(sqlite, input.invoiceId) : null;
-    if (revision && invoice) {
-      if (!revision.pdf)
-        throw new ValidationError('The PDF of the corrected version is not ready yet');
-      Object.assign(invoice, {
-        invoice_number: revision.invoiceNumber,
-        pdf_status: 'ready',
-        pdf_storage_key: revision.pdf.storageKey,
-        pdf_sha256: revision.pdf.sha256,
-        pdf_byte_length: revision.pdf.byteLength,
-      });
-    }
-    if (!invoice?.invoice_number || invoice.pdf_status !== 'ready')
-      throw new ValidationError('Issued invoice with ready PDF required');
-    if (Number(invoice.pdf_byte_length) > 20 * 1024 * 1024)
-      throw new ValidationError('Invoice PDF exceeds email size limit');
+    const invoice = loadSendableInvoice(sqlite, input.invoiceId);
+    let emailFingerprint: string;
     try {
-      verifyPrivatePdfArtifact({
-        storageKey: String(invoice.pdf_storage_key ?? ''),
-        sha256: String(invoice.pdf_sha256 ?? ''),
-        byteLength: Number(invoice.pdf_byte_length),
-      });
-    } catch {
-      throw new ValidationError('Invoice PDF integrity verification failed');
+      emailFingerprint = assertEmailConfirmed(previewFor(invoice, recipient), input);
+    } catch (cause) {
+      if (cause instanceof EmailConfirmationError) throw new ValidationError(cause.message);
+      throw cause;
     }
-    const pdfSha256 = String(invoice.pdf_sha256);
-    const baseKey = `invoice-email:${createHash('sha256')
-      .update(JSON.stringify([input.invoiceId, recipient, pdfSha256]))
+    const { pdfSha256, revisionNumber } = invoice;
+    const key = `invoice-email:v2:${createHash('sha256')
+      .update(JSON.stringify([input.invoiceId, recipient, pdfSha256, emailFingerprint]))
       .digest('hex')}`;
-    let key = baseKey;
-    for (const candidate of [baseKey, `${baseKey}:consent-v1`]) {
-      key = candidate;
-      const existing = sqlite
-        .prepare('SELECT * FROM outbox_event WHERE idempotency_key=?')
-        .get(key);
-      if (!existing) break;
+    const existing = sqlite.prepare('SELECT * FROM outbox_event WHERE idempotency_key=?').get(key);
+    if (existing) {
       const payload = JSON.parse(String(existing.payload_json));
       if (
         existing.topic !== 'invoice.email.requested' ||
         existing.aggregate_id !== input.invoiceId ||
         payload.invoiceId !== input.invoiceId ||
         payload.recipient !== recipient ||
-        payload.pdfSha256 !== pdfSha256
+        payload.pdfSha256 !== pdfSha256 ||
+        payload.emailFingerprint !== emailFingerprint
       )
         throw new ConflictError('Invoice email idempotency conflict');
-      if (
-        candidate === baseKey &&
-        payload.emailConfirmed !== true &&
-        !existing.delivered_at &&
-        (!existing.failed_at || existing.last_error === 'EMAIL_NOT_CONFIRMED') &&
-        !String(existing.last_error ?? '').startsWith('DELIVERY_IN_PROGRESS:')
-      ) {
-        sqlite
-          .prepare(
-            "UPDATE outbox_event SET failed_at=?,lease_until=NULL,last_error='EMAIL_NOT_CONFIRMED' WHERE id=?",
-          )
-          .run(new Date().toISOString(), String(existing.id));
-        continue;
-      }
       return { id: String(existing.id), status: deliveryStatus(existing), recipient };
     }
     const id = newId();
@@ -153,11 +208,12 @@ export function queueInvoiceEmail(
         key,
         JSON.stringify({
           emailConfirmed: true,
+          emailFingerprint,
           invoiceId: input.invoiceId,
           recipient,
           requestedBy: principal.userId,
           pdfSha256,
-          ...(revision ? { revisionNumber: revision.revisionNumber } : {}),
+          ...(revisionNumber ? { revisionNumber } : {}),
         }),
         timestamp,
         timestamp,
@@ -168,7 +224,8 @@ export function queueInvoiceEmail(
       outboxEventId: id,
       recipient,
       pdfSha256,
-      ...(revision ? { revisionNumber: revision.revisionNumber } : {}),
+      emailFingerprint,
+      ...(revisionNumber ? { revisionNumber } : {}),
     });
     return { id, status: 'queued', recipient };
   });

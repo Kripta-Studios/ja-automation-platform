@@ -220,7 +220,9 @@ export const actions: Actions = {
   /**
    * Correct an ISSUED invoice (owner decision 2026-11-25): same number, new version. The
    * clicked value is saved as version 2 (3 ...); version 1 and its PDF stay in the history.
-   * The corrected PDF is rendered at once; "send the corrected invoice" queues the email.
+   * The corrected PDF is rendered at once. Saving never emails anyone: "send the corrected
+   * invoice" only asks the page to open the email preview, and the email is queued by
+   * `emailInvoice` after the user confirms it there (owner rule 2026-12-04).
    */
   correctIssuedInvoice: async ({ locals, request, params }) => {
     const extra = { actionName: 'correctIssuedInvoice', correlationId: locals.correlationId };
@@ -268,27 +270,16 @@ export const actions: Actions = {
         // The version is saved; its PDF is rendered again on the next save or download.
         console.error('Corrected invoice PDF render failed', { invoiceId: params.id, cause });
       }
-      let email: string | null = null;
-      if (object.sendCorrected === 'on' || object.sendCorrected === 'true') {
-        try {
-          email = pdfReady
-            ? queueInvoiceEmail(context.sqlite, context.principal, {
-                invoiceId: params.id,
-                recipient: String(object.recipient ?? ''),
-                emailConfirmed: true,
-              }).status
-            : 'pdf_pending';
-        } catch (cause) {
-          email = cause instanceof Error ? `failed:${cause.message}` : 'failed';
-        }
-      }
       return {
         ...actionSuccess('action.billing.invoiceVersionSaved', {}, 'Corrected invoice saved.'),
         ...extra,
         revisionNumber: saved.revisionNumber,
         invoiceNumber: saved.invoiceNumber,
         pdfReady,
-        email,
+        previewEmail:
+          object.sendCorrected === 'on' || object.sendCorrected === 'true'
+            ? String(object.recipient ?? '').slice(0, 254)
+            : null,
       };
     } catch (caught) {
       if (caught instanceof AccessDeniedError)
@@ -298,6 +289,50 @@ export const actions: Actions = {
       if (caught instanceof ValidationError)
         return fail(400, caught.message, 'INVOICE_CORRECTION_INVALID');
       return billingActionFailure(caught, 'correctIssuedInvoice', context.principal.role);
+    } finally {
+      context.sqlite.close();
+    }
+  },
+  /**
+   * Queue the invoice email the user just reviewed in the preview dialog. The
+   * database refuses it unless emailConfirmed and the preview fingerprint match.
+   */
+  emailInvoice: async ({ locals, request, params }) => {
+    const extra = { actionName: 'emailInvoice', correlationId: locals.correlationId };
+    const fail = (status: number, message: string, code: string) =>
+      actionFail(status, 'action.error.validation', {}, message, {
+        ...extra,
+        code,
+        inlineMessage: message,
+      });
+    if (!locals.user) return fail(401, 'Sign in again to send.', 'INVOICE_SIGN_IN_REQUIRED');
+    const object = (await formObject(request).catch(() => null)) as Record<string, string> | null;
+    if (!object) return fail(400, 'Reload the invoice and try again.', 'INVOICE_EMAIL_INVALID');
+    const context = openPortalRepository(locals);
+    try {
+      const result = queueInvoiceEmail(context.sqlite, context.principal, {
+        invoiceId: params.id,
+        recipient: String(object.recipient ?? ''),
+        emailConfirmed: object.emailConfirmed === 'true',
+        emailFingerprint: String(object.emailFingerprint ?? ''),
+      });
+      if (result.status === 'uncertain')
+        return fail(
+          409,
+          'A delivery request for this invoice, recipient and PDF is already uncertain. Check the mail server before sending again.',
+          'BILLING_EMAIL_DELIVERY_UNCERTAIN',
+        );
+      return {
+        ...actionSuccess(`action.billing.invoiceEmail.${result.status}`, {}, 'Invoice email request recorded'),
+        ...extra,
+        email: result.status,
+      };
+    } catch (caught) {
+      if (caught instanceof AccessDeniedError)
+        return fail(403, 'Only finance or the owner can email an invoice.', 'INVOICE_EMAIL_FORBIDDEN');
+      if (caught instanceof ConflictError) return fail(409, caught.message, 'INVOICE_EMAIL_CONFLICT');
+      if (caught instanceof ValidationError) return fail(400, caught.message, 'INVOICE_EMAIL_INVALID');
+      return billingActionFailure(caught, 'emailInvoice', context.principal.role);
     } finally {
       context.sqlite.close();
     }

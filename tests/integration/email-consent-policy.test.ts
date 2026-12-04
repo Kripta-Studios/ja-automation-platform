@@ -18,7 +18,28 @@ describe('email consent cutover', () => {
         ['bad', 'public-inquiry.received', 'bad-json', null, null],
         ['accepted', 'notification.email.requested', '{}', now, null],
         ['uncertain', 'invitation.created', '{}', null, 'DELIVERY_IN_PROGRESS:old'],
-        ['confirmed', 'public-inquiry.received', '{"emailConfirmed":true}', null, null],
+        ['nofp', 'public-inquiry.received', '{"emailConfirmed":true}', null, null],
+        [
+          'shortfp',
+          'invoice.email.requested',
+          '{"emailConfirmed":true,"emailFingerprint":"abc"}',
+          null,
+          null,
+        ],
+        [
+          'unknown',
+          'worker.statement.email',
+          '{"emailConfirmed":true,"emailFingerprint":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}',
+          null,
+          null,
+        ],
+        [
+          'confirmed',
+          'public-inquiry.received',
+          '{"emailConfirmed":true,"emailFingerprint":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}',
+          null,
+          null,
+        ],
       ];
       for (const [id, topic, payload, delivered, error] of rows)
         f.sqlite
@@ -26,7 +47,7 @@ describe('email consent cutover', () => {
             'INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at,delivered_at,last_error) VALUES(?,?,?,?,?,?,?,?,?)',
           )
           .run(id!, topic!, id!, id!, payload!, now, now, delivered!, error!);
-      expect(Number(quarantineUnconfirmedEmail(f.sqlite).changes)).toBe(5);
+      expect(Number(quarantineUnconfirmedEmail(f.sqlite).changes)).toBe(8);
       expect(Number(quarantineUnconfirmedEmail(f.sqlite).changes)).toBe(0);
       expect(
         f.sqlite
@@ -46,6 +67,32 @@ describe('email consent cutover', () => {
       ).toEqual({ last_error: 'SMTP_DELIVERY_UNCERTAIN' });
       expect(hasEmailConsent('notification.email.requested', { emailConfirmed: true })).toBe(false);
       expect(hasEmailConsent('invitation.created', { emailConfirmed: 'true' })).toBe(false);
+      // Confirmation alone is not enough: the accepted preview's fingerprint is required.
+      expect(hasEmailConsent('invoice.email.requested', { emailConfirmed: true })).toBe(false);
+      expect(
+        hasEmailConsent('invoice.email.requested', {
+          emailConfirmed: true,
+          emailFingerprint: 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
+        }),
+      ).toBe(true);
+      expect(
+        hasEmailConsent('notification.email.requested', {
+          emailConfirmed: true,
+          emailFingerprint: 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
+        }),
+      ).toBe(false);
+    } finally {
+      closeB5LifecycleSecurityFixture(f);
+    }
+  });
+
+  it('background jobs (reminders, overdue, notifications, auto drafts) never queue an email', () => {
+    const f = createB5LifecycleSecurityFixture();
+    try {
+      f.v3.scheduleCoreJobs();
+      const ran = f.v3.runDueJobs(50);
+      expect(ran.processed).toBeGreaterThan(0);
+      expect(f.sqlite.prepare('SELECT count(*) n FROM outbox_event').get()).toEqual({ n: 0 });
     } finally {
       closeB5LifecycleSecurityFixture(f);
     }

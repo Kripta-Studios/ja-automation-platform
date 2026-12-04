@@ -1,7 +1,14 @@
 import { createHash, createHmac } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { createDatabase } from '@ja/database';
+import {
+  createDatabase,
+  emailPreviewFingerprint,
+  isEmailFingerprint,
+  publicInquiryEmailPreview,
+  withEmailFingerprint,
+} from '@ja/database';
+import { corporateAddress } from './outbox-mail-delivery.ts';
 import { newId } from '@ja/domain';
 import type { ZodType } from 'zod';
 import { json, type RequestEvent } from '@sveltejs/kit';
@@ -74,7 +81,51 @@ export async function acceptPublicForm(event: RequestEvent, kind: string, schema
   const value = result.data as Record<string, unknown>;
   if (value.website) return json({ accepted: true }, { status: 202 });
   delete value.website;
-  value.emailConfirmed = emailChoice === 'yes';
+  const raw = body as Record<string, unknown>;
+  // The notice to J&A is emailed only after the visitor saw and accepted its
+  // exact subject, text and recipient (step 1: emailPreview; step 2: confirm).
+  let emailFingerprint: string | undefined;
+  if (emailChoice === 'yes') {
+    let recipient: string | undefined;
+    try {
+      recipient = corporateAddress(process.env.JA_FORM_RECIPIENT, 'JA_FORM_RECIPIENT');
+    } catch {
+      recipient = undefined;
+    }
+    if (!recipient) {
+      if (raw.emailPreview === true)
+        return json(
+          {
+            error: 'Email is not available right now. Submit without email.',
+            code: 'EMAIL_UNAVAILABLE',
+          },
+          { status: 503 },
+        );
+    } else {
+      const preview = publicInquiryEmailPreview({
+        kind,
+        payload: JSON.parse(JSON.stringify(value)) as Record<string, unknown>,
+        recipient,
+      });
+      if (raw.emailPreview === true)
+        return json({ preview: withEmailFingerprint(preview) }, { status: 200 });
+      if (raw.emailConfirmed === true && isEmailFingerprint(raw.emailFingerprint)) {
+        if (emailPreviewFingerprint(preview) !== raw.emailFingerprint)
+          return json(
+            {
+              error: 'The email changed after it was previewed. Review it again before sending.',
+              code: 'EMAIL_PREVIEW_CHANGED',
+            },
+            { status: 409 },
+          );
+        emailFingerprint = raw.emailFingerprint;
+      }
+    }
+  }
+  const emailConfirmed = emailFingerprint !== undefined;
+  // The visitor's decision is part of the stored request, so a retry cannot change it.
+  value.emailChoice = emailChoice;
+  value.emailConfirmed = emailConfirmed;
   let clientRequestKey: string | undefined;
   try {
     clientRequestKey = readIdempotencyKey(event, kind);
@@ -169,18 +220,19 @@ export async function acceptPublicForm(event: RequestEvent, kind: string, schema
         JSON.stringify({
           inquiryId: id,
           kind,
-          emailConfirmed: emailChoice === 'yes',
+          emailConfirmed,
+          ...(emailFingerprint ? { emailFingerprint } : {}),
           ...(scopedIdempotencyKey ? { payloadHash } : {}),
         }),
         createdAt,
         createdAt,
       );
-    if (emailChoice === 'no')
+    if (!emailConfirmed)
       sqlite
         .prepare(
-          "UPDATE outbox_event SET failed_at=?,last_error='EMAIL_DECLINED' WHERE aggregate_id=? AND topic='public-inquiry.received'",
+          "UPDATE outbox_event SET failed_at=?,last_error=? WHERE aggregate_id=? AND topic='public-inquiry.received'",
         )
-        .run(createdAt, id);
+        .run(createdAt, emailChoice === 'no' ? 'EMAIL_DECLINED' : 'EMAIL_NOT_CONFIRMED', id);
     sqlite.exec('COMMIT');
   } catch (error) {
     sqlite.exec('ROLLBACK');
@@ -188,5 +240,15 @@ export async function acceptPublicForm(event: RequestEvent, kind: string, schema
   } finally {
     sqlite.close();
   }
-  return json({ accepted: true, inquiryId: id }, { status: 202 });
+  return json(
+    {
+      accepted: true,
+      inquiryId: id,
+      email: emailConfirmed ? 'queued' : 'not_sent',
+      ...(emailChoice === 'yes' && !emailConfirmed
+        ? { emailReason: 'EMAIL_CONFIRMATION_REQUIRED' }
+        : {}),
+    },
+    { status: 202 },
+  );
 }

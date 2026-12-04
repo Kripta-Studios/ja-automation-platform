@@ -2,6 +2,10 @@
   import { useAssistantPaneRequest } from '../assistant/surface-request.svelte';
   import { confirmDirtyForms, dirtyFormGuard } from '../dirty-form-guard';
   import { confirmBeforeSubmit } from '../ui/confirm-submit';
+  import EmailConfirmDialog, {
+    fetchEmailPreview,
+    type EmailPreviewData,
+  } from '../ui/EmailConfirmDialog.svelte';
   import { beforeNavigate, replaceState } from '$app/navigation';
   import { useViewPreferences } from '../ui/view-preferences.svelte';
   import { formatDecimalHours } from './time-entry-actions';
@@ -256,6 +260,33 @@
   let revealPassword = $state(false);
   let localPassword = $state('');
   let inviteEmail = $state('');
+  // Invitation email: preview first; sent only from the dialog's "Send email" (rule 2026-12-04).
+  let invitationEmail = $state<{
+    fields: Record<string, string>;
+    preview: EmailPreviewData;
+  } | null>(null);
+  let invitationEmailError = $state('');
+  async function previewInvitationEmail(event: SubmitEvent) {
+    const formElement = event.currentTarget as HTMLFormElement;
+    const data = new FormData(formElement);
+    if (data.get('emailChoice') !== 'yes') return;
+    event.preventDefault();
+    invitationEmailError = '';
+    const fields = {
+      email: String(data.get('email') ?? ''),
+      role: String(data.get('role') ?? ''),
+      expiresInDays: String(data.get('expiresInDays') ?? ''),
+      emailChoice: 'yes',
+    };
+    try {
+      const preview = await fetchEmailPreview(
+        `${base}/app/api/invitations/email-preview?email=${encodeURIComponent(fields.email)}&expiresInDays=${encodeURIComponent(fields.expiresInDays)}`,
+      );
+      invitationEmail = { fields, preview };
+    } catch (cause) {
+      invitationEmailError = cause instanceof Error ? cause.message : 'The email preview is unavailable.';
+    }
+  }
   const normalizedLocalEmail = $derived(normalizeAccessEmail(localEmail));
   const normalizedInviteEmail = $derived(normalizeAccessEmail(inviteEmail));
   const localEmailIsCompany = $derived(
@@ -2511,6 +2542,7 @@
                 action="?view=team&/createInvitation"
                 class="team-directory__create-form"
                 use:formValidation
+                onsubmit={previewInvitationEmail}
               >
                 <label for="team-invite-email">{translate('Email or username')}</label><input
                   id="team-invite-email"
@@ -2572,6 +2604,11 @@
                     <option value="yes">{translate('Yes, send this email')}</option>
                   </select></label
                 >
+                {#if invitationEmailError}
+                  <p class="team-directory__create-wide" role="alert">
+                    {translate(invitationEmailError)}
+                  </p>
+                {/if}
                 <button type="submit" class="team-directory__action team-directory__create-submit"
                   >{translate('Create invitation')}</button
                 >
@@ -3741,6 +3778,13 @@
         </div>
       </form>
     </ResponsiveSheet>{/if}
+  <EmailConfirmDialog
+    preview={invitationEmail?.preview ?? null}
+    action="?view=team&/createInvitation"
+    fields={invitationEmail?.fields ?? {}}
+    t={translate}
+    onclose={() => (invitationEmail = null)}
+  />
 </div>
 
 <style>

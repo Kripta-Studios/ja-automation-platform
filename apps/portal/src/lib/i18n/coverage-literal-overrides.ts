@@ -1,6 +1,7 @@
 import { auditG2LiteralOverrides } from './audit-g2-literals';
 import { crewReviewLiteralOverrides } from './crew-review-literals';
 import { hoursConsistencyLiteralOverrides } from './hours-consistency-literals';
+import { emailConfirmLiteralOverrides } from './email-confirm-literals';
 
 /** Natural translations for literals whose source wording is sentence-like. */
 export const explicitCoverageLiteralOverrides: Record<string, readonly [string, string]> = {
@@ -22,6 +23,7 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
   ...auditG2LiteralOverrides,
   ...crewReviewLiteralOverrides,
   ...hoursConsistencyLiteralOverrides,
+  ...emailConfirmLiteralOverrides,
   'Accounting Pack status and actions': [
     'Estado y acciones del paquete contable',
     'Status e ações do pacote contábil',

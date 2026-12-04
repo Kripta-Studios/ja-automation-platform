@@ -36,43 +36,41 @@ test('Finance explicitly queues a PDF email without marking invoice sent', async
     const row = page.locator(`article[data-invoice-row="${invoice.id}"]`);
     await expect(row).toBeVisible();
     await row.locator('summary').filter({ hasText: 'Send by email' }).click();
-    const form = row.locator('form[action="?/emailInvoice"]');
+    const form = row.locator('form[data-invoice-email-preview-form]');
     const input = form.locator('input[name="recipient"]');
-    await expect(input).toBeVisible();
-    await input.fill(`finance-${testInfo.project.name}@example.test`);
-    await expect(form.locator('select[name="emailChoice"]')).toHaveValue('');
-    await form.locator('select[name="emailChoice"]').selectOption('no');
-    await form.getByRole('button', { name: 'Send by email', exact: true }).click();
-    await expect(page.getByText('Email not sent', { exact: true }).first()).toBeVisible();
-    expect(
+    const recipient = `finance-${testInfo.project.name}@example.test`;
+    const queuedCount = () =>
       sqlite
         .prepare(
           "SELECT count(*) n FROM outbox_event WHERE topic='invoice.email.requested' AND aggregate_id=? AND json_extract(payload_json,'$.recipient')=?",
         )
-        .get(invoice.id, `finance-${testInfo.project.name}@example.test`),
-    ).toEqual({ n: 0 });
-    await openInvoice();
-    await row.locator('summary').filter({ hasText: 'Send by email' }).click();
-    await input.fill(`finance-${testInfo.project.name}@example.test`);
-    await form.locator('select[name="emailChoice"]').selectOption('yes');
-    const button = form.getByRole('button', { name: 'Send by email', exact: true });
-    await expect(button).toBeEnabled();
-    const box = await button.boundingBox();
+        .get(invoice.id, recipient);
+    await expect(input).toBeVisible();
+    await input.fill(recipient);
+    const previewButton = form.getByRole('button', { name: 'Preview email', exact: true });
+    const box = await previewButton.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(40);
+    // The dialog shows recipients, subject, text and the PDF name; Cancel sends nothing.
+    await previewButton.click();
+    const dialog = page.locator('[data-email-confirm-dialog]');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[data-email-to]')).toHaveText(recipient);
+    await expect(dialog.locator('[data-email-subject]')).toContainText('J&A Automation invoice');
+    await expect(dialog.locator('[data-email-body]')).toContainText('invoice attached');
+    await expect(dialog.locator('[data-email-attachments]')).toContainText('.pdf');
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(queuedCount()).toEqual({ n: 0 });
+    await previewButton.click();
+    await expect(dialog).toBeVisible();
     const response = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().includes('emailInvoice'),
     );
-    await button.click();
+    await dialog.getByRole('button', { name: 'Send email', exact: true }).click();
     expect((await response).status()).toBe(200);
     const after = sqlite.prepare('SELECT id,state,sent_at FROM invoice WHERE id=?').get(invoice.id);
     expect(after).toEqual(invoice);
-    expect(
-      sqlite
-        .prepare(
-          "SELECT count(*) n FROM outbox_event WHERE topic='invoice.email.requested' AND aggregate_id=? AND json_extract(payload_json,'$.recipient')=?",
-        )
-        .get(invoice.id, `finance-${testInfo.project.name}@example.test`),
-    ).toEqual({ n: 1 });
+    expect(queuedCount()).toEqual({ n: 1 });
     await openInvoice();
     await page
       .locator(`article[data-invoice-row="${invoice.id}"] summary`)

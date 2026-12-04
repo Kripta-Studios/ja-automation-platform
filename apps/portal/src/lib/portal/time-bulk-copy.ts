@@ -27,14 +27,14 @@ const copy = {
     'Selecionar tudo nesta página ({count})',
   ],
   selectAllMatching: [
-    'Select all {count} entries that can be changed',
-    'Seleccionar las {count} entradas que se pueden cambiar',
-    'Selecionar as {count} entradas que podem ser alteradas',
+    'Select all {count} that match',
+    'Seleccionar los {count} que coinciden',
+    'Selecionar os {count} que correspondem',
   ],
   selectAllMatchingOne: [
-    'Select the 1 entry that can be changed',
-    'Seleccionar la única entrada que se puede cambiar',
-    'Selecionar a única entrada que pode ser alterada',
+    'Select the 1 that matches',
+    'Seleccionar el único que coincide',
+    'Selecionar o único que corresponde',
   ],
   tooMany: [
     'More than 200 entries. Narrow the period to select them all.',
@@ -63,7 +63,6 @@ const copy = {
   ],
   tagOutsideNoReference: ['Invoiced outside', 'Facturado fuera', 'Faturado fora'],
   tagNotBillable: ['Not billable', 'No facturable', 'Não faturável'],
-  openInvoice: ['Open invoice', 'Abrir factura', 'Abrir fatura'],
   emptyUnbilled: [
     'No hours waiting to be invoiced here.',
     'No hay horas pendientes de facturar aquí.',
@@ -75,16 +74,6 @@ const copy = {
     'Não há horas marcadas como faturadas fora neste período.',
   ],
   barRegion: ['Selected hours', 'Horas seleccionadas', 'Horas selecionadas'],
-  barSummary: [
-    '{count} entries · {hours} h · {project}',
-    '{count} entradas · {hours} h · {project}',
-    '{count} entradas · {hours} h · {project}',
-  ],
-  barSummaryOne: [
-    '1 entry · {hours} h · {project}',
-    '1 entrada · {hours} h · {project}',
-    '1 entrada · {hours} h · {project}',
-  ],
   projectsCount: ['{n} projects', '{n} proyectos', '{n} projetos'],
   changeThese: ['Change these hours', 'Cambiar estas horas', 'Alterar estas horas'],
   clearSelection: ['Clear selection', 'Quitar la selección', 'Limpar a seleção'],
@@ -134,7 +123,7 @@ const copy = {
     '1 de las entradas seleccionadas no lo permite',
     '1 das entradas selecionadas não permite isso',
   ],
-  untick: ['Untick them', 'Desmarcarlas', 'Desmarcá-las'],
+  untick: ['Untick these', 'Desmarcar estos', 'Desmarcar estes'],
   selectedEntries: ['Selected entries', 'Entradas seleccionadas', 'Entradas selecionadas'],
   why: ['Why', 'Motivo', 'Motivo'],
   presetMarkOutside: [
@@ -333,19 +322,41 @@ const copy = {
     'Não foi possível desfazer. Nada mudou. Use Tornar faturável novamente nestas horas.',
   ],
   blockedTitle: [
-    "Nothing was changed. {count} entries can't be changed:",
-    'No se cambió nada. {count} entradas no se pueden cambiar:',
-    'Nada foi alterado. {count} entradas não podem ser alteradas:',
+    '{count} of {total} cannot be changed',
+    '{count} de {total} no se pueden cambiar',
+    '{count} de {total} não podem ser alterados',
   ],
   blockedTitleOne: [
-    "Nothing was changed. 1 entry can't be changed:",
-    'No se cambió nada. 1 entrada no se puede cambiar:',
-    'Nada foi alterado. 1 entrada não pode ser alterada:',
+    '1 of {total} cannot be changed',
+    '1 de {total} no se puede cambiar',
+    '1 de {total} não pode ser alterado',
   ],
-  removeBlocked: [
-    'Remove them from the selection and reload',
-    'Quitarlas de la selección y recargar',
-    'Retirá-las da seleção e recarregar',
+  nothingChanged: ['Nothing was changed.', 'No se cambió nada.', 'Nada foi alterado.'],
+  blockedFixHint: [
+    'Untick these to apply the change to the others, or fix them first.',
+    'Desmarca estos para aplicar el cambio a los demás, o corrígelos antes.',
+    'Desmarque estes para aplicar a alteração aos outros, ou corrija-os antes.',
+  ],
+  selected: [
+    '{count} selected · {hours} h',
+    '{count} seleccionados · {hours} h',
+    '{count} selecionados · {hours} h',
+  ],
+  selectedOne: [
+    '1 selected · {hours} h',
+    '1 seleccionado · {hours} h',
+    '1 selecionado · {hours} h',
+  ],
+  actions: ['Actions', 'Acciones', 'Ações'],
+  confirmSummary: [
+    'You are changing {count} entries · {hours} h · {project}',
+    'Vas a cambiar {count} entradas · {hours} h · {project}',
+    'Você vai alterar {count} entradas · {hours} h · {project}',
+  ],
+  confirmSummaryOne: [
+    'You are changing 1 entry · {hours} h · {project}',
+    'Vas a cambiar 1 entrada · {hours} h · {project}',
+    'Você vai alterar 1 entrada · {hours} h · {project}',
   ],
   forbidden: [
     'You no longer have permission. Nothing was changed.',
@@ -379,12 +390,32 @@ const blockCopy = {
     'Aquí solo se pueden cambiar horas aprobadas.',
     'Aqui só é possível alterar horas aprovadas.',
   ],
+  not_editable: [
+    'Only waiting, sent back or approved hours can be edited here.',
+    'Aquí solo se pueden editar horas en espera, devueltas o aprobadas.',
+    'Aqui só é possível editar horas aguardando, devolvidas ou aprovadas.',
+  ],
+  already_draft: [
+    'These hours are already a draft.',
+    'Estas horas ya son un borrador.',
+    'Estas horas já são um rascunho.',
+  ],
+  void_entry: [
+    'These hours are void and cannot be changed.',
+    'Estas horas están anuladas y no se pueden cambiar.',
+    'Estas horas estão anuladas e não podem ser alteradas.',
+  ],
   locked: [
     'These hours are locked for billing.',
     'Estas horas están bloqueadas para facturación.',
     'Estas horas estão bloqueadas para faturamento.',
   ],
   on_invoice: ['On invoice {number}', 'En la factura {number}', 'Na fatura {number}'],
+  on_approved_invoice: [
+    'On invoice {number}. Fix or cancel the invoice first.',
+    'En la factura {number}. Corrige o anula primero la factura.',
+    'Na fatura {number}. Corrija ou cancele a fatura primeiro.',
+  ],
   on_draft_invoice: [
     'On draft invoice {number}',
     'En el borrador de factura {number}',
@@ -410,6 +441,11 @@ const blockCopy = {
     'Estas horas están en una liquidación de pago al trabajador.',
     'Estas horas estão em um acerto de pagamento do trabalhador.',
   ],
+  shared_receipt: [
+    'Linked to a shared receipt. The date cannot change here.',
+    'Vinculado a un recibo compartido. Aquí no se puede cambiar la fecha.',
+    'Ligado a um recibo compartilhado. A data não pode mudar aqui.',
+  ],
   already_external: [
     'Already marked as invoiced outside.',
     'Ya marcadas como facturadas fuera.',
@@ -424,6 +460,16 @@ const blockCopy = {
     'Not marked as invoiced outside.',
     'No están marcadas como facturadas fuera.',
     'Não estão marcadas como faturadas fora.',
+  ],
+  invalid_edit: [
+    'The new hours must be between 1 minute and 24 hours a day.',
+    'Las horas nuevas deben estar entre 1 minuto y 24 horas al día.',
+    'As novas horas devem ficar entre 1 minuto e 24 horas por dia.',
+  ],
+  no_change: [
+    'Nothing would change for these hours.',
+    'Estas horas no cambiarían.',
+    'Nada mudaria nestas horas.',
   ],
   owner_only: [
     'Only the Owner can do this.',

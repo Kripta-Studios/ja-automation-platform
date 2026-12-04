@@ -1324,6 +1324,7 @@ export {
 
 export {
   OWNER_TIME_BLOCK_CODES,
+  OWNER_TIME_FIX_ACTIONS,
   OwnerTimeBatchBlockedError,
   OwnerTimeBlockedError,
   OwnerTimeControls,
@@ -1339,7 +1340,21 @@ export {
   type OwnerTimeEditInput,
   type OwnerTimeInvoiceRef,
   type OwnerTimeListStatus,
+  type OwnerTimeBatchChange,
+  type OwnerTimeBatchResult,
+  type OwnerTimeDaysChange,
+  type OwnerTimeDraftInvoice,
+  type OwnerTimeFix,
+  type OwnerTimeFixAction,
 } from './domains/owner/owner-time-controls.ts';
+export {
+  draftHolders,
+  releaseFromDraftInvoices,
+  type DraftHolder,
+  type DraftReleaseCause,
+  type DraftReleaseResult,
+  type DraftReleaseSourceType,
+} from './domains/owner/owner-draft-release.ts';
 
 export { OwnerCatalogManagement, ownerCatalogs } from './domains/owner/owner-catalog-management.ts';
 export {

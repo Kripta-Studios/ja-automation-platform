@@ -8,6 +8,14 @@ import { recordAuditEvent } from '../../core/audit.ts';
 import { V3Repository } from '../../v3-repository.ts';
 import { validateEffectiveTimeEntry } from '../time/time-entry-repository.ts';
 import { OwnerRecordManagement } from './owner-record-management.ts';
+import {
+  draftHolders,
+  releaseFromDraftInvoices,
+  type DraftHolder,
+  type DraftReleaseCause,
+  type DraftReleaseResult,
+} from './owner-draft-release.ts';
+import { EXTERNALLY_INVOICED_TIME_SQL } from './owner-time-external-mark.ts';
 
 export {
   EXTERNALLY_INVOICED_TIME_SQL,
@@ -16,16 +24,23 @@ export {
 } from './owner-time-external-mark.ts';
 
 /**
- * Owner request 2026-12-04 (BBS Mexico): approved hours that were invoiced outside the
- * platform leave the billing queue without erasing the worker's time, and the Owner can
- * correct approved hours that are not on an invoice in one audited step.
+ * Owner request 2026-12-04 (BBS Mexico), extended by R2 "Owner fixes anything fast" (plan 06):
+ * approved hours that were invoiced outside the platform leave the billing queue without
+ * erasing the worker's time; the Owner corrects, reopens or deletes hours in any state that
+ * money has not moved on, one by one or in bulk.
  *
  * "Invoiced outside the system" sets billability_state='non_billable' (every billing query
  * excludes it); the append-only audit event keeps the reason and the external reference.
  * The worker's hours, pay and reports are unchanged.
  *
  * Every refusal carries a stable block code (OWNER_TIME_BLOCK_CODES) next to the unchanged
- * English message, so the portal can explain it in en/es/pt and link the blocking invoice.
+ * English message, the blocking invoice when there is one, and the next step (`fix`: an
+ * action and a portal path, without the base path) the UI turns into one button.
+ *
+ * Hours on a draft invoice are not a hard block: with the caller's consent (`releaseDraft`)
+ * they leave the draft in the same transaction (owner-draft-release.ts). Without it the
+ * answer is the block `on_draft_invoice`, which the UI turns into that question.
+ *
  * Bulk changes (applyBatch) validate every entry first and write in one transaction: any
  * blocked, stale or failing entry leaves no row and no audit change.
  */
@@ -56,25 +71,48 @@ export const OWNER_TIME_BLOCK_CODES = [
   'not_found',
   'stale',
   'not_approved',
+  'not_editable',
+  'already_draft',
+  'void_entry',
   'locked',
   'on_invoice',
+  'on_approved_invoice',
   'on_draft_invoice',
   'correction_open',
   'correction_history',
   'final_report',
   'settled_pay',
+  'shared_receipt',
   'already_external',
   'already_non_billable',
   'not_external',
+  'invalid_edit',
+  'no_change',
   'owner_only',
   'record_blocked',
 ] as const;
 export type OwnerTimeBlockCode = (typeof OWNER_TIME_BLOCK_CODES)[number];
 export type OwnerTimeInvoiceRef = Readonly<{ id: string; number: string; state: string }>;
+
+/** The one next step a block offers (plan 06, section 7). `href` has no base path. */
+export const OWNER_TIME_FIX_ACTIONS = [
+  'open_payment',
+  'open_report',
+  'open_invoice',
+  'release_draft',
+  'open_correction',
+  'edit_instead',
+  'open_receipt',
+  'reload',
+] as const;
+export type OwnerTimeFixAction = (typeof OWNER_TIME_FIX_ACTIONS)[number];
+export type OwnerTimeFix = Readonly<{ action: OwnerTimeFixAction; href: string | null }>;
+
 export type OwnerTimeBlock = Readonly<{
   code: OwnerTimeBlockCode;
   message: string;
   invoice: OwnerTimeInvoiceRef | null;
+  fix: OwnerTimeFix | null;
 }>;
 
 /** A refusal of one entry; the message is the unchanged English sentence. */
@@ -86,12 +124,17 @@ export class OwnerTimeBlockedError extends ConflictError {
   }
 }
 
-export type OwnerTimeBatchOperation = 'mark_external' | 'revert_external' | 'delete' | 'reopen';
+export type OwnerTimeBatchOperation = 'mark_external' | 'revert_external' | 'delete' | 'reopen' | 'edit';
+export type OwnerTimeBatchChange =
+  | Readonly<{ category: string }>
+  | Readonly<{ minutes: number }>
+  | Readonly<{ addMinutes: number }>;
 export type OwnerTimeBatchBlockedItem = Readonly<{
   id: string;
   code: OwnerTimeBlockCode;
   message: string;
   invoice: OwnerTimeInvoiceRef | null;
+  fix: OwnerTimeFix | null;
   workDate: string | null;
   workerName: string | null;
   minutes: number | null;
@@ -104,6 +147,14 @@ export class OwnerTimeBatchBlockedError extends ConflictError {
     super('Some of these hours cannot be changed. Nothing was changed.');
     this.blocked = blocked;
   }
+  /** Draft invoices named by on_draft_invoice rows (the consent question lists them). */
+  get drafts(): Array<{ id: string; label: string }> {
+    const out = new Map<string, string>();
+    for (const item of this.blocked)
+      if (item.code === 'on_draft_invoice' && item.invoice)
+        out.set(item.invoice.id, item.invoice.number);
+    return [...out].map(([id, label]) => ({ id, label }));
+  }
 }
 
 export type ExternalInvoiceMark = Readonly<{
@@ -111,6 +162,12 @@ export type ExternalInvoiceMark = Readonly<{
   reference: string | null;
   markedAt: string;
   markedByName: string | null;
+}>;
+
+export type OwnerTimeDraftInvoice = Readonly<{
+  invoiceId: string;
+  label: string;
+  releasable: boolean;
 }>;
 
 export type OwnerTimeControlStatus = Readonly<{
@@ -129,6 +186,10 @@ export type OwnerTimeControlStatus = Readonly<{
   ownerEditCode: OwnerTimeBlockCode | null;
   ownerManageCode: OwnerTimeBlockCode | null;
   blockingInvoice: OwnerTimeInvoiceRef | null;
+  /** Per operation: the block with its fix button, or null when allowed. */
+  blocks: Readonly<Record<OwnerTimeBatchOperation, OwnerTimeBlock | null>>;
+  /** The draft invoice holding the entry, when the change needs the release consent. */
+  draftInvoice: OwnerTimeDraftInvoice | null;
 }>;
 
 export type OwnerTimeListStatus = Readonly<{
@@ -138,8 +199,10 @@ export type OwnerTimeListStatus = Readonly<{
   workDate: string;
   workerId: string;
   projectId: string;
+  approvalState: string;
   billabilityState: string;
   external: Readonly<{ reference: string | null }> | null;
+  draftInvoice: OwnerTimeDraftInvoice | null;
   ops: Readonly<Record<OwnerTimeBatchOperation, OwnerTimeBlock | null>>;
 }>;
 
@@ -160,9 +223,34 @@ export type OwnerTimeEditInput = Readonly<{
   endTime: string | null;
   breakMinutes: number | null;
   summary: string;
+  releaseDraft?: boolean;
 }>;
 
+/** Per diem days of one person on one project over the dates a batch touched (section 9). */
+export type OwnerTimeDaysChange = Readonly<{
+  workerId: string;
+  workerName: string | null;
+  projectId: string;
+  from: string;
+  to: string;
+  before: number;
+  after: number;
+}>;
+
+export type OwnerTimeBatchResult = {
+  batchId: string;
+  operation: OwnerTimeBatchOperation;
+  applied: Array<{ id: string; version: number | null }>;
+  count: number;
+  minutes: number;
+  minutesAfter: number;
+  releasedDrafts: DraftReleaseResult[];
+  days: OwnerTimeDaysChange[];
+};
+
 type BatchExtra = { batch: { batchId: string; index: number; size: number } };
+/** Internal: the batch already took the entries off their drafts. */
+type ApplyExtra = BatchExtra & { releasedFrom?: string[] };
 
 type MarkEvent = {
   action: string;
@@ -176,10 +264,14 @@ type MarkEvent = {
 type EntryFacts = {
   sourceInvoice: OwnerTimeInvoiceRef | null;
   rowInvoice: OwnerTimeInvoiceRef | null;
+  holder: DraftHolder | null;
   openCorrection: boolean;
+  openCorrectionId: string | null;
   replaced: boolean;
-  finalReport: boolean;
-  settled: boolean;
+  correctionHistory: boolean;
+  finalReportId: string | null;
+  settlement: { periodStart: string; periodEnd: string } | null;
+  receiptExpenseId: string | null;
   lastEvent: MarkEvent | null;
 };
 
@@ -187,24 +279,41 @@ const MESSAGES = {
   notFound: 'Time entry not found',
   stale: 'These hours changed. Reload before continuing.',
   notApproved: 'Only approved hours can be changed here.',
+  notEditable: 'Only waiting, sent back or approved hours can be edited here.',
+  notWaiting: 'Only waiting hours can be edited and approved here.',
+  alreadyDraft: 'This record is already a draft',
+  voidEntry: 'These hours are void and cannot be changed.',
   onInvoice: 'These hours are on an invoice. Void the invoice first.',
   lockedDraft: 'These hours are locked in a billing draft. Discard or finish the draft first.',
   correctionOpen: 'A correction of these hours is open. Finish or withdraw it first.',
   finalReport: 'These hours are in a final period report. Manage the report first.',
   settledPay: 'These hours are in a worker pay settlement. Adjust the settlement first.',
+  sharedReceipt: 'This crew time is linked to an allocated receipt; its work date cannot change',
+  sharedReceiptDelete: 'This crew time is linked to an allocated receipt. Manage the receipt first.',
   alreadyExternal: 'These hours are already marked as invoiced outside the system.',
   alreadyNonBillable: 'These hours are already non-billable.',
   notExternal: 'These hours are not marked as invoiced outside the system.',
   ownerOnly: 'Owner administration required',
+  nothingChanged: 'Nothing changed',
+  hoursRange: 'Enter hours greater than 0 and no more than 24',
 } as const;
 
 const LIVE_INVOICE_EXCLUDED = new Set(['void', 'cancelled', 'superseded']);
-const BATCH_OPERATIONS: ReadonlyArray<OwnerTimeBatchOperation> = [
+const LIST_OPERATIONS: ReadonlyArray<OwnerTimeBatchOperation> = [
   'mark_external',
   'revert_external',
   'delete',
   'reopen',
+  'edit',
 ];
+const BATCH_LIMITS: Readonly<Record<OwnerTimeBatchOperation, number>> = {
+  mark_external: 200,
+  revert_external: 200,
+  delete: 50,
+  reopen: 50,
+  edit: 50,
+};
+const EDITABLE_STATES = ['approved', 'submitted', 'needs_changes'];
 const CHUNK = 400;
 const STATUS_MANY_LIMIT = 200;
 
@@ -225,11 +334,7 @@ function block(
   message: string,
   invoice: OwnerTimeInvoiceRef | null = null,
 ): OwnerTimeBlock {
-  return { code, message, invoice };
-}
-
-function invoiceCode(invoice: OwnerTimeInvoiceRef): OwnerTimeBlockCode {
-  return invoice.state === 'draft' ? 'on_draft_invoice' : 'on_invoice';
+  return { code, message, invoice, fix: null };
 }
 
 function chunks<T>(values: ReadonlyArray<T>): T[][] {
@@ -240,6 +345,7 @@ function chunks<T>(values: ReadonlyArray<T>): T[][] {
 }
 
 const marks = (count: number) => Array.from({ length: count }, () => '?').join(',');
+const enc = encodeURIComponent;
 
 function parseMetadata(value: string | null): Record<string, unknown> {
   try {
@@ -252,27 +358,34 @@ function parseMetadata(value: string | null): Record<string, unknown> {
   }
 }
 
-const staleError = () => new OwnerTimeBlockedError(block('stale', MESSAGES.stale));
-
-/**
- * OwnerRecordManagement.managementBlock sentences mapped to block codes, in one place.
- * Unknown sentences stay blocked as record_blocked.
- */
-function manageCode(
-  message: string,
-  invoice: OwnerTimeInvoiceRef | null,
-): { code: OwnerTimeBlockCode; invoice: OwnerTimeInvoiceRef | null } {
-  if (message.startsWith('This record is linked to billing'))
-    return invoice ? { code: invoiceCode(invoice), invoice } : { code: 'locked', invoice: null };
-  if (message.startsWith('This record is an invoice source'))
-    return { code: invoice ? invoiceCode(invoice) : 'on_invoice', invoice };
-  if (message.startsWith('This record belongs to a correction history'))
-    return { code: 'correction_history', invoice: null };
-  if (message.startsWith('This record is included in a period report'))
-    return { code: 'final_report', invoice: null };
-  if (message.startsWith('This time is included in a settlement'))
-    return { code: 'settled_pay', invoice: null };
-  return { code: 'record_blocked', invoice: null };
+/** Validates the one-field change of a batch edit (plan 06, section 5.5). */
+function cleanChange(change: unknown): OwnerTimeBatchChange {
+  if (!change || typeof change !== 'object' || Array.isArray(change))
+    throw new ValidationError('Choose one change for the selected hours');
+  const keys = Object.keys(change);
+  if (keys.length !== 1) throw new ValidationError('Choose one change for the selected hours');
+  const value = (change as Record<string, unknown>)[keys[0]!];
+  if (keys[0] === 'category') {
+    if (typeof value !== 'string' || !TIME_CATEGORIES.includes(value))
+      throw new ValidationError('Choose a valid time category');
+    return { category: value };
+  }
+  if (keys[0] === 'minutes') {
+    if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 1440)
+      throw new ValidationError(MESSAGES.hoursRange);
+    return { minutes: value as number };
+  }
+  if (keys[0] === 'addMinutes') {
+    if (
+      !Number.isInteger(value) ||
+      (value as number) < -600 ||
+      (value as number) > 600 ||
+      value === 0
+    )
+      throw new ValidationError('Add or remove between 1 minute and 10 hours');
+    return { addMinutes: value as number };
+  }
+  throw new ValidationError('Choose one change for the selected hours');
 }
 
 export class OwnerTimeControls {
@@ -394,78 +507,200 @@ export class OwnerTimeControls {
     return out;
   }
 
-  /** Corrections of each entry: open (not rejected/void) and replacing (approved/locked). */
+  /**
+   * Corrections of each entry: open (not rejected/void, with its id for the fix button),
+   * replacing (approved/locked), and any correction link in either direction (history).
+   */
   private corrections(ids: ReadonlyArray<string>): {
-    open: Set<string>;
+    open: Map<string, string>;
     replaced: Set<string>;
+    history: Set<string>;
   } {
-    const open = new Set<string>();
+    const open = new Map<string, string>();
     const replaced = new Set<string>();
+    const history = new Set<string>();
     for (const chunk of chunks(ids)) {
       const found = this.sqlite
         .prepare(
-          `SELECT link.original_id,correction.approval_state FROM record_correction_link link
+          `SELECT link.original_id,link.correction_id,correction.approval_state FROM record_correction_link link
              JOIN time_entry correction ON correction.id=link.correction_id
             WHERE link.record_type='time_entry' AND link.original_id IN (${marks(chunk.length)})`,
         )
-        .all(...chunk) as Array<{ original_id: string; approval_state: string }>;
+        .all(...chunk) as Array<{
+        original_id: string;
+        correction_id: string;
+        approval_state: string;
+      }>;
       for (const item of found) {
-        if (!['rejected', 'void'].includes(item.approval_state)) open.add(item.original_id);
+        history.add(item.original_id);
+        if (!['rejected', 'void'].includes(item.approval_state))
+          open.set(item.original_id, item.correction_id);
         if (['approved', 'locked'].includes(item.approval_state)) replaced.add(item.original_id);
       }
+      for (const item of this.sqlite
+        .prepare(
+          `SELECT correction_id id FROM record_correction_link
+            WHERE record_type='time_entry' AND correction_id IN (${marks(chunk.length)})`,
+        )
+        .all(...chunk) as Array<{ id: string }>)
+        history.add(item.id);
     }
-    return { open, replaced };
+    return { open, replaced, history };
+  }
+
+  private idMap(
+    sql: (placeholders: string) => string,
+    ids: ReadonlyArray<string>,
+  ): Map<string, Record<string, string>> {
+    const out = new Map<string, Record<string, string>>();
+    for (const chunk of chunks(ids))
+      for (const item of this.sqlite.prepare(sql(marks(chunk.length))).all(...chunk) as Array<
+        Record<string, string>
+      >)
+        if (!out.has(item.id!)) out.set(item.id!, item);
+    return out;
   }
 
   private idSet(sql: (placeholders: string) => string, ids: ReadonlyArray<string>): Set<string> {
-    const out = new Set<string>();
-    for (const chunk of chunks(ids))
-      for (const item of this.sqlite.prepare(sql(marks(chunk.length))).all(...chunk) as Array<{
-        id: string;
-      }>)
-        out.add(item.id);
-    return out;
+    return new Set(this.idMap(sql, ids).keys());
   }
 
   private facts(rows: ReadonlyArray<TimeRow>): Map<string, EntryFacts> {
     const ids = rows.map((row) => row.id);
     const sources = this.sourceInvoices(ids);
+    const holders = draftHolders(this.sqlite, 'time', ids);
     const rowInvoices = this.invoicesById(
       rows.map((row) => row.invoice_id).filter((id): id is string => Boolean(id)),
     );
     const corrections = this.corrections(ids);
-    const finalReports = this.idSet(
+    const finalReports = this.idMap(
       (placeholders) =>
-        `SELECT DISTINCT rs.source_id id FROM report_source rs JOIN period_report pr ON pr.id=rs.report_id
-          WHERE rs.source_type='time_entry' AND rs.source_id IN (${placeholders}) AND pr.state='final'`,
+        `SELECT rs.source_id id,pr.id report_id FROM report_source rs JOIN period_report pr ON pr.id=rs.report_id
+          WHERE rs.source_type='time_entry' AND rs.source_id IN (${placeholders}) AND pr.state='final'
+          ORDER BY pr.period_end DESC,pr.id`,
       ids,
     );
-    const settled = this.idSet(
+    const settled = this.idMap(
       (placeholders) =>
-        `SELECT DISTINCT t.id FROM time_entry t JOIN compensation_settlement cs
+        `SELECT t.id,cs.period_start,cs.period_end FROM time_entry t JOIN compensation_settlement cs
             ON cs.worker_id=t.worker_id AND cs.project_id=t.project_id
            AND cs.period_start<=t.work_date AND cs.period_end>=t.work_date
            AND cs.state IN ('settled','paid')
-          WHERE t.id IN (${placeholders})`,
+          WHERE t.id IN (${placeholders}) ORDER BY cs.period_start,cs.id`,
+      ids,
+    );
+    const receipts = this.idMap(
+      (placeholders) =>
+        `SELECT a.time_entry_id id,g.expense_id FROM crew_shared_expense_allocation a
+           JOIN crew_shared_expense_allocation_group g ON g.id=a.group_id
+          WHERE a.time_entry_id IN (${placeholders})`,
       ids,
     );
     const events = this.lastEvents(ids);
     const out = new Map<string, EntryFacts>();
-    for (const row of rows)
+    for (const row of rows) {
+      const settlement = settled.get(row.id);
       out.set(row.id, {
         sourceInvoice: sources.get(row.id) ?? null,
         rowInvoice: row.invoice_id ? (rowInvoices.get(row.invoice_id) ?? null) : null,
+        holder: holders.get(row.id) ?? null,
         openCorrection: corrections.open.has(row.id),
+        openCorrectionId: corrections.open.get(row.id) ?? null,
         replaced: corrections.replaced.has(row.id),
-        finalReport: finalReports.has(row.id),
-        settled: settled.has(row.id),
+        correctionHistory: corrections.history.has(row.id),
+        finalReportId: finalReports.get(row.id)?.report_id ?? null,
+        settlement: settlement
+          ? { periodStart: settlement.period_start!, periodEnd: settlement.period_end! }
+          : null,
+        receiptExpenseId: receipts.get(row.id)?.expense_id ?? null,
         lastEvent: events.get(row.id) ?? null,
       });
+    }
     return out;
   }
 
   private factsOf(row: TimeRow): EntryFacts {
     return this.facts([row]).get(row.id)!;
+  }
+
+  /** The next step of a block (plan 06, section 7). Owner-only targets are not offered to Finance. */
+  private fixFor(
+    found: OwnerTimeBlock,
+    row: TimeRow | undefined,
+    facts: EntryFacts | undefined,
+    isOwner: boolean,
+  ): OwnerTimeFix | null {
+    const invoiceHref = found.invoice ? `/app/billing/invoices/${enc(found.invoice.id)}` : null;
+    switch (found.code) {
+      case 'stale':
+        return { action: 'reload', href: null };
+      case 'on_draft_invoice': {
+        const releasable = facts?.holder?.releasable ?? false;
+        return releasable
+          ? { action: 'release_draft', href: invoiceHref }
+          : invoiceHref
+            ? { action: 'open_invoice', href: invoiceHref }
+            : null;
+      }
+      case 'on_invoice':
+      case 'on_approved_invoice':
+      case 'locked':
+        return invoiceHref ? { action: 'open_invoice', href: invoiceHref } : null;
+      case 'final_report':
+        return facts?.finalReportId
+          ? { action: 'open_report', href: `/app/reports/period/${enc(facts.finalReportId)}` }
+          : null;
+      case 'settled_pay':
+        if (!isOwner || !row) return null;
+        return {
+          action: 'open_payment',
+          href:
+            `/app/manage/worker-pay?worker=${enc(row.worker_id)}` +
+            (facts?.settlement
+              ? `&start=${enc(facts.settlement.periodStart)}&end=${enc(facts.settlement.periodEnd)}`
+              : ''),
+        };
+      case 'correction_open':
+        return facts?.openCorrectionId
+          ? { action: 'open_correction', href: `/app/time/${enc(facts.openCorrectionId)}` }
+          : null;
+      case 'correction_history':
+        return isOwner && row ? { action: 'edit_instead', href: `/app/time/${enc(row.id)}` } : null;
+      case 'shared_receipt':
+        return facts?.receiptExpenseId
+          ? { action: 'open_receipt', href: `/app/expenses/${enc(facts.receiptExpenseId)}` }
+          : null;
+      default:
+        return null;
+    }
+  }
+
+  private finish(
+    found: OwnerTimeBlock | null,
+    row: TimeRow | undefined,
+    facts: EntryFacts | undefined,
+    isOwner: boolean,
+  ): OwnerTimeBlock | null {
+    if (!found) return null;
+    return { ...found, fix: this.fixFor(found, row, facts, isOwner) };
+  }
+
+  private blockedError(
+    found: OwnerTimeBlock,
+    row: TimeRow | undefined,
+    facts: EntryFacts | undefined,
+    principal: Principal,
+  ): OwnerTimeBlockedError {
+    return new OwnerTimeBlockedError(
+      this.finish(found, row, facts, principal.role === 'owner_admin')!,
+    );
+  }
+
+  private staleError(): OwnerTimeBlockedError {
+    return new OwnerTimeBlockedError({
+      ...block('stale', MESSAGES.stale),
+      fix: { action: 'reload', href: null },
+    });
   }
 
   /** The latest mark/undo decides; a mark counts only while the entry is still non-billable. */
@@ -495,30 +730,79 @@ export class OwnerTimeControls {
       : null;
   }
 
-  /** Billing links that keep approved time out of reach of these actions. */
-  private billingBlockInfo(row: TimeRow, facts: EntryFacts): OwnerTimeBlock | null {
-    if (row.approval_state !== 'approved') return block('not_approved', MESSAGES.notApproved);
+  /** True when the entry sits on a draft the change may take it off (with consent). */
+  private releasable(facts: EntryFacts): boolean {
+    return Boolean(facts.holder?.releasable);
+  }
+
+  private invoiceStateCode(invoice: OwnerTimeInvoiceRef): OwnerTimeBlockCode {
+    if (invoice.state === 'draft') return 'on_draft_invoice';
+    if (invoice.state === 'approved') return 'on_approved_invoice';
+    return 'on_invoice';
+  }
+
+  /**
+   * Invoice links and billing locks. A releasable draft is not a block when the caller gave
+   * the consent; it answers on_draft_invoice otherwise. An approved (not issued) invoice is
+   * on_approved_invoice, an issued one on_invoice: both are opened, never changed from here.
+   */
+  private invoiceBlockInfo(
+    row: TimeRow,
+    facts: EntryFacts,
+    releaseDraft: boolean,
+  ): OwnerTimeBlock | null {
     if (row.invoice_id) {
       const invoice = facts.rowInvoice ?? this.liveSourceInvoice(facts);
-      return block(invoice ? invoiceCode(invoice) : 'on_invoice', MESSAGES.onInvoice, invoice);
-    }
-    if (row.billing_lock_id || row.billing_status !== 'unlocked' || row.locked_at) {
-      const invoice = this.liveSourceInvoice(facts);
-      return invoice && invoice.state === 'draft'
-        ? block('on_draft_invoice', MESSAGES.lockedDraft, invoice)
-        : block('locked', MESSAGES.lockedDraft, invoice);
+      return block(
+        invoice && invoice.state === 'approved' ? 'on_approved_invoice' : 'on_invoice',
+        MESSAGES.onInvoice,
+        invoice,
+      );
     }
     const live = this.liveSourceInvoice(facts);
-    if (live) return block(invoiceCode(live), MESSAGES.onInvoice, live);
+    const locked = Boolean(row.billing_lock_id || row.billing_status !== 'unlocked' || row.locked_at);
+    if (live) {
+      if (live.state === 'draft') {
+        if (this.releasable(facts)) {
+          if (releaseDraft) return null;
+          return block('on_draft_invoice', locked ? MESSAGES.lockedDraft : MESSAGES.onInvoice, live);
+        }
+        // A draft with finalized evidence (PDF variant, locked link) is opened, not released.
+        return block('locked', locked ? MESSAGES.lockedDraft : MESSAGES.onInvoice, live);
+      }
+      return block(this.invoiceStateCode(live), MESSAGES.onInvoice, live);
+    }
+    if (locked) return block('locked', MESSAGES.lockedDraft);
+    return null;
+  }
+
+  /** Billing links that keep approved time out of reach of mark / undo. */
+  private billingBlockInfo(
+    row: TimeRow,
+    facts: EntryFacts,
+    releaseDraft = false,
+  ): OwnerTimeBlock | null {
+    if (row.approval_state !== 'approved') return block('not_approved', MESSAGES.notApproved);
+    const invoice = this.invoiceBlockInfo(row, facts, releaseDraft);
+    if (invoice) return invoice;
     if (facts.openCorrection) return block('correction_open', MESSAGES.correctionOpen);
     return null;
   }
 
-  private ownerEditBlockInfo(row: TimeRow, facts: EntryFacts): OwnerTimeBlock | null {
-    const billing = this.billingBlockInfo(row, facts);
-    if (billing) return billing;
-    if (facts.finalReport) return block('final_report', MESSAGES.finalReport);
-    if (facts.settled) return block('settled_pay', MESSAGES.settledPay);
+  /** Owner edit: waiting, sent back or approved hours that money has not moved on. */
+  private ownerEditBlockInfo(
+    row: TimeRow,
+    facts: EntryFacts,
+    releaseDraft = false,
+  ): OwnerTimeBlock | null {
+    if (row.approval_state === 'void') return block('void_entry', MESSAGES.voidEntry);
+    if (!EDITABLE_STATES.includes(row.approval_state))
+      return block('not_editable', MESSAGES.notEditable);
+    const invoice = this.invoiceBlockInfo(row, facts, releaseDraft);
+    if (invoice) return invoice;
+    if (facts.openCorrection) return block('correction_open', MESSAGES.correctionOpen);
+    if (facts.finalReportId) return block('final_report', MESSAGES.finalReport);
+    if (facts.settlement) return block('settled_pay', MESSAGES.settledPay);
     return null;
   }
 
@@ -549,8 +833,9 @@ export class OwnerTimeControls {
     row: TimeRow,
     facts: EntryFacts,
     external: ExternalInvoiceMark | null,
+    releaseDraft = false,
   ): OwnerTimeBlock | null {
-    const billing = this.billingBlockInfo(row, facts);
+    const billing = this.billingBlockInfo(row, facts, releaseDraft);
     if (billing) return billing;
     if (row.billability_state === 'non_billable')
       return external
@@ -569,44 +854,82 @@ export class OwnerTimeControls {
   }
 
   /**
-   * Why the Owner cannot delete or reopen these hours (record management blocks). Hours marked
-   * as invoiced outside can be deleted or reopened; a reopen ends the mark
-   * (autoRevertExternalInvoiceMark in OwnerRecordManagement.mutate).
+   * Why the Owner cannot delete or reopen these hours, in any approval state (record
+   * management blocks). Hours marked as invoiced outside can be deleted or reopened; a reopen
+   * ends the mark (autoRevertExternalInvoiceMark in OwnerRecordManagement.mutate).
    */
-  private manageBlockInfo(row: TimeRow, facts: EntryFacts): OwnerTimeBlock | null {
-    const message = this.records.managementBlock('time_entry', row);
-    if (!message) return null;
-    const mapped = manageCode(message, facts.rowInvoice ?? facts.sourceInvoice);
-    return block(mapped.code, message, mapped.invoice);
+  private manageBlockInfo(
+    row: TimeRow,
+    facts: EntryFacts,
+    operation: 'delete' | 'reopen',
+    releaseDraft = false,
+  ): OwnerTimeBlock | null {
+    if (row.approval_state === 'void') return block('void_entry', MESSAGES.voidEntry);
+    if (operation === 'reopen' && row.approval_state === 'draft')
+      return block('already_draft', MESSAGES.alreadyDraft);
+    const invoice = this.invoiceBlockInfo(row, facts, releaseDraft);
+    const skipDraftBilling = releaseDraft && this.releasable(facts);
+    const message = this.records.managementBlock('time_entry', row, { skipDraftBilling });
+    if (invoice) return { ...invoice, message: message ?? invoice.message };
+    if (message) {
+      if (message.startsWith('This record belongs to a correction history'))
+        return block('correction_history', message);
+      if (message.startsWith('This record is included in a period report'))
+        return block('final_report', message);
+      if (message.startsWith('This time is included in a settlement'))
+        return block('settled_pay', message);
+      if (message.startsWith('This record is linked to billing'))
+        return block('locked', message);
+      if (message.startsWith('This record is an invoice source'))
+        return block('on_invoice', message, facts.sourceInvoice);
+      return block('record_blocked', message);
+    }
+    if (operation === 'delete' && facts.receiptExpenseId)
+      return block('shared_receipt', MESSAGES.sharedReceiptDelete);
+    return null;
   }
 
-  /** Eligibility of one batch operation; shared by statusMany and applyBatch. */
+  /** Eligibility of one batch operation; shared by status, statusMany and applyBatch. */
   private operationBlock(
     operation: OwnerTimeBatchOperation,
     row: TimeRow,
     facts: EntryFacts,
     isOwner: boolean,
+    releaseDraft = false,
   ): OwnerTimeBlock | null {
     const external = this.externalMark(row, facts);
-    if (operation === 'mark_external') return this.markBlockInfo(row, facts, external);
+    if (operation === 'mark_external')
+      return this.markBlockInfo(row, facts, external, releaseDraft);
     if (operation === 'revert_external') return this.revertBlockInfo(row, facts, external);
     if (!isOwner) return block('owner_only', MESSAGES.ownerOnly);
-    if (row.approval_state !== 'approved') return block('not_approved', MESSAGES.notApproved);
-    return this.manageBlockInfo(row, facts);
+    if (operation === 'edit') return this.ownerEditBlockInfo(row, facts, releaseDraft);
+    return this.manageBlockInfo(row, facts, operation, releaseDraft);
+  }
+
+  private draftInvoiceOf(facts: EntryFacts): OwnerTimeDraftInvoice | null {
+    const holder = facts.holder;
+    if (!holder || holder.state !== 'draft') return null;
+    return { invoiceId: holder.invoiceId, label: holder.label, releasable: holder.releasable };
   }
 
   status(principal: Principal, timeEntryId: string): OwnerTimeControlStatus {
     this.assertOwnerOrFinance(principal);
     const row = this.row(timeEntryId);
     const facts = this.factsOf(row);
+    const isOwner = principal.role === 'owner_admin';
     const externalInvoice = this.externalMark(row, facts);
     const billing = this.billingBlockInfo(row, facts);
-    const mark = this.markBlockInfo(row, facts, externalInvoice);
-    const revert = this.revertBlockInfo(row, facts, externalInvoice);
-    const isOwner = principal.role === 'owner_admin';
-    const ownerOnly = block('owner_only', MESSAGES.ownerOnly);
-    const edit = isOwner ? this.ownerEditBlockInfo(row, facts) : ownerOnly;
-    const manage = isOwner ? this.manageBlockInfo(row, facts) : ownerOnly;
+    const ops = Object.fromEntries(
+      LIST_OPERATIONS.map((operation) => [
+        operation,
+        this.finish(this.operationBlock(operation, row, facts, isOwner), row, facts, isOwner),
+      ]),
+    ) as Record<OwnerTimeBatchOperation, OwnerTimeBlock | null>;
+    const mark = ops.mark_external;
+    const revert = ops.revert_external;
+    const edit = ops.edit;
+    // The panel's "Delete or reopen" is offered when either verb is possible.
+    const manage = ops.delete && ops.reopen ? ops.delete : null;
     return {
       externalInvoice,
       canMarkExternal: mark === null,
@@ -624,6 +947,8 @@ export class OwnerTimeControls {
       ownerManageCode: manage?.code ?? null,
       blockingInvoice:
         billing?.invoice ?? mark?.invoice ?? edit?.invoice ?? manage?.invoice ?? null,
+      blocks: ops,
+      draftInvoice: this.draftInvoiceOf(facts),
     };
   }
 
@@ -644,9 +969,14 @@ export class OwnerTimeControls {
       const entryFacts = facts.get(id)!;
       const external = this.externalMark(row, entryFacts);
       const ops = Object.fromEntries(
-        BATCH_OPERATIONS.map((operation) => [
+        LIST_OPERATIONS.map((operation) => [
           operation,
-          this.operationBlock(operation, row, entryFacts, isOwner),
+          this.finish(
+            this.operationBlock(operation, row, entryFacts, isOwner),
+            row,
+            entryFacts,
+            isOwner,
+          ),
         ]),
       ) as Record<OwnerTimeBatchOperation, OwnerTimeBlock | null>;
       out.set(id, {
@@ -656,8 +986,10 @@ export class OwnerTimeControls {
         workDate: row.work_date,
         workerId: row.worker_id,
         projectId: row.project_id,
+        approvalState: row.approval_state,
         billabilityState: row.billability_state,
         external: external ? { reference: external.reference } : null,
+        draftInvoice: this.draftInvoiceOf(entryFacts),
         ops,
       });
     }
@@ -705,9 +1037,12 @@ export class OwnerTimeControls {
     return out;
   }
 
-  private batchAudit(principal: Principal, extra?: BatchExtra): Record<string, unknown> {
-    if (!extra?.batch) return {};
+  private batchAudit(principal: Principal, extra?: ApplyExtra): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    if (extra?.releasedFrom?.length) out.releasedFrom = extra.releasedFrom;
+    if (!extra?.batch) return out;
     return {
+      ...out,
       batch: {
         batchId: extra.batch.batchId,
         index: extra.batch.index,
@@ -717,22 +1052,66 @@ export class OwnerTimeControls {
     };
   }
 
+  /**
+   * With consent, takes the entry off its draft invoice inside the open transaction and
+   * returns the re-read row and facts; without a releasable draft nothing happens.
+   */
+  private releaseIfConsented(
+    principal: Principal,
+    row: TimeRow,
+    facts: EntryFacts,
+    releaseDraft: boolean,
+    cause: DraftReleaseCause,
+    reason: string,
+  ): { row: TimeRow; facts: EntryFacts; released: DraftReleaseResult[] } {
+    if (!releaseDraft || !this.releasable(facts) || row.invoice_id)
+      return { row, facts, released: [] };
+    const released = releaseFromDraftInvoices(this.sqlite, principal, {
+      sourceType: 'time',
+      sourceIds: [row.id],
+      cause,
+      reason,
+    });
+    const fresh = this.row(row.id);
+    return { row: fresh, facts: this.factsOf(fresh), released };
+  }
+
   markInvoicedExternally(
     principal: Principal,
-    input: { timeEntryId: string; version: number; reason: string; reference?: string | null },
-    extra?: BatchExtra,
-  ): { id: string; version: number } {
+    input: {
+      timeEntryId: string;
+      version: number;
+      reason: string;
+      reference?: string | null;
+      releaseDraft?: boolean;
+    },
+    extra?: ApplyExtra,
+  ): { id: string; version: number; releasedDrafts?: DraftReleaseResult[] } {
     return runImmediateTransaction(this.sqlite, 'owner-time-controls', () => {
       this.assertOwnerOrFinance(principal);
       const reason = cleanReason(input.reason);
       const reference = String(input.reference ?? '').trim();
       if (reference.length > 200)
         throw new ValidationError('The external invoice reference can have up to 200 characters');
-      const row = this.row(input.timeEntryId);
-      if (row.version !== input.version) throw staleError();
-      const facts = this.factsOf(row);
-      const blocked = this.markBlockInfo(row, facts, this.externalMark(row, facts));
-      if (blocked) throw new OwnerTimeBlockedError(blocked);
+      let row = this.row(input.timeEntryId);
+      if (row.version !== input.version) throw this.staleError();
+      let facts = this.factsOf(row);
+      const releaseDraft = input.releaseDraft === true;
+      const blocked = this.markBlockInfo(row, facts, this.externalMark(row, facts), releaseDraft);
+      if (blocked) throw this.blockedError(blocked, row, facts, principal);
+      const release = this.releaseIfConsented(
+        principal,
+        row,
+        facts,
+        releaseDraft,
+        'mark_external',
+        reason,
+      );
+      ({ row, facts } = release);
+      const releasedFrom = [
+        ...(extra?.releasedFrom ?? []),
+        ...release.released.map((draft) => draft.invoiceId),
+      ];
       const timestamp = new Date().toISOString();
       const changed = this.sqlite
         .prepare(
@@ -745,7 +1124,7 @@ export class OwnerTimeControls {
               AND billing_status='unlocked' AND billing_lock_id IS NULL AND locked_at IS NULL`,
         )
         .run(principal.userId, timestamp, timestamp, row.id, row.version);
-      if (changed.changes !== 1) throw staleError();
+      if (changed.changes !== 1) throw this.staleError();
       recordAuditEvent(this.sqlite, principal, 'time.external_invoice_mark', 'time_entry', row.id, {
         projectId: row.project_id,
         workerId: row.worker_id,
@@ -764,25 +1143,27 @@ export class OwnerTimeControls {
           version: row.version,
         },
         after: { billabilityState: 'non_billable', version: row.version + 1 },
-        ...this.batchAudit(principal, extra),
+        ...this.batchAudit(principal, { ...(extra ?? ({} as ApplyExtra)), releasedFrom }),
       });
-      return { id: row.id, version: row.version + 1 };
+      return release.released.length
+        ? { id: row.id, version: row.version + 1, releasedDrafts: release.released }
+        : { id: row.id, version: row.version + 1 };
     });
   }
 
   revertInvoicedExternally(
     principal: Principal,
     input: { timeEntryId: string; version: number; reason: string },
-    extra?: BatchExtra,
+    extra?: ApplyExtra,
   ): { id: string; version: number } {
     return runImmediateTransaction(this.sqlite, 'owner-time-controls', () => {
       this.assertOwnerOrFinance(principal);
       const reason = cleanReason(input.reason);
       const row = this.row(input.timeEntryId);
-      if (row.version !== input.version) throw staleError();
+      if (row.version !== input.version) throw this.staleError();
       const facts = this.factsOf(row);
       const blocked = this.revertBlockInfo(row, facts, this.externalMark(row, facts));
-      if (blocked) throw new OwnerTimeBlockedError(blocked);
+      if (blocked) throw this.blockedError(blocked, row, facts, principal);
       const restore = this.markRestore(row.id);
       const timestamp = new Date().toISOString();
       const changed = this.sqlite
@@ -802,7 +1183,7 @@ export class OwnerTimeControls {
           row.id,
           row.version,
         );
-      if (changed.changes !== 1) throw staleError();
+      if (changed.changes !== 1) throw this.staleError();
       recordAuditEvent(
         this.sqlite,
         principal,
@@ -871,44 +1252,349 @@ export class OwnerTimeControls {
   }
 
   /**
-   * Owner delete/reopen of hours, through OwnerRecordManagement (same blocks, approval event
-   * and owner.record.* audit). Hours marked as invoiced outside must be unmarked first.
+   * Owner delete/reopen of hours in any state, through OwnerRecordManagement (same blocks,
+   * approval event and owner.record.* audit). With `releaseDraft` hours on a draft invoice
+   * leave the draft first, in the same transaction.
    */
   manageApprovedTime(
     principal: Principal,
-    input: { timeEntryId: string; version: number; operation: 'delete' | 'reopen'; reason: string },
-    extra?: BatchExtra,
-  ): ReturnType<OwnerRecordManagement['mutate']> {
+    input: {
+      timeEntryId: string;
+      version: number;
+      operation: 'delete' | 'reopen';
+      reason: string;
+      releaseDraft?: boolean;
+    },
+    extra?: ApplyExtra,
+  ): ReturnType<OwnerRecordManagement['mutate']> & { releasedDrafts?: DraftReleaseResult[] } {
     return runImmediateTransaction(this.sqlite, 'owner-time-controls', () => {
       this.records.assertOwner(principal);
       if (!['delete', 'reopen'].includes(input.operation))
         throw new ValidationError('Invalid management operation');
       const reason = cleanReason(input.reason);
-      const row = this.row(input.timeEntryId);
-      if (row.version !== input.version) throw staleError();
-      const facts = this.factsOf(row);
-      const blocked = this.manageBlockInfo(row, facts);
-      if (blocked) throw new OwnerTimeBlockedError(blocked);
-      const audit = this.batchAudit(principal, extra);
-      return this.records.mutate(
+      let row = this.row(input.timeEntryId);
+      if (row.version !== input.version) throw this.staleError();
+      let facts = this.factsOf(row);
+      const releaseDraft = input.releaseDraft === true;
+      const blocked = this.manageBlockInfo(row, facts, input.operation, releaseDraft);
+      if (blocked) throw this.blockedError(blocked, row, facts, principal);
+      const release = this.releaseIfConsented(
+        principal,
+        row,
+        facts,
+        releaseDraft,
+        input.operation,
+        reason,
+      );
+      ({ row, facts } = release);
+      const releasedFrom = [
+        ...(extra?.releasedFrom ?? []),
+        ...release.released.map((draft) => draft.invoiceId),
+      ];
+      const audit = this.batchAudit(principal, {
+        ...(extra ?? ({} as ApplyExtra)),
+        releasedFrom,
+      });
+      const result = this.records.mutate(
         principal,
         {
           recordType: 'time_entry',
           id: row.id,
-          version: input.version,
+          version: row.version,
           operation: input.operation,
           reason,
         },
         Object.keys(audit).length ? { audit } : undefined,
       );
+      return release.released.length ? { ...result, releasedDrafts: release.released } : result;
+    });
+  }
+
+  /** The values an edit writes, validated like any time entry (24 h per day, no overlaps). */
+  private applyEdit(
+    principal: Principal,
+    row: TimeRow,
+    facts: EntryFacts,
+    values: {
+      workDate: string;
+      category: string;
+      minutes: number;
+      startTime: string | null;
+      endTime: string | null;
+      breakMinutes: number | null;
+      summary: string;
+    },
+    reason: string,
+    extra: ApplyExtra | undefined,
+    auditAction: 'time.owner_edit' | 'time.owner_edit_approve' = 'time.owner_edit',
+  ): { id: string; version: number; changedFields: string[] } {
+    if (values.workDate !== row.work_date) {
+      const dateBlocked = this.newDateBlockInfo(row, values.workDate);
+      if (dateBlocked) throw this.blockedError(dateBlocked, row, facts, principal);
+    }
+    if (!TIME_CATEGORIES.includes(values.category) && values.category !== row.category)
+      throw new ValidationError('Choose a valid time category');
+    if (!Number.isInteger(values.minutes) || values.minutes < 1 || values.minutes > 1440)
+      throw new ValidationError(MESSAGES.hoursRange);
+    const summary = String(values.summary ?? '').trim();
+    if (summary.length > 5000) throw new ValidationError('Enter a summary of up to 5000 characters');
+    const startTime = values.startTime || null;
+    const endTime = values.endTime || null;
+    const breakMinutes = startTime && endTime ? (values.breakMinutes ?? 0) : null;
+    validateEffectiveTimeEntry(this.sqlite, fail, {
+      id: row.id,
+      workerId: row.worker_id,
+      workDate: values.workDate,
+      minutes: values.minutes,
+      startTime,
+      endTime,
+      breakMinutes,
+    });
+    const after = {
+      work_date: values.workDate,
+      category: values.category,
+      minutes: values.minutes,
+      start_time: startTime,
+      end_time: endTime,
+      break_minutes: breakMinutes,
+      activity_summary: summary,
+    };
+    const before = {
+      work_date: row.work_date,
+      category: row.category,
+      minutes: row.minutes,
+      start_time: row.start_time,
+      end_time: row.end_time,
+      break_minutes: row.break_minutes,
+      activity_summary: row.activity_summary,
+    };
+    const changedFields = (Object.keys(after) as Array<keyof typeof after>).filter(
+      (key) => (after[key] ?? null) !== (before[key] ?? null),
+    );
+    if (!changedFields.length) throw new ValidationError(MESSAGES.nothingChanged);
+    if (after.work_date !== before.work_date && facts.receiptExpenseId)
+      throw this.blockedError(
+        block('shared_receipt', MESSAGES.sharedReceipt),
+        row,
+        facts,
+        principal,
+      );
+    const timestamp = new Date().toISOString();
+    const result = this.sqlite
+      .prepare(
+        `UPDATE time_entry SET work_date=?,category=?,minutes=?,start_time=?,end_time=?,break_minutes=?,
+            activity_summary=?,billable_minutes=NULL,client_rate_minor=NULL,compensation_amount_minor=NULL,
+            internal_cost_minor=NULL,updated_at=?,version=version+1
+          WHERE id=? AND version=? AND approval_state IN ('approved','submitted','needs_changes')
+            AND invoice_id IS NULL
+            AND billing_status='unlocked' AND billing_lock_id IS NULL AND locked_at IS NULL`,
+      )
+      .run(
+        after.work_date,
+        after.category,
+        after.minutes,
+        after.start_time,
+        after.end_time,
+        after.break_minutes,
+        after.activity_summary,
+        timestamp,
+        row.id,
+        row.version,
+      );
+    if (result.changes !== 1) throw this.staleError();
+    // Draft period reports that include these hours, or cover their new date, are rebuilt,
+    // as for other Owner changes.
+    const reports = this.sqlite
+      .prepare(
+        `SELECT DISTINCT pr.project_id,pr.period_start,pr.period_end
+           FROM report_source rs JOIN period_report pr ON pr.id=rs.report_id
+          WHERE rs.source_type='time_entry' AND rs.source_id=? AND pr.state<>'final'
+         UNION
+         SELECT DISTINCT pr.project_id,pr.period_start,pr.period_end FROM period_report pr
+          WHERE pr.project_id=? AND pr.state<>'final' AND pr.period_start<=? AND pr.period_end>=?`,
+      )
+      .all(row.id, row.project_id, after.work_date, after.work_date) as Array<{
+      project_id: string;
+      period_start: string;
+      period_end: string;
+    }>;
+    const v3 = new V3Repository(this.sqlite);
+    for (const report of reports) {
+      const period = {
+        projectId: String(report.project_id),
+        periodStart: String(report.period_start),
+        periodEnd: String(report.period_end),
+        templateVersion: PERIOD_REPORT_TEMPLATE_VERSION,
+      };
+      v3.refreshPeriodReports(principal, period);
+      v3.enqueueJob(
+        'period_close_report',
+        `owner-time-edit:${row.id}:${row.version}:${report.period_start}:${report.period_end}`,
+        period,
+      );
+    }
+    recordAuditEvent(this.sqlite, principal, auditAction, 'time_entry', row.id, {
+      projectId: row.project_id,
+      workerId: row.worker_id,
+      reason,
+      actorRole: principal.role,
+      approvalState: row.approval_state,
+      changedFields,
+      before: { ...before, version: row.version },
+      after: { ...after, version: row.version + 1 },
+      refreshedReports: reports,
+      ...this.batchAudit(principal, extra),
+    });
+    return { id: row.id, version: row.version + 1, changedFields };
+  }
+
+  /**
+   * Owner edits waiting, sent back or approved hours that are not invoiced, in place; the
+   * approval state and billability stay. With `releaseDraft` hours on a draft invoice leave
+   * the draft in the same transaction (the draft keeps them in its selection and takes them
+   * again, at the new values, on refresh).
+   */
+  editApprovedTime(principal: Principal, input: OwnerTimeEditInput) {
+    return runImmediateTransaction(this.sqlite, 'owner-time-controls', () => {
+      this.records.assertOwner(principal);
+      const reason = cleanReason(input.reason);
+      let row = this.row(input.timeEntryId);
+      if (row.version !== input.version) throw this.staleError();
+      let facts = this.factsOf(row);
+      const releaseDraft = input.releaseDraft === true;
+      const blocked = this.ownerEditBlockInfo(row, facts, releaseDraft);
+      if (blocked) throw this.blockedError(blocked, row, facts, principal);
+      if (!isStrictIsoCalendarDate(input.workDate)) throw new ValidationError('Enter a valid date');
+      // The Owner may move hours outside the worker's assignment window, as in the regular
+      // Owner time edit (updateTimeEntry: assertEffectiveMembership with the Owner bypass).
+      const release = this.releaseIfConsented(principal, row, facts, releaseDraft, 'edit', reason);
+      ({ row, facts } = release);
+      const result = this.applyEdit(principal, row, facts, input, reason, {
+        releasedFrom: release.released.map((draft) => draft.invoiceId),
+      } as ApplyExtra);
+      return release.released.length ? { ...result, releasedDrafts: release.released } : result;
     });
   }
 
   /**
+   * "Edit and approve" (plan 06, sections 3.1 and 5.5): the Owner fixes waiting hours and
+   * approves them in one step. Single entry only; bulk approval stays in Approvals. The
+   * approval itself is the regular Owner approval (`approve`, the repository's operational
+   * approval with the combined Finance acceptance), run inside this transaction, so a refused
+   * approval rolls the edit back. With no field changed the hours are only approved. One
+   * `time.owner_edit_approve` audit event records the edit and the approval.
+   */
+  editAndApprove(
+    principal: Principal,
+    input: OwnerTimeEditInput,
+    approve: (timeEntryId: string) => void,
+  ): { id: string; version: number; changedFields: string[]; approved: true } {
+    return runImmediateTransaction(this.sqlite, 'owner-time-controls', () => {
+      this.records.assertOwner(principal);
+      const reason = cleanReason(input.reason);
+      const row = this.row(input.timeEntryId);
+      if (row.version !== input.version) throw this.staleError();
+      const facts = this.factsOf(row);
+      if (row.approval_state !== 'submitted')
+        throw this.blockedError(block('not_editable', MESSAGES.notWaiting), row, facts, principal);
+      const blocked = this.ownerEditBlockInfo(row, facts);
+      if (blocked) throw this.blockedError(blocked, row, facts, principal);
+      if (!isStrictIsoCalendarDate(input.workDate)) throw new ValidationError('Enter a valid date');
+      let changedFields: string[] = [];
+      try {
+        changedFields = this.applyEdit(
+          principal,
+          row,
+          facts,
+          input,
+          reason,
+          undefined,
+          'time.owner_edit_approve',
+        ).changedFields;
+      } catch (caught) {
+        if (!(caught instanceof ValidationError && caught.message === MESSAGES.nothingChanged))
+          throw caught;
+        recordAuditEvent(this.sqlite, principal, 'time.owner_edit_approve', 'time_entry', row.id, {
+          projectId: row.project_id,
+          workerId: row.worker_id,
+          reason,
+          actorRole: principal.role,
+          approvalState: row.approval_state,
+          changedFields: [],
+          before: { version: row.version },
+          after: { version: row.version },
+        });
+      }
+      approve(row.id);
+      const after = this.row(row.id);
+      if (after.approval_state !== 'approved') throw this.staleError();
+      return { id: row.id, version: after.version, changedFields, approved: true };
+    });
+  }
+
+  /** The per diem day count of section 9.1 for one person, project and date range. */
+  private perDiemDays(workerId: string, projectId: string, from: string, to: string): number {
+    return Number(
+      (
+        this.sqlite
+          .prepare(
+            `SELECT COUNT(DISTINCT t.work_date) days FROM time_entry t
+              WHERE t.worker_id=? AND t.project_id=? AND t.work_date BETWEEN ? AND ?
+                AND t.approval_state IN ('approved','locked') AND t.minutes>0
+                AND NOT ${EXTERNALLY_INVOICED_TIME_SQL}`,
+          )
+          .get(workerId, projectId, from, to) as { days: number }
+      ).days,
+    );
+  }
+
+  /** The values a batch edit writes for one row, or the block that stops it. */
+  private batchEditValues(
+    row: TimeRow,
+    change: OwnerTimeBatchChange,
+  ):
+    | {
+        values: {
+          workDate: string;
+          category: string;
+          minutes: number;
+          startTime: string | null;
+          endTime: string | null;
+          breakMinutes: number | null;
+          summary: string;
+        };
+      }
+    | { block: OwnerTimeBlock } {
+    const base = {
+      workDate: row.work_date,
+      category: row.category,
+      minutes: row.minutes,
+      startTime: row.start_time,
+      endTime: row.end_time,
+      breakMinutes: row.break_minutes,
+      summary: row.activity_summary ?? '',
+    };
+    if ('category' in change) {
+      if (change.category === row.category)
+        return { block: block('no_change', MESSAGES.nothingChanged) };
+      return { values: { ...base, category: change.category } };
+    }
+    const minutes = 'minutes' in change ? change.minutes : row.minutes + change.addMinutes;
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
+      return { block: block('invalid_edit', MESSAGES.hoursRange) };
+    if (minutes === row.minutes) return { block: block('no_change', MESSAGES.nothingChanged) };
+    // A new duration no longer matches the clock times: start, end and break are cleared.
+    return {
+      values: { ...base, minutes, startTime: null, endTime: null, breakMinutes: null },
+    };
+  }
+
+  /**
    * One change for many entries. Validates every entry before writing and throws
-   * OwnerTimeBatchBlockedError listing all blocked entries; otherwise applies the single-entry
-   * operation to each (one registered audit event per entry with batch metadata) inside one
-   * transaction, so any failure rolls back every entry.
+   * OwnerTimeBatchBlockedError listing all blocked entries; otherwise takes the entries off
+   * their draft invoices (with `releaseDraft`; one release event per draft) and applies the
+   * single-entry operation to each (one registered audit event per entry with batch
+   * metadata) inside one transaction, so any failure rolls back every entry.
    */
   applyBatch(
     principal: Principal,
@@ -916,19 +1602,15 @@ export class OwnerTimeControls {
       operation: OwnerTimeBatchOperation;
       reason: string;
       reference?: string | null;
+      change?: unknown;
+      releaseDraft?: boolean;
       items: ReadonlyArray<{ id: string; version: number }>;
     },
-  ): {
-    batchId: string;
-    operation: OwnerTimeBatchOperation;
-    applied: Array<{ id: string; version: number | null }>;
-    count: number;
-    minutes: number;
-  } {
+  ): OwnerTimeBatchResult {
     const operation = input?.operation;
-    if (!BATCH_OPERATIONS.includes(operation)) throw new ValidationError('Invalid batch operation');
+    if (!LIST_OPERATIONS.includes(operation)) throw new ValidationError('Invalid batch operation');
     const items = Array.isArray(input.items) ? input.items : [];
-    const limit = operation === 'delete' || operation === 'reopen' ? 50 : 200;
+    const limit = BATCH_LIMITS[operation];
     if (items.length < 1 || items.length > limit)
       throw new ValidationError(`Choose between 1 and ${limit} time entries`);
     const seen = new Set<string>();
@@ -952,49 +1634,118 @@ export class OwnerTimeControls {
       operation === 'mark_external' ? String(input.reference ?? '').trim() || null : null;
     if (reference && reference.length > 200)
       throw new ValidationError('The external invoice reference can have up to 200 characters');
+    if (operation !== 'edit' && input.change !== undefined && input.change !== null)
+      throw new ValidationError('A change is only used to edit hours');
+    const change = operation === 'edit' ? cleanChange(input.change) : null;
+    const releaseDraft = input.releaseDraft === true && operation !== 'revert_external';
 
     return runImmediateTransaction(this.sqlite, 'owner-time-batch', () => {
       this.assertOwnerOrFinance(principal);
-      if (operation === 'delete' || operation === 'reopen') this.records.assertOwner(principal);
+      if (operation === 'delete' || operation === 'reopen' || operation === 'edit')
+        this.records.assertOwner(principal);
       const isOwner = principal.role === 'owner_admin';
       const rows = this.rows(items.map((item) => item.id));
       const facts = this.facts([...rows.values()]);
       const blocked: OwnerTimeBatchBlockedItem[] = [];
+      const pushBlocked = (
+        id: string,
+        found: OwnerTimeBlock,
+        row: (TimeRow & { worker_name: string | null }) | undefined,
+      ) =>
+        blocked.push({
+          id,
+          code: found.code,
+          message: found.message,
+          invoice: found.invoice,
+          fix: found.fix,
+          workDate: row?.work_date ?? null,
+          workerName: row?.worker_name ?? null,
+          minutes: row?.minutes ?? null,
+        });
+      const editValues = new Map<string, ReturnType<OwnerTimeControls['batchEditValues']>>();
       for (const item of items) {
         const row = rows.get(item.id);
-        const found = !row
+        const entryFacts = row ? facts.get(row.id) : undefined;
+        let found = !row
           ? block('not_found', MESSAGES.notFound)
           : row.version !== item.version
             ? block('stale', MESSAGES.stale)
-            : this.operationBlock(operation, row, facts.get(row.id)!, isOwner);
-        if (found)
-          blocked.push({
-            id: item.id,
-            code: found.code,
-            message: found.message,
-            invoice: found.invoice,
-            workDate: row?.work_date ?? null,
-            workerName: row?.worker_name ?? null,
-            minutes: row?.minutes ?? null,
-          });
+            : this.operationBlock(operation, row, entryFacts!, isOwner, releaseDraft);
+        if (!found && row && change) {
+          const values = this.batchEditValues(row, change);
+          if ('block' in values) found = values.block;
+          else editValues.set(row.id, values);
+        }
+        if (found) pushBlocked(item.id, this.finish(found, row, entryFacts, isOwner)!, row);
       }
       if (blocked.length) throw new OwnerTimeBatchBlockedError(blocked);
 
       const batchId = newId();
       const size = items.length;
+      // Per diem days before the change, per person and project, over the touched dates.
+      const ranges = new Map<
+        string,
+        { workerId: string; workerName: string | null; projectId: string; from: string; to: string }
+      >();
+      for (const item of items) {
+        const row = rows.get(item.id)!;
+        const key = `${row.worker_id}\u0000${row.project_id}`;
+        const range = ranges.get(key) ?? {
+          workerId: row.worker_id,
+          workerName: row.worker_name,
+          projectId: row.project_id,
+          from: row.work_date,
+          to: row.work_date,
+        };
+        if (row.work_date < range.from) range.from = row.work_date;
+        if (row.work_date > range.to) range.to = row.work_date;
+        ranges.set(key, range);
+      }
+      const daysBefore = new Map(
+        [...ranges].map(([key, range]) => [
+          key,
+          this.perDiemDays(range.workerId, range.projectId, range.from, range.to),
+        ]),
+      );
+      // Entries on drafts leave them first: one release event per draft, before any record write.
+      const releasable = releaseDraft
+        ? items.filter((item) => this.releasable(facts.get(item.id)!)).map((item) => item.id)
+        : [];
+      const releasedDrafts = releasable.length
+        ? releaseFromDraftInvoices(this.sqlite, principal, {
+            sourceType: 'time',
+            sourceIds: releasable,
+            cause: operation === 'revert_external' ? 'edit' : (operation as DraftReleaseCause),
+            reason,
+            batch: { batchId, size },
+          })
+        : [];
+      const releasedFromOf = new Map<string, string[]>();
+      for (const id of releasable) {
+        const holder = facts.get(id)!.holder!;
+        releasedFromOf.set(id, [holder.invoiceId]);
+      }
+
       const applied: Array<{ id: string; version: number | null }> = [];
       let minutes = 0;
+      let minutesAfter = 0;
+      const editFailures: OwnerTimeBatchBlockedItem[] = [];
       items.forEach((item, index) => {
-        const extra: BatchExtra = { batch: { batchId, index, size } };
-        if (operation === 'mark_external')
-          applied.push(
-            this.markInvoicedExternally(
-              principal,
-              { timeEntryId: item.id, version: item.version, reason, reference },
-              extra,
-            ),
+        const row = rows.get(item.id)!;
+        const extra: ApplyExtra = {
+          batch: { batchId, index, size },
+          releasedFrom: releasedFromOf.get(item.id),
+        };
+        minutes += Number(row.minutes);
+        if (operation === 'mark_external') {
+          const result = this.markInvoicedExternally(
+            principal,
+            { timeEntryId: item.id, version: item.version, reason, reference },
+            extra,
           );
-        else if (operation === 'revert_external')
+          applied.push({ id: result.id, version: result.version });
+          minutesAfter += Number(row.minutes);
+        } else if (operation === 'revert_external') {
           applied.push(
             this.revertInvoicedExternally(
               principal,
@@ -1002,7 +1753,43 @@ export class OwnerTimeControls {
               extra,
             ),
           );
-        else {
+          minutesAfter += Number(row.minutes);
+        } else if (operation === 'edit') {
+          const values = editValues.get(item.id)!;
+          if ('block' in values) return;
+          // Rows are validated against each other as they are written (24 h per day, no
+          // overlaps): every failing row is listed, then the whole batch is rolled back.
+          try {
+            const fresh = this.row(item.id);
+            const result = this.applyEdit(
+              principal,
+              fresh,
+              this.factsOf(fresh),
+              values.values,
+              reason,
+              extra,
+            );
+            applied.push({ id: result.id, version: result.version });
+            minutesAfter += values.values.minutes;
+          } catch (caught) {
+            if (!(caught instanceof ValidationError || caught instanceof ConflictError))
+              throw caught;
+            const found =
+              caught instanceof OwnerTimeBlockedError
+                ? caught.block
+                : block('invalid_edit', caught.message);
+            editFailures.push({
+              id: item.id,
+              code: found.code,
+              message: found.message,
+              invoice: found.invoice,
+              fix: found.fix,
+              workDate: row.work_date,
+              workerName: row.worker_name,
+              minutes: row.minutes,
+            });
+          }
+        } else {
           this.manageApprovedTime(
             principal,
             { timeEntryId: item.id, version: item.version, operation, reason },
@@ -1013,141 +1800,23 @@ export class OwnerTimeControls {
             version: operation === 'delete' ? null : item.version + 1,
           });
         }
-        minutes += Number(rows.get(item.id)!.minutes);
       });
-      return { batchId, operation, applied, count: applied.length, minutes };
-    });
-  }
-
-  /** Owner edits approved, not-invoiced hours in place; approval and billability stay. */
-  editApprovedTime(principal: Principal, input: OwnerTimeEditInput) {
-    return runImmediateTransaction(this.sqlite, 'owner-time-controls', () => {
-      this.records.assertOwner(principal);
-      const reason = cleanReason(input.reason);
-      const row = this.row(input.timeEntryId);
-      if (row.version !== input.version) throw staleError();
-      const blocked = this.ownerEditBlockInfo(row, this.factsOf(row));
-      if (blocked) throw new OwnerTimeBlockedError(blocked);
-      if (!isStrictIsoCalendarDate(input.workDate)) throw new ValidationError('Enter a valid date');
-      // The Owner may move hours outside the worker's assignment window, as in the regular
-      // Owner time edit (updateTimeEntry: assertEffectiveMembership with the Owner bypass).
-      if (input.workDate !== row.work_date) {
-        const dateBlocked = this.newDateBlockInfo(row, input.workDate);
-        if (dateBlocked) throw new OwnerTimeBlockedError(dateBlocked);
-      }
-      if (!TIME_CATEGORIES.includes(input.category) && input.category !== row.category)
-        throw new ValidationError('Choose a valid time category');
-      if (!Number.isInteger(input.minutes) || input.minutes < 1 || input.minutes > 1440)
-        throw new ValidationError('Enter hours greater than 0 and no more than 24');
-      const summary = String(input.summary ?? '').trim();
-      if (summary.length > 5000)
-        throw new ValidationError('Enter a summary of up to 5000 characters');
-      const startTime = input.startTime || null;
-      const endTime = input.endTime || null;
-      const breakMinutes = startTime && endTime ? (input.breakMinutes ?? 0) : null;
-      validateEffectiveTimeEntry(this.sqlite, fail, {
-        id: row.id,
-        workerId: row.worker_id,
-        workDate: input.workDate,
-        minutes: input.minutes,
-        startTime,
-        endTime,
-        breakMinutes,
-      });
-      const after = {
-        work_date: input.workDate,
-        category: input.category,
-        minutes: input.minutes,
-        start_time: startTime,
-        end_time: endTime,
-        break_minutes: breakMinutes,
-        activity_summary: summary,
+      if (editFailures.length) throw new OwnerTimeBatchBlockedError(editFailures);
+      const days = [...ranges].map(([key, range]) => ({
+        ...range,
+        before: daysBefore.get(key)!,
+        after: this.perDiemDays(range.workerId, range.projectId, range.from, range.to),
+      }));
+      return {
+        batchId,
+        operation,
+        applied,
+        count: applied.length,
+        minutes,
+        minutesAfter,
+        releasedDrafts,
+        days,
       };
-      const before = {
-        work_date: row.work_date,
-        category: row.category,
-        minutes: row.minutes,
-        start_time: row.start_time,
-        end_time: row.end_time,
-        break_minutes: row.break_minutes,
-        activity_summary: row.activity_summary,
-      };
-      const changedFields = (Object.keys(after) as Array<keyof typeof after>).filter(
-        (key) => (after[key] ?? null) !== (before[key] ?? null),
-      );
-      if (!changedFields.length) throw new ValidationError('Nothing changed');
-      if (
-        after.work_date !== before.work_date &&
-        this.sqlite
-          .prepare('SELECT 1 FROM crew_shared_expense_allocation WHERE time_entry_id=? LIMIT 1')
-          .get(row.id)
-      )
-        throw new ConflictError(
-          'This crew time is linked to an allocated receipt; its work date cannot change',
-        );
-      const timestamp = new Date().toISOString();
-      const result = this.sqlite
-        .prepare(
-          `UPDATE time_entry SET work_date=?,category=?,minutes=?,start_time=?,end_time=?,break_minutes=?,
-              activity_summary=?,billable_minutes=NULL,client_rate_minor=NULL,compensation_amount_minor=NULL,
-              internal_cost_minor=NULL,updated_at=?,version=version+1
-            WHERE id=? AND version=? AND approval_state='approved' AND invoice_id IS NULL
-              AND billing_status='unlocked' AND billing_lock_id IS NULL AND locked_at IS NULL`,
-        )
-        .run(
-          after.work_date,
-          after.category,
-          after.minutes,
-          after.start_time,
-          after.end_time,
-          after.break_minutes,
-          after.activity_summary,
-          timestamp,
-          row.id,
-          row.version,
-        );
-      if (result.changes !== 1) throw staleError();
-      // Draft period reports that include these hours, or cover their new date, are rebuilt,
-      // as for other Owner changes.
-      const reports = this.sqlite
-        .prepare(
-          `SELECT DISTINCT pr.project_id,pr.period_start,pr.period_end
-             FROM report_source rs JOIN period_report pr ON pr.id=rs.report_id
-            WHERE rs.source_type='time_entry' AND rs.source_id=? AND pr.state<>'final'
-           UNION
-           SELECT DISTINCT pr.project_id,pr.period_start,pr.period_end FROM period_report pr
-            WHERE pr.project_id=? AND pr.state<>'final' AND pr.period_start<=? AND pr.period_end>=?`,
-        )
-        .all(row.id, row.project_id, after.work_date, after.work_date) as Array<{
-        project_id: string;
-        period_start: string;
-        period_end: string;
-      }>;
-      const v3 = new V3Repository(this.sqlite);
-      for (const report of reports) {
-        const period = {
-          projectId: String(report.project_id),
-          periodStart: String(report.period_start),
-          periodEnd: String(report.period_end),
-          templateVersion: PERIOD_REPORT_TEMPLATE_VERSION,
-        };
-        v3.refreshPeriodReports(principal, period);
-        v3.enqueueJob(
-          'period_close_report',
-          `owner-time-edit:${row.id}:${row.version}:${report.period_start}:${report.period_end}`,
-          period,
-        );
-      }
-      recordAuditEvent(this.sqlite, principal, 'time.owner_edit', 'time_entry', row.id, {
-        projectId: row.project_id,
-        workerId: row.worker_id,
-        reason,
-        changedFields,
-        before: { ...before, version: row.version },
-        after: { ...after, version: row.version + 1 },
-        refreshedReports: reports,
-      });
-      return { id: row.id, version: row.version + 1, changedFields };
     });
   }
 }

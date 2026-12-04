@@ -192,8 +192,17 @@ describe('Owner time batch: invoiced outside', () => {
     );
     expect(error.blocked.map((entry) => [entry.id, entry.code])).toEqual([
       [drafted, 'on_draft_invoice'],
-      [invoiced, 'on_invoice'],
+      // Approved, not issued yet: its own code (plan 06, section 7), opened, never released.
+      [invoiced, 'on_approved_invoice'],
     ]);
+    expect(error.blocked[1]?.fix).toEqual({
+      action: 'open_invoice',
+      href: `/app/billing/invoices/${issued}`,
+    });
+    expect(error.blocked[0]?.fix).toEqual({
+      action: 'release_draft',
+      href: `/app/billing/invoices/inv-${drafted}`,
+    });
     expect(error.blocked[1]?.invoice).toEqual({
       id: issued,
       number: 'CP-IMPC-001',
@@ -205,7 +214,7 @@ describe('Owner time batch: invoiced outside', () => {
     // status() reports the same code and invoice for one entry.
     expect(controls.status(f.owner, invoiced)).toMatchObject({
       canMarkExternal: false,
-      markExternalCode: 'on_invoice',
+      markExternalCode: 'on_approved_invoice',
       blockingInvoice: { id: issued, number: 'CP-IMPC-001' },
     });
   });
@@ -549,6 +558,307 @@ describe('Owner time batch: list status and billing facts', () => {
       fresh.ownerEditCode,
     ])
       expect(OWNER_TIME_BLOCK_CODES).toContain(code);
+  });
+});
+
+describe('Owner time batch R2: all-or-nothing, every state, edit', () => {
+  const entry = (
+    f: B5LifecycleSecurityFixture,
+    date: string,
+    minutes: number,
+    to: 'draft' | 'submitted' | 'needs_changes' | 'rejected' | 'approved',
+  ) => {
+    const row = f.repository.createTimeEntry(f.worker, {
+      projectId: f.project.id,
+      workDate: date,
+      category: 'regular',
+      minutes,
+      summary: `Work ${date}`,
+    });
+    if (to === 'draft') return row.id;
+    f.repository.submitTime(f.worker, row.id, row.version);
+    if (to === 'submitted') return row.id;
+    if (to === 'approved') {
+      f.repository.operationalApproveTime(f.manager, row.id, 'approved');
+      f.repository.financeApproveTime(f.finance, row.id, true);
+    } else f.repository.operationalApproveTime(f.manager, row.id, to, 'Please check the hours');
+    return row.id;
+  };
+  const days = (count: number) =>
+    Array.from({ length: count }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 5, 1 + index));
+      return date.toISOString().slice(0, 10);
+    });
+
+  it('50 rows with one stale version: 0 rows and 0 audit events changed, the row is listed (BK1, BK8)', () => {
+    const { f, controls, approvedTime, item, auditCount, snapshot, blockedOf } = setup();
+    const ids = days(50).map((date) => approvedTime(date, 60));
+    const items = ids.map(item);
+    items[37] = { ...items[37]!, version: items[37]!.version + 5 };
+    const before = snapshot();
+    const audits = auditCount();
+    const error = blockedOf(() =>
+      controls.applyBatch(f.owner, { operation: 'delete', reason: 'Duplicate import', items }),
+    );
+    expect(error.blocked).toEqual([
+      expect.objectContaining({ id: ids[37], code: 'stale', fix: { action: 'reload', href: null } }),
+    ]);
+    expect(snapshot()).toEqual(before);
+    expect(auditCount()).toBe(audits);
+    // The same request again after a success fails on the stale versions (nothing twice).
+    const fresh = ids.slice(0, 3).map(item);
+    controls.applyBatch(f.owner, { operation: 'mark_external', reason: 'Outside', items: fresh });
+    const again = blockedOf(() =>
+      controls.applyBatch(f.owner, { operation: 'mark_external', reason: 'Outside', items: fresh }),
+    );
+    expect(again.blocked.map((entry) => entry.code)).toEqual(['stale', 'stale', 'stale']);
+  });
+
+  it('refuses 51 rows for edit and malformed changes (BK3)', () => {
+    const { f, controls, approvedTime, item } = setup();
+    const id = approvedTime('2026-11-03', 60);
+    const many = Array.from({ length: 51 }, (_, index) => ({ id: `time-${index}`, version: 1 }));
+    const cases: Array<Parameters<OwnerTimeControls['applyBatch']>[1]> = [
+      { operation: 'edit', reason: 'Travel', change: { category: 'travel' }, items: many },
+      { operation: 'edit', reason: 'Travel', items: [item(id)] },
+      { operation: 'edit', reason: 'Travel', change: {}, items: [item(id)] },
+      {
+        operation: 'edit',
+        reason: 'Travel',
+        change: { category: 'travel', minutes: 60 },
+        items: [item(id)],
+      },
+      { operation: 'edit', reason: 'Travel', change: { category: 'holiday' }, items: [item(id)] },
+      { operation: 'edit', reason: 'Hours', change: { minutes: 0 }, items: [item(id)] },
+      { operation: 'edit', reason: 'Hours', change: { minutes: 1441 }, items: [item(id)] },
+      { operation: 'edit', reason: 'Hours', change: { addMinutes: 601 }, items: [item(id)] },
+      { operation: 'edit', reason: 'Hours', change: { addMinutes: 0 }, items: [item(id)] },
+      { operation: 'edit', reason: 'Hours', change: { startTime: '07:00' }, items: [item(id)] },
+      { operation: 'delete', reason: 'Duplicate', change: { minutes: 60 }, items: [item(id)] },
+    ];
+    for (const input of cases)
+      expect(() => controls.applyBatch(f.owner, input), JSON.stringify(input).slice(0, 90)).toThrow(
+        ValidationError,
+      );
+    expect(() =>
+      controls.applyBatch(f.finance, {
+        operation: 'edit',
+        reason: 'Travel',
+        change: { category: 'travel' },
+        items: [item(id)],
+      }),
+    ).toThrow(AccessDeniedError);
+  });
+
+  it('bulk "Edit hours": category on every row, one reason on every audit event (BK5)', () => {
+    const { f, controls, approvedTime, item, audits } = setup();
+    const ids = ['2026-11-02', '2026-11-03', '2026-11-04'].map((date) => approvedTime(date, 480));
+    const waiting = entry(f, '2026-11-05', 300, 'submitted');
+    const result = controls.applyBatch(f.owner, {
+      operation: 'edit',
+      reason: 'All travel, not regular',
+      change: { category: 'travel' },
+      items: [...ids, waiting].map(item),
+    });
+    expect(result).toMatchObject({ operation: 'edit', count: 4, minutes: 1740, minutesAfter: 1740 });
+    const rows = f.sqlite
+      .prepare(
+        `SELECT id,category,approval_state FROM time_entry WHERE id IN (?,?,?,?) ORDER BY id`,
+      )
+      .all(...ids, waiting) as Array<{ id: string; category: string; approval_state: string }>;
+    expect(rows.every((row) => row.category === 'travel')).toBe(true);
+    expect(rows.find((row) => row.id === waiting)?.approval_state).toBe('submitted');
+    const events = audits('time.owner_edit');
+    expect(events).toHaveLength(4);
+    expect(events.every((event) => event.reason === 'All travel, not regular')).toBe(true);
+    expect(
+      events.map((event) => JSON.parse(event.metadata_json)).map((value) => [
+        value.batch.batchId,
+        value.changedFields,
+        value.actorRole,
+      ]),
+    ).toEqual(Array.from({ length: 4 }, () => [result.batchId, ['category'], 'owner_admin']));
+  });
+
+  it('addMinutes or minutes that break a row or a day write nothing and list every row (BK6)', () => {
+    const { f, controls, approvedTime, item, snapshot, auditCount, blockedOf } = setup();
+    const long = approvedTime('2026-11-02', 1400);
+    const short = approvedTime('2026-11-03', 30);
+    const sameDayA = approvedTime('2026-11-04', 600);
+    const sameDayB = approvedTime('2026-11-04', 610, false);
+    const before = snapshot();
+    const audits = auditCount();
+    const add = blockedOf(() =>
+      controls.applyBatch(f.owner, {
+        operation: 'edit',
+        reason: 'One more hour each',
+        change: { addMinutes: 60 },
+        items: [item(long), item(short)],
+      }),
+    );
+    expect(add.blocked).toEqual([
+      expect.objectContaining({
+        id: long,
+        code: 'invalid_edit',
+        message: 'Enter hours greater than 0 and no more than 24',
+      }),
+    ]);
+    const remove = blockedOf(() =>
+      controls.applyBatch(f.owner, {
+        operation: 'edit',
+        reason: 'One hour less each',
+        change: { addMinutes: -60 },
+        items: [item(short)],
+      }),
+    );
+    expect(remove.blocked.map((entry) => entry.code)).toEqual(['invalid_edit']);
+    // Each row alone is fine; together the day passes 24 h: listed, nothing written.
+    const day = blockedOf(() =>
+      controls.applyBatch(f.owner, {
+        operation: 'edit',
+        reason: 'Twelve hours each',
+        change: { minutes: 750 },
+        items: [item(sameDayA), item(sameDayB)],
+      }),
+    );
+    expect(day.blocked).toEqual([expect.objectContaining({ id: sameDayB, code: 'invalid_edit' })]);
+    const same = blockedOf(() =>
+      controls.applyBatch(f.owner, {
+        operation: 'edit',
+        reason: 'Regular',
+        change: { category: 'regular' },
+        items: [item(short)],
+      }),
+    );
+    expect(same.blocked.map((entry) => entry.code)).toEqual(['no_change']);
+    expect(snapshot()).toEqual(before);
+    expect(auditCount()).toBe(audits);
+  });
+
+  it('deletes in every state and reopens waiting, sent back and rejected hours (gap 3)', () => {
+    const { f, controls, item, row, audits } = setup();
+    const states = ['draft', 'submitted', 'needs_changes', 'rejected', 'approved'] as const;
+    const deleted = states.map((state, index) => entry(f, `2026-10-0${index + 1}`, 60, state));
+    const result = controls.applyBatch(f.owner, {
+      operation: 'delete',
+      reason: 'Wrong project',
+      items: deleted.map(item),
+    });
+    expect(result.count).toBe(5);
+    for (const id of deleted) expect(row(id)).toBeUndefined();
+    expect(
+      audits('owner.record.delete').map((event) => JSON.parse(event.metadata_json).actorRole),
+    ).toEqual(Array.from({ length: 5 }, () => 'owner_admin'));
+
+    const reopened = (['submitted', 'needs_changes', 'rejected', 'approved'] as const).map(
+      (state, index) => entry(f, `2026-10-1${index + 1}`, 60, state),
+    );
+    controls.applyBatch(f.owner, {
+      operation: 'reopen',
+      reason: 'Fix and send again',
+      items: reopened.map(item),
+    });
+    for (const id of reopened) expect(row(id)?.approval_state).toBe('draft');
+
+    const draft = entry(f, '2026-10-20', 60, 'draft');
+    const statuses = controls.statusMany(f.owner, [draft]);
+    expect(statuses.get(draft)?.ops).toMatchObject({
+      delete: null,
+      reopen: { code: 'already_draft' },
+      edit: { code: 'not_editable' },
+      mark_external: { code: 'not_approved' },
+    });
+  });
+
+  it('owner edit of waiting and sent-back hours keeps their state; rejected must be reopened first', () => {
+    const { f, controls, row } = setup();
+    const waiting = entry(f, '2026-10-05', 780, 'submitted');
+    const sentBack = entry(f, '2026-10-06', 300, 'needs_changes');
+    const rejected = entry(f, '2026-10-07', 300, 'rejected');
+    const edit = (id: string, minutes: number) =>
+      controls.editApprovedTime(f.owner, {
+        timeEntryId: id,
+        version: row(id)!.version,
+        reason: 'Worker forgot one hour',
+        workDate: (f.sqlite.prepare('SELECT work_date FROM time_entry WHERE id=?').get(id) as {
+          work_date: string;
+        }).work_date,
+        category: 'regular',
+        minutes,
+        startTime: null,
+        endTime: null,
+        breakMinutes: null,
+        summary: 'Fixed',
+      });
+    edit(waiting, 840);
+    edit(sentBack, 360);
+    expect(row(waiting)?.approval_state).toBe('submitted');
+    expect(row(sentBack)?.approval_state).toBe('needs_changes');
+    let caught: unknown;
+    try {
+      edit(rejected, 360);
+    } catch (error) {
+      caught = error;
+    }
+    expect((caught as OwnerTimeBlockedError).block.code).toBe('not_editable');
+  });
+
+  it('blocked rows carry their fix button; Finance never gets the Owner-only pay target (section 7)', () => {
+    const { f, controls, approvedTime, item, blockedOf } = setup();
+    const settledId = approvedTime('2026-11-07', 60);
+    const corrected = approvedTime('2026-11-08', 60);
+    f.sqlite.exec('PRAGMA foreign_keys=OFF');
+    f.sqlite
+      .prepare(
+        `INSERT INTO compensation_settlement(id,worker_id,project_id,compensation_rule_id,period_start,period_end,source_basis,source_amount_minor,amount_minor,currency,state,created_at,updated_at)
+         VALUES('cs-batch',?,?,'rule-x','2026-11-01','2026-11-07','hours',0,0,'EUR','settled','2026-12-01','2026-12-01')`,
+      )
+      .run(f.worker.userId, f.project.id);
+    f.sqlite.exec('PRAGMA foreign_keys=ON');
+    const correction = f.repository.createCorrectionDraft(f.worker, {
+      recordType: 'time_entry',
+      originalId: corrected,
+      requestId: 'owner-time-batch-fix-button-0001',
+      reason: 'Fix the minutes',
+      patch: { minutes: 45 },
+    });
+    const owner = blockedOf(() =>
+      controls.applyBatch(f.owner, {
+        operation: 'edit',
+        reason: 'Travel',
+        change: { category: 'travel' },
+        items: [item(settledId), item(corrected)],
+      }),
+    );
+    expect(owner.blocked).toEqual([
+      expect.objectContaining({
+        id: settledId,
+        code: 'settled_pay',
+        fix: {
+          action: 'open_payment',
+          href: `/app/manage/worker-pay?worker=${f.worker.userId}&start=2026-11-01&end=2026-11-07`,
+        },
+      }),
+      expect.objectContaining({
+        id: corrected,
+        code: 'correction_open',
+        fix: { action: 'open_correction', href: `/app/time/${correction.correctionId}` },
+      }),
+    ]);
+    const manage = blockedOf(() =>
+      controls.applyBatch(f.owner, {
+        operation: 'delete',
+        reason: 'Duplicate',
+        items: [item(settledId)],
+      }),
+    );
+    expect(manage.blocked[0]).toMatchObject({ code: 'settled_pay' });
+    const finance = controls.statusMany(f.finance, [settledId]).get(settledId)!;
+    expect(finance.ops.delete).toMatchObject({ code: 'owner_only', fix: null });
+    expect(controls.status(f.finance, settledId).blocks.edit).toMatchObject({
+      code: 'owner_only',
+      fix: null,
+    });
   });
 });
 

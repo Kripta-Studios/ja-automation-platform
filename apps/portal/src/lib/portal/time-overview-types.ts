@@ -43,6 +43,8 @@ export const OVERVIEW_BULK_OPS: ReadonlyArray<OverviewBulkOp> = [
 export type OverviewBillingBlock = {
   code: string;
   invoice: { id: string; number: string; state: string } | null;
+  /** R2: the server's next step (plan 06 section 7); `href` has no base path. */
+  fix?: { action: string; href: string | null } | null;
 };
 export type OverviewBillingRow = {
   version: number;

@@ -119,8 +119,10 @@ test('Owner removes hours invoiced outside from billing in one step and undoes i
 
   await drill.getByTestId('ov-select-page').check();
   const bar = page.getByRole('region', { name: 'Selected hours' });
-  await expect(bar).toContainText('2 entries · 16:00 h');
-  await expectTarget(page, '[data-testid="ov-bulk-change"]');
+  await expect(bar).toContainText('2 selected · 16:00 h');
+  // R2 (plan 06 section 8): one "Actions" button on phones, "Change these hours" on wider screens.
+  const changeButton = phone(testInfo) ? 'ov-bulk-actions' : 'ov-bulk-change';
+  await expectTarget(page, `[data-testid="${changeButton}"]`);
   await expectNoHorizontalScroll(page, testInfo);
   if (phone(testInfo)) {
     // The sticky bar stays clear of the fixed phone bottom navigation.
@@ -129,7 +131,7 @@ test('Owner removes hours invoiced outside from billing in one step and undoes i
     expect(barBox!.y + barBox!.height).toBeLessThanOrEqual(viewport.height - 4.2 * 16 + 1);
   }
 
-  await bar.getByRole('button', { name: 'Change these hours' }).click();
+  await bar.getByTestId(changeButton).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole('radio', { name: /Already invoiced outside/u })).toBeChecked();
@@ -171,8 +173,8 @@ test('Owner sees the bulk hours controls in Spanish', async ({ page }, testInfo)
   await expect(drill).toContainText('Marca las horas que quieras cambiar.');
   await drill.getByTestId('ov-select-page').check();
   const bar = page.getByRole('region', { name: 'Horas seleccionadas' });
-  await expect(bar).toContainText('2 entradas · 16:00 h');
-  await bar.getByRole('button', { name: 'Cambiar estas horas' }).click();
+  await expect(bar).toContainText('2 seleccionados · 16:00 h');
+  await bar.getByTestId(phone(testInfo) ? 'ov-bulk-actions' : 'ov-bulk-change').click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('radio', { name: /Ya facturado fuera/u })).toBeChecked();
   await expect(sheet.getByRole('button', { name: 'Quitar 16:00 h de facturación' })).toBeVisible();

@@ -5,6 +5,11 @@
    * "Change these hours" sheet; `part="banner"` is the result message above the list (Undo for
    * "invoiced outside"). Every change is one atomic batch on the server: either all selected
    * entries change or none does. Copy only through alias `b` (time-bulk-copy.ts).
+   *
+   * R2 (plan 06 sections 7 and 8): the bar shows each allowed action with the count it can
+   * apply ("Delete (12)"; one "Actions" button on phones). A refused batch keeps the sheet open,
+   * lists the blocked rows grouped by reason, each group with its fix button, and "Untick
+   * these" removes them while the typed reason stays.
    */
   import { tick } from 'svelte';
   import { base } from '$app/paths';
@@ -14,6 +19,7 @@
   import { documentLanguage, type PortalLocale } from '../../portal-i18n';
   import { clockHoursFromMinutes } from '../minute-hours';
   import { timeBulkBlockText, timeBulkText, type TimeBulkCopyKey } from '../time-bulk-copy';
+  import { groupBlocked, ownerBlockNotice, type BlockedGroup } from '../owner-block-fix';
   import type { OverviewBulkOp } from '../time-overview-types';
   import type { OverviewSelection } from './time-overview-selection.svelte';
 
@@ -22,11 +28,14 @@
     locale = 'en',
     selection,
     canOwner = false,
+    workers = {},
   }: {
     part: 'bar' | 'banner';
     locale?: PortalLocale;
     selection: OverviewSelection;
     canOwner?: boolean;
+    /** Entry id -> worker id of the entries seen in the list ("Open the payment" filter). */
+    workers?: Readonly<Record<string, string>>;
   } = $props();
 
   const b = (key: TimeBulkCopyKey, params: Record<string, string | number> = {}) =>
@@ -41,8 +50,6 @@
       year: 'numeric',
       timeZone: 'UTC',
     }).format(new Date(`${date}T00:00:00.000Z`));
-  const invoiceHref = (id: string) =>
-    `${base}/app/billing/invoices/${encodeURIComponent(id)}?lang=${locale}`;
 
   const BULK_CAP = 200;
   const OWNER_CAP = 50;
@@ -68,14 +75,13 @@
   };
 
   // ---- Selection summary ---------------------------------------------------------------
-  const summary = $derived.by(() => {
+  const projectText = $derived.by(() => {
     const projects = selection.projects;
-    return b('barSummary', {
-      count: selection.count,
-      hours: hours(selection.minutes),
-      project: projects.length === 1 ? projects[0]! : b('projectsCount', { n: projects.length }),
-    });
+    return projects.length === 1 ? projects[0]! : b('projectsCount', { n: projects.length });
   });
+  const summary = $derived(
+    b('selected', { count: selection.count, hours: hours(selection.minutes) }),
+  );
 
   // ---- Sheet state ---------------------------------------------------------------------
   let open = $state(false);
@@ -92,12 +98,21 @@
     invoice: { id: string; number: string; state: string } | null;
     workDate: string | null;
     workerName: string | null;
+    minutes?: number | null;
+    /** R2: the server's next step with its exact target (plan 06 section 7). */
+    fix?: { action: string; href: string | null } | null;
   };
   let blocked = $state<BlockedItem[] | null>(null);
+  /** How many entries the refused batch held ("4 of 30 cannot be changed"). */
+  let blockedTotal = $state(0);
+  const blockedGroups = $derived<BlockedGroup<BlockedItem>[]>(blocked ? groupBlocked(blocked) : []);
+  const workerIdOf = (id: string) => (Object.hasOwn(workers, id) ? workers[id]! : null);
   let failure = $state<string | null>(null);
 
   const selected = $derived(selection.list);
   const missing = (op: OverviewBulkOp) => selected.filter((item) => !item.ops.includes(op));
+  /** How many selected entries this change can apply to (the count on its button). */
+  const canCount = (op: OverviewBulkOp) => selected.filter((item) => item.ops.includes(op)).length;
   const allows = (op: OverviewBulkOp) => selected.length > 0 && missing(op).length === 0;
   const hasMarked = $derived(selected.some((item) => item.ops.includes('revert_external')));
   const outcomes = $derived(
@@ -129,17 +144,22 @@
     acknowledged = false;
     showErrors = false;
   };
-  const openSheet = () => {
+  const openSheet = (op: OverviewBulkOp | null = null) => {
     blocked = null;
     failure = null;
     showErrors = false;
     reference = '';
     acknowledged = false;
     otherText = '';
-    if (allows('mark_external')) chooseOutcome('mark_external');
+    if (op) chooseOutcome(op);
+    else if (allows('mark_external')) chooseOutcome('mark_external');
     else {
-      outcome = null;
-      preset = '';
+      const only = outcomes.filter((candidate) => canCount(candidate) > 0);
+      if (only.length === 1) chooseOutcome(only[0]!);
+      else {
+        outcome = null;
+        preset = '';
+      }
     }
     open = true;
   };
@@ -217,6 +237,7 @@
         selection.focusBanner();
       } else if (status === 409 && data.code === 'BATCH_BLOCKED') {
         blocked = data.blocked ?? [];
+        blockedTotal = items.length;
       } else if (status === 401 || status === 403) {
         failure = b('forbidden');
       } else if (status === 409 && data.code) {
@@ -235,12 +256,27 @@
     }
   }
 
+  /** "Untick these": the blocked rows leave the selection; the outcome and reason stay. */
   async function removeBlocked() {
-    const ids = (blocked ?? []).map((item) => item.id);
-    selection.remove(ids);
+    const rows = blocked ?? [];
+    selection.remove(rows.map((item) => item.id));
     blocked = null;
+    if (!selection.count) {
+      open = false;
+      return;
+    }
+    if (rows.some((item) => item.code === 'stale' || item.code === 'not_found'))
+      await invalidateAll();
+    await tick();
+    document.querySelector<HTMLElement>('[data-testid="ov-bulk-confirm"]')?.focus();
+  }
+
+  /** "Reload" on changed entries: fresh versions, the selection and the reason stay. */
+  async function reloadGroup(group: BlockedGroup<BlockedItem>) {
     await invalidateAll();
-    if (!selection.count) open = false;
+    const done = new Set(group.rows.map((row) => row.id));
+    const rest = (blocked ?? []).filter((row) => !done.has(row.id));
+    blocked = rest.length ? rest : null;
   }
 
   function untick(op: OverviewBulkOp) {
@@ -339,16 +375,41 @@
   {/if}
 {:else if selection.count > 0}
   <div class="ovb-bar" role="region" aria-label={b('barRegion')} data-testid="ov-bulk-bar">
-    <p class="ovb-bar-text" aria-live="polite" data-portal-live-text>{summary}</p>
+    <p class="ovb-bar-text" aria-live="polite" data-portal-live-text>
+      <strong>{summary}</strong>
+      <span class="ovb-muted">{projectText}</span>
+    </p>
     <div class="ovb-bar-actions">
       <button type="button" class="text-button ovb-text-button" onclick={() => selection.clear()}
         >{b('clearSelection')}</button
       >
+      <!-- Wide screens: each allowed action with the count it can apply. -->
+      <div class="ovb-bar-ops" data-testid="ov-bulk-ops">
+        {#each outcomes as op (op)}
+          {@const n = canCount(op)}
+          {#if n > 0}
+            <button
+              type="button"
+              class={op === 'delete' ? 'secondary-button ovb-op is-danger' : 'secondary-button ovb-op'}
+              onclick={() => openSheet(op)}
+              data-testid={`ov-bulk-op-${op}`}
+              data-portal-live-text>{b(outcomeKeys[op].label)} ({n})</button
+            >
+          {/if}
+        {/each}
+      </div>
       <button
         type="button"
-        class="primary-button ovb-primary"
-        onclick={openSheet}
+        class="primary-button ovb-primary ovb-change"
+        onclick={() => openSheet()}
         data-testid="ov-bulk-change">{b('changeThese')}</button
+      >
+      <!-- Phones: one button that opens the sheet. -->
+      <button
+        type="button"
+        class="primary-button ovb-primary ovb-actions-button"
+        onclick={() => openSheet()}
+        data-testid="ov-bulk-actions">{b('actions')}</button
       >
     </div>
   </div>
@@ -378,25 +439,61 @@
           role="alert"
           tabindex="-1"
           data-bulk-problem
+          data-testid="ov-bulk-blocked"
         >
-          <p>{b('blockedTitle', { count: blocked.length })}</p>
-          <ul>
-            {#each blocked as item (item.id)}
-              <li data-portal-live-text>
-                {[item.workDate ? formatDate(item.workDate) : '', item.workerName ?? '']
-                  .filter(Boolean)
-                  .join(' · ')}
-                {' '}– {timeBulkBlockText(locale, item.code, {
-                  number: item.invoice?.number ?? '',
-                })}
-                {#if item.invoice}
-                  {' '}· <a href={invoiceHref(item.invoice.id)}>{b('openInvoice')}</a>
+          <p><strong>{b('nothingChanged')}</strong></p>
+          <p>{b('blockedTitle', { count: blocked.length, total: blockedTotal })}</p>
+          <div class="ovb-groups">
+            {#each blockedGroups as group (group.key)}
+              {@const first = group.rows[0]!}
+              {@const notice = ownerBlockNotice(
+                locale,
+                {
+                  code: group.code,
+                  invoice: group.invoice,
+                  entryId: first.id,
+                  workerId: workerIdOf(first.id),
+                  workDate: first.workDate,
+                  fix: first.fix ?? null,
+                },
+                base,
+              )}
+              <section class="ovb-group" data-testid="ov-bulk-blocked-group" data-code={group.code}>
+                <p class="ovb-group-reason" data-portal-live-text>{notice.message}</p>
+                <ul>
+                  {#each group.rows as item (item.id)}
+                    <li data-portal-live-text>
+                      {[
+                        item.workDate ? formatDate(item.workDate) : '',
+                        item.workerName ?? '',
+                        typeof item.minutes === 'number' ? `${hours(item.minutes)} h` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </li>
+                  {/each}
+                </ul>
+                {#if notice.fix?.reload}
+                  <button
+                    type="button"
+                    class="secondary-button ovb-fix"
+                    onclick={() => reloadGroup(group)}
+                    data-testid="ov-bulk-fix">{notice.fix.label}</button
+                  >
+                {:else if notice.fix?.href}
+                  <a class="secondary-button ovb-fix" href={notice.fix.href} data-testid="ov-bulk-fix"
+                    >{notice.fix.label}</a
+                  >
                 {/if}
-              </li>
+              </section>
             {/each}
-          </ul>
-          <button type="button" class="secondary-button" onclick={removeBlocked}
-            >{b('removeBlocked')}</button
+          </div>
+          <p class="ovb-muted">{b('blockedFixHint')}</p>
+          <button
+            type="button"
+            class="primary-button ovb-untick"
+            onclick={removeBlocked}
+            data-testid="ov-bulk-untick">{b('untick')}</button
           >
         </div>
       {:else if failure}
@@ -416,10 +513,11 @@
         <legend>{b('whatChange')}</legend>
         {#each outcomes as op (op)}
           {@const blockedCount = missing(op).length}
+          {@const n = canCount(op)}
           <div
             class="ovb-outcome"
             class:is-danger={op === 'delete'}
-            class:is-disabled={blockedCount > 0}
+            class:is-disabled={n === 0}
           >
             <label class="ovb-outcome-card">
               <input
@@ -427,16 +525,16 @@
                 name="ovb-outcome"
                 value={op}
                 checked={outcome === op}
-                disabled={blockedCount > 0 || saving}
+                disabled={n === 0 || saving}
                 onchange={() => chooseOutcome(op)}
                 data-testid={`ov-bulk-outcome-${op}`}
               />
               <span class="ovb-outcome-text">
-                <strong>{b(outcomeKeys[op].label)}</strong>
+                <strong>{b(outcomeKeys[op].label)} ({n})</strong>
                 <span class="ovb-muted">{b(outcomeKeys[op].help)}</span>
               </span>
             </label>
-            {#if blockedCount > 0}
+            {#if blockedCount > 0 && n > 0}
               <p class="ovb-outcome-blocked">
                 <span>{b('outcomePartial', { count: blockedCount })}</span>
                 <button type="button" class="text-button ovb-text-button" onclick={() => untick(op)}
@@ -512,6 +610,13 @@
           </label>
         {/if}
 
+        <p class="ovb-summary" data-testid="ov-bulk-summary" data-portal-live-text>
+          {b('confirmSummary', {
+            count: selected.length,
+            hours: hours(selection.minutes),
+            project: projectText,
+          })}
+        </p>
         <p class="ovb-effect" class:is-danger={outcome === 'delete'}>
           {b(outcomeKeys[outcome].effect)}
         </p>
@@ -618,10 +723,61 @@
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
   }
   .ovb-bar-text {
+    display: grid;
+    gap: 0.1rem;
     margin: 0;
-    font-weight: 700;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .ovb-bar-ops {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .ovb-op {
+    min-height: var(--ja-target-min, 44px);
+    font-size: 0.9rem;
+  }
+  .ovb-op.is-danger {
+    color: var(--ja-status-danger, #b42318);
+  }
+  .ovb-actions-button {
+    display: none;
+  }
+  .ovb-summary {
+    margin: 0;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .ovb-groups {
+    display: grid;
+    gap: 0.6rem;
+  }
+  .ovb-group {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid #e0a3a3;
+    border-radius: var(--ja-control-radius, 8px);
+    background: var(--ja-white, #fff);
+    min-width: 0;
+  }
+  .ovb-group-reason {
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .ovb-group ul {
+    max-height: 12rem;
+  }
+  .ovb-fix,
+  .ovb-untick {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--ja-target-min, 44px);
+    max-width: 100%;
+    text-align: center;
   }
   .ovb-bar-actions {
     display: flex;
@@ -824,18 +980,38 @@
     }
   }
   /* The phone bottom navigation is fixed at 4.2rem (responsive.css); keep the bar above it. */
+  /* Phones (plan 06 section 8.2): fixed at the bottom with the count and one "Actions" button. */
   @media (max-width: 620px) {
     .ovb-bar {
+      position: fixed;
+      left: 16px;
+      right: 16px;
       bottom: calc(4.2rem + 0.5rem + env(safe-area-inset-bottom, 0px));
-      max-height: calc(100vh - 9rem);
-      overflow: auto;
+      gap: 0.4rem;
+      padding: 0.5rem 0.75rem;
+    }
+    .ovb-bar-text {
+      flex: 1 1 100%;
     }
     .ovb-bar-actions {
       width: 100%;
-      flex-direction: column-reverse;
-      align-items: stretch;
+      flex-wrap: nowrap;
     }
-    .ovb-primary {
+    .ovb-bar-actions > button {
+      flex: 1 1 0;
+      justify-content: center;
+    }
+    .ovb-bar-ops,
+    .ovb-change {
+      display: none;
+    }
+    .ovb-actions-button {
+      display: inline-flex;
+      align-items: center;
+    }
+    .ovb-fix,
+    .ovb-untick {
+      justify-self: stretch;
       width: 100%;
     }
     .ovb-actions {

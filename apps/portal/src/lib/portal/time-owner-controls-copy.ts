@@ -64,6 +64,16 @@ const copy = {
   total: ['Total: {hours} h', 'Total: {hours} h', 'Total: {hours} h'],
   summary: ['Activity summary', 'Resumen de actividad', 'Resumo da atividade'],
   editSubmit: ['Save changes', 'Guardar cambios', 'Salvar alterações'],
+  // R2 (catalogue 4.14): "Edit and approve" on waiting hours.
+  titleWaiting: ['Fix and approve', 'Corregir y aprobar', 'Corrigir e aprovar'],
+  actEditApprove: ['Edit and approve', 'Editar y aprobar', 'Editar e aprovar'],
+  helpEditApprove: [
+    'Fix it and approve in one step. The worker is told what changed.',
+    'Corrígelo y aprueba en un paso. Se avisa al trabajador de lo que cambió.',
+    'Corrija e aprove em um passo. O trabalhador é avisado do que mudou.',
+  ],
+  saveApprove: ['Save and approve', 'Guardar y aprobar', 'Salvar e aprovar'],
+  approvedDone: ['Saved and approved.', 'Guardado y aprobado.', 'Salvo e aprovado.'],
   manageTitle: ['Delete or reopen', 'Eliminar o reabrir', 'Excluir ou reabrir'],
   manageIntro: [
     'Reopen returns the hours to draft so they can be changed and approved again. Delete removes them for good. Both are recorded in the audit log with your reason.',
@@ -110,7 +120,58 @@ const copy = {
   reopenedDone: ['Reopened as draft.', 'Reabierto como borrador.', 'Reaberto como rascunho.'],
   revertedDone: ['Billable again.', 'Facturable de nuevo.', 'Faturável novamente.'],
   deletedNotice: ['Hours deleted.', 'Horas eliminadas.', 'Horas excluídas.'],
+  // R2 blocks (plan 12, section 4.14): one sentence per block code, then its fix button.
+  blockSettled: [
+    'Already paid to the worker. Change the payment first.',
+    'Ya pagado al trabajador. Cambia primero el pago.',
+    'Já pago ao trabalhador. Altere o pagamento primeiro.',
+  ],
+  fixSettled: ['Open the payment', 'Abrir el pago', 'Abrir o pagamento'],
+  blockFinalReport: [
+    'In a final report sent to the client.',
+    'En un informe final enviado al cliente.',
+    'Em um relatório final enviado ao cliente.',
+  ],
+  fixFinalReport: ['Open report', 'Abrir informe', 'Abrir relatório'],
+  blockOnInvoice: [
+    'On invoice {number}. Fix or cancel the invoice first.',
+    'En la factura {number}. Corrige o anula primero la factura.',
+    'Na fatura {number}. Corrija ou cancele a fatura primeiro.',
+  ],
+  fixOnInvoice: ['Open invoice', 'Abrir factura', 'Abrir fatura'],
+  blockCorrectionOpen: [
+    'A correction is waiting. Finish or withdraw it.',
+    'Hay una corrección pendiente. Termínala o retírala.',
+    'Há uma correção pendente. Conclua ou retire.',
+  ],
+  fixCorrectionOpen: ['Open correction', 'Abrir corrección', 'Abrir correção'],
+  blockCorrectionHistory: [
+    'It has a correction history. You can edit it, not delete it.',
+    'Tiene historial de correcciones. Puedes editarlo, no eliminarlo.',
+    'Tem histórico de correções. Você pode editar, não excluir.',
+  ],
+  fixCorrectionHistory: ['Edit instead', 'Editar', 'Editar'],
+  blockStale: [
+    'Someone changed this. Reload and try again.',
+    'Alguien cambió esto. Recarga e inténtalo de nuevo.',
+    'Alguém alterou isto. Recarregue e tente de novo.',
+  ],
+  fixStale: ['Reload', 'Recargar', 'Recarregar'],
+  blockOwnerOnly: [
+    'Only the owner can do this.',
+    'Solo el propietario puede hacer esto.',
+    'Só o proprietário pode fazer isto.',
+  ],
+  draftOpen: ['Open draft', 'Abrir borrador', 'Abrir rascunho'],
+  blockSharedReceipt: [
+    'Linked to a shared receipt. The date cannot change here.',
+    'Vinculado a un recibo compartido. Aquí no se puede cambiar la fecha.',
+    'Ligado a um recibo compartilhado. A data não pode mudar aqui.',
+  ],
+  fixSharedReceipt: ['Open receipt', 'Abrir recibo', 'Abrir recibo'],
 } satisfies Record<string, Triple>;
+
+export const TIME_OWNER_CONTROLS_COPY_KEYS = Object.keys(copy) as TimeOwnerControlsCopyKey[];
 
 export type TimeOwnerControlsCopyKey = keyof typeof copy;
 
@@ -120,6 +181,57 @@ export type TimeOwnerControlsCopyKey = keyof typeof copy;
  */
 export const timeOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
   // OwnerTimeControls blocks and conflicts
+  // R2: bulk edit, draft release and fix buttons
+  'Only waiting hours can be edited and approved here.': [
+    'Only waiting hours can be edited and approved here.',
+    'Aquí solo se pueden editar y aprobar horas en espera.',
+    'Aqui só é possível editar e aprovar horas aguardando.',
+  ],
+  'Choose one change for the selected hours': [
+    'Choose one change for the selected hours',
+    'Elige un solo cambio para las horas seleccionadas',
+    'Escolha uma só alteração para as horas selecionadas',
+  ],
+  'Add or remove between 1 minute and 10 hours': [
+    'Add or remove between 1 minute and 10 hours',
+    'Suma o resta entre 1 minuto y 10 horas',
+    'Adicione ou remova entre 1 minuto e 10 horas',
+  ],
+  'A change is only used to edit hours': [
+    'A change is only used to edit hours',
+    'Un cambio solo se usa para editar horas',
+    'Uma alteração só é usada para editar horas',
+  ],
+  'Only waiting, sent back or approved hours can be edited here.': [
+    'Only waiting, sent back or approved hours can be edited here.',
+    'Aquí solo se pueden editar horas en espera, devueltas o aprobadas.',
+    'Aqui só é possível editar horas aguardando, devolvidas ou aprovadas.',
+  ],
+  'These hours are void and cannot be changed.': [
+    'These hours are void and cannot be changed.',
+    'Estas horas están anuladas y no se pueden cambiar.',
+    'Estas horas estão anuladas e não podem ser alteradas.',
+  ],
+  'This crew time is linked to an allocated receipt. Manage the receipt first.': [
+    'This crew time is linked to an allocated receipt. Manage the receipt first.',
+    'Estas horas de cuadrilla están ligadas a un recibo repartido. Gestiona primero el recibo.',
+    'Estas horas de equipe estão ligadas a um recibo rateado. Gerencie o recibo primeiro.',
+  ],
+  'This draft invoice has finalized evidence. Open the invoice to manage it.': [
+    'This draft invoice has finalized evidence. Open the invoice to manage it.',
+    'Este borrador de factura tiene evidencia finalizada. Abre la factura para gestionarla.',
+    'Este rascunho de fatura tem evidência finalizada. Abra a fatura para gerenciá-la.',
+  ],
+  'This invoice is approved or issued. Open the invoice to manage it.': [
+    'This invoice is approved or issued. Open the invoice to manage it.',
+    'Esta factura está aprobada o emitida. Abre la factura para gestionarla.',
+    'Esta fatura está aprovada ou emitida. Abra a fatura para gerenciá-la.',
+  ],
+  'This invoice changed. Reload before continuing.': [
+    'This invoice changed. Reload before continuing.',
+    'Esta factura cambió. Recarga antes de continuar.',
+    'Esta fatura mudou. Recarregue antes de continuar.',
+  ],
   'Only approved hours can be changed here.': [
     'Only approved hours can be changed here.',
     'Aquí solo se pueden cambiar horas aprobadas.',

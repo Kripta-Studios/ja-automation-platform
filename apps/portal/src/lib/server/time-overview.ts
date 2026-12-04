@@ -491,6 +491,7 @@ export const OVERVIEW_SELECT_LIMIT = 200;
 type OverviewOwnerBlock = Readonly<{
   code: string;
   invoice: Readonly<{ id: string; number: string; state: string }> | null;
+  fix?: Readonly<{ action: string; href: string | null }> | null;
 }>;
 /** The part of OwnerTimeControls.statusMany the list needs (safe DTO: no messages, no money). */
 export type OverviewOwnerStatus = Readonly<{
@@ -512,6 +513,8 @@ const blockDto = (block: OverviewOwnerBlock | null): OverviewBillingBlock | null
               state: String(block.invoice.state ?? ''),
             }
           : null,
+        // R2: the server's next step (exact pay period, report, correction); paths only.
+        fix: block.fix ? { action: String(block.fix.action), href: block.fix.href ?? null } : null,
       }
     : null;
 

@@ -14,7 +14,8 @@
   import { StatusBadge } from '../ui';
   import TimeOverviewBulk from './TimeOverviewBulk.svelte';
   import { OverviewSelection } from './time-overview-selection.svelte';
-  import { timeBulkBlockText, timeBulkText, type TimeBulkCopyKey } from '../time-bulk-copy';
+  import { timeBulkText, type TimeBulkCopyKey } from '../time-bulk-copy';
+  import { ownerBlockNotice } from '../owner-block-fix';
   import type { ControlledValueDomain } from '../../i18n/controlled-values';
   import { documentLanguage, type PortalLocale } from '../../portal-i18n';
   import type { PortalData } from '../portal-data';
@@ -244,8 +245,19 @@
       null
     );
   };
-  const invoiceHref = (id: string) =>
-    `${base}/app/billing/invoices/${encodeURIComponent(id)}?lang=${locale}`;
+  /** Entry id -> worker id of every entry seen while paging ("Open the payment" filter). */
+  let seenWorkers = $state<Record<string, string>>({});
+  $effect(() => {
+    const entries = drill?.entries ?? [];
+    untrack(() => {
+      const fresh = entries.filter((entry) => seenWorkers[entry.id] !== entry.worker_id);
+      if (fresh.length)
+        seenWorkers = {
+          ...seenWorkers,
+          ...Object.fromEntries(fresh.map((entry) => [entry.id, entry.worker_id])),
+        };
+    });
+  });
   const emptyText = $derived(
     billingViewer && overview.status === 'unbilled'
       ? b('emptyUnbilled')
@@ -669,7 +681,14 @@
             {#if billing}
               {@const item = selectableById.get(row.id)}
               {@const block = !item && info ? rowBlock(info) : null}
-              <li class="ov-entry-row">
+              {@const notice = block
+                ? ownerBlockNotice(
+                    locale,
+                    { ...block, entryId: row.id, workerId: row.worker_id, workDate: row.work_date },
+                    base,
+                  )
+                : null}
+              <li class="ov-entry-row" class:is-blocked={Boolean(block)}>
                 <label class="ov-check-hit">
                   <input
                     type="checkbox"
@@ -682,11 +701,11 @@
                   />
                 </label>
                 {@render entryLink(row, info)}
-                {#if block}
+                {#if notice}
                   <p class="ov-blocked-reason" id={`ov-blocked-${row.id}`} data-testid="ov-blocked-reason">
-                    <span>{timeBulkBlockText(locale, block.code, { number: block.invoice?.number ?? '' })}</span>
-                    {#if block.invoice}
-                      {' '}· <a href={invoiceHref(block.invoice.id)}>{b('openInvoice')}</a>
+                    <span>{notice.message}</span>
+                    {#if notice.fix?.href}
+                      {' '}· <a href={notice.fix.href} data-testid="ov-blocked-fix">{notice.fix.label}</a>
                     {/if}
                   </p>
                 {/if}
@@ -718,7 +737,7 @@
           {/if}
         </div>
         {#if billing}
-          <TimeOverviewBulk part="bar" {locale} {selection} canOwner={billing.canOwner} />
+          <TimeOverviewBulk part="bar" {locale} {selection} canOwner={billing.canOwner} workers={seenWorkers} />
         {/if}
         {#if drill.sheets?.length}
           <div class="ov-sheets" data-testid="ov-drill-sheets">
@@ -1247,6 +1266,10 @@
   }
   .ov-check-hit:has(input:disabled) {
     cursor: not-allowed;
+  }
+  /* Plan 06 section 8.2: a row that cannot be changed is greyed with its reason before the click. */
+  .ov-entries .ov-entry-row.is-blocked {
+    background: var(--ja-surface, #f6f8fa);
   }
   .ov-blocked-reason {
     grid-column: 2;

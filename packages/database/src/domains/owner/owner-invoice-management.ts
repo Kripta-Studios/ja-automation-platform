@@ -18,6 +18,24 @@ export function discardOwnerInvoice(
     new OwnerRecordManagement(sqlite).assertOwner(principal);
     if (reason.trim().length < 3 || reason.length > 2000)
       throw new ValidationError('A deletion reason is required');
+    discardUnissuedInvoiceInTransaction(sqlite, principal, id, reason, expectedVersion);
+  });
+}
+
+/**
+ * The steps of discardOwnerInvoice without its role check, for callers that already run
+ * inside a transaction and checked the actor (the draft release of an Owner/Finance
+ * correction removes a draft that has nothing left). Same refusals, same audit event.
+ */
+export function discardUnissuedInvoiceInTransaction(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  id: string,
+  reason: string,
+  expectedVersion?: number,
+  auditExtra?: Record<string, unknown>,
+) {
+  {
     const invoice = sqlite.prepare('SELECT * FROM invoice WHERE id=?').get(id);
     if (!invoice) throw new ValidationError('Invoice not found');
     if (
@@ -114,10 +132,11 @@ export function discardOwnerInvoice(
           invoice.period_end!,
         );
     recordAuditEvent(sqlite, principal, 'invoice.delete_draft', 'invoice', id, {
+      ...(auditExtra ?? {}),
       reason: reason.trim(),
       projectId: invoice.project_id,
       before: { invoice, lines, sources, manifest, locks, unlocked },
       after: null,
     });
-  });
+  }
 }

@@ -11,18 +11,24 @@ import {
 import { openPortalRepository } from '$lib/server/portal-repository';
 
 /**
- * Owner/Finance controls on approved hours (owner request 2026-12-04, BBS Mexico):
+ * Owner/Finance controls on hours (owner request 2026-12-04, BBS Mexico; R2 plan 06):
  * - mark_external / revert_external: "Invoiced outside the system" (Owner, Finance)
- * - edit: Owner edits approved, not-invoiced hours in place
+ * - edit: Owner edits waiting, sent back or approved, not-invoiced hours in place
+ * - edit_and_approve: Owner fixes waiting hours and approves them in one step (single entry)
  * - delete / reopen: the existing Owner record management, offered on the entry itself
  *   (through OwnerTimeControls.manageApprovedTime; a reopen ends an invoiced-outside mark)
+ * `releaseDraft: true` (mark_external, edit, delete, reopen) is the consent to take the hours
+ * off their draft invoice in the same transaction; without it the answer is 409
+ * on_draft_invoice with the draft in `invoice` and `fix.action='release_draft'`.
  * Every operation needs a reason and writes one audit event. Failures keep `message` and add a
- * stable `code` (block code, 'validation', 'forbidden' or 'error') and the blocking `invoice`.
+ * stable `code` (block code, 'validation', 'forbidden' or 'error'), the blocking `invoice`
+ * and the next step `fix` ({ action, href } with href relative to the portal base path).
  */
 const headers = { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' };
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,199}$/u);
 const reason = z.string().trim().min(3).max(2000);
 const version = z.number().int().min(1);
+const releaseDraft = z.boolean().optional();
 const clock = z
   .string()
   .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u)
@@ -34,14 +40,30 @@ const bodySchema = z.discriminatedUnion('operation', [
       version,
       reason,
       reference: z.string().trim().max(200).optional(),
+      releaseDraft,
     })
     .strict(),
   z.object({ operation: z.literal('revert_external'), version, reason }).strict(),
-  z.object({ operation: z.literal('delete'), version, reason }).strict(),
-  z.object({ operation: z.literal('reopen'), version, reason }).strict(),
+  z.object({ operation: z.literal('delete'), version, reason, releaseDraft }).strict(),
+  z.object({ operation: z.literal('reopen'), version, reason, releaseDraft }).strict(),
   z
     .object({
       operation: z.literal('edit'),
+      version,
+      reason,
+      workDate: z.iso.date(),
+      category: z.string().min(1).max(40),
+      minutes: z.number().int().min(1).max(1440),
+      startTime: clock,
+      endTime: clock,
+      breakMinutes: z.number().int().min(0).max(1439).nullable(),
+      summary: z.string().trim().max(5000),
+      releaseDraft,
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('edit_and_approve'),
       version,
       reason,
       workDate: z.iso.date(),
@@ -112,6 +134,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         version: input.version,
         reason: input.reason,
         reference: input.reference ?? null,
+        releaseDraft: input.releaseDraft === true,
       });
     else if (input.operation === 'revert_external')
       result = controls.revertInvoicedExternally(context.principal, {
@@ -119,7 +142,26 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         version: input.version,
         reason: input.reason,
       });
-    else if (input.operation === 'edit')
+    else if (input.operation === 'edit_and_approve') {
+      const principal = context.principal;
+      const repository = context.repository;
+      result = controls.editAndApprove(
+        principal,
+        {
+          timeEntryId: entry.data,
+          version: input.version,
+          reason: input.reason,
+          workDate: input.workDate,
+          category: input.category,
+          minutes: input.minutes,
+          startTime: input.startTime,
+          endTime: input.endTime,
+          breakMinutes: input.breakMinutes,
+          summary: input.summary,
+        },
+        (timeEntryId) => repository.operationalApproveTime(principal, timeEntryId, 'approved'),
+      );
+    } else if (input.operation === 'edit')
       result = controls.editApprovedTime(context.principal, {
         timeEntryId: entry.data,
         version: input.version,
@@ -131,6 +173,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         endTime: input.endTime,
         breakMinutes: input.breakMinutes,
         summary: input.summary,
+        releaseDraft: input.releaseDraft === true,
       });
     else
       result = controls.manageApprovedTime(context.principal, {
@@ -138,6 +181,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         version: input.version,
         operation: input.operation,
         reason: input.reason,
+        releaseDraft: input.releaseDraft === true,
       });
     return json({ success: true, operation: input.operation, result }, { headers });
   } catch (caught) {
@@ -176,6 +220,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
             : (caught as Error).message,
         code,
         invoice: caught instanceof OwnerTimeBlockedError ? caught.block.invoice : null,
+        fix: caught instanceof OwnerTimeBlockedError ? caught.block.fix : null,
         correlationId,
       },
       { status, headers },

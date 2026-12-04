@@ -12,6 +12,12 @@
     timeOwnerControlsText,
     type TimeOwnerControlsCopyKey,
   } from '$lib/portal/time-owner-controls-copy';
+  import {
+    hasOwnerBlockSentence,
+    ownerBlockFix,
+    ownerBlockMessage,
+    type OwnerBlockFix,
+  } from '$lib/portal/owner-block-fix';
 
   /**
    * Owner/Finance controls on approved hours (owner request 2026-12-04, BBS Mexico):
@@ -41,6 +47,7 @@
     locale,
     record,
     approved = true,
+    waiting = false,
   }: {
     id: string;
     version: number;
@@ -58,6 +65,8 @@
     };
     /** False right after "Reopen as draft": only the confirmation line is shown. */
     approved?: boolean;
+    /** R2: waiting hours (Owner): the edit form also offers "Save and approve". */
+    waiting?: boolean;
   } = $props();
 
   const c = (key: TimeOwnerControlsCopyKey, params: Record<string, string | number> = {}) =>
@@ -76,13 +85,19 @@
   type FormKey = 'mark_external' | 'revert_external' | 'edit' | 'manage';
   type Field = 'reason' | 'hours' | 'times';
   const formKey = (operation: string): FormKey =>
-    operation === 'reopen' || operation === 'delete' ? 'manage' : (operation as FormKey);
+    operation === 'reopen' || operation === 'delete'
+      ? 'manage'
+      : operation === 'edit_and_approve'
+        ? 'edit'
+        : (operation as FormKey);
 
   let busy = $state<string | null>(null);
   let message = $state('');
   let failed = $state(false);
   let activeForm = $state<FormKey | null>(null);
   let invalidField = $state<Field | null>(null);
+  /** R2 (plan 06 section 7): the button under a block message that leads to where it is lifted. */
+  let fix = $state<OwnerBlockFix | null>(null);
   /** Short confirmation kept outside the forms so it survives the reload of the page data. */
   let done = $state<TimeOwnerControlsCopyKey | null>(null);
   const reopenedFromUrl = $derived($page.url.searchParams.get('status') === 'reopened');
@@ -151,6 +166,7 @@
   });
 
   function fail(form: FormKey, text: string, field: Field | null = null) {
+    fix = null;
     failed = true;
     activeForm = form;
     invalidField = field;
@@ -182,12 +198,33 @@
       const body = (await response.json().catch(() => ({}))) as {
         success?: boolean;
         message?: string;
+        code?: string;
+        invoice?: { id: string; number: string; state: string } | null;
+        fix?: { action: string; href: string | null } | null;
       };
       if (!response.ok || !body.success) {
+        const block =
+          response.status === 409 && body.code
+            ? {
+                code: body.code,
+                invoice: body.invoice ?? null,
+                entryId: id,
+                workDate: record.work_date,
+                fix: body.fix ?? null,
+              }
+            : null;
         fail(
           form,
-          c('failed', { reason: body.message ? reasonText(body.message) : c('failedUnknown') }),
+          c('failed', {
+            reason:
+              block && hasOwnerBlockSentence(block)
+                ? ownerBlockMessage(locale, block)
+                : body.message
+                  ? reasonText(body.message)
+                  : c('failedUnknown'),
+          }),
         );
+        if (block) fix = ownerBlockFix(locale, block, base);
         return;
       }
       externalReason = '';
@@ -216,6 +253,9 @@
       if (operation === 'revert_external') {
         message = '';
         done = 'revertedDone';
+      } else if (operation === 'edit_and_approve') {
+        message = '';
+        done = 'approvedDone';
       } else {
         message = c('saved');
       }
@@ -241,13 +281,16 @@
   }
   function submitEdit(event: SubmitEvent) {
     event.preventDefault();
+    saveEdit('edit');
+  }
+  function saveEdit(operation: 'edit' | 'edit_and_approve') {
     if (editMinutes === null) {
       done = null;
       fail('edit', c('hoursInvalid'), editUseTimes ? 'times' : 'hours');
       return;
     }
     void send(
-      'edit',
+      operation,
       {
         workDate: editDate,
         category: editCategory,
@@ -259,6 +302,17 @@
       },
       editReason,
     );
+  }
+  /** "Reload" refreshes the entry (new version); "Edit instead" opens the edit form. */
+  async function useFix(current: OwnerBlockFix) {
+    fix = null;
+    failed = false;
+    message = '';
+    if (current.edit) {
+      activeForm = 'edit';
+      return;
+    }
+    await invalidateAll();
   }
   /** "Saved." describes the last save only: it goes away once a field changes again. */
   function editChanged() {
@@ -284,9 +338,10 @@
     void send(operation, {}, manageReason);
   }
   const showExternal = $derived(
-    status.externalInvoice !== null ||
+    !waiting &&
+    (status.externalInvoice !== null ||
       status.canMarkExternal ||
-      status.markExternalBlock !== 'These hours are already non-billable.',
+      status.markExternalBlock !== 'These hours are already non-billable.'),
   );
   /** Nothing can be done: one notice with the most relevant reason instead of three blocks. */
   const nothingPossible = $derived(
@@ -302,6 +357,19 @@
   );
 </script>
 
+{#snippet fixButton(current: OwnerBlockFix)}
+  {#if current.href && !current.edit}
+    <a class="secondary-button otc-fix" href={current.href} data-owner-time-fix>{current.label}</a>
+  {:else}
+    <button
+      type="button"
+      class="secondary-button otc-fix"
+      onclick={() => useFix(current)}
+      data-owner-time-fix>{current.label}</button
+    >
+  {/if}
+{/snippet}
+
 {#if !approved}
   {#if reopenedFromUrl}
     <p class="otc-done otc-reopened" role="status" data-owner-time-status>
@@ -314,7 +382,9 @@
     data-owner-time-controls
     aria-labelledby="owner-time-controls-title"
   >
-    <h2 id="owner-time-controls-title">{isOwner ? c('titleOwner') : c('titleFinance')}</h2>
+    <h2 id="owner-time-controls-title">
+      {waiting ? c('titleWaiting') : isOwner ? c('titleOwner') : c('titleFinance')}
+    </h2>
 
     {#if done}
       <p class="otc-done" role="status" data-owner-time-status>{c(done)}</p>
@@ -375,6 +445,7 @@
                   >
                     {message}
                   </p>{/if}
+                {#if shows('revert_external') && failed && fix}{@render fixButton(fix)}{/if}
                 <div class="otc-actions">
                   <button
                     type="submit"
@@ -428,6 +499,7 @@
                   >
                     {message}
                   </p>{/if}
+                {#if shows('mark_external') && failed && fix}{@render fixButton(fix)}{/if}
                 <div class="otc-actions">
                   <button
                     type="submit"
@@ -447,10 +519,10 @@
       {/if}
 
       {#if isOwner}
-        <details class="otc-block" open={activeForm === 'edit'}>
-          <summary>{c('editTitle')}</summary>
+        <details class="otc-block" open={waiting || activeForm === 'edit'}>
+          <summary>{waiting ? c('actEditApprove') : c('editTitle')}</summary>
           <div class="otc-body">
-            <p class="otc-help">{c('editIntro')}</p>
+            <p class="otc-help">{waiting ? c('helpEditApprove') : c('editIntro')}</p>
             {#if status.canOwnerEdit}
               <form
                 class="otc-form"
@@ -567,10 +639,20 @@
                   >
                     {message}
                   </p>{/if}
+                {#if shows('edit') && failed && fix}{@render fixButton(fix)}{/if}
                 <div class="otc-actions">
+                  {#if waiting}
+                    <button
+                      type="button"
+                      class="primary-button"
+                      disabled={busy !== null}
+                      onclick={() => saveEdit('edit_and_approve')}
+                      data-owner-time-edit-approve>{c('saveApprove')}</button
+                    >
+                  {/if}
                   <button
                     type="submit"
-                    class="primary-button"
+                    class={waiting ? 'secondary-button' : 'primary-button'}
                     disabled={busy !== null}
                     data-owner-time-edit-submit>{c('editSubmit')}</button
                   >
@@ -613,6 +695,7 @@
                   >
                     {message}
                   </p>{/if}
+                {#if shows('manage') && failed && fix}{@render fixButton(fix)}{/if}
                 <div class="otc-actions">
                   <button
                     type="button"
@@ -678,6 +761,14 @@
     margin: 0 0 0.6rem;
     color: var(--project-muted, #5f5e57);
     font-size: 0.9rem;
+  }
+  .otc-fix {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    justify-self: start;
+    min-height: 2.75rem;
+    max-width: 100%;
   }
   .otc-unavailable {
     margin: 0;

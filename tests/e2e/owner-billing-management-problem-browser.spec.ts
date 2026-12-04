@@ -264,13 +264,13 @@ for (const viewport of ['phone-390', 'desktop'] as const) {
     for (const scenario of [
       {
         code: 'BILLING_EMAIL_PDF_NOT_READY',
-        message: 'requires an issued invoice with a ready PDF',
+        message: 'Issued invoice with ready PDF required',
         remedy: 'Review invoice',
         readyFixture: false,
       },
       {
         code: 'BILLING_EMAIL_PDF_TOO_LARGE',
-        message: 'exceeds the 20 MB email limit',
+        message: 'Invoice PDF exceeds email size limit',
         remedy: 'Contact a finance administrator',
         readyFixture: true,
       },
@@ -296,37 +296,27 @@ for (const viewport of ['phone-390', 'desktop'] as const) {
       await page.getByRole('searchbox', { name: 'Search: Billing' }).fill(original.number);
       await openInvoice(page, original.id, viewport);
       const sheet = page.locator('[data-ui="responsive-sheet"]');
+      // The email preview is refused before any dialog opens; nothing is queued.
       const panel = sheet.locator('details').filter({
-        has: page.locator('form[action="?/emailInvoice"]'),
+        has: page.locator('form[data-invoice-email-preview-form]'),
       });
       await panel.locator('summary').click();
-      const form = panel.locator('form[action="?/emailInvoice"]');
+      const form = panel.locator('form[data-invoice-email-preview-form]');
       await form.locator('[name="recipient"]').fill(recipient);
-      await form.locator('[name="emailChoice"]').selectOption('yes');
+      const preview = form.getByRole('button', { name: 'Preview email' });
       if (!scenario.readyFixture) {
-        // The UI already blocks a non-ready PDF. Enable the disposable button
-        // only to exercise the authoritative server response; no email is queued.
-        await form
-          .getByRole('button', { name: 'Send by email' })
-          .evaluate((button: HTMLButtonElement) => {
-            button.disabled = false;
-          });
+        // The UI already blocks a non-ready PDF. Enable the button only to exercise
+        // the authoritative server response.
+        await preview.evaluate((button: HTMLButtonElement) => {
+          button.disabled = false;
+        });
       }
-      const response = await expectNativeFailure(
-        page,
-        'emailInvoice',
-        () => form.getByRole('button', { name: 'Send by email' }).click(),
-        scenario.code,
-      );
-      const notice = page.locator(`[data-problem-code="${scenario.code}"]`);
-      await expect(notice).toBeVisible();
-      await expect(notice).toContainText(scenario.message);
-      await expect(notice.getByText(scenario.remedy)).toBeVisible();
-      await expect(page.locator('form[action="?/emailInvoice"] [name="recipient"]')).toHaveValue(
-        recipient,
-      );
-      await expect(notice).toBeFocused();
-      await saveNotice(notice, scenario.code, viewport, response);
+      const response = page.waitForResponse((r) => r.url().includes('/email-preview'));
+      await preview.click();
+      expect((await response).status()).toBe(400);
+      await expect(form.getByRole('alert')).toContainText(scenario.message);
+      await expect(page.locator('[data-email-confirm-dialog]')).toBeHidden();
+      await expect(form.locator('[name="recipient"]')).toHaveValue(recipient);
     }
     expect(observed.pageErrors).toEqual([]);
   });

@@ -18,6 +18,22 @@ test('owner chooses separately whether each invitation is emailed', async ({ pag
       await expect(select).toHaveValue('');
       await select.selectOption(choice);
       await form.getByRole('button', { name: 'Create invitation', exact: true }).click();
+      if (choice === 'yes') {
+        // The exact email is shown first; it is sent only from "Send email".
+        const dialog = page.locator('[data-email-confirm-dialog]');
+        await expect(dialog).toBeVisible();
+        await expect(dialog.locator('[data-email-to]')).toHaveText(email);
+        await expect(dialog.locator('[data-email-subject]')).toHaveText(
+          'J&A Automation invitation',
+        );
+        await expect(dialog.locator('[data-email-body]')).toContainText(
+          '[single-use activation link]',
+        );
+        expect(
+          sqlite.prepare('SELECT id FROM invitation WHERE email=?').get(email),
+        ).toBeUndefined();
+        await dialog.getByRole('button', { name: 'Send email', exact: true }).click();
+      }
       await expect(page.locator('[data-invitation-result] a')).toHaveAttribute(
         'href',
         /\/app\/invite\//,
@@ -31,6 +47,7 @@ test('owner chooses separately whether each invitation is emailed', async ({ pag
       else
         expect(JSON.parse(String(outbox!.payload_json))).toMatchObject({
           emailConfirmed: true,
+          emailFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
           email,
         });
     }

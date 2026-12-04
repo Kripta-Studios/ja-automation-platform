@@ -26,6 +26,10 @@
   import type { PortalData, PortalRow as Row } from '../portal-data';
   import { ResponsiveSheet, SectionCard, StatusBadge, TableRegion } from '../ui';
   import ProblemNotice from '../ui/ProblemNotice.svelte';
+  import EmailConfirmDialog, {
+    fetchEmailPreview,
+    type EmailPreviewData,
+  } from '../ui/EmailConfirmDialog.svelte';
   import {
     privateDownloadFilename,
     typedPrivateDownloadProblem,
@@ -64,6 +68,31 @@
     remedies: [{ id: 'review_invoice' }],
     correlationId: '',
   };
+  // Invoice email: preview first, queue only after "Send email" (owner rule 2026-12-04).
+  let invoiceEmail = $state<{
+    invoiceId: string;
+    recipient: string;
+    preview: EmailPreviewData;
+  } | null>(null);
+  let invoiceEmailLoading = $state('');
+  let invoiceEmailError = $state<Record<string, string>>({});
+  async function openInvoiceEmailPreview(invoiceId: string, recipient: string) {
+    invoiceEmailLoading = invoiceId;
+    invoiceEmailError = { ...invoiceEmailError, [invoiceId]: '' };
+    try {
+      const preview = await fetchEmailPreview(
+        `${base}/app/api/invoices/${encodeURIComponent(invoiceId)}/email-preview?recipient=${encodeURIComponent(recipient)}`,
+      );
+      invoiceEmail = { invoiceId, recipient, preview };
+    } catch (cause) {
+      invoiceEmailError = {
+        ...invoiceEmailError,
+        [invoiceId]: cause instanceof Error ? cause.message : 'The email preview is unavailable.',
+      };
+    } finally {
+      invoiceEmailLoading = '';
+    }
+  }
   const uncertainDeliveryWarning: ProblemData = {
     code: 'WARNING_BILLING_DELIVERY_UNCERTAIN',
     messageKey: 'problem.billing.warningDeliveryUncertain',
@@ -7821,16 +7850,16 @@
                         />
                       {/if}
                       <form
-                        method="POST"
-                        action="?/emailInvoice"
                         class="billing-section__payment-form"
-                        use:recoverBillingForm={recoveryOptions(
-                          'emailInvoice',
-                          'invoiceId',
-                          invoiceId,
-                        )}
+                        data-invoice-email-preview-form
+                        onsubmit={(event) => {
+                          event.preventDefault();
+                          const recipient = String(
+                            new FormData(event.currentTarget).get('recipient') ?? '',
+                          );
+                          void openInvoiceEmailPreview(invoiceId, recipient);
+                        }}
                       >
-                        <input type="hidden" name="invoiceId" value={invoiceId} />
                         <label
                           ><span>{translate('Invoice recipient email')}</span><input
                             type="email"
@@ -7839,24 +7868,23 @@
                             required
                             value={form?.invoiceEmailId === invoiceId
                               ? (form.invoiceEmailRecipient ?? '')
-                              : ''}
+                              : (invoiceEmail?.invoiceId === invoiceId ? invoiceEmail.recipient : '')}
                           /></label
                         >
                         <p>
                           {translate(
-                            'Send the issued PDF by email. Queued is not sent; SMTP acceptance does not confirm inbox delivery.',
+                            'You will see the exact email (recipients, subject, text and PDF) before anything is sent.',
                           )}
                         </p>
-                        <label
-                          ><span>{translate('Send the invoice PDF to this address?')}</span>
-                          <select name="emailChoice" required>
-                            <option value="">{translate('Choose an option')}</option>
-                            <option value="no">{translate('No, do not send email')}</option>
-                            <option value="yes">{translate('Yes, send this email')}</option>
-                          </select></label
-                        >
-                        <button type="submit" disabled={pdfStatus !== 'ready'}
-                          >{translate('Send by email')}</button
+                        {#if invoiceEmailError[invoiceId]}
+                          <p class="billing-section__artifact-note" role="alert">
+                            {translate(invoiceEmailError[invoiceId])}
+                          </p>
+                        {/if}
+                        <button
+                          type="submit"
+                          disabled={pdfStatus !== 'ready' || invoiceEmailLoading === invoiceId}
+                          >{translate('Preview email')}</button
                         >
                       </form>
                       <div id="invoice-email-deliveries">
@@ -8407,6 +8435,15 @@
       {/if}
     </SectionCard>
   {/if}
+  <EmailConfirmDialog
+    preview={invoiceEmail?.preview ?? null}
+    action="?/emailInvoice"
+    fields={invoiceEmail
+      ? { invoiceId: invoiceEmail.invoiceId, recipient: invoiceEmail.recipient, emailChoice: 'yes' }
+      : {}}
+    t={translate}
+    onclose={() => (invoiceEmail = null)}
+  />
 </div>
 
 <style>

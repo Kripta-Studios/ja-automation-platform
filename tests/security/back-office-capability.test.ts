@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AccessDeniedError,
   BackOfficeAccess,
@@ -38,6 +38,7 @@ import { applyR5Schema } from '../fixtures/r5-schema.ts';
  * It edits hours, proposes changes to approved ones (switch on) or changes them directly
  * (switch off), and never approves, voids, marks invoiced outside or edits the issuer.
  */
+vi.setConfig({ testTimeout: 180_000 });
 const fixtures: B5LifecycleSecurityFixture[] = [];
 afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
 

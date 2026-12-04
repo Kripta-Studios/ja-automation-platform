@@ -181,6 +181,10 @@ import {
 } from './domains/workforce/workforce-repository.ts';
 import { NotificationRepository } from './domains/notifications/index.ts';
 import { digitalWorkNotification } from './domains/notifications/digital-work-followup.ts';
+import {
+  backOfficeChangeNotificationView,
+  workerMessageNotificationView,
+} from './domains/notifications/r5-notification-views.ts';
 import { discardOwnerInvoice } from './domains/owner/owner-invoice-management.ts';
 import { ownerEditChanges } from './domains/owner/owner-edit-notice.ts';
 import {
@@ -871,7 +875,7 @@ export const INVOICE_COLLECTION_BEFORE_ISSUE =
  * detail; any other raw kind stays fully redacted.
  */
 const KNOWN_NOTIFICATION_KIND =
-  /^(?:approval_(?:requested|returned|rejected)_(?:time|expense|daily|technical)|missing_time|missing_receipt|period_ready|period_blocked|signature_outstanding|invoice_overdue|budget_exception|cap_exception|settlement_status_changed|worker_payment_status|pay_period_status|assignment_published|report_(?:submitted|approved|needs_changes|modified)|owner_edited_(?:time|expense))$/u;
+  /^(?:approval_(?:requested|returned|rejected)_(?:time|expense|daily|technical)|missing_time|missing_receipt|period_ready|period_blocked|signature_outstanding|invoice_overdue|budget_exception|cap_exception|settlement_status_changed|worker_payment_status|pay_period_status|assignment_published|report_(?:submitted|approved|needs_changes|modified)|owner_edited_(?:time|expense)|worker_message|back_office_change)$/u;
 
 /** A number the owner chose for a draft replaces the automatic preview number. */
 function withRequestedNumber<T extends { number: string | null }>(requested: string | null, preview: T): T {
@@ -15140,6 +15144,11 @@ export class PortalRepository {
       };
       if (row.kind === 'digital_work_followup')
         return digitalWorkNotification(this.sqlite, principal, row, now());
+      // R5: typed messages (recipient only) and direct back-office changes (owner only).
+      if (row.kind === 'worker_message')
+        return workerMessageNotificationView(this.sqlite, principal, row);
+      if (row.kind === 'back_office_change')
+        return backOfficeChangeNotificationView(this.sqlite, principal, row);
       const view = notificationRepository.notificationView(row.kind, row.subject_id);
       if (row.kind === 'issuer_payee_changed') {
         // D1 security notice (owner only): its source is the issuing company, not a

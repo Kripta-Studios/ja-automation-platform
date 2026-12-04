@@ -182,3 +182,5 @@ export type SyncResult =
   | { outcome: 'accepted'; version: number }
   | { outcome: 'conflict'; authoritativeVersion: number; fields: readonly string[] }
   | { outcome: 'rejected'; reason: string };
+
+export * from './worker-message-text.ts';

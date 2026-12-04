@@ -12,7 +12,7 @@ import { canonicalJobJson } from '../domains/jobs/job-contract.ts';
  * preview and refuses when the fingerprints differ, and the worker checks it
  * once more before talking to SMTP.
  */
-export type EmailPreviewKind = 'invoice' | 'invitation' | 'public-inquiry';
+export type EmailPreviewKind = 'invoice' | 'invitation' | 'public-inquiry' | 'worker-message';
 
 export type EmailPreviewAttachment = Readonly<{
   filename: string;
@@ -191,4 +191,40 @@ export function publicInquiryEmailPreview(input: {
     body: `A new ${input.kind} request was submitted through j-aautomation.com.\n\n${JSON.stringify(safePayload, null, 2)}`,
     attachments: [],
   };
+}
+
+/**
+ * R5: the e-mail copy of a typed message to one worker. The text is built by
+ * `workerMessageEmail` (@ja/domain) from the stored message; no attachments.
+ */
+export function workerMessageEmailPreview(input: {
+  to: string;
+  subject: string;
+  body: string;
+}): EmailPreview {
+  return {
+    kind: 'worker-message',
+    to: [input.to],
+    cc: [],
+    subject: input.subject,
+    body: input.body,
+    attachments: [],
+  };
+}
+
+/**
+ * One confirmation can cover several e-mails (a message to many workers). The
+ * dialog shows each of them; the batch fingerprint is the hash of the sorted
+ * per-e-mail fingerprints, and each outbox row stores its own fingerprint so
+ * the delivery worker checks it like any other e-mail.
+ */
+export function emailBatchFingerprint(previews: readonly EmailPreview[]): string {
+  return createHash('sha256')
+    .update(
+      canonicalJobJson({
+        version: 1,
+        batch: previews.map((preview) => emailPreviewFingerprint(preview)).sort(),
+      }),
+    )
+    .digest('hex');
 }

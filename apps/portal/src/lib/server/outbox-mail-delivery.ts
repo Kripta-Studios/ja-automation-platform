@@ -4,8 +4,10 @@ import {
   invitationEmailPreview,
   invoiceEmailPreview,
   publicInquiryEmailPreview,
+  workerMessageEmailPreview,
   type EmailPreview,
 } from '@ja/database';
+import { workerMessageEmail, type WorkerMessageTopic } from '@ja/domain';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import {
   readFileSync,
@@ -36,7 +38,8 @@ export type SignedOutboxRequest = Readonly<{
     | 'public-inquiry.received'
     | 'invitation.created'
     | 'invoice.issued'
-    | 'invoice.email.requested';
+    | 'invoice.email.requested'
+    | 'worker-message.email.requested';
   aggregateId: string;
   idempotencyKey: string;
   attempts: number;
@@ -106,6 +109,7 @@ export const parseSignedOutboxRequest = (body: string): SignedOutboxRequest => {
       'invitation.created',
       'invoice.issued',
       'invoice.email.requested',
+      'worker-message.email.requested',
     ].includes(topic)
   )
     throw new Error('Unsupported outbox topic');
@@ -329,6 +333,50 @@ export const resolveMailDelivery = (
     });
     // Same name as the portal download: "<invoice number>.pdf".
     attachment = { filename: previewed.attachments[0]!.filename, content };
+    copy = { subject: previewed.subject, body: previewed.body };
+  } else if (request.topic === 'worker-message.email.requested') {
+    // R5: the e-mail copy of a typed message. Sent only because the sender previewed and
+    // accepted this exact text; recipient and text are read again from the database and must
+    // give the same preview (and fingerprint) the sender accepted, or nothing is sent.
+    const messageId = requiredText(payload.messageId, 'payload.messageId');
+    if (messageId !== request.aggregateId)
+      throw new Error('Worker message identity does not match the outbox event');
+    const row = sqlite
+      .prepare(
+        `SELECT m.topic,m.date_from,m.date_to,m.body,u.email,s.name sender_name,p.name project_name
+           FROM worker_message m
+           JOIN user u ON u.id=m.recipient_user_id
+           JOIN user s ON s.id=m.sender_user_id
+           LEFT JOIN project p ON p.id=m.project_id
+          WHERE m.id=? AND m.recipient_user_id=? AND m.status='open' AND m.email_copy=1
+            AND u.status='active' AND u.email_verified=1`,
+      )
+      .get(messageId, requiredText(payload.userId, 'payload.userId')) as
+      | {
+          topic: WorkerMessageTopic;
+          date_from: string | null;
+          date_to: string | null;
+          body: string | null;
+          email: string;
+          sender_name: string;
+          project_name: string | null;
+        }
+      | undefined;
+    if (!row) throw new Error('Worker message recipient is unavailable');
+    recipient = recipientAddress(row.email, 'worker message recipient');
+    const email = workerMessageEmail(String(payload.locale ?? 'en'), {
+      topic: row.topic,
+      projectName: row.project_name,
+      dateFrom: row.date_from,
+      dateTo: row.date_to,
+      body: row.body,
+      senderName: row.sender_name?.trim() || 'J&A Automation',
+    });
+    previewed = workerMessageEmailPreview({
+      to: recipient,
+      subject: email.subject,
+      body: email.text,
+    });
     copy = { subject: previewed.subject, body: previewed.body };
   } else {
     recipient = corporateAddress(formRecipient, 'JA_FORM_RECIPIENT');

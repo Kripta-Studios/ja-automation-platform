@@ -1,6 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, operationalApproverRoles } from '@ja/domain';
 import { dueDigitalWorkItems } from './digital-work-followup.ts';
+import { SENT_TIME_STATES, expectedWorkDays } from './expected-work.ts';
+import { resolveWorkerMessages } from './worker-message-resolve.ts';
 
 type NotificationRepositoryDependencies = Readonly<{
   sqlite: DatabaseSync;
@@ -10,21 +12,6 @@ type NotificationRepositoryDependencies = Readonly<{
 
 type SourceKind = 'time' | 'expense' | 'daily' | 'technical';
 type NotificationState = 'submitted' | 'needs_changes' | 'rejected';
-
-type MissingTimeAssignment = Readonly<{
-  project_id: string;
-  user_id: string;
-  workday_mask: string | null;
-  timezone: string;
-  monday_minutes: number;
-  tuesday_minutes: number;
-  wednesday_minutes: number;
-  thursday_minutes: number;
-  friday_minutes: number;
-  saturday_minutes: number;
-  sunday_minutes: number;
-  schedule_timezone: string;
-}>;
 
 type NotificationRecord = Readonly<{
   id: string;
@@ -117,8 +104,6 @@ type NotificationView = Readonly<{
 }>;
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
-const DATE_TIME_PATTERN =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/u;
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]+$/u;
 
 function assertDate(value: string): void {
@@ -126,17 +111,6 @@ function assertDate(value: string): void {
   const parsed = new Date(`${value}T00:00:00.000Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value)
     throw new Error('Reminder work date must be an ISO date');
-}
-
-function nextDate(value: string): string {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + 1);
-  return date.toISOString().slice(0, 10);
-}
-
-function dateDayIndex(value: string): number {
-  // Assignment masks use the conventional Monday-first seven-day layout.
-  return (new Date(`${value}T00:00:00.000Z`).getUTCDay() + 6) % 7;
 }
 
 function localDateAt(instant: string, timezone: string): string | null {
@@ -153,95 +127,6 @@ function localDateAt(instant: string, timezone: string): string | null {
   } catch {
     return null;
   }
-}
-
-type LocalDateTime = Readonly<{
-  date: string;
-  minutes: number;
-}>;
-
-function localDateTimeAt(instant: string, timezone: string): LocalDateTime | null {
-  try {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(new Date(instant));
-    const values = new Map(parts.map((part) => [part.type, part.value]));
-    const date = `${values.get('year')}-${values.get('month')}-${values.get('day')}`;
-    const hour = Number(values.get('hour'));
-    const minute = Number(values.get('minute'));
-    const second = Number(values.get('second'));
-    if (
-      !DATE_PATTERN.test(date) ||
-      !Number.isInteger(hour) ||
-      !Number.isInteger(minute) ||
-      !Number.isInteger(second) ||
-      hour < 0 ||
-      hour > 23 ||
-      minute < 0 ||
-      minute > 59 ||
-      second < 0 ||
-      second > 59
-    )
-      return null;
-    return { date, minutes: hour * 60 + minute + (second > 0 ? 1 : 0) / 60 };
-  } catch {
-    return null;
-  }
-}
-
-function validDateTime(value: string): boolean {
-  return DATE_TIME_PATTERN.test(value) && Number.isFinite(Date.parse(value));
-}
-
-function isFullDayUnavailable(
-  sqlite: DatabaseSync,
-  workerId: string,
-  workDate: string,
-  timezone: string,
-): boolean {
-  const followingDate = nextDate(workDate);
-  const rows = sqlite
-    .prepare(
-      "SELECT starts_at,ends_at FROM worker_availability WHERE worker_id=? AND availability='unavailable'",
-    )
-    .all(workerId) as Array<{ starts_at: string; ends_at: string }>;
-  return rows.some((row) => {
-    if (!validDateTime(row.starts_at) || !validDateTime(row.ends_at)) return false;
-    const localStart = localDateTimeAt(row.starts_at, timezone);
-    const localEnd = localDateTimeAt(row.ends_at, timezone);
-    if (!localStart || !localEnd) return false;
-
-    // Availability is stored as an instant, while a workday is a configured
-    // calendar date.  Suppress a reminder only when the unavailable window
-    // covers the complete local date.  The UTC-boundary check preserves the
-    // date-only ranges emitted by the existing availability form when its
-    // server-side timezone differs from the project timezone.
-    const localFullDay =
-      (localStart.date < workDate || (localStart.date === workDate && localStart.minutes <= 0)) &&
-      (localEnd.date > workDate ||
-        (localEnd.date === workDate && localEnd.minutes >= 23 * 60 + 59));
-    if (localFullDay) return true;
-
-    const startUtc = new Date(row.starts_at).toISOString();
-    const endUtc = new Date(row.ends_at).toISOString();
-    const startUtcDate = startUtc.slice(0, 10);
-    const endUtcDate = endUtc.slice(0, 10);
-    const startUtcTime = startUtc.slice(11, 19);
-    const endUtcTime = endUtc.slice(11, 19);
-    return (
-      startUtcDate === workDate &&
-      startUtcTime === '00:00:00' &&
-      ((endUtcDate === workDate && endUtcTime >= '23:59:00') ||
-        (endUtcDate === followingDate && endUtcTime === '00:00:00'))
-    );
-  });
 }
 
 function sqliteInteger(value: string | number | null | undefined): bigint {
@@ -332,13 +217,6 @@ const APPROVAL_SOURCE_TABLE: Readonly<Record<SourceKind, string>> = {
   technical: 'technical_report',
 };
 
-/**
- * Time that answers a "send your hours" reminder: anything already sent to a
- * reviewer. A draft alone keeps the reminder open (it is not sent yet), and a
- * returned entry has its own "changes requested" notice.
- */
-const SENT_TIME_STATES = "('submitted','approved','locked','needs_changes')";
-
 /** Rejections older than this are history, not news, when a scan first sees them. */
 const REJECTION_NOTICE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -411,73 +289,21 @@ export class NotificationRepository {
     return Number(created.changes) === 1;
   }
 
+  /**
+   * Missing-hours reminders for one date. The schedule-aware rule lives in expectedWorkDays
+   * (R5), shared with the "Missing" list and the auto "Done" of worker messages, so the three
+   * can never disagree. Behaviour is unchanged (plan 10, test L1).
+   */
   private missingTimeForDate(workDate: string, now: string, projectId?: string): number {
-    const projectClause = projectId ? ' AND p.id=?' : '';
-    const values = projectId
-      ? [workDate, workDate, projectId, workDate, workDate, workDate, workDate, workDate]
-      : [workDate, workDate, workDate, workDate, workDate, workDate, workDate];
-    const assignments = this.deps.sqlite
-      .prepare(
-        `SELECT pm.project_id,pm.user_id,pm.workday_mask,p.timezone,
-                s.timezone schedule_timezone,
-                s.monday_minutes,s.tuesday_minutes,s.wednesday_minutes,
-                s.thursday_minutes,s.friday_minutes,s.saturday_minutes,s.sunday_minutes
-           FROM project_member pm
-           JOIN project p ON p.id=pm.project_id
-           JOIN user u ON u.id=pm.user_id
-           JOIN schedule s ON s.id=(
-             SELECT current_schedule.id FROM schedule current_schedule
-              WHERE current_schedule.project_id=p.id
-                AND current_schedule.effective_from<=?
-                AND (current_schedule.effective_to IS NULL OR current_schedule.effective_to>=?)
-              ORDER BY current_schedule.effective_from DESC,current_schedule.id DESC LIMIT 1
-           )
-          WHERE p.status='active'${projectClause}
-            AND u.role='worker' AND u.status='active'
-            AND pm.status='active' AND pm.starts_on<=?
-            AND (pm.ends_on IS NULL OR pm.ends_on>=?)
-            AND (p.start_date IS NULL OR p.start_date<=?)
-            AND (p.planned_end_date IS NULL OR p.planned_end_date>=?)
-            AND (p.actual_end_date IS NULL OR p.actual_end_date>=?)
-          ORDER BY pm.project_id,pm.user_id,pm.starts_on DESC,pm.id DESC`,
-      )
-      .all(...values) as MissingTimeAssignment[];
-
-    const seenAssignments = new Set<string>();
     let created = 0;
-    const day = dateDayIndex(workDate);
-    for (const assignment of assignments) {
-      const assignmentKey = `${assignment.project_id}:${assignment.user_id}`;
-      if (seenAssignments.has(assignmentKey)) continue;
-      seenAssignments.add(assignmentKey);
-
-      const scheduleMinutes = [
-        assignment.monday_minutes,
-        assignment.tuesday_minutes,
-        assignment.wednesday_minutes,
-        assignment.thursday_minutes,
-        assignment.friday_minutes,
-        assignment.saturday_minutes,
-        assignment.sunday_minutes,
-      ][day];
-      if (!Number.isInteger(scheduleMinutes) || (scheduleMinutes ?? 0) <= 0) continue;
-      if (assignment.workday_mask !== null) {
-        if (!/^[01]{7}$/u.test(assignment.workday_mask)) continue;
-        if (assignment.workday_mask[day] !== '1') continue;
-      }
-      if (isFullDayUnavailable(this.deps.sqlite, assignment.user_id, workDate, assignment.timezone))
-        continue;
-      const submitted = this.deps.sqlite
-        .prepare(
-          `SELECT 1 FROM time_entry
-            WHERE project_id=? AND worker_id=? AND work_date=?
-              AND approval_state IN ${SENT_TIME_STATES} LIMIT 1`,
-        )
-        .get(assignment.project_id, assignment.user_id, workDate);
-      if (submitted) continue;
-
-      const subjectId = `missing-time:${assignment.project_id}:${assignment.user_id}:${workDate}`;
-      if (this.enqueue(assignment.user_id, 'missing_time', subjectId, now)) created += 1;
+    for (const row of expectedWorkDays(this.deps.sqlite, {
+      from: workDate,
+      to: workDate,
+      ...(projectId ? { projectId } : {}),
+    })) {
+      if (row.hoursSent) continue;
+      const subjectId = `missing-time:${row.projectId}:${row.workerId}:${workDate}`;
+      if (this.enqueue(row.workerId, 'missing_time', subjectId, now)) created += 1;
     }
     return created;
   }
@@ -562,7 +388,10 @@ export class NotificationRepository {
         ).filter((id) => id !== row.owner_id);
       } else {
         // The person whose record it is, plus the crew chief who recorded it.
-        recipients = [row.owner_id, crewRecorder(this.deps.sqlite, row.record_type, row.source_id, now)]
+        recipients = [
+          row.owner_id,
+          crewRecorder(this.deps.sqlite, row.record_type, row.source_id, now),
+        ]
           .filter((id): id is string => typeof id === 'string')
           .filter((id, index, list) => list.indexOf(id) === index)
           .filter((id) => activeUser(this.deps.sqlite, id));
@@ -580,6 +409,8 @@ export class NotificationRepository {
    * state or version) or was removed. Only `read_at` changes; rows stay.
    */
   resolveStaleNotifications(now = this.deps.now(), userId?: string): number {
+    // R5: typed messages answered by what the worker sent close themselves (lazy, per inbox).
+    if (userId !== undefined) resolveWorkerMessages(this.deps.sqlite, userId, now);
     const rows = this.deps.sqlite
       .prepare(
         `SELECT id,kind,subject_id FROM notification
@@ -963,9 +794,7 @@ export class NotificationRepository {
         target: targetId ? `/app/expenses/${targetId}` : null,
         title: 'Expense review',
       };
-    if (
-      /^approval_(?:requested|returned|rejected)_(?:daily|technical)$/u.test(kind)
-    )
+    if (/^approval_(?:requested|returned|rejected)_(?:daily|technical)$/u.test(kind))
       return {
         sourceId,
         target: targetId ? `/app/reports/${targetId}` : null,
@@ -1020,8 +849,7 @@ export class NotificationRepository {
     }
     if (kind === 'settlement_status_changed')
       return { sourceId, target: '/app/pay', title: 'Worker settlement status changed' };
-    if (kind === 'pay_period_status')
-      return { sourceId, target: '/app/pay', title: 'Pay status' };
+    if (kind === 'pay_period_status') return { sourceId, target: '/app/pay', title: 'Pay status' };
     if (kind === 'assignment_published')
       return {
         sourceId,

@@ -15,6 +15,8 @@ export {
   isEmailFingerprint,
   publicInquiryEmailPreview,
   withEmailFingerprint,
+  workerMessageEmailPreview,
+  emailBatchFingerprint,
   type ConfirmedEmailPreview,
   type EmailPreview,
   type EmailPreviewAttachment,
@@ -1399,6 +1401,23 @@ export {
   type DraftReleaseResult,
   type DraftReleaseSourceType,
 } from './domains/owner/owner-draft-release.ts';
+
+export {
+  EmailConfirmationRequiredError,
+  WORKER_MESSAGE_DAILY_LIMIT,
+  WORKER_MESSAGE_EMAIL_TOPIC,
+  WORKER_MESSAGE_MAX_RECIPIENTS,
+  WorkerMessageRepository,
+  workerMessageEmailFingerprint,
+  workerMessageSchemaReady,
+  type WorkerMessageEmailPreview,
+  type WorkerMessageInput,
+  type WorkerMessagePreview,
+  type WorkerMessageRow,
+  type WorkerMessageSendResult,
+  type WorkerMessageSkipCode,
+} from './domains/notifications/worker-message-repository.ts';
+export { resolveWorkerMessages } from './domains/notifications/worker-message-resolve.ts';
 
 export {
   BackOfficeChanges,

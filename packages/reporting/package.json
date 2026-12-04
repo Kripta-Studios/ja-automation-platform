@@ -14,7 +14,9 @@
     "@ja/domain": "workspace:*",
     "@ja/invoice-templates": "workspace:*",
     "@ja/money": "workspace:*",
-    "playwright": "catalog:"
+    "pdf-lib": "1.17.1",
+    "playwright": "catalog:",
+    "sharp": "0.35.4"
   },
   "devDependencies": {
     "typescript": "catalog:"

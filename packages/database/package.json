@@ -19,8 +19,7 @@
     "@ja/domain": "workspace:*",
     "@ja/money": "workspace:*",
     "@ja/schemas": "workspace:*",
-    "drizzle-orm": "catalog:",
-    "pdf-lib": "1.17.1"
+    "drizzle-orm": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

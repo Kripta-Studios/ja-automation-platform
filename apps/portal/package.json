@@ -22,7 +22,9 @@
     "better-auth": "catalog:",
     "fuse.js": "7.1.0",
     "idb": "catalog:",
+    "pdf-lib": "1.17.1",
     "playwright": "catalog:",
+    "sharp": "0.35.4",
     "zod": "catalog:"
   },
   "devDependencies": {

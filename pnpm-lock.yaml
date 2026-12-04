@@ -239,9 +239,15 @@ importers:
       idb:
         specifier: 'catalog:'
         version: 8.0.3
+      pdf-lib:
+        specifier: 1.17.1
+        version: 1.17.1
       playwright:
         specifier: 'catalog:'
         version: 1.62.1
+      sharp:
+        specifier: 0.35.4
+        version: 0.35.4(@types/node@24.10.1)
       zod:
         specifier: 'catalog:'
         version: 4.4.3
@@ -301,9 +307,6 @@ importers:
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.2(kysely@0.29.5)
-      pdf-lib:
-        specifier: 1.17.1
-        version: 1.17.1
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -352,9 +355,15 @@ importers:
       '@ja/money':
         specifier: workspace:*
         version: link:../money
+      pdf-lib:
+        specifier: 1.17.1
+        version: 1.17.1
       playwright:
         specifier: 'catalog:'
         version: 1.62.1
+      sharp:
+        specifier: 0.35.4
+        version: 0.35.4(@types/node@24.10.1)
     devDependencies:
       typescript:
         specifier: 'catalog:'

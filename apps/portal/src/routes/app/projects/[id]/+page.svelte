@@ -1,5 +1,8 @@
 <script lang="ts">
   import ProjectOvertimeCard from '$lib/portal/sections/ProjectOvertimeCard.svelte';
+  import ProjectOverheadCard from '$lib/portal/sections/ProjectOverheadCard.svelte';
+  import ProjectFinancePanel from '$lib/portal/sections/ProjectFinancePanel.svelte';
+  import { moneyText } from '$lib/portal/money-copy';
   import WeeklyHoursMarker from '$lib/portal/sections/WeeklyHoursMarker.svelte';
   import { weeklyHoursText } from '$lib/portal/sections/weekly-hours-copy';
   import { projectOvertimeText } from '$lib/portal/project-overtime-copy';
@@ -2348,6 +2351,13 @@
             </div>
           {/if}
         </section>
+        <!-- R4 plan 08 10.7: the Money breakdown with this project fixed. -->
+        <ProjectFinancePanel
+          projectId={String(project.id)}
+          currency={String(project.currency ?? 'USD')}
+          {locale}
+          money={(minor, code) => money(minor, code ?? String(project.currency ?? 'USD'))}
+        />
         <details class="hub-group" open={settingsGroup === 'advanced'} data-hub-invoice-advanced>
           <summary>{h('invoiceAdvanced')}</summary>
           <div class="hub-group__body">
@@ -2884,6 +2894,13 @@
             <summary>{projectOvertimeText(locale, 'title')}</summary>
             <div class="hub-group__body">
               <ProjectOvertimeCard projectId={String(project.id)} {locale} />
+            </div>
+          </details>
+          <!-- R4 plan 08 3.4: Project settings > Money, "Add overhead per hour" (off by default). -->
+          <details class="hub-group" open={settingsGroup === 'money'} data-hub-group="money">
+            <summary>{moneyText(locale, 'overheadSwitch')}</summary>
+            <div class="hub-group__body">
+              <ProjectOverheadCard projectId={String(project.id)} {locale} />
             </div>
           </details>
         {/if}

@@ -1,5 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { canManageBilling, newId, type Principal } from '@ja/domain';
+import {
+  R4_SCHEMA_MISSING_MESSAGE,
+  hasR4OverheadSchema,
+} from '../finance/finance-engine-schema.ts';
 
 type ErrorFactory = (message: string) => never;
 
@@ -34,6 +38,25 @@ export type ProjectCommercialPolicyInput = Readonly<{
   customerSignoffRequired: boolean;
 }> &
   ProjectOvertimeRulesInput;
+
+/** "Add overhead per hour" (plan 08 3.4): a successor policy that only flips the switch. */
+export type ProjectOverheadInput = Readonly<{
+  projectId: string;
+  enabled: boolean;
+  effectiveFrom: string;
+  reason: string;
+}>;
+
+export type ProjectOverheadState = Readonly<{
+  /** False while the R4 database update is not applied (the switch is hidden then). */
+  available: boolean;
+  /** No policy yet: the project keeps the legacy time rules and cannot hold the switch. */
+  hasPolicy: boolean;
+  enabled: boolean;
+  effectiveFrom: string | null;
+  /** First day a new policy may start (after the current tail). */
+  earliestFrom: string | null;
+}>;
 
 export type ProjectOvertimeRules = Readonly<{
   weeklyThresholdMinutes: number | null;
@@ -435,6 +458,10 @@ export class ProjectCommercialPolicyRepository {
 
       const id = newId();
       const version = tail ? tail.version + 1 : 1;
+      // R4 (plan 08 3.4): a policy saved from the other forms keeps the overhead switch of
+      // the tail; it is changed only through setProjectOverhead (audited with a reason).
+      const overhead = hasR4OverheadSchema(this.deps.sqlite);
+      const tailOverhead = overhead && tail ? this.overheadOf(tail.id) : null;
       try {
         this.deps.sqlite
           .prepare(
@@ -444,8 +471,8 @@ export class ProjectCommercialPolicyRepository {
                customer_signoff_required,created_by,created_at,version,
                weekly_overtime_threshold_minutes,week_start_day,double_time_weekdays,
                double_time_multiplier_bps,client_overtime_method,client_overtime_multiplier_bps,
-               client_overtime_rate_minor,worker_overtime_pay,worker_overtime_multiplier_bps
-             ) VALUES(?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+               client_overtime_rate_minor,worker_overtime_pay,worker_overtime_multiplier_bps${overhead ? ',overhead_enabled' : ''}
+             ) VALUES(?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${overhead ? ',?' : ''})`,
           )
           .run(
             id,
@@ -468,6 +495,7 @@ export class ProjectCommercialPolicyRepository {
             overtime.clientOvertimeRateMinor,
             overtime.workerOvertimePay,
             overtime.workerOvertimeMultiplierBps,
+            ...(overhead ? [tailOverhead] : []),
           );
       } catch (error) {
         if (isSqliteConflict(error))
@@ -511,6 +539,133 @@ export class ProjectCommercialPolicyRepository {
         },
       );
       return policy;
+    });
+  }
+
+  private overheadOf(policyId: string): number | null {
+    const row = this.deps.sqlite
+      .prepare('SELECT overhead_enabled FROM project_commercial_policy WHERE id=?')
+      .get(policyId) as { overhead_enabled: number | null } | undefined;
+    return row?.overhead_enabled ?? null;
+  }
+
+  private policyTail(projectId: string): ProjectCommercialPolicyRow | undefined {
+    return this.deps.sqlite
+      .prepare(
+        `SELECT ${POLICY_COLUMNS}
+         FROM project_commercial_policy
+         WHERE project_id=?
+           AND NOT EXISTS(
+             SELECT 1 FROM project_commercial_policy successor
+             WHERE successor.supersedes_policy_id=project_commercial_policy.id
+           )
+         ORDER BY version DESC, effective_from DESC, id DESC
+         LIMIT 1`,
+      )
+      .get(projectId) as ProjectCommercialPolicyRow | undefined;
+  }
+
+  /** State of "Add overhead per hour" for Project settings > Money (owner / finance / auditor). */
+  projectOverheadState(principal: Principal, projectId: string): ProjectOverheadState {
+    this.assertCanRead(principal);
+    assertProjectId(projectId, this.deps.errors.validation);
+    if (!hasR4OverheadSchema(this.deps.sqlite))
+      return { available: false, hasPolicy: false, enabled: false, effectiveFrom: null, earliestFrom: null };
+    const tail = this.policyTail(projectId);
+    if (!tail) return { available: true, hasPolicy: false, enabled: false, effectiveFrom: null, earliestFrom: null };
+    const next = new Date(`${tail.effective_from}T00:00:00.000Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    return {
+      available: true,
+      hasPolicy: true,
+      enabled: this.overheadOf(tail.id) === 1,
+      effectiveFrom: tail.effective_from,
+      earliestFrom: next.toISOString().slice(0, 10),
+    };
+  }
+
+  /**
+   * Turn "Add overhead per hour" on or off from a date (plan 08 3.4). Appends a successor
+   * policy that copies every rule of the current tail and changes only overhead_enabled,
+   * so overtime, travel and sign-off never move. Audited with before / after, the reason
+   * and the actor role. Refused while the R4 database update is missing, and on a project
+   * without any policy (creating one would end its legacy time rules).
+   */
+  setProjectOverhead(principal: Principal, input: ProjectOverheadInput): ProjectOverheadState {
+    this.assertCanWrite(principal);
+    const { validation, conflict } = this.deps.errors;
+    assertProjectId(input.projectId, validation);
+    assertIsoDate(input.effectiveFrom, 'Effective from', validation);
+    if (typeof input.enabled !== 'boolean') return validation('Overhead switch must be a boolean');
+    const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+    if (!reason) return validation('Write why you change it');
+    if (reason.length > 500) return validation('The reason is too long (500 characters at most)');
+    if (!hasR4OverheadSchema(this.deps.sqlite)) return conflict(R4_SCHEMA_MISSING_MESSAGE);
+    return this.deps.transaction(() => {
+      this.assertProjectExists(input.projectId);
+      const tail = this.policyTail(input.projectId);
+      if (!tail)
+        return conflict('This project has no time rules yet. Save them first, then add overhead.');
+      const before = this.overheadOf(tail.id) === 1;
+      if (before === input.enabled)
+        return conflict(input.enabled ? 'Overhead is already on' : 'Overhead is already off');
+      if (input.effectiveFrom <= tail.effective_from)
+        return conflict('Commercial policy effective date must follow the current policy tail');
+      const id = newId();
+      try {
+        this.deps.sqlite
+          .prepare(
+            `INSERT INTO project_commercial_policy(
+               id,project_id,supersedes_policy_id,effective_from,effective_to,
+               overtime_enabled,overtime_threshold_minutes,travel_client_billable,
+               customer_signoff_required,created_by,created_at,version,
+               weekly_overtime_threshold_minutes,week_start_day,double_time_weekdays,
+               double_time_multiplier_bps,client_overtime_method,client_overtime_multiplier_bps,
+               client_overtime_rate_minor,worker_overtime_pay,worker_overtime_multiplier_bps,
+               overhead_enabled
+             ) VALUES(?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          )
+          .run(
+            id,
+            input.projectId,
+            tail.id,
+            input.effectiveFrom,
+            tail.overtime_enabled,
+            tail.overtime_threshold_minutes,
+            tail.travel_client_billable,
+            tail.customer_signoff_required,
+            principal.userId,
+            this.deps.now(),
+            tail.version + 1,
+            tail.weekly_overtime_threshold_minutes,
+            tail.week_start_day,
+            tail.double_time_weekdays,
+            tail.double_time_multiplier_bps,
+            tail.client_overtime_method,
+            tail.client_overtime_multiplier_bps,
+            tail.client_overtime_rate_minor,
+            tail.worker_overtime_pay,
+            tail.worker_overtime_multiplier_bps,
+            input.enabled ? 1 : 0,
+          );
+      } catch (error) {
+        if (isSqliteConflict(error))
+          return conflict('Commercial policy changed or overlaps the current tail');
+        throw error;
+      }
+      this.deps.audit(principal, 'project_commercial_policy.create', 'project_commercial_policy', id, {
+        projectId: input.projectId,
+        commercialPolicyId: id,
+        commercialPolicyVersion: tail.version + 1,
+        supersedesPolicyId: tail.id,
+        effectiveFrom: input.effectiveFrom,
+        change: 'overhead_enabled',
+        before: { overheadEnabled: before },
+        after: { overheadEnabled: input.enabled },
+        reason,
+        actorRole: principal.role,
+      });
+      return this.projectOverheadState(principal, input.projectId);
     });
   }
 

@@ -133,6 +133,7 @@ import {
   ProjectCommercialPolicyRepository,
   type CopyProjectOvertimeRulesInput,
   type ProjectCommercialPolicyInput,
+  type ProjectOverheadInput,
 } from './domains/commercial/project-commercial-policy-repository.ts';
 import { deriveTimeCommercialSlices } from './domains/commercial/time-commercial-slices.ts';
 import {
@@ -1814,6 +1815,18 @@ export class PortalRepository {
     if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
     this.assertLiveSession(principal);
     return this.commercialPolicies.copyProjectOvertimeRules(principal, input);
+  }
+
+  /** R4 plan 08 3.4: "Add overhead per hour" (Project settings > Money). */
+  setProjectOverhead(principal: Principal, input: ProjectOverheadInput) {
+    this.assertActive(principal);
+    if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
+    this.assertLiveSession(principal);
+    return this.commercialPolicies.setProjectOverhead(principal, input);
+  }
+
+  projectOverheadState(principal: Principal, projectId: string) {
+    return this.commercialPolicies.projectOverheadState(principal, projectId);
   }
 
   listProjectCommercialPolicies(principal: Principal, projectId: string) {

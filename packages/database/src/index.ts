@@ -1410,6 +1410,10 @@ export {
 export * from './domains/commercial/project-person-defaults.ts';
 export { withCommercialRuleSnapshot } from './domains/commercial/assignment-commercial-terms.ts';
 export * from './domains/commercial/commercial-terms.ts';
+export type {
+  ProjectOverheadInput,
+  ProjectOverheadState,
+} from './domains/commercial/project-commercial-policy-repository.ts';
 
 export {
   resolveInvoiceIssuerAuthority,

@@ -44,9 +44,42 @@ export function invoiceCostLines(sqlite: DatabaseSync, invoiceId: string): Econo
     .get(invoiceId, invoiceId) as { start: string | null; end: string | null };
   const from = [range.start ?? invoice.period_start, invoice.period_start].sort()[0]!;
   const to = [range.end ?? invoice.period_end, invoice.period_end].sort().at(-1)!;
+  return costLinesForSources(sqlite, {
+    projectId: invoice.project_id,
+    from,
+    to,
+    times,
+    expenses,
+    invoiceKey: invoiceId,
+  });
+}
+
+/**
+ * Cost lines of a set of records (the records of one invoice, or of a New invoice preview):
+ * pay and overhead of the time entries, the worker extras of their worker-days (plus `days`),
+ * the cost of the expenses, and the pay rounding per pay line of this set.
+ */
+export function costLinesForSources(
+  sqlite: DatabaseSync,
+  input: Readonly<{
+    projectId: string;
+    from: string;
+    to: string;
+    times: ReadonlySet<string>;
+    expenses: ReadonlySet<string>;
+    /** Extra worker-days (`${workerId}:${date}`) carried by extras lines of the set. */
+    days?: ReadonlySet<string>;
+    invoiceKey: string;
+  }>,
+): EconomicLine[] {
+  const { times, expenses } = input;
+  const invoiceId = input.invoiceKey;
+  const invoice = { project_id: input.projectId };
+  const from = input.from;
+  const to = input.to;
   const engine = new FinanceEngine(sqlite);
   const economics = engine.projectEconomics(invoice.project_id, from, to);
-  const days = new Set<string>();
+  const days = new Set<string>(input.days ?? []);
   for (const line of economics.lines)
     if (line.side === 'cost' && line.source.kind === 'time' && times.has(line.source.id) && line.workerId)
       days.add(`${line.workerId}:${line.date}`);

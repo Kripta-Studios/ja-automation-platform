@@ -1431,3 +1431,4 @@ export * from './domains/finance/finance-engine.ts';
 export * from './domains/finance/finance-reports.ts';
 export * from './domains/finance/finance-engine-schema.ts';
 export * from './domains/finance/pay-terms-adapter.ts';
+export * from './domains/finance/finance-cost-freeze.ts';

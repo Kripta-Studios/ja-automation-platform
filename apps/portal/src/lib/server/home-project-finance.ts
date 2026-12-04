@@ -60,7 +60,7 @@ const GLOBAL = [
   `SELECT 'x',count(*),max(rowid),total(rowid) FROM record_correction_link`,
 ] as const;
 
-function projectFingerprints(sqlite: DatabaseSync): Map<string, string> {
+export function projectFingerprints(sqlite: DatabaseSync): Map<string, string> {
   const known = fingerprints.get(sqlite);
   if (known) return known;
   const parts = new Map<string, string[]>();
@@ -80,7 +80,7 @@ function projectFingerprints(sqlite: DatabaseSync): Map<string, string> {
   return result;
 }
 
-function databaseKey(sqlite: DatabaseSync): string {
+export function databaseKey(sqlite: DatabaseSync): string {
   try {
     return (sqlite as DatabaseSync & { location?: () => string | null }).location?.() ?? '';
   } catch {

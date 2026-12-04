@@ -33,6 +33,7 @@
   import PlanningCalendar from '$lib/portal/ui/PlanningCalendar.svelte';
   import ProjectBudgetInput from '$lib/portal/sections/ProjectBudgetInput.svelte';
   import ProjectEconomicsDefaults from '$lib/portal/sections/ProjectEconomicsDefaults.svelte';
+  import ProjectExtraDefaultsCard from '$lib/portal/sections/ProjectExtraDefaultsCard.svelte';
   import ProjectBillingSetup from '$lib/portal/sections/ProjectBillingSetup.svelte';
   import ProjectInvoiceCounter from '$lib/portal/sections/ProjectInvoiceCounter.svelte';
   import { base } from '$app/paths';
@@ -1910,6 +1911,8 @@
             canSetRates={canWriteFinance}
             extras={data.assignmentExtras ?? null}
             extrasChecks={data.assignmentExtrasChecks ?? null}
+            sheets={data.assignmentSheets ?? null}
+            newPersonExtras={data.newPersonExtras ?? []}
             supplierExpenses={data.supplierExpenseRules ?? null}
             supplierPayers={data.supplierExpensePayers ?? null}
             payIntervals={data.assignmentPayIntervals ?? null}
@@ -2722,6 +2725,16 @@
               {t}
             />
           {/key}
+          {#if data.extraDefaults}
+            {#key data.extraDefaults.version}
+              <ProjectExtraDefaultsCard
+                currency={String(project.currency)}
+                {locale}
+                defaults={data.extraDefaults}
+                canEdit={canWriteFinance}
+              />
+            {/key}
+          {/if}
           {#key billingEditorKey}
             <ProjectBillingSetup
               bind:personDraftStatus

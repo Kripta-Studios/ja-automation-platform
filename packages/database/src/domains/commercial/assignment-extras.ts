@@ -17,6 +17,22 @@ import {
   type SupplierExpenseCarrier,
 } from '../expenses/supplier-expense-carrier.ts';
 import { payCurrencyFor } from './pay-currency.ts';
+import {
+  extraItemKey,
+  extraItemLabel,
+  extraLegacySlot,
+  legacyColumnsFromItems,
+  legacyExtraItems,
+  legacySnapshotItemKey,
+  normalizeExtraItems,
+  parseCategoriesJson,
+  sameExtraItems,
+  type ExtraCounted,
+  type ExtraItem,
+  type ExtraItemInput,
+  type ExtraItemKind,
+  type ExtraItemValues,
+} from './extra-items.ts';
 
 /**
  * Optional extras of one assignment (owner request 2026-11-25): per diem, a safety/hazard
@@ -45,8 +61,8 @@ export type AssignmentExtras = Readonly<{
   version: number;
   currency: string;
   /**
-   * R1 (migration 0102): currency of the worker amounts, derived from the person's pay
-   * currency when saved (`worker_currency`, NULL = same as `currency`).
+   * R1 (migration 0102): currency of the worker amounts, the person's pay currency when saved
+   * (`payCurrencyFor`; `worker_currency`, NULL on rows saved before = same as `currency`).
    */
   workerCurrency: string;
   perDiemClientMinor: string | null;
@@ -60,6 +76,11 @@ export type AssignmentExtras = Readonly<{
   /** First day this version applies (YYYY-MM-DD); null: from the start of the assignment. */
   effectiveFrom: string | null;
   createdAt: string;
+  /**
+   * Named items of this version (migration 0102). A version saved before 0102 (or by the
+   * previous build) reads its two fixed slots as the items "Per diem" and "Safety allowance".
+   */
+  items: readonly ExtraItem[];
 }>;
 
 export type AssignmentExtrasInput = Readonly<{
@@ -73,6 +94,11 @@ export type AssignmentExtrasInput = Readonly<{
   allowanceWorkerMinor?: string | null;
   overtimeClient?: OvertimeExtra | null;
   overtimeWorker?: OvertimeExtra | null;
+  /**
+   * Named items (plan 02 section 2.3). When given, they replace the per diem / allowance
+   * fields above (which are then derived from the Per diem and Safety allowance items).
+   */
+  items?: readonly ExtraItemInput[];
   /** Expenses of this person (payer: the worker). Undefined: leave the project rules alone. */
   expenses?: ExtrasExpenseChoice;
   /** D4, a supplier's technician only: who carries his expenses. Undefined: no change. */
@@ -111,13 +137,75 @@ type ExtraRow = {
   created_at: string;
 };
 
-const SELECT_EXTRA = `SELECT id,project_member_id,version,currency,worker_currency,
+type ItemRow = {
+  id: string;
+  assignment_extra_id: string;
+  position: number;
+  kind: ExtraItemKind;
+  name: string | null;
+  counted: ExtraCounted;
+  client_unit_minor: string | null;
+  worker_unit_minor: string | null;
+  invoice_text: string | null;
+  replaces_categories_json: string | null;
+};
+
+const selectExtra = (sqlite: DatabaseSync) => `SELECT id,project_member_id,version,currency,
   CAST(per_diem_client_minor AS TEXT) per_diem_client_minor,CAST(per_diem_worker_minor AS TEXT) per_diem_worker_minor,
   allowance_basis,CAST(allowance_client_minor AS TEXT) allowance_client_minor,
   CAST(allowance_worker_minor AS TEXT) allowance_worker_minor,overtime_client_method,
   CAST(overtime_client_value AS TEXT) overtime_client_value,overtime_worker_method,
-  CAST(overtime_worker_value AS TEXT) overtime_worker_value,reason,effective_from,created_at
+  CAST(overtime_worker_value AS TEXT) overtime_worker_value,reason,effective_from,created_at,
+  ${namedExtrasReady(sqlite) ? 'worker_currency' : 'NULL worker_currency'}
   FROM assignment_extra`;
+
+/** Migration 0102 applied (assignment_extra_item, assignment_extra.worker_currency). */
+const namedReady = new WeakMap<DatabaseSync, boolean>();
+export function namedExtrasReady(sqlite: DatabaseSync): boolean {
+  const known = namedReady.get(sqlite);
+  if (known) return true;
+  const ready =
+    Boolean(
+      sqlite
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assignment_extra_item'")
+        .get(),
+    ) &&
+    (sqlite.prepare('PRAGMA table_info(assignment_extra)').all() as { name: string }[]).some(
+      (column) => column.name === 'worker_currency',
+    );
+  if (ready) namedReady.set(sqlite, true);
+  return ready;
+}
+
+function itemsByVersion(sqlite: DatabaseSync, projectMemberId: string): Map<string, ExtraItem[]> {
+  const map = new Map<string, ExtraItem[]>();
+  if (!namedExtrasReady(sqlite)) return map;
+  const rows = sqlite
+    .prepare(
+      `SELECT i.id,i.assignment_extra_id,i.position,i.kind,i.name,i.counted,
+              CAST(i.client_unit_minor AS TEXT) client_unit_minor,
+              CAST(i.worker_unit_minor AS TEXT) worker_unit_minor,i.invoice_text,i.replaces_categories_json
+         FROM assignment_extra_item i JOIN assignment_extra e ON e.id=i.assignment_extra_id
+        WHERE e.project_member_id=? ORDER BY i.assignment_extra_id,i.position`,
+    )
+    .all(projectMemberId) as ItemRow[];
+  for (const row of rows) {
+    const list = map.get(row.assignment_extra_id) ?? [];
+    list.push({
+      id: row.id,
+      position: Number(row.position),
+      kind: row.kind,
+      name: row.name,
+      counted: row.counted,
+      clientUnitMinor: row.client_unit_minor,
+      workerUnitMinor: row.worker_unit_minor,
+      invoiceText: row.invoice_text,
+      replacesCategories: parseCategoriesJson(row.replaces_categories_json),
+    });
+    map.set(row.assignment_extra_id, list);
+  }
+  return map;
+}
 
 /**
  * Per connection: whether the table exists (cached once true) and which projects have any
@@ -162,7 +250,14 @@ function projectHasExtras(sqlite: DatabaseSync, projectId: string): boolean {
   return value;
 }
 
-function project(row: ExtraRow): AssignmentExtras {
+function project(row: ExtraRow, items?: readonly ExtraItem[]): AssignmentExtras {
+  const legacy = {
+    perDiemClientMinor: row.per_diem_client_minor,
+    perDiemWorkerMinor: row.per_diem_worker_minor,
+    allowanceBasis: row.allowance_basis,
+    allowanceClientMinor: row.allowance_client_minor,
+    allowanceWorkerMinor: row.allowance_worker_minor,
+  };
   return {
     id: row.id,
     projectMemberId: row.project_member_id,
@@ -179,6 +274,7 @@ function project(row: ExtraRow): AssignmentExtras {
     reason: row.reason,
     effectiveFrom: row.effective_from ?? null,
     createdAt: row.created_at,
+    items: items?.length ? items : legacyExtraItems(legacy),
   };
 }
 
@@ -203,11 +299,7 @@ export function latestAssignmentExtras(
   sqlite: DatabaseSync,
   projectMemberId: string,
 ): AssignmentExtras | null {
-  if (!hasExtrasTable(sqlite)) return null;
-  const row = sqlite
-    .prepare(`${SELECT_EXTRA} WHERE project_member_id=? ORDER BY version DESC LIMIT 1`)
-    .get(projectMemberId) as ExtraRow | undefined;
-  return row ? project(row) : null;
+  return assignmentExtrasVersions(sqlite, projectMemberId)[0] ?? null;
 }
 
 /** Every version of one assignment, newest first. */
@@ -216,11 +308,12 @@ export function assignmentExtrasVersions(
   projectMemberId: string,
 ): AssignmentExtras[] {
   if (!hasExtrasTable(sqlite)) return [];
-  return (
-    sqlite
-      .prepare(`${SELECT_EXTRA} WHERE project_member_id=? ORDER BY version DESC`)
-      .all(projectMemberId) as ExtraRow[]
-  ).map(project);
+  const rows = sqlite
+    .prepare(`${selectExtra(sqlite)} WHERE project_member_id=? ORDER BY version DESC`)
+    .all(projectMemberId) as ExtraRow[];
+  if (!rows.length) return [];
+  const items = itemsByVersion(sqlite, projectMemberId);
+  return rows.map((row) => project(row, items.get(row.id)));
 }
 
 /** The version in force on one day: the newest version that applies from that day or earlier. */
@@ -243,14 +336,7 @@ export function assignmentExtrasOn(
 /** True when at least one extra is in use. */
 export function extrasInUse(extras: AssignmentExtras | null): boolean {
   if (!extras) return false;
-  return Boolean(
-    extras.perDiemClientMinor !== null ||
-    extras.perDiemWorkerMinor !== null ||
-    extras.allowanceClientMinor !== null ||
-    extras.allowanceWorkerMinor !== null ||
-    extras.overtimeClient ||
-    extras.overtimeWorker,
-  );
+  return Boolean(extras.items.length || extras.overtimeClient || extras.overtimeWorker);
 }
 
 /**
@@ -316,21 +402,32 @@ export function overtimeRateFromExtra(
 }
 
 export type ExtraCharge = Readonly<{
+  /** Invoice component (and pre-R1 snapshot key): per diem, or any other extra. */
   kind: ExtraKind;
   basis: ExtraBasis;
   workerId: string;
   projectMemberId: string;
   extraId: string;
   extraVersion: number;
+  /** Client side: the project currency. Worker side: the version's worker (pay) currency. */
   currency: string;
   rateMinor: bigint;
   /** Worked days (YYYY-MM-DD) or calendar months (YYYY-MM) charged. */
   units: readonly string[];
   amountMinor: bigint;
+  /** The named item (plan 02 section 2.3). */
+  itemId: string;
+  itemKind: ExtraItemKind;
+  /** Own name of an 'other' item (null for the standard kinds). */
+  itemName: string | null;
+  /** One key per item: the kind, or 'other:<name>'. */
+  itemKey: string;
+  /** Client side only: the item's invoice text (null on the worker side). */
+  invoiceText: string | null;
 }>;
 
 type Bucket = {
-  kind: ExtraKind;
+  item: ExtraItem;
   basis: ExtraBasis;
   workerId: string;
   extras: AssignmentExtras;
@@ -339,36 +436,40 @@ type Bucket = {
 };
 
 /**
- * A monthly allowance is charged once per calendar month, at the terms of the first worked day
- * of that month that carries one (days are visited in date order): a change in the middle of a
- * month applies to the monthly allowance from the next month.
+ * A monthly item is charged once per calendar month, at the terms of the first worked day of
+ * that month that carries it (days are visited in date order): a change in the middle of a
+ * month applies to the monthly item from the next month.
  */
 const claimedMonths = new WeakMap<Map<string, Bucket>, Map<string, string>>();
 
 function addUnit(
   buckets: Map<string, Bucket>,
-  kind: ExtraKind,
-  basis: ExtraBasis,
+  item: ExtraItem,
   workerId: string,
   extras: AssignmentExtras,
   rate: string | null,
-  unit: string,
+  date: string,
 ) {
+  // Counted by quantity: billed from the worker's expense (quantity x unit), not from days.
+  if (item.counted === 'quantity') return;
   if (rate === null || BigInt(rate) <= 0n) return;
+  const basis: ExtraBasis = item.counted;
+  const unit = basis === 'month' ? date.slice(0, 7) : date;
+  const itemKey = extraItemKey(item);
   if (basis === 'month') {
-    const monthKey = [kind, workerId, extras.projectMemberId, unit].join('\u0000');
-    const owner = claimedMonths.get(buckets)?.get(monthKey);
-    if (owner !== undefined && owner !== extras.id) return;
+    const monthKey = [itemKey, workerId, extras.projectMemberId, unit].join('\u0000');
     let claims = claimedMonths.get(buckets);
+    const owner = claims?.get(monthKey);
+    if (owner !== undefined && owner !== extras.id) return;
     if (!claims) {
       claims = new Map();
       claimedMonths.set(buckets, claims);
     }
     claims.set(monthKey, extras.id);
   }
-  const key = [kind, basis, workerId, extras.projectMemberId, rate].join('\u0000');
+  const key = [itemKey, basis, workerId, extras.projectMemberId, rate].join('\u0000');
   const bucket = buckets.get(key) ?? {
-    kind,
+    item,
     basis,
     workerId,
     extras,
@@ -379,36 +480,68 @@ function addUnit(
   buckets.set(key, bucket);
 }
 
+type BilledRow = {
+  kind: string | null;
+  basis: string | null;
+  item_kind: string | null;
+  item_name: string | null;
+  unit: string;
+};
+
 /**
  * Days/months of extras already charged to the client on a live invoice other than
- * `invoiceId` (void, cancelled and superseded invoices release them).
+ * `invoiceId` (void, cancelled and superseded invoices release them), by item key and basis.
+ * A line written before named items (only `extraKind`) counts for the item it stood for:
+ * 'per_diem' for Per diem, 'allowance' for Safety allowance, so a day billed before R1 is
+ * never billed again under the new item.
  */
 function billedUnits(
   sqlite: DatabaseSync,
   projectId: string,
   invoiceId: string,
   workerId: string,
-  kind: ExtraKind,
-  basis: ExtraBasis,
-): Set<string> {
+): Map<string, Set<string>> {
   const rows = sqlite
     .prepare(
-      `SELECT unit.value unit FROM invoice_line line JOIN invoice ON invoice.id=line.invoice_id,
+      `SELECT json_extract(line.snapshot_json,'$.extraKind') kind,
+              json_extract(line.snapshot_json,'$.extraBasis') basis,
+              json_extract(line.snapshot_json,'$.extraItemKind') item_kind,
+              json_extract(line.snapshot_json,'$.extraItemName') item_name,
+              unit.value unit
+         FROM invoice_line line JOIN invoice ON invoice.id=line.invoice_id,
               json_each(line.snapshot_json,'$.extraUnits') unit
         WHERE invoice.project_id=? AND invoice.id<>? AND invoice.state NOT IN ('void','cancelled','superseded')
           AND line.source_type='billing_adjustment'
-          AND json_extract(line.snapshot_json,'$.extraKind')=?
-          AND json_extract(line.snapshot_json,'$.extraBasis')=?
+          AND json_extract(line.snapshot_json,'$.extraKind') IS NOT NULL
           AND json_extract(line.snapshot_json,'$.workerId')=?`,
     )
-    .all(projectId, invoiceId, kind, basis, workerId) as Array<{ unit: string }>;
-  return new Set(rows.map((row) => String(row.unit)));
+    .all(projectId, invoiceId, workerId) as BilledRow[];
+  const map = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const key = billedItemKey(row);
+    if (!key) continue;
+    const slot = `${key}\u0000${row.basis ?? 'day'}`;
+    const set = map.get(slot) ?? new Set<string>();
+    set.add(String(row.unit));
+    map.set(slot, set);
+  }
+  return map;
+}
+
+/** Item key of a stored extras invoice line (new lines: the item; old lines: the slot). */
+export function billedItemKey(row: {
+  kind: string | null;
+  item_kind: string | null;
+  item_name: string | null;
+}): string | null {
+  if (row.item_kind) return extraItemKey({ kind: row.item_kind, name: row.item_name });
+  return row.kind ? legacySnapshotItemKey(row.kind) : null;
 }
 
 function finishCharges(
   buckets: Map<string, Bucket>,
+  side: 'client' | 'worker',
   skip: (bucket: Bucket) => Set<string>,
-  side: 'client' | 'worker' = 'client',
 ): ExtraCharge[] {
   const charges: ExtraCharge[] = [];
   for (const bucket of buckets.values()) {
@@ -416,32 +549,36 @@ function finishCharges(
     const units = [...bucket.units].filter((unit) => !done.has(unit)).sort();
     if (!units.length) continue;
     charges.push({
-      kind: bucket.kind,
+      kind: extraLegacySlot(bucket.item.kind),
       basis: bucket.basis,
       workerId: bucket.workerId,
       projectMemberId: bucket.extras.projectMemberId,
       extraId: bucket.extras.id,
       extraVersion: bucket.extras.version,
-      // Client amounts in the project currency; worker amounts in the worker currency (R1).
-      currency: side === 'worker' ? bucket.extras.workerCurrency : bucket.extras.currency,
+      currency: side === 'client' ? bucket.extras.currency : bucket.extras.workerCurrency,
       rateMinor: bucket.rate,
       units,
       amountMinor: bucket.rate * BigInt(units.length),
+      itemId: bucket.item.id,
+      itemKind: bucket.item.kind,
+      itemName: bucket.item.kind === 'other' ? bucket.item.name : null,
+      itemKey: extraItemKey(bucket.item),
+      invoiceText: side === 'client' ? bucket.item.invoiceText : null,
     });
   }
   return charges.sort(
     (a, b) =>
       a.workerId.localeCompare(b.workerId) ||
       a.kind.localeCompare(b.kind) ||
+      a.itemKey.localeCompare(b.itemKey) ||
       a.units[0]!.localeCompare(b.units[0]!),
   );
 }
 
 /**
- * Client side: per diem and allowance to bill for the given worked days. A day (or, for a
- * monthly allowance, the calendar month of a worked day) is charged once: units already on
- * another live invoice are left out, so a refreshed draft or a later invoice never bills them
- * twice.
+ * Client side: the items to bill for the given worked days (per day, or per calendar month of
+ * a worked day). A unit of an item is charged once: units already on another live invoice are
+ * left out, so a refreshed draft or a later invoice never bills them twice.
  */
 export function clientExtraCharges(
   sqlite: DatabaseSync,
@@ -460,40 +597,24 @@ export function clientExtraCharges(
   for (const day of days) {
     const extras = resolver.on(day.workerId, day.date);
     if (!extras) continue;
-    addUnit(buckets, 'per_diem', 'day', day.workerId, extras, extras.perDiemClientMinor, day.date);
-    if (extras.allowanceBasis)
-      addUnit(
-        buckets,
-        'allowance',
-        extras.allowanceBasis,
-        day.workerId,
-        extras,
-        extras.allowanceClientMinor,
-        extras.allowanceBasis === 'month' ? day.date.slice(0, 7) : day.date,
-      );
+    for (const item of extras.items)
+      addUnit(buckets, item, day.workerId, extras, item.clientUnitMinor, day.date);
   }
-  const cache = new Map<string, Set<string>>();
-  return finishCharges(buckets, (bucket) => {
-    const key = [bucket.workerId, bucket.kind, bucket.basis].join('\u0000');
-    let done = cache.get(key);
+  const cache = new Map<string, Map<string, Set<string>>>();
+  return finishCharges(buckets, 'client', (bucket) => {
+    let done = cache.get(bucket.workerId);
     if (!done) {
-      done = billedUnits(
-        sqlite,
-        input.projectId,
-        input.invoiceId,
-        bucket.workerId,
-        bucket.kind,
-        bucket.basis,
-      );
-      cache.set(key, done);
+      done = billedUnits(sqlite, input.projectId, input.invoiceId, bucket.workerId);
+      cache.set(bucket.workerId, done);
     }
-    return done;
+    return done.get(`${extraItemKey(bucket.item)}\u0000${bucket.basis}`) ?? new Set();
   });
 }
 
 /**
- * Worker side: per diem and allowance earned on the given worked days. `skipMonths` lists
- * calendar months whose monthly allowance is paid elsewhere (another settlement).
+ * Worker side: the items earned on the given worked days. Only items with a worker amount
+ * produce a charge: a client-only item gives no row, no count and no name. `skipMonths` lists
+ * calendar months whose monthly items are paid elsewhere (another settlement).
  */
 export function workerExtraCharges(
   sqlite: DatabaseSync,
@@ -510,29 +631,19 @@ export function workerExtraCharges(
   for (const date of [...new Set(input.days)].sort()) {
     const extras = resolver.on(input.workerId, date);
     if (!extras) continue;
-    addUnit(buckets, 'per_diem', 'day', input.workerId, extras, extras.perDiemWorkerMinor, date);
-    if (extras.allowanceBasis)
-      addUnit(
-        buckets,
-        'allowance',
-        extras.allowanceBasis,
-        input.workerId,
-        extras,
-        extras.allowanceWorkerMinor,
-        extras.allowanceBasis === 'month' ? date.slice(0, 7) : date,
-      );
+    for (const item of extras.items)
+      addUnit(buckets, item, input.workerId, extras, item.workerUnitMinor, date);
   }
   const skip = input.skipMonths ?? new Set<string>();
-  return finishCharges(
-    buckets,
-    (bucket) => (bucket.basis === 'month' ? new Set(skip) : new Set()),
-    'worker',
+  return finishCharges(buckets, 'worker', (bucket) =>
+    bucket.basis === 'month' ? new Set(skip) : new Set(),
   );
 }
 
 /** Plain English invoice text (the PDF localizes it from the snapshot). */
 export function extraChargeDescription(charge: ExtraCharge, workerName: string): string {
-  const label = charge.kind === 'per_diem' ? 'Per diem' : 'Safety allowance';
+  const label =
+    charge.invoiceText ?? extraItemLabel({ kind: charge.itemKind, name: charge.itemName });
   const first = charge.units[0]!;
   const last = charge.units[charge.units.length - 1]!;
   const count = charge.units.length;
@@ -543,7 +654,11 @@ export function extraChargeDescription(charge: ExtraCharge, workerName: string):
   return [label, workerName || null, what].filter(Boolean).join(' · ');
 }
 
-/** Snapshot stored on the invoice line (also the input of the PDF description). */
+/**
+ * Snapshot stored on the invoice line (also the input of the PDF description). The pre-R1
+ * keys stay (`extraKind`, `extraBasis`, `extraUnits`) so the duplicate guard of the previous
+ * build keeps working; `extraItemKind` / `extraItemName` name the item.
+ */
 export function extraChargeSnapshot(charge: ExtraCharge, projectId: string) {
   return {
     projectId,
@@ -555,9 +670,38 @@ export function extraChargeSnapshot(charge: ExtraCharge, projectId: string) {
     extraBasis: charge.basis,
     extraUnit: charge.basis === 'month' ? 'monthly' : 'daily',
     extraUnits: charge.units,
+    extraItemId: charge.itemId,
+    extraItemKind: charge.itemKind,
+    extraItemName: charge.itemName,
+    ...(charge.invoiceText ? { extraInvoiceText: charge.invoiceText } : {}),
     rateMinor: charge.rateMinor.toString(),
     amountMinor: charge.amountMinor.toString(),
   };
+}
+
+/**
+ * Draft fingerprint part of one charge: the pre-R1 shape for a plain Per diem / Safety
+ * allowance (so open drafts are not made stale by the upgrade), the full snapshot otherwise.
+ */
+export function extraChargeFingerprint(charge: ExtraCharge, projectId: string) {
+  const snapshot = extraChargeSnapshot(charge, projectId);
+  if ((charge.itemKind !== 'per_diem' && charge.itemKind !== 'safety') || charge.invoiceText)
+    return snapshot;
+  const {
+    extraItemId: _id,
+    extraItemKind: _kind,
+    extraItemName: _name,
+    ...legacy
+  } = snapshot;
+  return legacy;
+}
+
+/** Source id of an extras invoice line (unchanged for Per diem and Safety allowance). */
+export function extraChargeSourceId(charge: ExtraCharge, projectId: string): string {
+  const base = `${projectId}:${charge.workerId}:${charge.kind}:${charge.basis}:${charge.rateMinor}:${charge.units[0]}`;
+  return charge.itemKind === 'per_diem' || charge.itemKind === 'safety'
+    ? base
+    : `${base}:${charge.itemKey}`;
 }
 
 /** A real calendar day as YYYY-MM-DD. */
@@ -740,16 +884,36 @@ export class AssignmentExtrasRepository {
     this.assertFinance(principal);
     if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 0)
       throw new ValidationError('Current extras version required');
-    const perDiemClient = minor(input.perDiemClientMinor, 'Per diem billed to the client');
-    const perDiemWorker = minor(input.perDiemWorkerMinor, 'Per diem paid to the worker');
-    const allowanceClient = minor(input.allowanceClientMinor, 'Allowance billed to the client');
-    const allowanceWorker = minor(input.allowanceWorkerMinor, 'Allowance paid to the worker');
-    const basis = input.allowanceBasis ?? null;
+    const named = input.items !== undefined ? normalizeExtraItems(input.items) : null;
+    const columns = named ? legacyColumnsFromItems(named) : null;
+    const perDiemClient = columns
+      ? columns.perDiemClientMinor
+      : minor(input.perDiemClientMinor, 'Per diem billed to the client');
+    const perDiemWorker = columns
+      ? columns.perDiemWorkerMinor
+      : minor(input.perDiemWorkerMinor, 'Per diem paid to the worker');
+    const allowanceClient = columns
+      ? columns.allowanceClientMinor
+      : minor(input.allowanceClientMinor, 'Allowance billed to the client');
+    const allowanceWorker = columns
+      ? columns.allowanceWorkerMinor
+      : minor(input.allowanceWorkerMinor, 'Allowance paid to the worker');
+    const basis = columns ? columns.allowanceBasis : (input.allowanceBasis ?? null);
     if (basis !== null && basis !== 'day' && basis !== 'month')
       throw new ValidationError('Allowance must be per day or per month');
     if ((allowanceClient !== null || allowanceWorker !== null) && basis === null)
       throw new ValidationError('Choose whether the allowance is per day or per month');
     const allowanceBasis = allowanceClient === null && allowanceWorker === null ? null : basis;
+    // The items of the new version: as typed, or the two fixed slots of the older input.
+    const items: ExtraItemValues[] =
+      named ??
+      legacyExtraItems({
+        perDiemClientMinor: perDiemClient,
+        perDiemWorkerMinor: perDiemWorker,
+        allowanceBasis,
+        allowanceClientMinor: allowanceClient,
+        allowanceWorkerMinor: allowanceWorker,
+      }).map(({ id: _id, ...item }) => item);
     const overtimeClient = overtime(input.overtimeClient, 'Overtime billed to the client');
     const overtimeWorker = overtime(input.overtimeWorker, 'Overtime paid to the worker');
     if (
@@ -785,11 +949,14 @@ export class AssignmentExtrasRepository {
       const current = versions[0] ?? null;
       if ((current?.version ?? 0) !== input.expectedVersion)
         throw new ConflictError('Extras changed. Reload before saving.');
-      // R1: the worker amounts are in the person's pay currency (no second picker); stored as
-      // NULL when it is the project currency, the meaning of every row saved before.
+      // R1: the worker amounts are in the person's pay currency (no second picker). A change of
+      // pay currency makes a new version only when this version has worker amounts.
       const workerCurrency = payCurrencyFor(this.sqlite, member.id);
       const hasWorkerAmounts =
-        perDiemWorker !== null || allowanceWorker !== null || overtimeWorker?.method === 'rate';
+        items.some((item) => item.workerUnitMinor !== null) ||
+        perDiemWorker !== null ||
+        allowanceWorker !== null ||
+        overtimeWorker?.method === 'rate';
       const sameAs = (extras: AssignmentExtras | null) =>
         (!hasWorkerAmounts || (extras?.workerCurrency ?? member.currency) === workerCurrency) &&
         (extras?.perDiemClientMinor ?? null) === perDiemClient &&
@@ -797,6 +964,7 @@ export class AssignmentExtrasRepository {
         (extras?.allowanceBasis ?? null) === allowanceBasis &&
         (extras?.allowanceClientMinor ?? null) === allowanceClient &&
         (extras?.allowanceWorkerMinor ?? null) === allowanceWorker &&
+        sameExtraItems(extras?.items ?? [], items) &&
         JSON.stringify(extras?.overtimeClient ?? null) === JSON.stringify(overtimeClient) &&
         JSON.stringify(extras?.overtimeWorker ?? null) === JSON.stringify(overtimeWorker);
       // Nothing to write when these values are already in force from that day on.
@@ -808,18 +976,20 @@ export class AssignmentExtrasRepository {
         perDiemWorker === null &&
         allowanceClient === null &&
         allowanceWorker === null &&
+        !items.length &&
         !overtimeClient &&
         !overtimeWorker;
       if (!same && !nothingNew) {
         const id = newId();
         const version = (current?.version ?? 0) + 1;
+        const ready = namedExtrasReady(this.sqlite);
         this.sqlite
           .prepare(
             `INSERT INTO assignment_extra(id,project_member_id,version,currency,per_diem_client_minor,
                per_diem_worker_minor,allowance_basis,allowance_client_minor,allowance_worker_minor,
                overtime_client_method,overtime_client_value,overtime_worker_method,overtime_worker_value,
-               reason,effective_from,created_by,created_at,worker_currency)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+               reason,effective_from,created_by,created_at${ready ? ',worker_currency' : ''})
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${ready ? ',?' : ''})`,
           )
           .run(
             id,
@@ -839,8 +1009,9 @@ export class AssignmentExtrasRepository {
             effectiveFrom,
             principal.userId,
             new Date().toISOString(),
-            workerCurrency === member.currency ? null : workerCurrency,
+            ...(ready ? [workerCurrency] : []),
           );
+        const storedItems = this.insertItems(id, items);
         projectsWithExtras.get(this.sqlite)?.delete(member.project_id);
         recordAuditEvent(
           this.sqlite,
@@ -865,6 +1036,7 @@ export class AssignmentExtrasRepository {
                   allowanceWorkerMinor: current.allowanceWorkerMinor,
                   overtimeClient: current.overtimeClient,
                   overtimeWorker: current.overtimeWorker,
+                  items: current.items.map(auditItem),
                 }
               : null,
             after: {
@@ -875,6 +1047,7 @@ export class AssignmentExtrasRepository {
               allowanceWorkerMinor: allowanceWorker,
               overtimeClient,
               overtimeWorker,
+              items: items.map(auditItem),
             },
             ...(reason ? { reason } : {}),
           },
@@ -899,6 +1072,33 @@ export class AssignmentExtrasRepository {
         });
       return this.get(principal, member.id);
     });
+  }
+
+  /** Items of a new version (only once migration 0102 is applied). */
+  private insertItems(
+    extraId: string,
+    items: readonly ExtraItemValues[],
+  ): boolean {
+    if (!namedExtrasReady(this.sqlite)) return false;
+    const insert = this.sqlite.prepare(
+      `INSERT INTO assignment_extra_item(id,assignment_extra_id,position,kind,name,counted,
+         client_unit_minor,worker_unit_minor,invoice_text,replaces_categories_json)
+       VALUES(?,?,?,?,?,?,?,?,?,?)`,
+    );
+    for (const item of items)
+      insert.run(
+        newId(),
+        extraId,
+        item.position,
+        item.kind,
+        item.name,
+        item.counted,
+        item.clientUnitMinor,
+        item.workerUnitMinor,
+        item.invoiceText,
+        JSON.stringify(item.replacesCategories),
+      );
+    return true;
   }
 
   private saveExpenseChoice(
@@ -938,4 +1138,16 @@ export class AssignmentExtrasRepository {
       reason,
     });
   }
+}
+
+function auditItem(item: Omit<ExtraItem, 'id'>) {
+  return {
+    kind: item.kind,
+    name: item.name,
+    counted: item.counted,
+    clientUnitMinor: item.clientUnitMinor,
+    workerUnitMinor: item.workerUnitMinor,
+    invoiceText: item.invoiceText,
+    replacesCategories: item.replacesCategories,
+  };
 }

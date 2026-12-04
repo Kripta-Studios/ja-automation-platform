@@ -2,8 +2,10 @@ import type { DatabaseSync } from 'node:sqlite';
 import {
   AssignmentExtrasResolver,
   assignmentExtrasVersions,
+  billedItemKey,
   type AssignmentExtras,
 } from './assignment-extras.ts';
+import { extraItemKey, type ExtraCounted, type ExtraItemKind } from './extra-items.ts';
 
 /**
  * Read-only check of one person's per diem and allowances on one project (owner request
@@ -17,6 +19,18 @@ import {
  * Owner/Finance only: callers must authorize before calling (client amounts are inside).
  */
 export type ExtrasCheckDayStatus = 'approved' | 'waiting_approval' | 'sent_back' | 'draft';
+
+/** One named item on one day (a monthly item only on the first counted day of its month). */
+export type ExtrasCheckItem = Readonly<{
+  key: string;
+  kind: ExtraItemKind;
+  name: string | null;
+  counted: Exclude<ExtraCounted, 'quantity'>;
+  clientMinor: string | null;
+  workerMinor: string | null;
+  /** Invoice number (or "draft (state)") holding this item's client unit. */
+  invoiced: string | null;
+}>;
 
 export type ExtrasCheckDay = Readonly<{
   date: string;
@@ -33,6 +47,8 @@ export type ExtrasCheckDay = Readonly<{
   /** Invoice numbers (or "draft") holding this day's client per diem / allowance. */
   invoicedPerDiem: string | null;
   invoicedAllowance: string | null;
+  /** Every item counted on this day (per diem and safety allowance included). */
+  items: readonly ExtrasCheckItem[];
 }>;
 
 export type ExtrasCheck = Readonly<{
@@ -54,6 +70,10 @@ export type ExtrasCheck = Readonly<{
     clientWaitingMinor: string;
     workerWaitingMinor: string;
   }>;
+  /** Items seen on any day, in first-seen order (columns of the check table). */
+  itemColumns: ReadonlyArray<
+    Readonly<{ key: string; kind: ExtraItemKind; name: string | null; counted: 'day' | 'month' }>
+  >;
   /** Days with hours before the first extras version applies (a likely wrong start date). */
   daysBeforeExtras: number;
   firstExtrasFrom: string | null;
@@ -80,23 +100,30 @@ function invoicedUnits(sqlite: DatabaseSync, projectId: string, workerId: string
     .prepare(
       `SELECT json_extract(line.snapshot_json,'$.extraKind') kind,
               json_extract(line.snapshot_json,'$.extraBasis') basis,
+              json_extract(line.snapshot_json,'$.extraItemKind') item_kind,
+              json_extract(line.snapshot_json,'$.extraItemName') item_name,
               unit.value unit, invoice.invoice_number number, invoice.state state
          FROM invoice_line line JOIN invoice ON invoice.id=line.invoice_id,
               json_each(line.snapshot_json,'$.extraUnits') unit
         WHERE invoice.project_id=? AND invoice.state NOT IN ('void','cancelled','superseded')
           AND line.source_type='billing_adjustment'
+          AND json_extract(line.snapshot_json,'$.extraKind') IS NOT NULL
           AND json_extract(line.snapshot_json,'$.workerId')=?`,
     )
     .all(projectId, workerId) as Array<{
     kind: string;
     basis: string;
+    item_kind: string | null;
+    item_name: string | null;
     unit: string;
     number: string | null;
     state: string;
   }>;
   const map = new Map<string, string>();
-  for (const row of rows)
-    map.set(`${row.kind}:${row.basis}:${row.unit}`, row.number ?? `draft (${row.state})`);
+  for (const row of rows) {
+    const key = billedItemKey(row);
+    if (key) map.set(`${key}:${row.basis}:${row.unit}`, row.number ?? `draft (${row.state})`);
+  }
   return map;
 }
 
@@ -132,7 +159,7 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
   }
   const resolver = new AssignmentExtrasResolver(sqlite, member.project_id);
   const invoiced = invoicedUnits(sqlite, member.project_id, member.user_id);
-  const monthAllowanceShown = new Set<string>();
+  const monthShown = new Set<string>();
   const savedVersions = assignmentExtrasVersions(sqlite, member.id);
   const currency = savedVersions[0]?.currency ?? null;
   const workerCurrency = savedVersions[0]?.workerCurrency ?? null;
@@ -149,6 +176,10 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
     clientWaiting: 0n,
     workerWaiting: 0n,
   };
+  const columns = new Map<
+    string,
+    { key: string; kind: ExtraItemKind; name: string | null; counted: 'day' | 'month' }
+  >();
   const days: ExtrasCheckDay[] = [];
   for (const [date, day] of [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const dayStatus = day.approvedMinutes > 0 ? 'approved' : status(day.states);
@@ -156,30 +187,41 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
       ? null
       : resolver.on(member.user_id, date);
     if (!extras && savedVersions.length) daysBeforeExtras += 1;
-    const basis = extras?.allowanceBasis ?? null;
     const month = date.slice(0, 7);
-    // A monthly allowance belongs to the first counted day of its month.
-    const allowanceHere =
-      basis === 'day' ||
-      (basis === 'month' && dayStatus === 'approved' && !monthAllowanceShown.has(month));
-    if (basis === 'month' && allowanceHere) monthAllowanceShown.add(month);
-    const clientPerDiem = extras?.perDiemClientMinor ?? null;
-    const workerPerDiem = extras?.perDiemWorkerMinor ?? null;
-    const clientAllowance = allowanceHere ? (extras?.allowanceClientMinor ?? null) : null;
-    const workerAllowance = allowanceHere ? (extras?.allowanceWorkerMinor ?? null) : null;
-    const allowanceUnit = basis === 'month' ? month : date;
-    const invoicedPerDiem = invoiced.get(`per_diem:day:${date}`) ?? null;
-    const invoicedAllowance = basis
-      ? (invoiced.get(`allowance:${basis}:${allowanceUnit}`) ?? null)
-      : null;
-    const clientDay = BigInt(clientPerDiem ?? 0) + BigInt(clientAllowance ?? 0);
-    const workerDay = BigInt(workerPerDiem ?? 0) + BigInt(workerAllowance ?? 0);
+    const items: ExtrasCheckItem[] = [];
+    for (const item of extras?.items ?? []) {
+      // Counted by quantity: billed from the worker's expense, not from days.
+      if (item.counted === 'quantity') continue;
+      const key = extraItemKey(item);
+      // A monthly item belongs to the first counted day of its month.
+      if (item.counted === 'month') {
+        const claim = `${key}:${month}`;
+        if (dayStatus !== 'approved' || monthShown.has(claim)) continue;
+        monthShown.add(claim);
+      }
+      const unit = item.counted === 'month' ? month : date;
+      if (!columns.has(key))
+        columns.set(key, { key, kind: item.kind, name: item.name, counted: item.counted });
+      items.push({
+        key,
+        kind: item.kind,
+        name: item.name,
+        counted: item.counted,
+        clientMinor: item.clientUnitMinor,
+        workerMinor: item.workerUnitMinor,
+        invoiced: item.clientUnitMinor ? (invoiced.get(`${key}:${item.counted}:${unit}`) ?? null) : null,
+      });
+    }
+    const perDiem = items.find((item) => item.kind === 'per_diem' && item.counted === 'day');
+    const allowance = items.find((item) => item.kind === 'safety');
+    const clientDay = items.reduce((sum, item) => sum + BigInt(item.clientMinor ?? 0), 0n);
+    const workerDay = items.reduce((sum, item) => sum + BigInt(item.workerMinor ?? 0), 0n);
     if (dayStatus === 'approved') {
       totals.approvedDays += 1;
       totals.client += clientDay;
       totals.worker += workerDay;
-      if (invoicedPerDiem) totals.clientInvoiced += BigInt(clientPerDiem ?? 0);
-      if (invoicedAllowance) totals.clientInvoiced += BigInt(clientAllowance ?? 0);
+      for (const item of items)
+        if (item.invoiced) totals.clientInvoiced += BigInt(item.clientMinor ?? 0);
     } else {
       totals.waitingDays += 1;
       totals.clientWaiting += clientDay;
@@ -190,13 +232,14 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
       minutes: day.minutes,
       status: dayStatus,
       extrasVersion: extras?.version ?? null,
-      clientPerDiemMinor: clientPerDiem,
-      workerPerDiemMinor: workerPerDiem,
-      allowanceBasis: allowanceHere ? basis : null,
-      clientAllowanceMinor: clientAllowance,
-      workerAllowanceMinor: workerAllowance,
-      invoicedPerDiem,
-      invoicedAllowance,
+      clientPerDiemMinor: perDiem?.clientMinor ?? null,
+      workerPerDiemMinor: perDiem?.workerMinor ?? null,
+      allowanceBasis: allowance?.counted ?? null,
+      clientAllowanceMinor: allowance?.clientMinor ?? null,
+      workerAllowanceMinor: allowance?.workerMinor ?? null,
+      invoicedPerDiem: perDiem?.invoiced ?? null,
+      invoicedAllowance: allowance?.invoiced ?? null,
+      items,
     });
   }
   return {
@@ -217,6 +260,7 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
       clientWaitingMinor: totals.clientWaiting.toString(),
       workerWaitingMinor: totals.workerWaiting.toString(),
     },
+    itemColumns: [...columns.values()],
     daysBeforeExtras,
     firstExtrasFrom,
   };

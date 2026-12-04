@@ -69,7 +69,9 @@ import {
   AssignmentExtrasResolver,
   clientExtraCharges,
   extraChargeDescription,
+  extraChargeFingerprint,
   extraChargeSnapshot,
+  extraChargeSourceId,
   overtimeRateFromExtra,
   type ExtraCharge,
 } from './domains/commercial/assignment-extras.ts';
@@ -7962,7 +7964,7 @@ export class PortalRepository {
           selectedRules,
           capInvoices,
           ...(extraCharges.length
-            ? { assignmentExtras: extraCharges.map((charge) => extraChargeSnapshot(charge, projectId)) }
+            ? { assignmentExtras: extraCharges.map((charge) => extraChargeFingerprint(charge, projectId)) }
             : {}),
           // Present only where the project rounds invoice hours up, so other fingerprints stay
           // byte-for-byte the same; switching it makes an open draft stale.
@@ -10405,7 +10407,7 @@ export class PortalRepository {
             safeInteger(charge.rateMinor),
             charge.amountMinor,
             'billing_adjustment',
-            `${rule.project_id}:${charge.workerId}:${charge.kind}:${charge.basis}:${charge.rateMinor}:${charge.units[0]}`,
+            extraChargeSourceId(charge, rule.project_id),
             extraChargeSnapshot(charge, rule.project_id),
           );
         }

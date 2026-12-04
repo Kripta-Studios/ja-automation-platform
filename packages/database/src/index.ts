@@ -1224,6 +1224,8 @@ export {
 } from './domains/billing/invoice-line-overrides.ts';
 export * from './domains/commercial/assignment-extras.ts';
 export * from './domains/commercial/assignment-extras-check.ts';
+export * from './domains/commercial/extra-items.ts';
+export * from './domains/commercial/project-extra-defaults.ts';
 export * from './domains/commercial/pay-billing-intervals.ts';
 export * from './domains/commercial/pay-currency.ts';
 export * from './domains/commercial/project-week.ts';

@@ -3469,6 +3469,8 @@ export class V3Repository {
           ? {
               assignmentExtras: extraCharges.map((charge) => ({
                 kind: charge.kind,
+                itemKind: charge.itemKind,
+                itemName: charge.itemName,
                 basis: charge.basis,
                 units: charge.units,
                 rateMinor: charge.rateMinor.toString(),
@@ -4997,6 +4999,9 @@ export class V3Repository {
           projectId: group.projectId,
           state: group.state,
           kind: charge.kind,
+          // Worker half only: a client-only item never makes a charge, so never a name here.
+          itemKind: charge.itemKind,
+          ...(charge.itemName ? { itemName: charge.itemName } : {}),
           basis: charge.basis,
           units: charge.units.length,
           rateMinor: charge.rateMinor.toString(),

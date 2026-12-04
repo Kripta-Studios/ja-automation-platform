@@ -60,66 +60,34 @@ export type ExtraItemFacts = Readonly<{
   replaces: readonly string[];
   /** Currency of the client unit (the Extras version currency). */
   currency: string;
-  /** Currency of the worker unit (NULL on the version: same as `currency`). */
+  /** Currency of the worker unit (the person's pay currency when the version was saved). */
   workerCurrency: string;
 }>;
 
-function hasItemTable(sqlite: DatabaseSync): boolean {
-  return Boolean(
-    sqlite
-      .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assignment_extra_item'")
-      .get(),
-  );
-}
-
-function parseCategories(json: string): string[] {
-  try {
-    const value = JSON.parse(json) as unknown;
-    return Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
 type DayKey = Readonly<{ projectId: string; workerId: string; date: string }>;
 
-/** The named Extras items of the person's version in force on the day (read only). */
+/**
+ * The named Extras items of the person's version in force on the day (read only), from the
+ * same item model as invoices and pay (AssignmentExtras.items). The two fixed slots of a
+ * version saved before named items have no item row and are left out here; claim cover reads
+ * them from the version itself.
+ */
 export function extraItemsOn(sqlite: DatabaseSync, key: DayKey): ExtraItemFacts[] {
-  if (!hasItemTable(sqlite)) return [];
   const extras = new AssignmentExtrasResolver(sqlite, key.projectId).on(key.workerId, key.date);
   if (!extras) return [];
-  const workerCurrency =
-    (
-      sqlite.prepare('SELECT worker_currency FROM assignment_extra WHERE id=?').get(extras.id) as
-        | { worker_currency: string | null }
-        | undefined
-    )?.worker_currency ?? extras.currency;
-  const rows = sqlite
-    .prepare(
-      `SELECT id,kind,name,counted,CAST(client_unit_minor AS TEXT) client_unit_minor,
-              CAST(worker_unit_minor AS TEXT) worker_unit_minor,replaces_categories_json
-         FROM assignment_extra_item WHERE assignment_extra_id=? ORDER BY position`,
-    )
-    .all(extras.id) as Array<{
-    id: string;
-    kind: string;
-    name: string | null;
-    counted: 'day' | 'month' | 'quantity';
-    client_unit_minor: string | null;
-    worker_unit_minor: string | null;
-    replaces_categories_json: string;
-  }>;
-  return rows.map((row) => ({
-    id: row.id,
-    kind: row.kind,
-    name: row.name,
-    counted: row.counted,
-    clientUnitMinor: row.client_unit_minor,
-    workerUnitMinor: row.worker_unit_minor,
-    replaces: parseCategories(row.replaces_categories_json),
-    currency: extras.currency,
-    workerCurrency,
-  }));
+  return extras.items
+    .filter((item) => !item.id.startsWith('legacy:'))
+    .map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      name: item.name,
+      counted: item.counted,
+      clientUnitMinor: item.clientUnitMinor,
+      workerUnitMinor: item.workerUnitMinor,
+      replaces: item.replacesCategories,
+      currency: extras.currency,
+      workerCurrency: extras.workerCurrency,
+    }));
 }
 
 type ExpenseKey = Readonly<{
@@ -246,18 +214,12 @@ export function claimCoverFor(sqlite: DatabaseSync, expense: ExpenseKey): ClaimC
     if (!client && extras?.perDiemClientMinor != null && BigInt(extras.perDiemClientMinor) > 0n)
       client = { itemId: null, itemKind: 'per_diem', itemName: null };
     if (!worker && extras?.perDiemWorkerMinor != null && BigInt(extras.perDiemWorkerMinor) > 0n) {
-      const workerCurrency =
-        (
-          sqlite
-            .prepare('SELECT worker_currency FROM assignment_extra WHERE id=?')
-            .get(extras.id) as { worker_currency: string | null } | undefined
-        )?.worker_currency ?? extras.currency;
       worker = {
         itemId: null,
         itemKind: 'per_diem',
         itemName: null,
         workerUnitMinor: extras.perDiemWorkerMinor,
-        workerCurrency,
+        workerCurrency: extras.workerCurrency,
       };
     }
   }

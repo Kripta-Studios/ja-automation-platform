@@ -357,6 +357,10 @@ export type PortalData = {
       projectId: string;
       state: 'approved' | 'pending';
       kind: 'per_diem' | 'allowance';
+      /** Named item (R1): per_diem, meals, safety, hotel, travel, other. */
+      itemKind?: string;
+      /** Own name of an 'other' item. */
+      itemName?: string | null;
       basis: 'day' | 'month';
       units: number;
       rateMinor: string;

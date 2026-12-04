@@ -198,7 +198,7 @@ describe('CommercialTerms.resolve', () => {
       {
         itemId: 'legacy:per_diem',
         kind: 'per_diem',
-        name: 'Per diem',
+        name: null,
         counted: 'day',
         replacesCategories: [],
         client: { unitMinor: 5000n, invoiceText: null },
@@ -297,9 +297,10 @@ describe('CommercialTerms.resolve', () => {
     expect(workerOnly).not.toHaveProperty('client');
     expect(workerOnly.extras).toEqual([
       {
-        itemId: 'legacy:per_diem',
+        // Saved through the repository: a stored named item (R1), read as Per diem.
+        itemId: expect.any(String),
         kind: 'per_diem',
-        name: 'Per diem',
+        name: null,
         counted: 'day',
         unitMinor: 4000n,
         source: 'person',
@@ -307,57 +308,38 @@ describe('CommercialTerms.resolve', () => {
     ]);
   });
 
-  it('reads named items and the pay currency once migration 0102 columns exist', () => {
+  it('reads named items and the pay currency (migration 0102)', () => {
     const f = setup();
     f.clientRate(5000n, f.worker.userId);
     f.pay(4000n);
     f.extras.set(f.owner, {
       projectMemberId: f.member(f.worker.userId),
       expectedVersion: 0,
-      perDiemClientMinor: '5000',
-      perDiemWorkerMinor: '4000',
+      items: [
+        {
+          kind: 'per_diem',
+          counted: 'day',
+          clientUnitMinor: '5000',
+          workerUnitMinor: '4000',
+          invoiceText: 'Per diem KHS',
+          replacesCategories: ['meals'],
+        },
+        { kind: 'safety', counted: 'day', clientUnitMinor: '10000', workerUnitMinor: null },
+      ],
     });
-    const columns = (table: string) =>
-      (f.sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(
-        (row) => row.name,
-      );
-    if (!columns('project_member').includes('pay_currency'))
-      f.sqlite.exec('ALTER TABLE project_member ADD COLUMN pay_currency TEXT');
-    f.sqlite.exec(`CREATE TABLE IF NOT EXISTS assignment_extra_item(
-      id TEXT PRIMARY KEY,
-      assignment_extra_id TEXT NOT NULL REFERENCES assignment_extra(id),
-      position INTEGER NOT NULL,
-      kind TEXT NOT NULL,
-      name TEXT,
-      counted TEXT NOT NULL,
-      client_unit_minor INTEGER,
-      worker_unit_minor INTEGER,
-      invoice_text TEXT,
-      replaces_categories_json TEXT NOT NULL DEFAULT '[]')`);
-    const extraId = (
-      f.sqlite.prepare('SELECT id FROM assignment_extra LIMIT 1').get() as { id: string }
-    ).id;
-    f.sqlite
-      .prepare(
-        `INSERT INTO assignment_extra_item(id,assignment_extra_id,position,kind,name,counted,
-           client_unit_minor,worker_unit_minor,invoice_text,replaces_categories_json)
-         VALUES('item-1',?,1,'per_diem',NULL,'day',5000,4000,'Per diem KHS','["meals"]'),
-               ('item-2',?,2,'safety',NULL,'day',10000,NULL,NULL,'[]')`,
-      )
-      .run(extraId, extraId);
     const items = f.terms().resolve(f.project.id, f.worker.userId, '2026-11-09');
     expect(items.worker.currency).toBe('EUR');
     expect(items.extras).toEqual([
       expect.objectContaining({
-        itemId: 'item-1',
+        kind: 'per_diem',
         replacesCategories: ['meals'],
         client: { unitMinor: 5000n, invoiceText: 'Per diem KHS' },
         worker: { unitMinor: 4000n },
       }),
-      expect.objectContaining({ itemId: 'item-2', kind: 'safety', worker: { unitMinor: null } }),
+      expect.objectContaining({ kind: 'safety', worker: { unitMinor: null } }),
     ]);
-    // Pay currency USD: the worker half is in USD; EUR pay and EUR worker amounts are not
-    // added to it (reported until R1 relaxes the worker-side currency guards).
+    // Pay currency USD: the worker half is in USD; EUR pay and EUR worker amounts saved
+    // before the change are not added to it (reported; the owner re-saves them in USD).
     f.sqlite
       .prepare("UPDATE project_member SET pay_currency='USD' WHERE id=?")
       .run(f.member(f.worker.userId));

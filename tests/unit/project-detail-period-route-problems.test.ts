@@ -29,7 +29,11 @@ vi.mock('$lib/server/portal-repository', () => ({
 vi.mock('$lib/server/assignment-extras-form', () => ({
   projectExtrasValues: () => ({}),
   projectExtrasChecks: () => null,
+  projectSheetContexts: () => null,
+  projectExtraDefaultsValues: () => null,
+  newPersonExtraItems: () => [],
   saveAssignmentExtras: vi.fn(),
+  saveProjectExtraDefaults: vi.fn(),
 }));
 vi.mock('$lib/server/intervals', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/server/intervals')>()),

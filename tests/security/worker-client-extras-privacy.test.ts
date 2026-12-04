@@ -371,11 +371,15 @@ describe('item 23: no client-side amount reaches a worker or crew leader', () =>
       expect(data.pay.approvedMinutes).toBe(960);
       // Answer 10: a worker amount of 0/empty is never shown, not even as a kind.
       expect(JSON.stringify(data)).not.toMatch(/allowance/iu);
-      // Key snapshot of what an extra may carry.
+      // Key snapshot of what an extra may carry (R1: the worker item's kind; its own name
+      // only for an 'other' item). Never an amount, a rate or a currency.
       for (const extra of data.pay.extras ?? [])
-        expect(Object.keys(extra).sort()).toEqual(
-          ['basis', 'kind', 'projectId', 'state', 'units'].sort(),
-        );
+        expect(
+          Object.keys(extra).every((key) =>
+            ['basis', 'itemKind', 'itemName', 'kind', 'projectId', 'state', 'units'].includes(key),
+          ),
+          Object.keys(extra).join(','),
+        ).toBe(true);
     }
     const workerPay = (await page(
       value,
@@ -388,6 +392,7 @@ describe('item 23: no client-side amount reaches a worker or crew leader', () =>
         projectId: value.base.project.id,
         state: 'approved',
         kind: 'per_diem',
+        itemKind: 'per_diem',
         basis: 'day',
         units: 2,
       },
@@ -586,6 +591,8 @@ describe('N4 (plan 00 §5.3, plan 02 §12.2): extras rows on worker surfaces', (
       projectId: value.base.project.id,
       state: 'approved',
       kind: 'per_diem',
+      // R1 named items: the worker half's own kind (no amount, no currency).
+      itemKind: 'per_diem',
       basis: 'day',
       units: 2,
     });
@@ -618,6 +625,90 @@ describe('N4 (plan 00 §5.3, plan 02 §12.2): extras rows on worker surfaces', (
     });
     expect(view.extras).toEqual([
       { projectId: 'p1', state: 'approved', kind: 'per_diem', basis: 'day', units: 3 },
+    ]);
+  });
+});
+
+describe('R1 named extras: a client-only item never reaches a worker payload', () => {
+  const HOTEL_ONLY = '6464'; // hotel allowance billed to the client, worker amount empty
+  const BONUS_ONLY = '5353'; // own-named item billed to the client, worker amount empty
+  const SAFETY_ONLY = '4242'; // safety allowance billed to the client, worker 0
+
+  function named() {
+    const value = seeded();
+    const member = (
+      value.base.sqlite
+        .prepare('SELECT id FROM project_member WHERE project_id=? AND user_id=?')
+        .get(value.base.project.id, value.worker.userId) as { id: string }
+    ).id;
+    new AssignmentExtrasRepository(value.base.sqlite).set(value.owner, {
+      projectMemberId: member,
+      expectedVersion: 1,
+      items: [
+        {
+          kind: 'per_diem',
+          counted: 'day',
+          clientUnitMinor: PER_DIEM_CLIENT,
+          workerUnitMinor: PER_DIEM_WORKER,
+          replacesCategories: ['meals'],
+        },
+        { kind: 'hotel', counted: 'day', clientUnitMinor: HOTEL_ONLY, workerUnitMinor: null },
+        {
+          kind: 'other',
+          name: 'Danger bonus',
+          counted: 'month',
+          clientUnitMinor: BONUS_ONLY,
+          workerUnitMinor: '',
+          invoiceText: 'Danger bonus (client)',
+        },
+        { kind: 'safety', counted: 'day', clientUnitMinor: SAFETY_ONLY, workerUnitMinor: '0' },
+      ],
+    });
+    return value;
+  }
+
+  it('the owner side bills every item; the worker side has only the per diem', () => {
+    const value = named();
+    const full = value.base.v3.workerPay(value.worker, '2026-08-01', '2026-08-31') as {
+      extras: Array<Record<string, unknown>>;
+    };
+    expect(full.extras.map((row) => [row.itemKind, row.units])).toEqual([['per_diem', 2]]);
+    const json = JSON.stringify(full);
+    for (const hidden of [HOTEL_ONLY, BONUS_ONLY, SAFETY_ONLY, 'Danger', 'hotel'])
+      expect(json).not.toContain(hidden);
+  });
+
+  it('no row, name, count or client amount of a client-only item on any worker surface', async () => {
+    const value = named();
+    const surfaces: Array<[string, unknown]> = [
+      ['pay', await page(value, value.worker, 'pay', '?start=2026-08-01&end=2026-08-31')],
+      ['expenses', await page(value, value.worker, 'expenses', '?week=2026-08-03&weeks=520')],
+      ['reports', await page(value, value.worker, 'reports', '?week=2026-08-03&weeks=520')],
+      [
+        'statement',
+        buildWorkerStatementSnapshot(
+          {
+            principal: value.worker,
+            sqlite: value.base.sqlite,
+            v3: value.base.v3,
+            repository: value.base.repository,
+          } as never,
+          { id: value.worker.userId, name: 'Worker' },
+          '2026-08-01',
+          '2026-08-31',
+        ),
+      ],
+    ];
+    for (const [label, data] of surfaces) {
+      const json = JSON.stringify(data);
+      expect(json, label).not.toMatch(/hotel allowance|danger|allowance/iu);
+      expect(json, label).not.toMatch(/"itemKind":"(hotel|other|safety)"/u);
+      for (const hidden of [HOTEL_ONLY, BONUS_ONLY, SAFETY_ONLY]) expect(json, label).not.toContain(hidden);
+      expectNoClientSide(`${label}:named`, data);
+    }
+    const pay = surfaces[0]![1] as { pay: { extras: Array<Record<string, unknown>> } };
+    expect(pay.pay.extras).toEqual([
+      expect.objectContaining({ kind: 'per_diem', itemKind: 'per_diem', units: 2 }),
     ]);
   });
 });

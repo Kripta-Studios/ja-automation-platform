@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { assertOperationalProject } from '../../core/project-access.ts';
 import { projectCalendarDate } from '../../core/project-calendar.ts';
 import { canManageAssignments, newId, roles, type Principal } from '@ja/domain';
+import { namedExtrasReady } from '../commercial/assignment-extras.ts';
 
 type ErrorFactory = (message: string) => never;
 
@@ -976,19 +977,37 @@ export class WorkforceRepository {
         .run(historyId, principal.userId, timestamp, existing.id);
       // The extras (per diem, allowance, overtime) and pay interval in force stay with the
       // kept records too: their latest version becomes version 1 of the history row.
+      const named = namedExtrasReady(this.deps.sqlite);
+      const keptExtraId = newId();
+      const keptFrom = this.deps.sqlite
+        .prepare(
+          'SELECT id FROM assignment_extra WHERE project_member_id=? ORDER BY version DESC LIMIT 1',
+        )
+        .get(existing.id) as { id: string } | undefined;
       this.deps.sqlite
         .prepare(
           `INSERT INTO assignment_extra(id,project_member_id,version,currency,per_diem_client_minor,
              per_diem_worker_minor,allowance_basis,allowance_client_minor,allowance_worker_minor,
              overtime_client_method,overtime_client_value,overtime_worker_method,overtime_worker_value,
-             reason,created_by,created_at)
-           SELECT lower(hex(randomblob(16))),?,1,currency,per_diem_client_minor,per_diem_worker_minor,
+             reason,created_by,created_at${named ? ',worker_currency' : ''})
+           SELECT ?,?,1,currency,per_diem_client_minor,per_diem_worker_minor,
              allowance_basis,allowance_client_minor,allowance_worker_minor,overtime_client_method,
              overtime_client_value,overtime_worker_method,overtime_worker_value,
-             'Kept with records outside the new assignment dates',?,?
-             FROM assignment_extra WHERE project_member_id=? ORDER BY version DESC LIMIT 1`,
+             'Kept with records outside the new assignment dates',?,?${named ? ',worker_currency' : ''}
+             FROM assignment_extra WHERE id=?`,
         )
-        .run(historyId, principal.userId, timestamp, existing.id);
+        .run(keptExtraId, historyId, principal.userId, timestamp, keptFrom?.id ?? '');
+      // R1: the named items of that version go with it.
+      if (named && keptFrom)
+        this.deps.sqlite
+          .prepare(
+            `INSERT INTO assignment_extra_item(id,assignment_extra_id,position,kind,name,counted,
+               client_unit_minor,worker_unit_minor,invoice_text,replaces_categories_json)
+             SELECT lower(hex(randomblob(16))),?,position,kind,name,counted,client_unit_minor,
+               worker_unit_minor,invoice_text,replaces_categories_json
+               FROM assignment_extra_item WHERE assignment_extra_id=? ORDER BY position`,
+          )
+          .run(keptExtraId, keptFrom.id);
       this.deps.sqlite
         .prepare(
           `INSERT INTO pay_interval_setting(id,user_id,project_member_id,scope_key,version,pay_interval,

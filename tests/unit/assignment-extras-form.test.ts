@@ -87,6 +87,28 @@ describe('assignment extras form', () => {
       ),
     ).toEqual({
       version: 3,
+      // R1: rows without items read their two slots as named items.
+      items: [
+        {
+          kind: 'per_diem',
+          name: '',
+          counted: 'day',
+          client: '50.00',
+          worker: '',
+          invoiceText: '',
+          replaces: [],
+        },
+        {
+          kind: 'safety',
+          name: '',
+          counted: 'day',
+          client: '25.50',
+          worker: '10.00',
+          invoiceText: '',
+          replaces: [],
+        },
+      ],
+      workerCurrency: 'USD',
       perDiemClient: '50.00',
       perDiemWorker: '',
       allowanceBasis: 'day',
@@ -137,5 +159,30 @@ describe('assignment extras form', () => {
       appliesFrom: '2026-12-01',
       previous: { version: 1, perDiemClient: '50.00', appliesFrom: '' },
     });
+  });
+
+  it('reads the named items of the sheet: 0 is empty, both empty is dropped, duplicates refused', () => {
+    const items = JSON.stringify([
+      { kind: 'per_diem', counted: 'day', client: '50', worker: '40', invoiceText: '', replaces: ['meals'] },
+      { kind: 'safety', counted: 'month', client: '100', worker: '0', invoiceText: 'Hazard pay', replaces: [] },
+      { kind: 'hotel', counted: 'day', client: '', worker: '', invoiceText: '', replaces: [] },
+      { kind: 'other', name: 'Laundry', counted: 'quantity', client: '', worker: '5', invoiceText: '', replaces: [] },
+    ]);
+    expect(parseExtrasForm({ version: '1', items }, 'EUR', 'USD')).toMatchObject({
+      ok: true,
+      input: {
+        expectedVersion: 1,
+        items: [
+          { kind: 'per_diem', clientUnitMinor: '5000', workerUnitMinor: '4000', replacesCategories: ['meals'] },
+          { kind: 'safety', counted: 'month', clientUnitMinor: '10000', workerUnitMinor: null, invoiceText: 'Hazard pay' },
+          { kind: 'other', name: 'Laundry', counted: 'quantity', clientUnitMinor: null, workerUnitMinor: '500' },
+        ],
+      },
+    });
+    const twice = JSON.stringify([
+      { kind: 'hotel', client: '10', worker: '' },
+      { kind: 'hotel', client: '12', worker: '' },
+    ]);
+    expect(parseExtrasForm({ items: twice }, 'EUR')).toMatchObject({ ok: false, error: { field: 'items' } });
   });
 });

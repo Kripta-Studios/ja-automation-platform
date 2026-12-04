@@ -4,6 +4,11 @@
  * 2026-11-25). [en-US, es-ES, pt-BR].
  */
 import { supplierCarrierLabel, supplierExpenseText } from './supplier-expense-copy';
+import {
+  extraItemDisplayName,
+  type ExtraCounted,
+  type ExtraItemKind,
+} from './client-worker-terms-copy';
 
 type CopyValue = readonly [string, string, string];
 
@@ -216,9 +221,24 @@ export function extrasText(
   return value;
 }
 
+/** One named item as typed (mirrors the server's ExtraItemFormValues). */
+export type ExtraItemValues = {
+  kind: ExtraItemKind;
+  name: string;
+  counted: ExtraCounted;
+  client: string;
+  worker: string;
+  invoiceText: string;
+  replaces: string[];
+};
+
 /** Form values of the Extras block (mirrors the server's ExtrasFormValues). */
 export type ExtrasValues = {
   version: number;
+  /** Named items (R1). When present they are what is saved. */
+  items?: ExtraItemValues[];
+  /** Currency of the worker amounts (pay currency). */
+  workerCurrency?: string;
   perDiemClient: string;
   perDiemWorker: string;
   allowanceBasis: '' | 'day' | 'month';
@@ -242,6 +262,7 @@ export type ExtrasValues = {
 export function emptyExtras(): ExtrasValues {
   return {
     version: 0,
+    items: [],
     perDiemClient: '',
     perDiemWorker: '',
     allowanceBasis: '',
@@ -262,6 +283,7 @@ export function emptyExtras(): ExtrasValues {
 /** Anything typed or chosen (a blank block is "no extras"). */
 export function extrasChosen(values: ExtrasValues): boolean {
   return Boolean(
+    (values.items ?? []).some((item) => item.client.trim() || item.worker.trim()) ||
     values.perDiemClient.trim() ||
     values.perDiemWorker.trim() ||
     values.allowanceClient.trim() ||
@@ -280,7 +302,15 @@ export function extrasSummary(locale: string, values: ExtrasValues | undefined):
   const t = (key: AssignmentExtrasCopyKey, params: Record<string, string | number> = {}) =>
     extrasText(locale, key, params);
   const parts: string[] = [];
-  if (values.perDiemClient || values.perDiemWorker)
+  if (values.items)
+    for (const item of values.items) {
+      if (!item.client.trim() && !item.worker.trim()) continue;
+      const amount = item.client.trim() || item.worker.trim();
+      const per =
+        item.counted === 'quantity' ? '' : `/${t(item.counted === 'month' ? 'month' : 'day')}`;
+      parts.push(`${extraItemDisplayName(locale, item.kind, item.name)} ${amount}${per}`);
+    }
+  else if (values.perDiemClient || values.perDiemWorker)
     parts.push(t('summaryPerDiem', { client: values.perDiemClient || values.perDiemWorker }));
   if (values.overtimeClient || values.overtimeWorker) {
     const value = values.overtimeClient || values.overtimeWorker;
@@ -291,7 +321,7 @@ export function extrasSummary(locale: string, values: ExtrasValues | undefined):
       t('summaryOvertime', { value: method === 'multiplier' ? `×${value}` : `${value}/h` }),
     );
   }
-  if (values.allowanceClient || values.allowanceWorker)
+  if (!values.items && (values.allowanceClient || values.allowanceWorker))
     parts.push(
       t('summaryAllowance', {
         client: values.allowanceClient || values.allowanceWorker,
@@ -339,5 +369,27 @@ export function extrasFields(values: ExtrasValues): Record<string, string> {
     expenses: values.expenses,
     supplierExpenses: values.supplierExpenses ?? '',
     effectiveFrom: values.effectiveFrom,
+    // R1: the named items are what is saved (the slots above are ignored when present).
+    ...(values.items ? { items: JSON.stringify(values.items) } : {}),
   };
+}
+
+/**
+ * One worker extras row of My Pay / statements: "Per diem · 3 days", "Hotel allowance · 2
+ * days". Only the worker half reaches these rows (a client-only item has no row).
+ */
+export function payExtraText(
+  locale: string,
+  row: Readonly<{ kind: string; itemKind?: string | null; itemName?: string | null; basis: string; units: number }>,
+): string {
+  const unit = extrasText(
+    locale,
+    row.basis === 'month' ? (row.units === 1 ? 'month' : 'months') : row.units === 1 ? 'day' : 'days',
+  );
+  if (row.itemKind && row.itemKind !== 'per_diem' && row.itemKind !== 'safety')
+    return `${extraItemDisplayName(locale, row.itemKind, row.itemName)} · ${row.units} ${unit}`;
+  return extrasText(locale, row.kind === 'per_diem' ? 'payPerDiem' : 'payAllowance', {
+    count: row.units,
+    unit,
+  });
 }

@@ -865,7 +865,24 @@ const extraLineDescription = (
   const first = units[0] ? extraUnitText(units[0], locale) : '';
   const last = units.at(-1) ? extraUnitText(units.at(-1)!, locale) : '';
   const range = first ? ` (${first === last ? first : `${first} – ${last}`})` : '';
-  return [words[kind], worker || null, `${units.length || 1} ${noun}${range}`]
+  // Named items (R1): the owner's invoice text, else the item's standard name in the language.
+  const invoiceText = lineValue(line, 'extraInvoiceText');
+  const itemKind = String(lineValue(line, 'extraItemKind') ?? '');
+  const itemNames: Record<string, readonly [string, string, string]> = {
+    meals: ['Meals', 'Comidas', 'Refeições'],
+    hotel: ['Hotel allowance', 'Complemento de hotel', 'Adicional de hotel'],
+    travel: ['Travel allowance', 'Complemento de viaje', 'Adicional de viagem'],
+  };
+  const languageIndex = locale === 'es' ? 1 : locale === 'pt' ? 2 : 0;
+  const label =
+    typeof invoiceText === 'string' && invoiceText.trim()
+      ? invoiceText.trim()
+      : itemKind === 'other'
+        ? String(lineValue(line, 'extraItemName') ?? '').trim() || words.allowance
+        : itemNames[itemKind]
+          ? itemNames[itemKind][languageIndex]
+          : words[kind];
+  return [label, worker || null, `${units.length || 1} ${noun}${range}`]
     .filter(Boolean)
     .join(' · ');
 };

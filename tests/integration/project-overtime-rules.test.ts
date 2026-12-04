@@ -209,10 +209,193 @@ describe('project overtime rules (weekly limit, double-time weekday)', () => {
     expect(f.v3.projectFinance(f.finance, f.project.id, week.start, week.end)).toMatchObject({
       workerCompensationMinor: '150000',
     });
-    // Paying workers a multiplier from the project rules is refused, not stored silently.
-    expect(() => f.policy('2026-09-01', { workerOvertimePay: 'multiplier', workerOvertimeMultiplierBps: 15_000 })).toThrow(
+    // A worker multiplier must be explicit and valid: no multiplier, no premium.
+    expect(() => f.policy('2026-09-01', { workerOvertimePay: 'multiplier', workerOvertimeMultiplierBps: null })).toThrow(
       ValidationError,
     );
+  });
+
+  it('pays the worker flat while the client pays x1.5, also for hours over the daily limit', () => {
+    const f = setup();
+    // Daily limit 8 h on top of the weekly rules; the pay rule's own x2 is for logged overtime.
+    f.policy('2026-07-01', {
+      overtimeEnabled: true,
+      overtimeThresholdMinutes: 8 * 60,
+      weeklyThresholdMinutes: 40 * 60,
+      weekStartDay: SATURDAY,
+      doubleTimeWeekdays: [FRIDAY],
+      doubleTimeMultiplierBps: 20_000,
+      clientOvertimeMethod: 'multiplier',
+      clientOvertimeMultiplierBps: 15_000,
+    });
+    const week = f.fiftyHourWeek();
+    const lines = f.dryRun(week.start, week.end).lines;
+    expect(f.byCategory(lines).overtime?.prices).toEqual(['9000']);
+    // 50 h × 30.00: no client premium and no daily-overtime premium reach the worker.
+    expect(f.v3.workerPay(f.worker, week.start, week.end).estimatedApprovedMinor).toBe('150000');
+    expect(f.v3.projectFinance(f.finance, f.project.id, week.start, week.end)).toMatchObject({
+      workerCompensationMinor: '150000',
+    });
+    // Time logged as overtime keeps the person's own pay rule (x2): 2 h × 60.00 on top.
+    f.time('2026-08-06', 120, 'overtime');
+    expect(f.v3.workerPay(f.worker, week.start, week.end).estimatedApprovedMinor).toBe('162000');
+  });
+
+  it('pays the worker x1.5 for weekly and double-time hours only when the owner sets it', () => {
+    const f = setup();
+    const policy = f.policy('2026-07-01', {
+      weeklyThresholdMinutes: 40 * 60,
+      weekStartDay: SATURDAY,
+      doubleTimeWeekdays: [FRIDAY],
+      doubleTimeMultiplierBps: 20_000,
+      clientOvertimeMethod: 'multiplier',
+      clientOvertimeMultiplierBps: 15_000,
+      workerOvertimePay: 'multiplier',
+      workerOvertimeMultiplierBps: 15_000,
+    });
+    expect(policy).toMatchObject({ workerOvertimePay: 'multiplier', workerOvertimeMultiplierBps: 15_000 });
+    const week = f.fiftyHourWeek();
+    // 40 h × 30.00 + 5 h overtime × 45.00 + 5 h Friday × 45.00 (the worker rule, not the client's ×2).
+    expect(f.v3.workerPay(f.worker, week.start, week.end).estimatedApprovedMinor).toBe('165000');
+    expect(f.v3.projectFinance(f.finance, f.project.id, week.start, week.end)).toMatchObject({
+      workerCompensationMinor: '165000',
+    });
+    // The invoice is unchanged by the worker side.
+    expect(f.dryRun(week.start, week.end).totals.subtotalMinor).toBe('345000');
+    // Travel never counts toward the limit and is paid as travel.
+    f.time('2026-08-05', 120, 'travel');
+    expect(f.v3.workerPay(f.worker, week.start, week.end).estimatedApprovedMinor).toBe('171000');
+    // Back to flat from a later version: the multiplier is dropped, not kept silently.
+    expect(f.policy('2026-09-01', { workerOvertimePay: 'flat', workerOvertimeMultiplierBps: 15_000 })).toMatchObject({
+      workerOvertimePay: 'flat',
+      workerOvertimeMultiplierBps: null,
+    });
+  });
+
+  it('reports "any overtime rule set", not only the daily limit', () => {
+    const f = setup();
+    expect(f.policy('2026-07-01').overtimeRuleSet).toBe(false);
+    const khs = f.khs('2026-07-10');
+    expect(khs).toMatchObject({ overtimeEnabled: false, overtimeRuleSet: true });
+    expect(f.policy('2026-07-20', { weeklyThresholdMinutes: null, doubleTimeWeekdays: [] }).overtimeRuleSet).toBe(false);
+    expect(
+      f.policy('2026-07-25', { overtimeEnabled: true, overtimeThresholdMinutes: 600 }).overtimeRuleSet,
+    ).toBe(true);
+    expect(f.repository.listProjectCommercialPolicies(f.finance, f.project.id).map((p) => p.overtimeRuleSet)).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ]);
+  });
+
+  it('copies the rules from another project of the same client as a new audited version', () => {
+    const f = setup();
+    const sibling = f.repository.createProject(f.owner, {
+      costCenterCode: 'QA-OVERTIME-COPY-2',
+      clientId: f.client.id,
+      name: 'Sibling project',
+      timezone: 'Europe/Madrid',
+      currency: 'EUR',
+      billingModel: 'tm',
+      startDate: '2026-01-01',
+    });
+    f.repository.createProjectCommercialPolicy(f.owner, {
+      projectId: sibling.id,
+      effectiveFrom: '2026-07-01',
+      overtimeEnabled: false,
+      overtimeThresholdMinutes: null,
+      travelClientBillable: true,
+      customerSignoffRequired: false,
+      weeklyThresholdMinutes: 40 * 60,
+      weekStartDay: SATURDAY,
+      doubleTimeWeekdays: [FRIDAY],
+      doubleTimeMultiplierBps: 20_000,
+      clientOvertimeMethod: 'multiplier',
+      clientOvertimeMultiplierBps: 15_000,
+    });
+    // This project already has a version with its own travel and sign-off settings.
+    const own = f.policy('2026-07-01', { travelClientBillable: false, customerSignoffRequired: true });
+    const copied = f.repository.copyProjectOvertimeRules(f.owner, {
+      projectId: f.project.id,
+      sourceProjectId: sibling.id,
+      effectiveFrom: '2026-08-01',
+    });
+    expect(copied).toMatchObject({
+      projectId: f.project.id,
+      supersedesPolicyId: own.id,
+      version: own.version + 1,
+      effectiveFrom: '2026-08-01',
+      travelClientBillable: false,
+      customerSignoffRequired: true,
+      weeklyThresholdMinutes: 2400,
+      weekStartDay: SATURDAY,
+      doubleTimeWeekdays: [FRIDAY],
+      doubleTimeMultiplierBps: 20_000,
+      clientOvertimeMethod: 'multiplier',
+      clientOvertimeMultiplierBps: 15_000,
+      workerOvertimePay: 'flat',
+      overtimeRuleSet: true,
+    });
+    expect(f.repository.listProjectCommercialPolicies(f.finance, f.project.id)).toHaveLength(2);
+    const audit = f.sqlite
+      .prepare("SELECT actor_id,details_json FROM audit_event WHERE action='project_commercial_policy.create' AND entity_id=?")
+      .get(copied.id) as { actor_id: string; details_json: string };
+    expect(JSON.parse(audit.details_json)).toMatchObject({
+      projectId: f.project.id,
+      copiedFromProjectId: sibling.id,
+      weeklyOvertimeThresholdMinutes: 2400,
+    });
+    // The copied rules bill like the source: 40 regular, 5 overtime, 5 double time.
+    const week = f.fiftyHourWeek();
+    expect(f.dryRun(week.start, week.end).totals.subtotalMinor).toBe('345000');
+    // Refused: a project without rules, the project itself, another client, the worker.
+    expect(() =>
+      f.repository.copyProjectOvertimeRules(f.owner, {
+        projectId: sibling.id,
+        sourceProjectId: f.project.id,
+        effectiveFrom: '2026-07-15',
+      }),
+    ).toThrow('no overtime rules');
+    expect(() =>
+      f.repository.copyProjectOvertimeRules(f.owner, {
+        projectId: f.project.id,
+        sourceProjectId: f.project.id,
+        effectiveFrom: '2026-09-01',
+      }),
+    ).toThrow(ValidationError);
+    const otherClient = f.repository.createClient(f.owner, {
+      legalName: 'Other client SL',
+      displayName: 'Other client',
+      currency: 'EUR',
+      timezone: 'Europe/Madrid',
+      billingEmail: 'billing-other@example.test',
+      billingAddress: 'Other client, Calle 2, Madrid',
+      paymentTermsDays: 30,
+    });
+    const foreign = f.repository.createProject(f.owner, {
+      costCenterCode: 'QA-OVERTIME-COPY-3',
+      clientId: otherClient.id,
+      name: 'Foreign project',
+      timezone: 'Europe/Madrid',
+      currency: 'EUR',
+      billingModel: 'tm',
+      startDate: '2026-01-01',
+    });
+    expect(() =>
+      f.repository.copyProjectOvertimeRules(f.owner, {
+        projectId: foreign.id,
+        sourceProjectId: sibling.id,
+        effectiveFrom: '2026-09-01',
+      }),
+    ).toThrow('same client');
+    expect(() =>
+      f.repository.copyProjectOvertimeRules(f.worker, {
+        projectId: f.project.id,
+        sourceProjectId: sibling.id,
+        effectiveFrom: '2026-09-01',
+      }),
+    ).toThrow();
   });
 
   it("lets a person's Extras overtime price win over the project rule (double time stays the project's)", () => {

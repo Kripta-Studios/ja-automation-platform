@@ -43,6 +43,13 @@ import {
   workerExtraCharges,
   type ExtraCharge,
 } from './domains/commercial/assignment-extras.ts';
+import {
+  applyWeeklyOvertimeRules,
+  hasWeeklyRules,
+  isDoubleTimeDay,
+  weekStartOf,
+  type WeeklyOvertimeRules,
+} from './domains/commercial/weekly-overtime.ts';
 import { recordAuditEvent } from './core/audit.ts';
 import { assertActiveAccount, assertLiveSession } from './core/authorization.ts';
 import { canonicalJson, sha256 as canonicalSha256 } from './core/canonical-json.ts';
@@ -2642,10 +2649,154 @@ export class V3Repository {
     );
   }
 
+  /** The project's worker overtime rule and weekly rules in force on a work date. */
+  private workerOvertimePolicyFor(
+    projectId: string,
+    workDate: string,
+  ): (WeeklyOvertimeRules & { pay: string; multiplierBps: number | null }) | null {
+    const row = this.sqlite
+      .prepare(
+        `SELECT worker_overtime_pay,worker_overtime_multiplier_bps,
+                weekly_overtime_threshold_minutes,week_start_day,double_time_weekdays
+         FROM project_commercial_policy
+         WHERE project_id=? AND effective_from<=?
+           AND (effective_to IS NULL OR effective_to>=?)
+         ORDER BY effective_from DESC,version DESC,id DESC LIMIT 1`,
+      )
+      .get(projectId, workDate, workDate) as
+      | {
+          worker_overtime_pay: string;
+          worker_overtime_multiplier_bps: number | null;
+          weekly_overtime_threshold_minutes: number | null;
+          week_start_day: number;
+          double_time_weekdays: number;
+        }
+      | undefined;
+    return row
+      ? {
+          pay: row.worker_overtime_pay,
+          multiplierBps: row.worker_overtime_multiplier_bps,
+          weeklyThresholdMinutes: row.weekly_overtime_threshold_minutes,
+          weekStartDay: row.week_start_day,
+          doubleTimeWeekdays: row.double_time_weekdays,
+        }
+      : null;
+  }
+
+  /**
+   * Minutes of a regular/commissioning slice that the weekly limit or a double-time weekday
+   * turns into overtime, computed with the same rule the invoice uses (weekly-overtime.ts) over
+   * the worker's approved work of that project week up to this day. Travel and standby never
+   * count toward the limit.
+   */
+  private weeklyDerivedOvertimeMinutes(row: TimeRow): number {
+    const cache = new Map<string, WeeklyOvertimeRules | null>();
+    const rulesFor = (workDate: string) => {
+      if (!cache.has(workDate)) cache.set(workDate, this.workerOvertimePolicyFor(row.project_id, workDate));
+      return cache.get(workDate) ?? null;
+    };
+    const rules = rulesFor(row.work_date);
+    if (!rules || !hasWeeklyRules(rules)) return 0;
+    if (isDoubleTimeDay(rules, row.work_date)) return row.minutes;
+    if (rules.weeklyThresholdMinutes === null) return 0;
+    const sources = this.sqlite
+      .prepare(
+        `SELECT t.id,t.project_id,t.worker_id,t.work_date,t.category,t.activity_code,t.minutes,
+                t.approval_state,t.billability_state,p.currency project_currency
+         FROM time_entry t JOIN project p ON p.id=t.project_id
+         WHERE t.project_id=? AND t.worker_id=? AND t.work_date BETWEEN ? AND ?
+           AND t.approval_state IN ('approved','locked')
+           AND NOT EXISTS (
+             SELECT 1 FROM record_correction_link rcl
+               JOIN time_entry correction ON correction.id=rcl.correction_id
+              WHERE rcl.record_type='time_entry' AND rcl.original_id=t.id
+                AND correction.approval_state='approved'
+           )
+         ORDER BY t.work_date,COALESCE(t.start_time,t.created_at),t.id`,
+      )
+      .all(
+        row.project_id,
+        row.worker_id,
+        weekStartOf(row.work_date, rules.weekStartDay),
+        row.work_date,
+      ) as TimeRow[];
+    const slices = this.canonicalEconomicTimeRows(sources);
+    return applyWeeklyOvertimeRules(
+      slices.map((slice) => ({
+        workerId: slice.worker_id,
+        workDate: slice.work_date,
+        category: slice.category === 'overtime' ? ('overtime' as const) : ('regular' as const),
+        minutes: slice.minutes,
+        eligible: ['regular', 'commissioning', 'overtime'].includes(slice.category),
+        payload: slice,
+      })),
+      rulesFor,
+    )
+      .filter(
+        (item) =>
+          item.payload.id === row.id &&
+          item.payload.category === row.category &&
+          item.category !== 'regular',
+      )
+      .reduce((total, item) => total + item.minutes, 0);
+  }
+
+  /**
+   * Derived overtime (daily limit, weekly limit, double-time weekday) is paid by the WORKER
+   * rule, never the client premium (owner decision 2026-12-04, answer 8): a person's own
+   * Extras overtime pay wins; else the project rule: 'flat' (default) = the regular rate,
+   * 'multiplier' = regular rate × the multiplier the owner set explicitly. Time logged as
+   * overtime keeps its own path. Null = nothing derived to price here.
+   */
+  private derivedWorkerOvertime(
+    row: TimeRow,
+    rule: CompensationRuleRow,
+  ): {
+    sourceCategory: string;
+    premiumMinutes: number;
+    premiumRate: bigint | null;
+    regularRule: CompensationRuleRow;
+  } | null {
+    if (rule.rule_type !== 'Hourly' || rule.rate_basis === 'daily') return null;
+    let sourceCategory = row.category;
+    if (row.category === 'overtime') {
+      const actual = this.sqlite.prepare('SELECT category FROM time_entry WHERE id=?').get(row.id) as
+        | { category: string }
+        | undefined;
+      if (!actual || actual.category === 'overtime') return null;
+      sourceCategory = actual.category;
+    }
+    if (sourceCategory !== 'regular' && sourceCategory !== 'commissioning') return null;
+    const regularCandidate =
+      row.category === 'overtime'
+        ? this.compensationRuleFor(row.project_id, row.worker_id, sourceCategory, row.work_date, row.activity_code)
+        : rule;
+    const regularRule =
+      regularCandidate && regularCandidate.rule_type === 'Hourly' && regularCandidate.rate_basis !== 'daily'
+        ? regularCandidate
+        : rule;
+    const regularRate = BigInt(regularRule.rate_minor);
+    const extra = new AssignmentExtrasResolver(this.sqlite, row.project_id).on(row.worker_id, row.work_date)
+      ?.overtimeWorker;
+    const policy = this.workerOvertimePolicyFor(row.project_id, row.work_date);
+    const premiumRate = extra
+      ? (overtimeRateFromExtra(extra, regularRate) ?? regularRate)
+      : policy?.pay === 'multiplier' && policy.multiplierBps
+        ? overtimeRate(regularRate, 'BASE_RATE_MULTIPLIER', { multiplierBps: policy.multiplierBps })
+        : null;
+    if (row.category === 'overtime')
+      return { sourceCategory, premiumMinutes: row.minutes, premiumRate, regularRule };
+    // Flat: weekly and double-time hours are paid as the regular hours they are.
+    if (premiumRate === null) return null;
+    const premiumMinutes = Math.min(row.minutes, this.weeklyDerivedOvertimeMinutes(row));
+    return premiumMinutes > 0 ? { sourceCategory, premiumMinutes, premiumRate, regularRule } : null;
+  }
+
   private compensationAmount(
     row: TimeRow,
     rule: CompensationRuleRow | null,
     clientRate: LaborRateRow | null,
+    derivedResolved = false,
   ): bigint {
     if (!rule) return 0n;
     const minutes = row.minutes;
@@ -2662,6 +2813,24 @@ export class V3Repository {
         eligibleLaborMinor: clientAmount,
         percentageBps: rule.percentage_bps ?? 0,
       }).minorUnits;
+    }
+    const derived = derivedResolved ? null : this.derivedWorkerOvertime(row, rule);
+    if (derived) {
+      const asRegular = (minutes: number) =>
+        minutes > 0
+          ? this.compensationAmount(
+              { ...row, category: derived.sourceCategory, minutes },
+              derived.regularRule,
+              clientRate,
+              true,
+            )
+          : 0n;
+      const premium =
+        derived.premiumRate === null
+          ? asRegular(derived.premiumMinutes)
+          : hourlyRateForMinutes(money(rule.currency, derived.premiumRate), derived.premiumMinutes)
+              .minorUnits;
+      return asRegular(row.minutes - derived.premiumMinutes) + premium;
     }
     let rate = BigInt(rule.rate_minor);
     // Assignment extras: the worker's own overtime rate or multiplier on this project

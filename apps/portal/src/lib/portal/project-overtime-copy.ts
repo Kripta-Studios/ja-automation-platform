@@ -7,12 +7,37 @@ import type { PortalLocale } from '$lib/portal-i18n';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
-  title: ['Overtime', 'Horas extra', 'Horas extras'],
+  title: ['Overtime and double time', 'Horas extra y horas dobles', 'Horas extras e horas em dobro'],
   intro: [
-    'How this project charges the client for overtime and premium days. Workers are paid flat: their normal pay rate for every hour.',
-    'Cómo cobra este proyecto al cliente las horas extra y los días con recargo. A los trabajadores se les paga igual: su tarifa normal por cada hora.',
-    'Como este projeto cobra do cliente as horas extras e os dias com adicional. Os trabalhadores recebem o mesmo: sua tarifa normal por cada hora.',
+    'Says when hours become overtime and what each side pays. Client and worker can differ.',
+    'Indica cuándo las horas pasan a ser extra y qué paga cada lado. Cliente y trabajador pueden ser distintos.',
+    'Define quando as horas viram extras e o que cada lado paga. Cliente e trabalhador podem ser diferentes.',
   ],
+  statusOn: ['Overtime rules: on', 'Reglas de horas extra: activas', 'Regras de horas extras: ativas'],
+  noRule: ['No overtime rule. All hours are regular.', 'Sin regla de horas extra. Todas las horas son normales.', 'Sem regra de horas extras. Todas as horas são normais.'],
+  columnClient: ['Client pays', 'El cliente paga', 'O cliente paga'],
+  columnWorker: ['Worker gets', 'El trabajador recibe', 'O trabalhador recebe'],
+  rowOvertime: ['Overtime', 'Horas extra', 'Horas extras'],
+  rowDouble: ['Double time', 'Horas dobles', 'Horas em dobro'],
+  optSame: ['Same as regular hours', 'Igual que las horas normales', 'Igual às horas normais'],
+  optMultiplier: ['Regular rate x', 'Tarifa normal x', 'Tarifa normal x'],
+  workerMultiplierValue: ['Regular rate x {value}', 'Tarifa normal x {value}', 'Tarifa normal x {value}'],
+  workerHelp: [
+    'Same as regular hours unless you choose a multiplier here. A person’s own overtime pay in Team › Extras wins over this.',
+    'Igual que las horas normales salvo que elijas aquí un multiplicador. El pago de horas extra de una persona en Equipo › Extras prevalece sobre esto.',
+    'Igual às horas normais, a menos que você escolha um multiplicador aqui. O pagamento de horas extras de uma pessoa em Equipe › Extras prevalece sobre isto.',
+  ],
+  workerPlain: ['The worker sees plain hours, with no overtime split.', 'El trabajador ve horas sin separar las extra.', 'O trabalhador vê horas simples, sem separar as extras.'],
+  workerSplit: ['The worker sees his own overtime hours, not the amounts.', 'El trabajador ve sus horas extra, no los importes.', 'O trabalhador vê as horas extras dele, não os valores.'],
+  copyRules: ['Copy rules from another project of this client', 'Copiar reglas de otro proyecto de este cliente', 'Copiar regras de outro projeto deste cliente'],
+  copyFrom: ['Project to copy from', 'Proyecto del que copiar', 'Projeto de onde copiar'],
+  copyHelp: [
+    'Copies the limits, the week start, double time and both prices as a new version from the date below. Later changes there do not follow.',
+    'Copia los límites, el inicio de semana, las horas dobles y los dos precios como una versión nueva desde la fecha de abajo. Los cambios posteriores allí no se copian.',
+    'Copia os limites, o início da semana, as horas em dobro e os dois preços como uma nova versão a partir da data abaixo. Mudanças futuras lá não são copiadas.',
+  ],
+  copySubmit: ['Copy rules', 'Copiar reglas', 'Copiar regras'],
+  copyRulesDone: ['Rules copied from {project}. They apply from {date}.', 'Reglas copiadas de {project}. Se aplican desde el {date}.', 'Regras copiadas de {project}. Valem a partir de {date}.'],
   loading: ['Loading…', 'Cargando…', 'Carregando…'],
   loadFailed: ['The overtime rules could not be loaded.', 'No se pudieron cargar las reglas de horas extra.', 'Não foi possível carregar as regras de horas extras.'],
   none: [
@@ -41,12 +66,6 @@ const copy = {
   priceFixed: ['One fixed hourly rate', 'Una tarifa fija por hora', 'Uma tarifa fixa por hora'],
   priceMultiplierValue: ['Regular rate × {value}', 'Tarifa normal × {value}', 'Tarifa normal × {value}'],
   priceFixedValue: ['{amount} per hour', '{amount} por hora', '{amount} por hora'],
-  flat: ['Flat: normal pay rate for every hour', 'Igual: tarifa normal por cada hora', 'Igual: tarifa normal por cada hora'],
-  flatHelp: [
-    'Premiums are charged to the client only. To pay one person extra for overtime, use Team › Extras › Overtime (worker).',
-    'Los recargos se cobran solo al cliente. Para pagar más a una persona por horas extra, usa Equipo › Extras › Horas extra (trabajador).',
-    'Os adicionais são cobrados só do cliente. Para pagar mais a uma pessoa por hora extra, use Equipe › Extras › Horas extras (trabalhador).',
-  ],
   howTitle: ['How the rules combine', 'Cómo se combinan las reglas', 'Como as regras se combinam'],
   how1: [
     'Every hour on a double-time day is billed as double time, and it does not count toward the weekly limit.',

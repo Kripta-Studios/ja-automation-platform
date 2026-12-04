@@ -179,7 +179,9 @@ describe('Client Essential effective commercial policy consumption', () => {
       overtimeMinutes: 30,
       laborRevenueMinor: '12000',
       directLaborCostMinor: '4000',
-      workerCompensationMinor: '6000',
+      // Owner decision 2026-12-04 (answer 8): overtime derived from the daily limit pays the
+      // worker per the project worker rule (flat by default), not the pay rule's x2.
+      workerCompensationMinor: '4500',
     });
     expect(finance(value, '2026-08-04')).toMatchObject({
       actualMinutes: 30,
@@ -191,7 +193,7 @@ describe('Client Essential effective commercial policy consumption', () => {
     });
     expect(value.v3.workerPay(value.worker, '2026-08-03', '2026-08-03')).toMatchObject({
       approvedMinutes: 90,
-      estimatedApprovedMinor: '6000',
+      estimatedApprovedMinor: '4500',
     });
 
     value.repository.createProjectCommercialPolicy(value.finance, {

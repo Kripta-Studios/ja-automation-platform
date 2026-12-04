@@ -59,8 +59,31 @@ export type ProjectCommercialPolicy = Readonly<{
   customerSignoffRequired: boolean;
   createdBy: string;
   version: number;
+  /**
+   * True when any overtime rule is set: the daily limit, the weekly limit or a double-time
+   * weekday (owner call 2026-12-04, item 18). The stored `overtimeEnabled` flag only reflects
+   * the daily limit, so screens read this instead.
+   */
+  overtimeRuleSet: boolean;
 }> &
   ProjectOvertimeRules;
+
+export type CopyProjectOvertimeRulesInput = Readonly<{
+  projectId: string;
+  sourceProjectId: string;
+  effectiveFrom: string;
+}>;
+
+/** Any overtime rule set (daily limit, weekly limit or double-time weekday). */
+export function hasAnyOvertimeRule(
+  policy: Pick<ProjectCommercialPolicy, 'overtimeEnabled' | 'weeklyThresholdMinutes' | 'doubleTimeWeekdays'>,
+): boolean {
+  return (
+    policy.overtimeEnabled ||
+    policy.weeklyThresholdMinutes !== null ||
+    policy.doubleTimeWeekdays.length > 0
+  );
+}
 
 type ProjectCommercialPolicyRow = Readonly<{
   id: string;
@@ -162,12 +185,15 @@ export function resolveOvertimeRules(
   }
   if (!['flat', 'multiplier'].includes(rules.workerOvertimePay))
     return validation('Worker overtime pay is invalid');
-  // Owner decision 2026-12-03 (KHS): the client is charged the premiums, the worker is paid
-  // flat. The column admits a multiplier for later; until worker pay applies the weekly and
-  // double-time rules it is refused, so a stored rule never claims pay it does not make. A
-  // person's own overtime pay stays in Team > Extras > Overtime (worker).
-  if (rules.workerOvertimePay === 'multiplier')
-    return validation('Worker pay from the project overtime rules is flat; set a person’s overtime pay in Team › Extras');
+  // Owner decision 2026-12-04 (answer 8): the worker gets the regular rate for derived overtime
+  // ('flat', the default) unless the owner explicitly sets a worker multiplier here. The client
+  // can pay a premium while the worker stays flat. A person's own overtime pay in
+  // Team › Extras › Overtime (worker) still wins over this project rule.
+  if (
+    rules.workerOvertimePay === 'multiplier' &&
+    !isMultiplierBps(rules.workerOvertimeMultiplierBps)
+  )
+    return validation('Worker overtime multiplier must be between 1.00 and 5.00');
   return {
     ...rules,
     doubleTimeMultiplierBps:
@@ -176,7 +202,8 @@ export function resolveOvertimeRules(
       rules.clientOvertimeMethod === 'multiplier' ? rules.clientOvertimeMultiplierBps : null,
     clientOvertimeRateMinor:
       rules.clientOvertimeMethod === 'fixed_rate' ? rules.clientOvertimeRateMinor : null,
-    workerOvertimeMultiplierBps: null,
+    workerOvertimeMultiplierBps:
+      rules.workerOvertimePay === 'multiplier' ? rules.workerOvertimeMultiplierBps : null,
   };
 }
 
@@ -212,6 +239,7 @@ function assertProjectId(value: string, validation: ErrorFactory): void {
 }
 
 function mapPolicy(row: ProjectCommercialPolicyRow): ProjectCommercialPolicy {
+  const rules = overtimeRulesOf(row);
   return {
     id: row.id,
     projectId: row.project_id,
@@ -224,7 +252,12 @@ function mapPolicy(row: ProjectCommercialPolicyRow): ProjectCommercialPolicy {
     customerSignoffRequired: row.customer_signoff_required === 1,
     createdBy: row.created_by,
     version: row.version,
-    ...overtimeRulesOf(row),
+    overtimeRuleSet: hasAnyOvertimeRule({
+      overtimeEnabled: row.overtime_enabled === 1,
+      weeklyThresholdMinutes: rules.weeklyThresholdMinutes,
+      doubleTimeWeekdays: rules.doubleTimeWeekdays,
+    }),
+    ...rules,
   };
 }
 
@@ -301,23 +334,95 @@ export class ProjectCommercialPolicyRepository {
     principal: Principal,
     input: ProjectCommercialPolicyInput,
   ): ProjectCommercialPolicy {
+    return this.createPolicyVersion(principal, input, null);
+  }
+
+  /**
+   * "Copy rules from another project of this client": the overtime rules of the source
+   * project's version in force on `effectiveFrom` become a new effective version of this
+   * project (append-only, audited as `project_commercial_policy.create` with the source).
+   * Travel and customer sign-off stay this project's own. Later changes to the source do not
+   * follow.
+   */
+  copyProjectOvertimeRules(
+    principal: Principal,
+    input: CopyProjectOvertimeRulesInput,
+  ): ProjectCommercialPolicy {
+    this.assertCanWrite(principal);
+    const { validation } = this.deps.errors;
+    assertProjectId(input.projectId, validation);
+    assertProjectId(input.sourceProjectId, validation);
+    assertIsoDate(input.effectiveFrom, 'Effective from', validation);
+    if (input.projectId === input.sourceProjectId)
+      return validation('Choose another project to copy the rules from');
+    return this.deps.transaction(() => {
+      const projects = this.deps.sqlite
+        .prepare('SELECT id,client_id FROM project WHERE id IN (?,?)')
+        .all(input.projectId, input.sourceProjectId) as Array<{ id: string; client_id: string }>;
+      const target = projects.find((project) => project.id === input.projectId);
+      const source = projects.find((project) => project.id === input.sourceProjectId);
+      if (!target || !source) return validation('Project not found');
+      if (target.client_id !== source.client_id)
+        return validation('Rules can only be copied from a project of the same client');
+      const from = this.policyRowOn(input.sourceProjectId, input.effectiveFrom);
+      if (!from || !hasAnyOvertimeRule(mapPolicy(from)))
+        return validation('That project has no overtime rules to copy');
+      const own = this.tailRow(input.projectId);
+      const rules = overtimeRulesOf(from);
+      return this.createPolicyVersion(
+        principal,
+        {
+          projectId: input.projectId,
+          effectiveFrom: input.effectiveFrom,
+          overtimeEnabled: from.overtime_enabled === 1,
+          overtimeThresholdMinutes: from.overtime_enabled === 1 ? from.overtime_threshold_minutes : null,
+          travelClientBillable: own ? own.travel_client_billable === 1 : true,
+          customerSignoffRequired: own ? own.customer_signoff_required === 1 : false,
+          ...rules,
+        },
+        { copiedFromProjectId: source.id, copiedFromPolicyId: from.id },
+      );
+    });
+  }
+
+  private tailRow(projectId: string): ProjectCommercialPolicyRow | undefined {
+    return this.deps.sqlite
+      .prepare(
+        `SELECT ${POLICY_COLUMNS}
+         FROM project_commercial_policy
+         WHERE project_id=?
+           AND NOT EXISTS(
+             SELECT 1 FROM project_commercial_policy successor
+             WHERE successor.supersedes_policy_id=project_commercial_policy.id
+           )
+         ORDER BY version DESC, effective_from DESC, id DESC
+         LIMIT 1`,
+      )
+      .get(projectId) as ProjectCommercialPolicyRow | undefined;
+  }
+
+  private policyRowOn(projectId: string, onDate: string): ProjectCommercialPolicyRow | undefined {
+    return this.deps.sqlite
+      .prepare(
+        `SELECT ${POLICY_COLUMNS}
+         FROM project_commercial_policy
+         WHERE project_id=? AND effective_from<=?
+         ORDER BY effective_from DESC, version DESC, id DESC
+         LIMIT 1`,
+      )
+      .get(projectId, onDate) as ProjectCommercialPolicyRow | undefined;
+  }
+
+  private createPolicyVersion(
+    principal: Principal,
+    input: ProjectCommercialPolicyInput,
+    copied: Readonly<{ copiedFromProjectId: string; copiedFromPolicyId: string }> | null,
+  ): ProjectCommercialPolicy {
     this.assertCanWrite(principal);
     this.assertPolicyInput(input);
     return this.deps.transaction(() => {
       this.assertProjectExists(input.projectId);
-      const tail = this.deps.sqlite
-        .prepare(
-          `SELECT ${POLICY_COLUMNS}
-           FROM project_commercial_policy
-           WHERE project_id=?
-             AND NOT EXISTS(
-               SELECT 1 FROM project_commercial_policy successor
-               WHERE successor.supersedes_policy_id=project_commercial_policy.id
-             )
-           ORDER BY version DESC, effective_from DESC, id DESC
-           LIMIT 1`,
-        )
-        .get(input.projectId) as ProjectCommercialPolicyRow | undefined;
+      const tail = this.tailRow(input.projectId);
       if (tail && input.effectiveFrom <= tail.effective_from)
         return this.deps.errors.conflict(
           'Commercial policy effective date must follow the current policy tail',
@@ -401,6 +506,8 @@ export class ProjectCommercialPolicyRepository {
           clientOvertimeRateMinor: policy.clientOvertimeRateMinor,
           workerOvertimePay: policy.workerOvertimePay,
           workerOvertimeMultiplierBps: policy.workerOvertimeMultiplierBps,
+          overtimeRuleSet: policy.overtimeRuleSet,
+          ...(copied ?? {}),
         },
       );
       return policy;
@@ -434,15 +541,7 @@ export class ProjectCommercialPolicyRepository {
     assertProjectId(projectId, this.deps.errors.validation);
     assertIsoDate(onDate, 'Policy date', this.deps.errors.validation);
     this.assertProjectExists(projectId);
-    const row = this.deps.sqlite
-      .prepare(
-        `SELECT ${POLICY_COLUMNS}
-         FROM project_commercial_policy
-         WHERE project_id=? AND effective_from<=?
-         ORDER BY effective_from DESC, version DESC, id DESC
-         LIMIT 1`,
-      )
-      .get(projectId, onDate) as ProjectCommercialPolicyRow | undefined;
+    const row = this.policyRowOn(projectId, onDate);
     if (!row) return this.deps.errors.validation('No commercial policy is effective on this date');
     return mapPolicy(row);
   }

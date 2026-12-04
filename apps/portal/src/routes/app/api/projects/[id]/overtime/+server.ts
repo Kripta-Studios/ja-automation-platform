@@ -8,8 +8,10 @@ import { openPortalRepository } from '$lib/server/portal-repository';
 /**
  * Project "Overtime" card (owner request 2026-12-03, KHS): the project-wide overtime rules
  * and price on the effective-dated project commercial policy. GET lists the versions; POST
- * saves a new version from its effective date (the policy chain is append-only). Owner and
- * Finance change it; the auditor reads it. Travel and customer sign-off settings are kept.
+ * saves a new version from its effective date (the policy chain is append-only), either from
+ * the form or copied from another project of the same client. Owner and Finance change it; the
+ * auditor reads it. Travel and customer sign-off settings are kept. Client and worker sides are
+ * separate: the worker is paid flat unless a worker multiplier is set explicitly.
  */
 const headers = { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' };
 const projectId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,199}$/u);
@@ -42,6 +44,14 @@ const bodySchema = z
     clientOvertimeMethod: z.enum(['rate_card', 'multiplier', 'fixed_rate']),
     clientOvertimeMultiplier: multiplier.nullable(),
     clientOvertimeRate: z.string().trim().max(20).nullable(),
+    workerOvertimePay: z.enum(['flat', 'multiplier']).default('flat'),
+    workerOvertimeMultiplier: multiplier.nullable().default(null),
+  })
+  .strict();
+const copySchema = z
+  .object({
+    copyFromProjectId: projectId,
+    effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
   })
   .strict();
 
@@ -86,7 +96,31 @@ function state(context: Context, id: string) {
     canEdit: ['owner_admin', 'finance_admin'].includes(context.principal.role),
     current,
     policies: [...policies].reverse(),
+    copySources: copySources(context, id),
   };
+}
+
+/** Other projects of the same client, for "Copy rules from another project of this client". */
+function copySources(context: Context, id: string) {
+  if (!['owner_admin', 'finance_admin'].includes(context.principal.role)) return [];
+  const rows = context.sqlite
+    .prepare(
+      `SELECT p.id,p.name,p.project_number
+         FROM project p JOIN project self ON self.client_id=p.client_id
+        WHERE self.id=? AND p.id<>self.id
+        ORDER BY p.name,p.id`,
+    )
+    .all(id) as Array<{ id: string; name: string; project_number: string | null }>;
+  return rows
+    .map((row) => {
+      const policies = context.repository.listProjectCommercialPolicies(context.principal, row.id);
+      return {
+        id: row.id,
+        name: row.project_number ? `${row.project_number} · ${row.name}` : row.name,
+        hasRules: policies.some((policy) => policy.overtimeRuleSet),
+      };
+    })
+    .filter((row) => row.hasRules);
 }
 
 export const GET: RequestHandler = ({ locals, params }) => {
@@ -123,6 +157,23 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
   } catch {
     return json({ success: false, correlationId }, { status: 400, headers });
   }
+  const copy = copySchema.safeParse(body);
+  if (id.success && copy.success) {
+    let context: Context | undefined;
+    try {
+      context = openPortalRepository(locals);
+      context.repository.copyProjectOvertimeRules(context.principal, {
+        projectId: id.data,
+        sourceProjectId: copy.data.copyFromProjectId,
+        effectiveFrom: copy.data.effectiveFrom,
+      });
+      return json({ success: true, ...state(context, id.data) }, { headers });
+    } catch (caught) {
+      return failure(caught, correlationId);
+    } finally {
+      context?.sqlite.close();
+    }
+  }
   const parsed = bodySchema.safeParse(body);
   if (!id.success || !parsed.success)
     return json({ success: false, message: 'Check the overtime fields.', correlationId }, { status: 400, headers });
@@ -158,7 +209,9 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
       clientOvertimeMultiplierBps:
         input.clientOvertimeMethod === 'multiplier' ? input.clientOvertimeMultiplier : null,
       clientOvertimeRateMinor,
-      workerOvertimePay: 'flat',
+      workerOvertimePay: input.workerOvertimePay,
+      workerOvertimeMultiplierBps:
+        input.workerOvertimePay === 'multiplier' ? input.workerOvertimeMultiplier : null,
     });
     return json({ success: true, ...state(context, id.data) }, { headers });
   } catch (caught) {

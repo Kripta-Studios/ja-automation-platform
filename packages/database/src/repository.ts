@@ -122,6 +122,7 @@ import {
 import { PlanningRepository } from './domains/planning/planning-repository.ts';
 import {
   ProjectCommercialPolicyRepository,
+  type CopyProjectOvertimeRulesInput,
   type ProjectCommercialPolicyInput,
 } from './domains/commercial/project-commercial-policy-repository.ts';
 import { deriveTimeCommercialSlices } from './domains/commercial/time-commercial-slices.ts';
@@ -1764,6 +1765,14 @@ export class PortalRepository {
     if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
     this.assertLiveSession(principal);
     return this.commercialPolicies.createProjectCommercialPolicy(principal, input);
+  }
+
+  /** Project Settings › Overtime › "Copy rules from another project of this client". */
+  copyProjectOvertimeRules(principal: Principal, input: CopyProjectOvertimeRulesInput) {
+    this.assertActive(principal);
+    if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
+    this.assertLiveSession(principal);
+    return this.commercialPolicies.copyProjectOvertimeRules(principal, input);
   }
 
   listProjectCommercialPolicies(principal: Principal, projectId: string) {

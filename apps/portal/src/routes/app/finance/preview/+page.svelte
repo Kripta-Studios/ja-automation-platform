@@ -281,7 +281,7 @@
             </div>
             <div>
               <dt>{t.enabled}</dt>
-              <dd>{policy.overtimeEnabled ? t.yes : t.no}</dd>
+              <dd>{policy.overtimeRuleSet ? t.yes : t.no}</dd>
             </div>
             <div>
               <dt>{t.travel}</dt>

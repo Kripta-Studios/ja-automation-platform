@@ -10,9 +10,11 @@
   } from '../project-overtime-copy';
 
   /**
-   * Project "Overtime" card (owner request 2026-12-03, KHS / Middle East): the project-wide
-   * overtime rules and client price, effective-dated. Owner and Finance change them; the
-   * auditor reads them. Workers are always paid flat from here.
+   * Project "Overtime and double time" card (owner request 2026-12-03, KHS / Middle East;
+   * R1 two sides): the project-wide overtime rules with a Client pays / Worker gets column,
+   * effective-dated. The worker gets regular hours unless a worker multiplier is set
+   * explicitly. Owner and Finance change them (or copy them from another project of the same
+   * client); the auditor reads them.
    */
   type Policy = {
     id: string;
@@ -28,8 +30,18 @@
     clientOvertimeMultiplierBps: number | null;
     clientOvertimeRateMinor: number | null;
     workerOvertimePay: 'flat' | 'multiplier';
+    workerOvertimeMultiplierBps: number | null;
+    overtimeRuleSet: boolean;
   };
-  type State = { currency: string; minorDigits: number; canEdit: boolean; current: Policy | null; policies: Policy[] };
+  type CopySource = { id: string; name: string; hasRules: boolean };
+  type State = {
+    currency: string;
+    minorDigits: number;
+    canEdit: boolean;
+    current: Policy | null;
+    policies: Policy[];
+    copySources: CopySource[];
+  };
 
   let { projectId, locale }: { projectId: string; locale: PortalLocale } = $props();
   const o = (key: ProjectOvertimeCopyKey, params: Record<string, string | number> = {}) =>
@@ -52,7 +64,13 @@
   let clientMethod = $state<'rate_card' | 'multiplier' | 'fixed_rate'>('rate_card');
   let clientMultiplier = $state('1.5');
   let clientRate = $state('');
+  let workerPay = $state<'flat' | 'multiplier'>('flat');
+  let workerMultiplier = $state('1.5');
   let effectiveFrom = $state('');
+  let copyOpen = $state(false);
+  let copyFrom = $state('');
+  let copyDate = $state('');
+  let copying = $state(false);
 
   const days = [6, 0, 1, 2, 3, 4, 5];
   const hoursText = (minutes: number) => {
@@ -91,6 +109,16 @@
       return o('priceFixedValue', { amount: money(policy.clientOvertimeRateMinor) });
     return o('priceRateCard');
   }
+  function workerText(policy: Policy): string {
+    return policy.workerOvertimePay === 'multiplier'
+      ? o('workerMultiplierValue', { value: shown(bpsText(policy.workerOvertimeMultiplierBps)) })
+      : o('optSame');
+  }
+  function doubleClientText(policy: Policy): string {
+    return policy.doubleTimeWeekdays.length
+      ? o('workerMultiplierValue', { value: shown(bpsText(policy.doubleTimeMultiplierBps)) })
+      : '—';
+  }
   function daysText(policy: Policy): string {
     if (!policy.doubleTimeWeekdays.length) return o('noDays');
     return `${policy.doubleTimeWeekdays.map((day) => overtimeWeekday(locale, day)).join(', ')} · ${o('timesValue', { value: shown(bpsText(policy.doubleTimeMultiplierBps)) })}`;
@@ -102,12 +130,63 @@
       const response = await fetch(api, { headers: { accept: 'application/json' } });
       if (!response.ok) throw new Error(String(response.status));
       const body = (await response.json()) as State & { success: boolean };
-      data = { currency: body.currency, minorDigits: body.minorDigits, canEdit: body.canEdit, current: body.current, policies: body.policies };
+      data = stateOf(body);
     } catch {
       loadError = true;
     }
   }
   onMount(load);
+
+  function stateOf(body: Partial<State>): State {
+    return {
+      currency: body.currency ?? data?.currency ?? '',
+      minorDigits: body.minorDigits ?? data?.minorDigits ?? 2,
+      canEdit: body.canEdit ?? data?.canEdit ?? false,
+      current: body.current ?? null,
+      policies: body.policies ?? [],
+      copySources: body.copySources ?? [],
+    };
+  }
+
+  function openCopy() {
+    copyFrom = data?.copySources[0]?.id ?? '';
+    copyDate = tail ? (minDate > today ? minDate : today) : today;
+    message = '';
+    copyOpen = true;
+  }
+
+  async function copyRules(event: SubmitEvent) {
+    event.preventDefault();
+    if (copying || !copyFrom) return;
+    copying = true;
+    message = '';
+    const source = data?.copySources.find((item) => item.id === copyFrom);
+    try {
+      const response = await fetch(api, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ copyFromProjectId: copyFrom, effectiveFrom: copyDate }),
+      });
+      const body = (await response.json().catch(() => ({}))) as Partial<State> & {
+        success?: boolean;
+        message?: string;
+      };
+      if (!response.ok || !body.success) {
+        messageKind = 'danger';
+        message = o('saveFailed', { reason: body.message ?? String(response.status) });
+        return;
+      }
+      data = stateOf(body);
+      copyOpen = false;
+      messageKind = 'success';
+      message = o('copyRulesDone', { project: source?.name ?? '', date: copyDate });
+    } catch {
+      messageKind = 'danger';
+      message = o('saveFailed', { reason: '—' });
+    } finally {
+      copying = false;
+    }
+  }
 
   function openEditor() {
     const current = tail;
@@ -119,6 +198,9 @@
     clientMethod = current?.clientOvertimeMethod ?? 'rate_card';
     clientMultiplier = current?.clientOvertimeMultiplierBps ? bpsText(current.clientOvertimeMultiplierBps) : '1.5';
     clientRate = current?.clientOvertimeRateMinor ? plainAmount(current.clientOvertimeRateMinor) : '';
+    workerPay = current?.workerOvertimePay ?? 'flat';
+    workerMultiplier = current?.workerOvertimeMultiplierBps ? bpsText(current.workerOvertimeMultiplierBps) : '1.5';
+    copyOpen = false;
     effectiveFrom = current ? (minDate > today ? minDate : today) : today;
     message = '';
     editing = true;
@@ -151,6 +233,8 @@
           clientOvertimeMethod: clientMethod,
           clientOvertimeMultiplier: clientMethod === 'multiplier' ? decimal(clientMultiplier) : null,
           clientOvertimeRate: clientMethod === 'fixed_rate' ? decimal(clientRate) : null,
+          workerOvertimePay: workerPay,
+          workerOvertimeMultiplier: workerPay === 'multiplier' ? decimal(workerMultiplier) : null,
         }),
       });
       const body = (await response.json().catch(() => ({}))) as Partial<State> & {
@@ -162,13 +246,7 @@
         message = o('saveFailed', { reason: body.message ?? String(response.status) });
         return;
       }
-      data = {
-        currency: body.currency ?? data?.currency ?? '',
-        minorDigits: body.minorDigits ?? data?.minorDigits ?? 2,
-        canEdit: body.canEdit ?? true,
-        current: body.current ?? null,
-        policies: body.policies ?? [],
-      };
+      data = stateOf({ ...body, canEdit: body.canEdit ?? true });
       editing = false;
       messageKind = 'success';
       message = o('saved');
@@ -195,6 +273,11 @@
   {:else if !data}
     <p class="overtime-muted">{o('loading')}</p>
   {:else}
+    {#if data.current && data.current.overtimeRuleSet}
+      <p class="overtime-status" data-overtime-status="on">{o('statusOn')}</p>
+    {:else}
+      <p class="overtime-muted" data-overtime-status="off" data-overtime-none>{o('noRule')}</p>
+    {/if}
     {#if data.current}
       {@const policy = data.current}
       <dl class="overtime-facts" data-overtime-current>
@@ -218,17 +301,27 @@
           <dt>{o('doubleTimeDays')}</dt>
           <dd>{daysText(policy)}</dd>
         </div>
-        <div>
-          <dt>{o('clientPrice')}</dt>
-          <dd>{priceText(policy)}</dd>
-        </div>
-        <div>
-          <dt>{o('workerPay')}</dt>
-          <dd>{o('flat')}</dd>
-        </div>
       </dl>
-    {:else}
-      <p class="overtime-muted" data-overtime-none>{o('none')}</p>
+      <div class="overtime-sides" role="table" aria-label={o('title')} data-overtime-sides>
+        <div class="overtime-sides-row is-head" role="row">
+          <span role="columnheader"></span>
+          <span role="columnheader">{o('columnClient')}</span>
+          <span role="columnheader">{o('columnWorker')}</span>
+        </div>
+        <div class="overtime-sides-row" role="row">
+          <span role="rowheader">{o('rowOvertime')}</span>
+          <span role="cell" data-label={o('columnClient')}>{priceText(policy)}</span>
+          <span role="cell" data-label={o('columnWorker')} data-overtime-worker>{workerText(policy)}</span>
+        </div>
+        {#if policy.doubleTimeWeekdays.length}
+          <div class="overtime-sides-row" role="row">
+            <span role="rowheader">{o('rowDouble')}</span>
+            <span role="cell" data-label={o('columnClient')}>{doubleClientText(policy)}</span>
+            <span role="cell" data-label={o('columnWorker')}>{workerText(policy)}</span>
+          </div>
+        {/if}
+      </div>
+      <p class="overtime-muted">{policy.workerOvertimePay === 'multiplier' ? o('workerSplit') : o('workerPlain')}</p>
     {/if}
 
     <details class="overtime-how">
@@ -245,8 +338,37 @@
       <p class="overtime-message is-{messageKind}" role={messageKind === 'danger' ? 'alert' : 'status'}>{message}</p>
     {/if}
 
-    {#if data.canEdit && !editing}
-      <button type="button" class="secondary-button" onclick={openEditor} data-overtime-edit>{o('edit')}</button>
+    {#if data.canEdit && !editing && !copyOpen}
+      <div class="overtime-actions is-start">
+        <button type="button" class="secondary-button" onclick={openEditor} data-overtime-edit>{o('edit')}</button>
+        {#if data.copySources.length}
+          <button type="button" class="secondary-button" onclick={openCopy} data-overtime-copy>{o('copyRules')}</button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if copyOpen && data.canEdit}
+      <form class="overtime-form overtime-group" onsubmit={copyRules} data-overtime-copy-form>
+        <strong>{o('copyRules')}</strong>
+        <small>{o('copyHelp')}</small>
+        <label>
+          <span>{o('copyFrom')}</span>
+          <select name="copyFromProjectId" required bind:value={copyFrom}>
+            {#each data.copySources as source (source.id)}
+              <option value={source.id}>{source.name}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="overtime-date">
+          <span>{o('effectiveFrom')}</span>
+          <input type="date" name="effectiveFrom" required min={minDate || undefined} bind:value={copyDate} />
+          {#if tail}<small>{o('effectiveHelp', { date: tail.effectiveFrom })}</small>{/if}
+        </label>
+        <div class="overtime-actions">
+          <button type="button" class="secondary-button" onclick={() => (copyOpen = false)}>{o('cancel')}</button>
+          <button type="submit" class="primary-button" disabled={copying || !copyFrom}>{copying ? o('saving') : o('copySubmit')}</button>
+        </div>
+      </form>
     {/if}
 
     {#if editing}
@@ -295,8 +417,9 @@
           {/if}
         </fieldset>
 
+        <div class="overtime-side-columns">
         <fieldset class="overtime-group">
-          <legend>{o('clientPrice')}</legend>
+          <legend>{o('columnClient')} · {o('rowOvertime')}</legend>
           <label class="overtime-check">
             <input type="radio" name="clientMethod" value="rate_card" bind:group={clientMethod} />
             {o('priceRateCard')}
@@ -323,10 +446,24 @@
           {/if}
         </fieldset>
 
-        <div class="overtime-group">
-          <strong>{o('workerPay')}</strong>
-          <p>{o('flat')}</p>
-          <small>{o('flatHelp')}</small>
+        <fieldset class="overtime-group" data-overtime-worker-form>
+          <legend>{o('columnWorker')} · {o('rowOvertime')} / {o('rowDouble')}</legend>
+          <label class="overtime-check">
+            <input type="radio" name="workerPay" value="flat" bind:group={workerPay} />
+            {o('optSame')}
+          </label>
+          <label class="overtime-check">
+            <input type="radio" name="workerPay" value="multiplier" bind:group={workerPay} />
+            {o('optMultiplier')}
+          </label>
+          {#if workerPay === 'multiplier'}
+            <label>
+              <span>{o('multiplierField')}</span>
+              <input name="workerMultiplier" inputmode="decimal" autocomplete="off" required bind:value={workerMultiplier} />
+            </label>
+          {/if}
+          <small>{o('workerHelp')}</small>
+        </fieldset>
         </div>
 
         <label class="overtime-date">
@@ -350,7 +487,7 @@
             <li>
               {o('since', { date: policy.effectiveFrom })}:
               {policy.weeklyThresholdMinutes ? o('perWeekValue', { hours: shown(hoursText(policy.weeklyThresholdMinutes)) }) : o('noLimit')}
-              · {daysText(policy)} · {priceText(policy)}
+              · {daysText(policy)} · {o('columnClient')}: {priceText(policy)} · {o('columnWorker')}: {workerText(policy)}
             </li>
           {/each}
         </ul>
@@ -436,9 +573,6 @@
     padding: 0 0.25rem;
     font-weight: 600;
   }
-  .overtime-group p {
-    margin: 0;
-  }
   .overtime-days {
     display: flex;
     flex-wrap: wrap;
@@ -452,6 +586,56 @@
   }
   .overtime-date {
     max-width: 20rem;
+  }
+  .overtime-status {
+    margin: 0;
+    font-weight: 600;
+  }
+  .overtime-side-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .overtime-sides {
+    display: grid;
+    min-width: 0;
+    border: 1px solid var(--project-line, #e4e4e2);
+    border-radius: 0.5rem;
+  }
+  .overtime-sides-row {
+    display: grid;
+    grid-template-columns: minmax(7rem, 0.8fr) 1fr 1fr;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .overtime-sides-row + .overtime-sides-row {
+    border-top: 1px solid var(--project-line, #e4e4e2);
+  }
+  .overtime-sides-row.is-head {
+    color: var(--project-muted, #6b6a63);
+    font-size: 0.85rem;
+  }
+  .overtime-sides-row [role='rowheader'] {
+    font-weight: 600;
+  }
+  @media (max-width: 40rem) {
+    .overtime-sides-row {
+      grid-template-columns: 1fr;
+      gap: 0.2rem;
+    }
+    .overtime-sides-row.is-head {
+      display: none;
+    }
+    .overtime-sides-row [role='cell']::before {
+      content: attr(data-label) ': ';
+      color: var(--project-muted, #6b6a63);
+    }
+  }
+  .overtime-actions.is-start {
+    justify-content: flex-start;
   }
   .overtime-actions {
     display: flex;

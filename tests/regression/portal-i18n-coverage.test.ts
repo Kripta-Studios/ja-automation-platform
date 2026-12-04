@@ -30,6 +30,7 @@ import { moneyText } from '../../apps/portal/src/lib/portal/money-copy';
 import { hubText } from '../../apps/portal/src/lib/portal/project-hub-copy';
 import { approvalQueueText } from '../../apps/portal/src/lib/portal/sections/approval-queue-copy';
 import { timeWeekText } from '../../apps/portal/src/lib/portal/sections/time-week-copy';
+import { weeklyHoursText } from '../../apps/portal/src/lib/portal/sections/weekly-hours-copy';
 import { workflowText } from '../../apps/portal/src/lib/portal/workflow/copy';
 import { conversionsText } from '../../apps/portal/src/routes/app/finance/conversions/copy';
 import { settlementText } from '../../apps/portal/src/routes/app/finance/subcontractors/copy';
@@ -62,6 +63,7 @@ const featureTranslators: Readonly<Record<string, FeatureTranslator>> = {
   quickInvoiceText,
   settlementText,
   timeWeekText,
+  weeklyHoursText,
   workflowText,
 };
 

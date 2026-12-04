@@ -162,7 +162,10 @@ import {
 import { NotificationRepository } from './domains/notifications/index.ts';
 import { digitalWorkNotification } from './domains/notifications/digital-work-followup.ts';
 import { discardOwnerInvoice } from './domains/owner/owner-invoice-management.ts';
-import { EXTERNALLY_INVOICED_TIME_SQL } from './domains/owner/owner-time-controls.ts';
+import {
+  EXTERNALLY_INVOICED_TIME_SQL,
+  isExternallyInvoiced,
+} from './domains/owner/owner-time-controls.ts';
 import {
   updateInvoiceDraftDetails,
   invoicePresentationObject,
@@ -4501,6 +4504,16 @@ export class PortalRepository {
           principal.role === 'project_manager' && input.recordType === 'expense'
             ? 'Expense is no longer eligible for an operational correction'
             : 'Financially finalized records require a finance correction',
+        );
+      // Hours marked "invoiced outside the system" would return to billing through an
+      // approved (billable) correction: the Owner must make them billable again first.
+      if (
+        input.recordType === 'time_entry' &&
+        (isExternallyInvoiced(this.sqlite, input.originalId) ||
+          isExternallyInvoiced(this.sqlite, canonicalOriginalId))
+      )
+        throw new ConflictError(
+          'These hours are marked as invoiced outside the system. Make them billable again first.',
         );
       if (
         input.recordType === 'time_entry' &&

@@ -1220,7 +1220,7 @@
 
 <!-- Owner deleted approved hours from the entry page (?deleted=1). -->
 {#if $page.url.searchParams.get('deleted') === '1'}
-  <p class="day-done" role="status" data-testid="time-hours-deleted">
+  <p class="day-done hours-deleted-notice" role="status" data-testid="time-hours-deleted">
     <span aria-hidden="true">✓</span>
     {timeOwnerControlsText(locale, 'deletedNotice')}
   </p>
@@ -2260,6 +2260,9 @@
     background: color-mix(in srgb, #1d7a46 12%, transparent);
     color: #145a33;
     font-weight: 600;
+  }
+  .day-done.hours-deleted-notice {
+    margin-bottom: 1rem;
   }
   .week-reminder {
     display: grid;

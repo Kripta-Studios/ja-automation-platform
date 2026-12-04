@@ -7,6 +7,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { newId, type Principal } from '@ja/domain';
 import { isSupplierCoordinator, isSupplierTimeEntry } from '../workforce/supplier-access.ts';
+import { isExternallyInvoiced } from '../owner/owner-time-controls.ts';
 
 type ErrorFactory = (message: string) => never;
 
@@ -1005,6 +1006,15 @@ export class TimeEntryRepository {
       )
         throw this.deps.errors.conflict(
           'Financially finalized time requires an explicit adjustment',
+        );
+      // Hours marked "invoiced outside the system" would return to billing through an
+      // approved (billable) correction: the Owner must make them billable again first.
+      if (
+        isExternallyInvoiced(this.deps.sqlite, original.id) ||
+        isExternallyInvoiced(this.deps.sqlite, canonicalOriginalId)
+      )
+        throw this.deps.errors.conflict(
+          'These hours are marked as invoiced outside the system. Make them billable again first.',
         );
       const workDate = patch.workDate ?? original.work_date;
       const minutes = patch.minutes ?? original.minutes;

@@ -187,6 +187,26 @@ describe('Owner time controls: panel', () => {
     );
   });
 
+  it('makes invalid fields visibly red over the portal input styles', () => {
+    expect(component).toMatch(
+      /\.otc-form input\[aria-invalid='true'\],[^{]*:focus-visible \{[^}]*border-color: var\(--ja-danger[^}]*box-shadow:/u,
+    );
+  });
+
+  it('clears a validation error as soon as the field is fixed', () => {
+    expect(component).toMatch(
+      /function fieldFixed\([^)]*\) \{[^}]*failed = false;[^}]*message = '';/u,
+    );
+    for (const form of ['revert_external', 'mark_external', 'edit', 'manage'])
+      expect(component).toContain(`oninput={reasonFixed('${form}')}`);
+    expect(component.match(/oninput=\{hoursFixed\}/gu)?.length).toBe(4);
+  });
+
+  it('spaces the reopened line and the deleted notice from their neighbours', () => {
+    expect(component).toMatch(/\.otc-done\.otc-reopened \{[^}]*margin-top: 1rem;/u);
+    expect(timeSection).toMatch(/\.day-done\.hours-deleted-notice \{[^}]*margin-bottom: 1rem;/u);
+  });
+
   it('clears "Saved." once an edit field changes', () => {
     expect(component).toMatch(/oninput=\{editChanged\}/u);
     expect(component).toMatch(/function editChanged\(\) \{[^}]*message = ''/u);

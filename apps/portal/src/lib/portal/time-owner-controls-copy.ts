@@ -155,6 +155,11 @@ export const timeOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
     'Estas horas no están marcadas como facturadas fuera del sistema.',
     'Estas horas não estão marcadas como faturadas fora do sistema.',
   ],
+  'These hours are marked as invoiced outside the system. Make them billable again first.': [
+    'These hours are marked as invoiced outside the system. Make them billable again first.',
+    'Estas horas están marcadas como facturadas fuera del sistema. Vuelve a hacerlas facturables primero.',
+    'Estas horas estão marcadas como faturadas fora do sistema. Torne-as faturáveis novamente primeiro.',
+  ],
   'These hours are in a final period report. Manage the report first.': [
     'These hours are in a final period report. Manage the report first.',
     'Estas horas están en un informe de periodo final. Gestiona primero el informe.',

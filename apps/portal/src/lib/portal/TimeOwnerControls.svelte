@@ -264,6 +264,20 @@
   function editChanged() {
     if (!busy && activeForm === 'edit' && !failed) message = '';
   }
+  /**
+   * A validation error (and aria-invalid) goes away as soon as the field it points at is fixed,
+   * not only on the next submit.
+   */
+  function fieldFixed(form: FormKey, field: Field, fixed: boolean) {
+    if (!fixed || busy || !bad(form, field)) return;
+    failed = false;
+    invalidField = null;
+    message = '';
+  }
+  const reasonFixed = (form: FormKey) => (event: Event & { currentTarget: HTMLInputElement }) =>
+    fieldFixed(form, 'reason', event.currentTarget.value.trim().length >= 3);
+  const hoursFixed = () =>
+    fieldFixed('edit', editUseTimes ? 'times' : 'hours', editMinutes !== null);
   function submitManage(operation: 'reopen' | 'delete') {
     if (operation === 'delete' && manageReason.trim().length >= 3 && !confirm(c('deleteConfirm')))
       return;
@@ -290,7 +304,9 @@
 
 {#if !approved}
   {#if reopenedFromUrl}
-    <p class="otc-done" role="status" data-owner-time-status>{c('reopenedDone')}</p>
+    <p class="otc-done otc-reopened" role="status" data-owner-time-status>
+      {c('reopenedDone')}
+    </p>
   {/if}
 {:else}
   <section
@@ -348,6 +364,7 @@
                       ? messageId('revert_external')
                       : undefined}
                     bind:value={revertReason}
+                    oninput={reasonFixed('revert_external')}
                   />
                 </label>
                 {#if shows('revert_external')}<p
@@ -400,6 +417,7 @@
                       ? messageId('mark_external')
                       : undefined}
                     bind:value={externalReason}
+                    oninput={reasonFixed('mark_external')}
                   />
                 </label>
                 {#if shows('mark_external')}<p
@@ -474,6 +492,7 @@
                         aria-invalid={bad('edit', 'times') || undefined}
                         aria-describedby={bad('edit', 'times') ? messageId('edit') : undefined}
                         bind:value={editStart}
+                        oninput={hoursFixed}
                       /></label
                     >
                     <label
@@ -485,6 +504,7 @@
                         aria-invalid={bad('edit', 'times') || undefined}
                         aria-describedby={bad('edit', 'times') ? messageId('edit') : undefined}
                         bind:value={editEnd}
+                        oninput={hoursFixed}
                       /></label
                     >
                     <label
@@ -495,6 +515,7 @@
                         aria-invalid={bad('edit', 'times') || undefined}
                         aria-describedby={bad('edit', 'times') ? messageId('edit') : undefined}
                         bind:value={editBreak}
+                        oninput={hoursFixed}
                       /></label
                     >
                   </div>
@@ -509,6 +530,7 @@
                       aria-invalid={bad('edit', 'hours') || undefined}
                       aria-describedby={bad('edit', 'hours') ? messageId('edit') : undefined}
                       bind:value={editHours}
+                      oninput={hoursFixed}
                     />
                   </label>
                 {/if}
@@ -534,6 +556,7 @@
                     aria-invalid={bad('edit', 'reason') || undefined}
                     aria-describedby={bad('edit', 'reason') ? messageId('edit') : undefined}
                     bind:value={editReason}
+                    oninput={reasonFixed('edit')}
                   />
                 </label>
                 {#if shows('edit')}<p
@@ -579,6 +602,7 @@
                     aria-invalid={bad('manage', 'reason') || undefined}
                     aria-describedby={bad('manage', 'reason') ? messageId('manage') : undefined}
                     bind:value={manageReason}
+                    oninput={reasonFixed('manage')}
                   />
                 </label>
                 {#if shows('manage')}<p
@@ -665,6 +689,13 @@
     background: #e8f5ec;
     font-weight: 600;
   }
+  /* Shown alone after "Reopen as draft": spaced from the block above, inset like the panels. */
+  .otc-done.otc-reopened {
+    margin-top: 1rem;
+    padding: 0.75rem 1.25rem;
+    border-radius: 0.75rem;
+    border: 1px solid #c4e3cf;
+  }
   .otc-form {
     display: grid;
     gap: 0.6rem;
@@ -693,8 +724,16 @@
     width: 100%;
     box-sizing: border-box;
   }
-  .otc-form [aria-invalid='true'] {
+  /* Element + attribute selectors so the red border wins over the portal input styles
+     (only inputs carry aria-invalid here). */
+  .otc-form input[aria-invalid='true'],
+  .otc-form input[aria-invalid='true']:hover,
+  .otc-form input[aria-invalid='true']:focus,
+  .otc-form input[aria-invalid='true']:focus-visible {
     border-color: var(--ja-danger, #a40f18);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ja-danger, #a40f18) 35%, transparent);
+    outline: 1px solid var(--ja-danger, #a40f18);
+    outline-offset: 0;
   }
   .otc-total {
     margin: 0;

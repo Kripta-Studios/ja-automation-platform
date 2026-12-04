@@ -330,3 +330,48 @@ describe('Owner edit of approved hours', () => {
     expect(() => edit(id, { workDate: '2026-02-30' })).toThrow('Enter a valid date');
   });
 });
+
+describe('invoiced outside: corrections', () => {
+  const MARKED =
+    'These hours are marked as invoiced outside the system. Make them billable again first.';
+
+  it('refuses worker and owner override corrections of marked hours; after undo the correction works', () => {
+    const { f, controls, approved, mark, ver, row } = setup();
+    const id = approved('2026-11-10');
+    mark(id);
+    expect(isExternallyInvoiced(f.sqlite, id)).toBe(true);
+    const input = (requestId: string) => ({
+      recordType: 'time_entry' as const,
+      originalId: id,
+      requestId,
+      reason: 'Fix minutes',
+      patch: { minutes: 420 },
+    });
+    expect(() => f.repository.createCorrectionDraft(f.worker, input('mark-corr-worker'))).toThrow(
+      ConflictError,
+    );
+    expect(() => f.repository.createCorrectionDraft(f.worker, input('mark-corr-worker'))).toThrow(
+      MARKED,
+    );
+    expect(() =>
+      f.repository.ownerOverrideCorrectionDraft(f.owner, input('mark-corr-owner')),
+    ).toThrow(MARKED);
+    expect(
+      f.sqlite
+        .prepare(
+          "SELECT COUNT(*) n FROM record_correction_link WHERE record_type='time_entry' AND original_id=?",
+        )
+        .get(id),
+    ).toEqual({ n: 0 });
+    expect(row(id).billability_state).toBe('non_billable');
+
+    controls.revertInvoicedExternally(f.owner, {
+      timeEntryId: id,
+      version: ver(id),
+      reason: 'Billable again',
+    });
+    expect(isExternallyInvoiced(f.sqlite, id)).toBe(false);
+    const correction = f.repository.createCorrectionDraft(f.worker, input('mark-corr-after-undo'));
+    expect(correction.correctionId).toBeTruthy();
+  });
+});

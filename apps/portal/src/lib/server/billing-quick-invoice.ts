@@ -2605,12 +2605,15 @@ function companionStream(context: Context, projectId: string, periodStart: strin
 /** Input of the expense invoice priced next to the hours invoice (its own PO only). */
 function companionInput(input: QuickInvoiceInput, main: QuickInvoicePreview, billingRuleId: string): QuickInvoiceInput {
   const purchaseNo = input.overrides?.purchaseNo?.trim();
+  // "Tax on hours" for this invoice (on/off) is recorded on both drafts of the pair, so both
+  // snapshots carry the same decision. Expenses are never taxed, so the amount stays the same.
+  const tax = input.overrides?.tax ?? null;
   return {
     projectId: input.projectId,
     periodStart: main.periodStart,
     periodEnd: main.periodEnd,
     billingRuleId,
-    overrides: purchaseNo ? { purchaseNo } : null,
+    overrides: purchaseNo || tax ? { ...(purchaseNo ? { purchaseNo } : {}), ...(tax ? { tax } : {}) } : null,
     excludedExpenseIds: input.excludedExpenseIds ?? [],
     leaveOut: input.leaveOut ?? null,
   };

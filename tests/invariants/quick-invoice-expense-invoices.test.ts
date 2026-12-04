@@ -334,6 +334,43 @@ describe('New invoice: expenses on a separate invoice', () => {
     expect(preview.attention.every((item) => item.blocks === 'none' || item.kind !== 'expenseTreatment')).toBe(true);
   });
 
+  it('passes "no tax on this invoice" to the expense invoice too (R0 N2)', () => {
+    const env = setup();
+    const { f, owner, time, expense, context, settings, clientId } = env;
+    settings.setClientMode(owner, { clientId, mode: 'separate', expectedVersion: 0 });
+    time('2026-08-03', 480);
+    expense('2026-08-04', 12000n);
+    const input = {
+      projectId: f.project.id,
+      ...period,
+      expenseInvoice: 'setting' as const,
+      overrides: { people: [], tax: { mode: 'exempt' as const }, purchaseNo: null },
+    };
+    const preview = quickInvoicePreview(context(owner), input);
+    expect(preview.state).toBe('ready');
+    expect(preview.taxMinor).toBe('0');
+    expect(preview.companion).toMatchObject({ state: 'ready', taxMinor: '0' });
+    const created = quickInvoiceCreate(context(owner), {
+      ...input,
+      expectedTotalMinor: preview.totalMinor,
+      expectedCompanionTotalMinor: preview.companion!.totalMinor,
+      requestKey: 'expinv-tax-exempt-pair',
+    });
+    if (!created.ok) throw new Error(created.reason);
+    const recorded = f.sqlite
+      .prepare(
+        `SELECT i.stream_type,CAST(i.tax_minor AS TEXT) tax,
+                (SELECT o.tax_mode FROM invoice_line_override o WHERE o.invoice_id=i.id
+                   AND o.target_kind='invoice' AND o.superseded_at IS NULL) tax_mode
+           FROM invoice i WHERE i.project_id=? ORDER BY i.stream_type`,
+      )
+      .all(f.project.id);
+    expect(recorded).toEqual([
+      { stream_type: 'expense', tax: '0', tax_mode: 'exempt' },
+      { stream_type: 'labor', tax: '0', tax_mode: 'exempt' },
+    ]);
+  });
+
   it('keeps one draft when expenses stay on the same invoice', () => {
     const env = setup();
     const { f, owner, time, expense, context } = env;

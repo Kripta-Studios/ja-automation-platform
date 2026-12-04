@@ -24,6 +24,7 @@ import {
   type ControlledValueDomain,
 } from '../../apps/portal/src/lib/i18n/controlled-values';
 import { extrasText } from '../../apps/portal/src/lib/portal/assignment-extras-copy';
+import { hoursTaxCopyKeys, hoursTaxText } from '../../apps/portal/src/lib/portal/hours-tax-copy';
 import { quickInvoiceText } from '../../apps/portal/src/lib/portal/billing-quick-invoice-copy';
 import { conversionText } from '../../apps/portal/src/lib/portal/currency/conversion-copy';
 import { moneyText } from '../../apps/portal/src/lib/portal/money-copy';
@@ -58,6 +59,7 @@ const featureTranslators: Readonly<Record<string, FeatureTranslator>> = {
   conversionsText,
   conversionText,
   extrasText,
+  hoursTaxText,
   hubText,
   moneyText,
   quickInvoiceText,
@@ -477,5 +479,30 @@ describe('portal i18n coverage contract', () => {
       expect(pt).not.toContain('Histórico de alterações');
     }
     expect(translateReportHistoryAction('es', 'project.update')).toBeNull();
+  });
+
+  it('ships the R0 "Tax on hours" texts exactly as agreed (master plan 5.3)', () => {
+    const expected = {
+      label: ['Tax on hours', 'Impuesto sobre las horas', 'Imposto sobre as horas'],
+      help: [
+        'Added to hours lines only. Expenses and per diem are never taxed.',
+        'Se añade solo a las líneas de horas. Gastos y viáticos nunca llevan impuesto.',
+        'Aplica-se só às linhas de horas. Despesas e diárias nunca têm imposto.',
+      ],
+      name: ['Name on the invoice', 'Nombre en la factura', 'Nome na fatura'],
+      percent: ['Percent', 'Porcentaje', 'Percentagem'],
+    } as const;
+    for (const [key, [en, es, pt]] of Object.entries(expected)) {
+      const copyKey = key as keyof typeof expected;
+      expect(hoursTaxText('en', copyKey)).toBe(en);
+      expect(hoursTaxText('es', copyKey)).toBe(es);
+      expect(hoursTaxText('pt', copyKey)).toBe(pt);
+    }
+    for (const key of hoursTaxCopyKeys) {
+      const [en, es, pt] = (['en', 'es', 'pt'] as const).map((locale) => hoursTaxText(locale, key));
+      expect(en.trim() && es.trim() && pt.trim(), key).toBeTruthy();
+      expect(es, key).not.toBe(en);
+      expect(pt, key).not.toBe(en);
+    }
   });
 });

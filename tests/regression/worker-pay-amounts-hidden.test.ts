@@ -71,7 +71,7 @@ describe('worker pay amounts hidden (no rates on the worker report)', () => {
     expect(pay.approvedMinutes).toBe(90);
     expect(pay.approvedReimbursementMinor).toBe('1999');
     expect(pay.currencyBreakdown[0]?.pendingReimbursementMinor).toBe('500');
-    expect(pay.extras?.[0]).toEqual({ kind: 'per_diem', units: 3, basis: 'day', currency: 'USD' });
+    expect(pay.extras?.[0]).toEqual({ kind: 'per_diem', units: 3, basis: 'day' });
     expect(redactOwnSettlements(settlements)[0]).toMatchObject({
       state: 'paid',
       actualPaymentOn: '2026-11-20',

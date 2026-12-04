@@ -26,13 +26,15 @@
     dateTo: string | null;
     body: string | null;
     recipients: Array<{ userId: string; name: string; skipped: string | null; hasEmail: boolean }>;
+    // The canonical EmailPreview of @ja/database (core/email-preview.ts) plus the recipient id.
     emails: Array<{
       userId: string;
-      to: string;
+      kind: 'worker-message';
+      to: string[];
       cc: string[];
       subject: string;
-      text: string;
-      attachments: string[];
+      body: string;
+      attachments: Array<{ filename: string; byteLength: number; sha256: string }>;
     }>;
     emailFingerprint: string | null;
   };
@@ -326,15 +328,15 @@
         {#each preview.emails as email (email.userId)}
           <dl class="wms-email" data-confirm-email>
             <dt>{t('emailTo')}</dt>
-            <dd>{email.to}</dd>
+            <dd>{email.to.join(', ')}</dd>
             <dt>{t('emailCc')}</dt>
             <dd>{email.cc.length ? email.cc.join(', ') : t('none')}</dd>
             <dt>{t('emailSubject')}</dt>
             <dd>{email.subject}</dd>
             <dt>{t('emailBody')}</dt>
-            <dd class="wms-pre">{email.text}</dd>
+            <dd class="wms-pre">{email.body}</dd>
             <dt>{t('emailAttachments')}</dt>
-            <dd>{email.attachments.length ? email.attachments.join(', ') : t('none')}</dd>
+            <dd>{email.attachments.length ? email.attachments.map((file) => file.filename).join(', ') : t('none')}</dd>
           </dl>
         {/each}
       </section>

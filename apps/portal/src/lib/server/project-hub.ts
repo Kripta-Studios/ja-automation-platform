@@ -7,10 +7,14 @@
  * further by role: workers see their own rows, money from invoices and the
  * all-time finance projection is returned only to finance-visible roles.
  */
-import { isSupplierTimeEntry, projectCalendarDate } from '@ja/database';
+import { isSupplierTimeEntry, projectCalendarDate, projectWeekFor } from '@ja/database';
 import { personDisplayName } from '$lib/portal/display-name';
 import type { openPortalRepository } from './portal-repository';
 import { invoiceOpenBalance, netOutstandingByInvoice } from './invoice-balance';
+import {
+  showWeeklyMarker,
+  type WeeklyHoursMarkerData,
+} from '$lib/portal/sections/weekly-hours-copy';
 
 type Context = ReturnType<typeof openPortalRepository>;
 
@@ -85,7 +89,16 @@ export type ProjectHubData = {
     billingEmail: string | null;
     taxId: string | null;
   } | null;
-  hours: { monthMinutes: number; totalMinutes: number; people: HubPersonHours[] };
+  hours: {
+    monthMinutes: number;
+    totalMinutes: number;
+    people: HubPersonHours[];
+    /**
+     * Items 17/27: the last project weeks (the project's own week start) per worker, from the
+     * invoice's weekly classification. Minutes only; never filled for workers.
+     */
+    weeks?: WeeklyHoursMarkerData[];
+  };
   expenses: { month: HubMoney[]; people: HubPersonExpenses[] };
   pending: { timeCount: number; timeMinutes: number; expenseCount: number; reportCount: number };
   /**
@@ -407,6 +420,7 @@ export function projectHubData(
       monthMinutes: people.reduce((sum, row) => sum + row.monthMinutes, 0),
       totalMinutes: people.reduce((sum, row) => sum + row.totalMinutes, 0),
       people,
+      weeks: ownOnly ? [] : recentProjectWeeks(context, projectId, today),
     },
     expenses: {
       month: sumByCurrency(expenseRows.filter((row) => inMonth(row) && row.state !== 'draft')),
@@ -441,4 +455,30 @@ export function emptyProjectHub(): ProjectHubData {
     invoices: null,
     finance: null,
   };
+}
+
+/** Project weeks shown on the Hours tab: the current one and the five before it. */
+export const HUB_PROJECT_WEEKS = 6;
+
+/** Items 17/27: recent project weeks with weekly rules, newest first (review roles). */
+function recentProjectWeeks(context: Context, projectId: string, today: string): WeeklyHoursMarkerData[] {
+  try {
+    const current = projectWeekFor(context.sqlite, projectId, today);
+    const from = new Date(Date.parse(`${current.weekStart}T00:00:00.000Z`) - (HUB_PROJECT_WEEKS - 1) * 7 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    return (
+      context.repository.listWeeklyHours(context.principal, {
+        projectId,
+        from,
+        to: current.weekEnd,
+      }) as WeeklyHoursMarkerData[]
+    )
+      .filter(showWeeklyMarker)
+      .sort((a, b) => b.weekStart.localeCompare(a.weekStart));
+  } catch (error) {
+    // Informative only: a failure is logged and never blocks the project page.
+    console.warn('project weekly hours unavailable', error instanceof Error ? error.message : error);
+    return [];
+  }
 }

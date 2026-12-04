@@ -1,4 +1,9 @@
-import { AccessDeniedError, V3AccessDeniedError, assertLiveSession } from '@ja/database';
+import {
+  AccessDeniedError,
+  V3AccessDeniedError,
+  assertLiveSession,
+  projectWeekStartDay,
+} from '@ja/database';
 import { error } from '@sveltejs/kit';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import {
@@ -48,7 +53,11 @@ export const GET: RequestHandler = ({ locals, url, cookies }) => {
       url.searchParams.get('project'),
       scope.projectIds,
     );
-    const period = overviewPeriod(url.searchParams);
+    const period = overviewPeriod(
+      url.searchParams,
+      undefined,
+      project ? projectWeekStartDay(context.sqlite, project, new Date().toISOString().slice(0, 10)) : 1,
+    );
     const { entries } = overviewEntries(
       visibleProjectRecords(
         context.repository.listTimeForScope(context.principal, {

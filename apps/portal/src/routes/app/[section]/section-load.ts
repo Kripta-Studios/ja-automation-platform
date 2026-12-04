@@ -67,7 +67,8 @@ import {
 } from '$lib/server/mail-directory';
 import { pagePeopleDirectory, peopleQueryFrom } from '$lib/server/team-directory-page';
 import { loadTeamDirectoryExtras } from '$lib/server/team-directory-load';
-import { describePayInterval, nextOwnPayPeriod } from '@ja/database';
+import { describePayInterval, nextOwnPayPeriod, projectWeekStartDay } from '@ja/database';
+import { overviewWeeklyHours, sheetWeeklyHours } from '$lib/server/weekly-hours';
 import { withNextInvoicePeriods } from '$lib/server/intervals';
 import {
   includesArchivedProjectHistory,
@@ -418,7 +419,13 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             : 'capture';
         let overview: TimeOverviewData | undefined;
         if (timeView === 'overview') {
-          const ovWindow = overviewPeriod(url.searchParams);
+          const ovWindow = overviewPeriod(
+            url.searchParams,
+            undefined,
+            selectedProject
+              ? projectWeekStartDay(context.sqlite, selectedProject, new Date().toISOString().slice(0, 10))
+              : 1,
+          );
           const filters = overviewFilters(url.searchParams);
           const { entries, workers } = overviewEntries(
             visibleProjectRecords(
@@ -442,6 +449,14 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             period: ovWindow,
             filters,
             params: url.searchParams,
+          });
+          overview.weeklyHours = overviewWeeklyHours(context, {
+            projectId: selectedProject || undefined,
+            from: ovWindow.from,
+            to: ovWindow.to,
+            workerId: filters.workerId || undefined,
+            visibleProjectIds: timeScope.projectIds,
+            projects: timeScope.projects as Array<Record<string, unknown>>,
           });
           // Signed sheets for the worker/project weeks shown in the drill-down page.
           if (overview.drill?.entries.length) {
@@ -549,6 +564,17 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
               : row,
           ),
           weekSheets,
+          // Items 17/27: hours of the project weeks overlapping this sheet (role projection).
+          weeklyHours:
+            timeView === 'capture'
+              ? sheetWeeklyHours(context, {
+                  from: weekStart,
+                  to: weekEnd,
+                  workerId: timeWorkerId,
+                  visibleProjectIds:
+                    context.principal.role === 'worker' ? undefined : timeScope.projectIds,
+                })
+              : [],
           lastWeekHours,
           timeReturns,
           timeReviewers,

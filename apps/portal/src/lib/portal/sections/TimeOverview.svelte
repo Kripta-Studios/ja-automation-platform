@@ -22,6 +22,8 @@
   } from '../time-overview-types';
   import { clockHoursFromMinutes } from '../minute-hours';
   import { weekStartForDate } from './time-entry-actions';
+  import WeeklyHoursMarker from './WeeklyHoursMarker.svelte';
+  import { weeklyHoursText } from './weekly-hours-copy';
   import { timeDetailText } from './time-hours';
   import { timeWeekText, type TimeWeekCopyKey } from './time-week-copy';
   import { localToday } from '../ui/time-entry-clock';
@@ -348,6 +350,26 @@
       {#if overview.anomalies.weekend}<a class="chip" data-flag="weekend" href={dayHref} data-sveltekit-noscroll>{t('ovWeekend', { n: overview.anomalies.weekend })}</a>{/if}
       {#if missingAnomalies}<a class="chip" data-flag="missing" href={dayHref} data-sveltekit-noscroll>{t('ovMissing', { n: missingAnomalies })}</a>{/if}
     </div>
+  {/if}
+
+  {#if overview.weeklyHours?.markers.length}
+    {@const weekly = overview.weeklyHours}
+    {@const names = new Map(overview.workers)}
+    <section class="ov-weekly" data-testid="ov-weekly-hours" aria-labelledby="ov-weekly-title">
+      <h3 id="ov-weekly-title">{weeklyHoursText(locale, 'heading')}</h3>
+      <ul>
+        {#each weekly.markers as marker (`${marker.projectId}|${marker.workerId}|${marker.weekStart}`)}
+          <li data-week-start={marker.weekStart}>
+            <strong>{names.get(marker.workerId) ?? ''}</strong>
+            <span class="muted"> · {weekly.projectNames[marker.projectId] ?? ''}</span>
+            <WeeklyHoursMarker {locale} markers={[marker]} testId="ov-weekly-marker" />
+          </li>
+        {/each}
+      </ul>
+      {#if weekly.total > weekly.markers.length}
+        <p class="muted small">{t('ovShowing', { shown: weekly.markers.length, total: weekly.total })}</p>
+      {/if}
+    </section>
   {/if}
 
   {#if overview.total.entries === 0}
@@ -1087,5 +1109,19 @@
       font-size: 0.85rem;
       color: var(--ja-steel, #5b6573);
     }
+  }
+  .ov-weekly {
+    margin: 0.75rem 0;
+  }
+  .ov-weekly h3 {
+    margin: 0 0 0.4rem;
+    font-size: 1rem;
+  }
+  .ov-weekly ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
   }
 </style>

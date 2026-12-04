@@ -149,6 +149,8 @@ export type PortalData = {
   weekEntries?: PortalRow[];
   /** B2: last week's hours per project/type/weekday for "Copy last week". */
   lastWeekHours?: import('./sections/time-copy-week').LastWeekHours[];
+  /** Items 17/27: hours of the project weeks overlapping the week sheet (role projection). */
+  weeklyHours?: import('./sections/weekly-hours-copy').WeeklyHoursMarkerData[];
   weekSheets?: Array<{
     id: string;
     projectId: string;

@@ -43,9 +43,13 @@ describe('billing and accounting pre-submit warnings', () => {
     expect(source).toMatch(
       /invoiceEmailDeliveries \?\? \[\]\)\.some\(\(delivery\) =>\s+delivery\.invoiceId === invoiceId && delivery\.status === 'uncertain'\)/,
     );
+    // The warning precedes the invoice email form. That form only opens the
+    // preview; the POST to ?/emailInvoice happens solely from the confirm dialog.
     expect(source).toMatch(
-      /problem=\{uncertainDeliveryWarning\}[\s\S]*?<form\s+method="POST"\s+action="\?\/emailInvoice"/,
+      /problem=\{uncertainDeliveryWarning\}[\s\S]*?<form\s+class="billing-section__payment-form"\s+data-invoice-email-preview-form/,
     );
+    expect(source).not.toMatch(/<form[^>]*action="\?\/emailInvoice"/);
+    expect(source).toMatch(/<EmailConfirmDialog[\s\S]*?action="\?\/emailInvoice"/);
     expect(source).toContain('id="invoice-email-deliveries"');
   });
 

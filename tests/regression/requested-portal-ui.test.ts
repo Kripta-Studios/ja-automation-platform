@@ -122,7 +122,9 @@ describe('requested portal UI regressions (RED characterization)', () => {
     expect(projects).toContain('client-directory__contact-list');
     expect(projects).toMatch(/each relatedContacts as contact/);
     expect(projects).toMatch(/(?:Edit|Update) contact/i);
-    expect(projects).toMatch(/Delete contact/i);
+    // R2 (plan 04 section 9.2): a contact is archived with Undo, never hard-deleted.
+    expect(projects).toContain('<ContactArchiveButton');
+    expect(projects).not.toMatch(/Delete contact/i);
     expect(projects).not.toMatch(/Contact UUID/);
     expect(
       projects,

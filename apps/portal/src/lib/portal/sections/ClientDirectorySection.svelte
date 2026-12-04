@@ -32,6 +32,9 @@
   import { paymentMoney } from '../payment-money';
   import { documentLanguage } from '$lib/i18n/context';
   import { scaleCopy, scaleLocaleTag } from './scale-shell-copy';
+  import ContactArchiveButton from '../invoice-actions/ContactArchiveButton.svelte';
+  import ContactUndoToast from '../invoice-actions/ContactUndoToast.svelte';
+  import ArchivedContactsList from '../invoice-actions/ArchivedContactsList.svelte';
 
   /**
    * An authorized directory projection. The route owns authorization and only
@@ -264,8 +267,14 @@
     return value(row, 'client_id', 'clientId') === clientId;
   }
 
+  // R2 (plan 04 section 9.2): archived contacts stay as rows but leave every list and picker.
+  let archivedToast = $state<{ id: string; name: string } | null>(null);
   function clientContacts(client: PortalRow): PortalRow[] {
-    return contacts.filter((contact) => belongsTo(contact, client));
+    return contacts.filter((contact) => belongsTo(contact, client) && !contact.archived_at);
+  }
+
+  function archivedClientContacts(client: PortalRow): PortalRow[] {
+    return contacts.filter((contact) => belongsTo(contact, client) && Boolean(contact.archived_at));
   }
 
   function clientProjects(client: PortalRow): PortalRow[] {
@@ -1026,23 +1035,19 @@
                         onclick={() => toggleEditContact(value(contact, 'id'))}
                         >{translate('Edit contact')}</button
                       >
-                      <form
+                      <span
                         id={`client-contact-delete-${value(contact, 'id')}`}
+                        class="client-directory__archive"
                         data-workspace-target={`client-contact-delete-${value(contact, 'id')}`}
                         tabindex="-1"
-                        method="POST"
-                        action={`?view=clients&client=${encodeURIComponent(clientId)}&/deleteClientContact`}
-                        onsubmit={(event) => {
-                          if (!confirm(translate('Delete this contact?'))) event.preventDefault();
-                        }}
                       >
-                        <input type="hidden" name="contactId" value={value(contact, 'id')} />
-                        <button
-                          type="submit"
-                          class="client-directory__action client-directory__action--danger danger-button"
-                          >{translate('Delete contact')}</button
-                        >
-                      </form>
+                        <ContactArchiveButton
+                          contactId={value(contact, 'id')}
+                          name={value(contact, 'name') || value(contact, 'email')}
+                          locale={problemLocale}
+                          onarchived={(archived) => (archivedToast = archived)}
+                        />
+                      </span>
                     </div>
                     {#if editingContactId === value(contact, 'id')}
                       <form
@@ -1236,6 +1241,9 @@
                 <p class="client-directory__empty">{translate('No contacts recorded.')}</p>
               {/each}
             </div>
+            {#if canManageContacts}
+              <ArchivedContactsList contacts={archivedClientContacts(client)} {clientId} locale={problemLocale} />
+            {/if}
           </section>
 
           <section
@@ -1310,6 +1318,7 @@
     {/each}
   </div>
   {/if}
+  <ContactUndoToast bind:contact={archivedToast} locale={problemLocale} />
 </div>
 
 <style>
@@ -1670,8 +1679,10 @@
     z-index: 2;
   }
 
-  .client-directory__contact-actions form {
-    margin: 0;
+  .client-directory__archive {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
   }
 
   .client-directory__action {
@@ -1690,11 +1701,6 @@
     font-weight: 800;
     line-height: 1.1;
     cursor: pointer;
-  }
-
-  .client-directory__action--danger {
-    border-color: var(--ja-status-danger, #dc2626);
-    background: var(--ja-status-danger, #dc2626);
   }
 
   .client-directory__action--quiet {
@@ -1858,7 +1864,7 @@
     }
 
     .client-directory__contact-actions,
-    .client-directory__contact-actions form,
+    .client-directory__archive,
     .client-directory__contact-actions button,
     .client-directory__form-actions,
     .client-directory__form-actions button {

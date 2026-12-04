@@ -4,6 +4,7 @@ import {
   closeB5LifecycleSecurityFixture,
   createB5LifecycleSecurityFixture,
   seedB5User,
+  stepUpB5Principal,
   type B5LifecycleSecurityFixture,
 } from '../fixtures/b5-lifecycle-security-fixture';
 
@@ -131,21 +132,27 @@ describe('guided contact action recovery', () => {
     },
   );
 
-  it('explains the linked-project deletion block and preserves the contact and project link', async () => {
+  it('never deletes a contact: the old delete action archives, and before the R2 schema it refuses and keeps everything', async () => {
     const { fixture, contact } = setup();
     fixture.sqlite
       .prepare('UPDATE project SET onsite_contact_id=? WHERE id=?')
       .run(contact.id, fixture.project.id);
-    expect(
-      await projectActions.deleteClientContact(event({ contactId: contact.id })),
-    ).toMatchObject({
-      status: 409,
-      data: {
-        code: 'CLIENT_CONTACT_LINKED_PROJECT',
-        actionName: 'deleteClientContact',
-        remedies: [{ id: 'review_client_projects', recordId: contact.id }],
+    // The archive runs in a real transaction, so the action gets the whole database.
+    const sqlite = new Proxy(fixture.sqlite, {
+      get(target, property) {
+        if (property === 'close') return vi.fn();
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
       },
     });
+    const owner = stepUpB5Principal(fixture.sqlite, fixture.owner, 'contact-archive');
+    openPortalRepository.mockReturnValue({ principal: owner, repository: fixture.repository, sqlite });
+    const result = (await projectActions.deleteClientContact(event({ contactId: contact.id }))) as {
+      status?: number;
+      data?: Record<string, unknown>;
+    };
+    expect(result.status, JSON.stringify(result.data)).toBe(409);
+    expect(result.data).toMatchObject({ actionName: 'deleteClientContact' });
     expect(
       fixture.sqlite.prepare('SELECT id FROM client_contact WHERE id=?').get(contact.id),
     ).toEqual({ id: contact.id });

@@ -1,0 +1,414 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { canManageBilling, canManageClients, type Principal } from '@ja/domain';
+import { AccessDeniedError, ConflictError, ValidationError } from '../../repository.ts';
+import { assertActiveAccount, assertLiveSession } from '../../core/authorization.ts';
+import { recordAuditEvent } from '../../core/audit.ts';
+import { runImmediateTransaction } from '../../core/transaction.ts';
+import { activeClientContactSql, clientContactArchiveSupported } from './client-contact-archive-schema.ts';
+import {
+  assertInvoiceEmailConfirmed,
+  invoiceEmailRecipient,
+  normalizeInvoiceEmailRecipients,
+  queueConfirmedInvoiceEmail,
+} from './invoice-email.ts';
+import { INVOICE_RECIPIENTS_MAX, invoiceRecipientsOf } from './invoice-snapshot-presentation.ts';
+
+/**
+ * R2 contacts and send form (plan 04, section 9):
+ * - archive instead of delete (`client_contact.archived_at`), Undo = restore, audited with
+ *   the full before row (`client_contact.archive` / `client_contact.restore`);
+ * - the send form: To prefilled (invoice recipients -> project billing contact -> client
+ *   billing e-mail), a picker of the client's active contacts, CC, "Send me a copy".
+ *
+ * An archived contact is never offered as a recipient. A billing rule or an issued snapshot
+ * that points to an archived contact keeps working (the row stays; the snapshot has a copy).
+ */
+
+type Row = Record<string, unknown>;
+
+const CONTACT_COLUMNS =
+  'id,client_id,name,email,phone,role,company,location,notes,contact_type,is_billing_contact,is_primary,created_at,updated_at,version';
+
+function authorizeClients(sqlite: DatabaseSync, principal: Principal) {
+  assertActiveAccount(sqlite, principal, AccessDeniedError);
+  const user = sqlite.prepare('SELECT role FROM user WHERE id=?').get(principal.userId) as { role?: string } | undefined;
+  if (!canManageClients(principal) || user?.role !== principal.role)
+    throw new AccessDeniedError('Client administration required');
+  assertLiveSession(sqlite, principal, AccessDeniedError);
+}
+
+function authorizeBilling(sqlite: DatabaseSync, principal: Principal) {
+  assertActiveAccount(sqlite, principal, AccessDeniedError);
+  const user = sqlite.prepare('SELECT role FROM user WHERE id=?').get(principal.userId) as { role?: string } | undefined;
+  if (!canManageBilling(principal) || user?.role !== principal.role)
+    throw new AccessDeniedError('Active Finance or Owner account required');
+  assertLiveSession(sqlite, principal, AccessDeniedError);
+}
+
+function requireArchiveSchema(sqlite: DatabaseSync) {
+  if (!clientContactArchiveSupported(sqlite))
+    throw new ConflictError('Archiving contacts needs the R2 database update. Ask support to apply it.');
+}
+
+export type ClientContactDto = Readonly<{
+  id: string;
+  clientId: string;
+  name: string;
+  email: string | null;
+  role: string | null;
+  isBillingContact: boolean;
+  isPrimary: boolean;
+  archivedAt: string | null;
+}>;
+
+const toDto = (row: Row): ClientContactDto => ({
+  id: String(row.id),
+  clientId: String(row.client_id),
+  name: String(row.name),
+  email: row.email == null ? null : String(row.email),
+  role: row.role == null ? null : String(row.role),
+  isBillingContact: Number(row.is_billing_contact) === 1,
+  isPrimary: Number(row.is_primary) === 1,
+  archivedAt: row.archived_at == null ? null : String(row.archived_at),
+});
+
+/** Billing streams (projects) whose invoices go to this contact ("receives the invoices of N projects"). */
+function contactUse(sqlite: DatabaseSync, contactId: string) {
+  return Number(
+    (
+      sqlite
+        .prepare('SELECT COUNT(DISTINCT project_id) n FROM billing_rule WHERE billing_contact_id=? AND enabled=1')
+        .get(contactId) as { n: number }
+    ).n,
+  );
+}
+
+/**
+ * "Archive" (no confirmation; the toast offers Undo for 10 seconds). Keeps the row, clears
+ * billing / primary flags so the contact is no longer a default recipient.
+ */
+export function archiveClientContact(sqlite: DatabaseSync, principal: Principal, contactId: string) {
+  authorizeClients(sqlite, principal);
+  requireArchiveSchema(sqlite);
+  return runImmediateTransaction(sqlite, 'client-contact-archive', () => {
+    authorizeClients(sqlite, principal);
+    const before = sqlite
+      .prepare(`SELECT ${CONTACT_COLUMNS},archived_at FROM client_contact WHERE id=?`)
+      .get(contactId) as Row | undefined;
+    if (!before) throw new ValidationError('Contact not found');
+    if (before.archived_at)
+      return { contact: toDto(before), archived: false, inUseProjects: contactUse(sqlite, contactId) };
+    const at = new Date().toISOString();
+    const updated = sqlite
+      .prepare(
+        'UPDATE client_contact SET archived_at=?,is_billing_contact=0,is_primary=0,updated_at=?,version=version+1 WHERE id=? AND archived_at IS NULL',
+      )
+      .run(at, at, contactId);
+    if (updated.changes !== 1) throw new ConflictError('Contact changed. Reload and try again.');
+    const inUseProjects = contactUse(sqlite, contactId);
+    recordAuditEvent(sqlite, principal, 'client_contact.archive', 'client_contact', contactId, {
+      clientId: before.client_id,
+      before,
+      after: { archivedAt: at, isBillingContact: false, isPrimary: false },
+      inUseProjects,
+    });
+    const after = sqlite
+      .prepare(`SELECT ${CONTACT_COLUMNS},archived_at FROM client_contact WHERE id=?`)
+      .get(contactId) as Row;
+    return { contact: toDto(after), archived: true, inUseProjects };
+  });
+}
+
+/**
+ * "Undo" / "Restore": clears `archived_at` and puts back the billing / primary flags of the
+ * last archive (primary only when no other contact of the client became primary meanwhile).
+ */
+export function restoreClientContact(sqlite: DatabaseSync, principal: Principal, contactId: string) {
+  authorizeClients(sqlite, principal);
+  requireArchiveSchema(sqlite);
+  return runImmediateTransaction(sqlite, 'client-contact-restore', () => {
+    authorizeClients(sqlite, principal);
+    const row = sqlite
+      .prepare(`SELECT ${CONTACT_COLUMNS},archived_at FROM client_contact WHERE id=?`)
+      .get(contactId) as Row | undefined;
+    if (!row) throw new ValidationError('Contact not found');
+    if (!row.archived_at) return { contact: toDto(row), restored: false };
+    const lastArchive = sqlite
+      .prepare(
+        "SELECT before_json FROM audit_event WHERE action='client_contact.archive' AND entity_type='client_contact' AND entity_id=? ORDER BY occurred_at DESC,rowid DESC LIMIT 1",
+      )
+      .get(contactId) as { before_json: string | null } | undefined;
+    let previous: Row = {};
+    try {
+      previous = JSON.parse(String(lastArchive?.before_json ?? '{}')) as Row;
+    } catch {
+      previous = {};
+    }
+    const billing = Number(previous.is_billing_contact) === 1 ? 1 : 0;
+    const otherPrimary = sqlite
+      .prepare(
+        `SELECT 1 FROM client_contact WHERE client_id=? AND id<>? AND is_primary=1${activeClientContactSql(sqlite)} LIMIT 1`,
+      )
+      .get(String(row.client_id), contactId);
+    const primary = Number(previous.is_primary) === 1 && !otherPrimary ? 1 : 0;
+    const at = new Date().toISOString();
+    const updated = sqlite
+      .prepare(
+        'UPDATE client_contact SET archived_at=NULL,is_billing_contact=?,is_primary=?,updated_at=?,version=version+1 WHERE id=? AND archived_at IS NOT NULL',
+      )
+      .run(billing, primary, at, contactId);
+    if (updated.changes !== 1) throw new ConflictError('Contact changed. Reload and try again.');
+    recordAuditEvent(sqlite, principal, 'client_contact.restore', 'client_contact', contactId, {
+      clientId: row.client_id,
+      before: { archivedAt: row.archived_at, isBillingContact: false, isPrimary: false },
+      after: { archivedAt: null, isBillingContact: billing === 1, isPrimary: primary === 1 },
+    });
+    const after = sqlite
+      .prepare(`SELECT ${CONTACT_COLUMNS},archived_at FROM client_contact WHERE id=?`)
+      .get(contactId) as Row;
+    return { contact: toDto(after), restored: true };
+  });
+}
+
+/** Active contacts (default) or the archived ones ("Show archived (n)") of one client. */
+export function listClientContactsByArchive(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  clientId: string,
+  options: Readonly<{ archived?: boolean }> = {},
+) {
+  authorizeClients(sqlite, principal);
+  if (!sqlite.prepare('SELECT 1 FROM client WHERE id=?').get(clientId)) throw new ValidationError('Client not found');
+  const supported = clientContactArchiveSupported(sqlite);
+  const archivedColumn = supported ? 'archived_at' : 'NULL archived_at';
+  const where = supported ? (options.archived ? ' AND archived_at IS NOT NULL' : ' AND archived_at IS NULL') : '';
+  const rows =
+    !supported && options.archived
+      ? []
+      : (sqlite
+          .prepare(
+            `SELECT ${CONTACT_COLUMNS},${archivedColumn} FROM client_contact WHERE client_id=?${where} ORDER BY is_primary DESC,name`,
+          )
+          .all(clientId) as Row[]);
+  const archivedCount = supported
+    ? Number(
+        (
+          sqlite
+            .prepare('SELECT COUNT(*) n FROM client_contact WHERE client_id=? AND archived_at IS NOT NULL')
+            .get(clientId) as { n: number }
+        ).n,
+      )
+    : 0;
+  return { contacts: rows.map(toDto), archivedCount, archiveSupported: supported };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Send form
+// ---------------------------------------------------------------------------------------------
+
+export type SendFormRecipient = Readonly<{
+  email: string;
+  name: string | null;
+  source: 'invoice' | 'billing_contact' | 'billing_rule' | 'client';
+}>;
+
+export type InvoiceSendForm = Readonly<{
+  invoiceId: string;
+  invoiceNumber: string | null;
+  clientId: string;
+  projectId: string;
+  to: SendFormRecipient[];
+  cc: SendFormRecipient[];
+  contacts: Array<SendFormContact>;
+  /** The signed-in user's address for "Send me a copy". */
+  ownCopyAddress: string | null;
+  /** Addresses already sent to (delivery history). */
+  alreadySentTo: string[];
+  /** The client's billing e-mail (last prefill fallback), or null. */
+  clientBillingEmail: string | null;
+  maxPerList: number;
+}>;
+
+export type SendFormContact = {
+  id: string;
+  name: string;
+  email: string;
+  role: string | null;
+  isBilling: boolean;
+  isPrimary: boolean;
+};
+
+function invoiceContext(sqlite: DatabaseSync, invoiceId: string) {
+  const invoice = sqlite
+    .prepare(
+      `SELECT i.id,i.invoice_number,i.state,i.project_id,i.billing_rule_id,i.snapshot_json,p.client_id,
+              c.billing_email,c.display_name,br.billing_contact_id,br.recipient_email
+         FROM invoice i JOIN project p ON p.id=i.project_id JOIN client c ON c.id=p.client_id
+         LEFT JOIN billing_rule br ON br.id=i.billing_rule_id
+        WHERE i.id=?`,
+    )
+    .get(invoiceId) as Row | undefined;
+  if (!invoice) throw new ValidationError('Invoice not found');
+  return invoice;
+}
+
+function safeAddress(value: unknown): string | null {
+  try {
+    return value == null || value === '' ? null : invoiceEmailRecipient(value);
+  } catch {
+    return null;
+  }
+}
+
+function activeContacts(sqlite: DatabaseSync, clientId: string): SendFormContact[] {
+  return (
+    sqlite
+      .prepare(
+        `SELECT id,name,email,role,is_billing_contact,is_primary FROM client_contact WHERE client_id=? AND email IS NOT NULL AND email<>''${activeClientContactSql(sqlite)} ORDER BY is_billing_contact DESC,is_primary DESC,name`,
+      )
+      .all(clientId) as Row[]
+  ).flatMap((row) => {
+    const email = safeAddress(row.email);
+    return email
+      ? [
+          {
+            id: String(row.id),
+            name: String(row.name),
+            email,
+            role: row.role == null ? null : String(row.role),
+            isBilling: Number(row.is_billing_contact) === 1,
+            isPrimary: Number(row.is_primary) === 1,
+          },
+        ]
+      : [];
+  });
+}
+
+/** The prefilled send form of an issued invoice (or the To/CC picker of a draft). */
+export function invoiceSendForm(sqlite: DatabaseSync, principal: Principal, invoiceId: string): InvoiceSendForm {
+  authorizeBilling(sqlite, principal);
+  const invoice = invoiceContext(sqlite, invoiceId);
+  const clientId = String(invoice.client_id);
+  const contacts = activeContacts(sqlite, clientId);
+  const nameOf = (email: string) => contacts.find((contact) => contact.email === email)?.name ?? null;
+  const to: SendFormRecipient[] = [];
+  const cc: SendFormRecipient[] = [];
+  const add = (list: SendFormRecipient[], email: string | null, source: SendFormRecipient['source'], name?: string | null) => {
+    if (!email || to.some((r) => r.email === email) || cc.some((r) => r.email === email)) return;
+    if (list.length >= INVOICE_RECIPIENTS_MAX) return;
+    list.push({ email, name: name ?? nameOf(email), source });
+  };
+  const own = invoiceRecipientsOf(invoice.snapshot_json);
+  if (own) {
+    for (const email of own.to) add(to, safeAddress(email), 'invoice');
+    for (const email of own.cc) add(cc, safeAddress(email), 'invoice');
+  }
+  if (!to.length && invoice.billing_contact_id) {
+    // An archived billing contact is never a default recipient.
+    const contact = sqlite
+      .prepare(`SELECT name,email FROM client_contact WHERE id=? AND client_id=?${activeClientContactSql(sqlite)}`)
+      .get(String(invoice.billing_contact_id), clientId) as { name: string; email: string | null } | undefined;
+    if (contact) add(to, safeAddress(contact.email), 'billing_contact', contact.name);
+  }
+  if (!to.length) add(to, safeAddress(invoice.recipient_email), 'billing_rule');
+  // R3 inserts the office default contact here.
+  if (!to.length) add(to, safeAddress(invoice.billing_email), 'client');
+  const user = sqlite.prepare('SELECT email FROM user WHERE id=?').get(principal.userId) as { email?: string } | undefined;
+  const alreadySentTo = [
+    ...new Set(
+      (
+        sqlite
+          .prepare("SELECT payload_json FROM outbox_event WHERE topic='invoice.email.requested' AND aggregate_id=? ORDER BY created_at")
+          .all(invoiceId) as Array<{ payload_json: string }>
+      )
+        .map((row) => {
+          try {
+            return String((JSON.parse(row.payload_json) as Row).recipient ?? '');
+          } catch {
+            return '';
+          }
+        })
+        .filter(Boolean),
+    ),
+  ];
+  return {
+    invoiceId,
+    invoiceNumber: invoice.invoice_number == null ? null : String(invoice.invoice_number),
+    clientId,
+    projectId: String(invoice.project_id),
+    to,
+    cc,
+    contacts,
+    ownCopyAddress: safeAddress(user?.email),
+    alreadySentTo,
+    clientBillingEmail: safeAddress(invoice.billing_email),
+    maxPerList: INVOICE_RECIPIENTS_MAX,
+  };
+}
+
+/** The client of an invoice (for "Add contact" inline, which uses the audited create path). */
+export function invoiceClientId(sqlite: DatabaseSync, principal: Principal, invoiceId: string): string {
+  authorizeBilling(sqlite, principal);
+  return String(invoiceContext(sqlite, invoiceId).client_id);
+}
+
+export type InvoiceSendResult = Readonly<{
+  deliveries: Array<{ id: string; recipient: string; kind: 'to' | 'cc'; status: string }>;
+  /** For the toast "Sent to {name} and {count} more." */
+  firstName: string;
+  more: number;
+}>;
+
+/**
+ * Sends the current version of an issued invoice to 1..5 "To" and 0..5 "CC" addresses, only
+ * after the confirmation dialog: `emailConfirmed: true` plus the `fingerprint` of
+ * `invoiceEmailPreview` for exactly these recipients (owner rule 2026-12-04: the app never
+ * sends an e-mail on its own). A missing or different fingerprint queues nothing.
+ *
+ * Each address is queued as its own delivery (one `invoice.send` audit each, de-duplicated
+ * on invoice + address + PDF hash), all in one transaction: either every address is queued
+ * or none. Owner decision: CC addresses stay separate deliveries ("Each address gets its own
+ * email."); they are recorded as `kind: 'cc'`.
+ */
+export function queueInvoiceEmailToRecipients(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  input: Readonly<{
+    invoiceId: string;
+    to: unknown;
+    cc?: unknown;
+    copyMe?: boolean;
+    emailConfirmed?: boolean;
+    contentFingerprint?: unknown;
+  }>,
+): InvoiceSendResult {
+  authorizeBilling(sqlite, principal);
+  if (input.emailConfirmed !== true) throw new ValidationError('Email confirmation required');
+  const { to, cc } = normalizeInvoiceEmailRecipients(sqlite, principal, input);
+  return runImmediateTransaction(sqlite, 'invoice-email-recipients', () => {
+    authorizeBilling(sqlite, principal);
+    const fingerprint = assertInvoiceEmailConfirmed(sqlite, input, to, cc);
+    const invoice = invoiceContext(sqlite, input.invoiceId);
+    const contacts = activeContacts(sqlite, String(invoice.client_id));
+    const deliveries: InvoiceSendResult['deliveries'] = [];
+    for (const [kind, addresses] of [
+      ['to', to],
+      ['cc', cc],
+    ] as const)
+      for (const recipient of addresses) {
+        const queued = queueConfirmedInvoiceEmail(sqlite, principal, {
+          invoiceId: input.invoiceId,
+          recipient,
+          fingerprint,
+          kind,
+        });
+        deliveries.push({ id: queued.id, recipient: queued.recipient, kind, status: queued.status });
+      }
+    const first = to[0]!;
+    return {
+      deliveries,
+      firstName: contacts.find((contact) => contact.email === first)?.name ?? first,
+      more: deliveries.length - 1,
+    };
+  });
+}

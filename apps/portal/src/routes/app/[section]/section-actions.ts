@@ -74,6 +74,8 @@ export const sectionActions: Actions = {
   deleteProject: projectActions.deleteProject,
   updateClientContact: projectActions.updateClientContact,
   deleteClientContact: projectActions.deleteClientContact,
+  archiveClientContact: projectActions.archiveClientContact,
+  restoreClientContact: projectActions.restoreClientContact,
   updateAssignment: projectActions.updateAssignment,
   removeAssignment: projectActions.removeAssignment,
   previewRemoveAssignment: projectActions.previewRemoveAssignment,

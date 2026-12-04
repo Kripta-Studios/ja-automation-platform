@@ -24,10 +24,6 @@
   import { dirtyFormGuard, hasUnsavedFormChanges } from '$lib/portal/dirty-form-guard';
   import { createInvoicePdfPollingController } from '$lib/portal/invoice-pdf-polling';
   import ProblemNotice from '$lib/portal/ui/ProblemNotice.svelte';
-  import EmailConfirmDialog, {
-    fetchEmailPreview,
-    type EmailPreviewData,
-  } from '$lib/portal/ui/EmailConfirmDialog.svelte';
   import formValidation, { reportFormFieldErrors } from '$lib/portal/ui/form-validation';
   import {
     privateDownloadFilename,
@@ -48,6 +44,14 @@
   import { paymentMoney } from '$lib/portal/payment-money';
   import { translateControlledValue } from '$lib/i18n/controlled-values';
   import { documentLanguage } from '$lib/portal-i18n';
+  import {
+    invoiceActionsText,
+    type InvoiceActionsCopyKey,
+  } from '$lib/portal/invoice-actions-copy';
+  import InvoiceAfterIssueActions from '$lib/portal/invoice-actions/InvoiceAfterIssueActions.svelte';
+  import InvoiceTitleField from '$lib/portal/invoice-actions/InvoiceTitleField.svelte';
+  import InvoiceSendPanel from '$lib/portal/invoice-actions/InvoiceSendPanel.svelte';
+  import { snapshotInvoiceTitle } from '$lib/portal/invoice-actions/invoice-actions-logic';
 
   type Row = Record<string, unknown>;
   type InvoiceRow = Row & {
@@ -88,6 +92,9 @@
     localeOverride ?? data.locale ?? resolveStandaloneLocale($page.url.searchParams.get('lang')),
   );
   const t = (key: string): string => standaloneText(locale, key);
+  /** R2 invoice actions copy (plan 04 sections 8 and 13); `t` stays the standalone catalog. */
+  const ia = (key: InvoiceActionsCopyKey, params: Record<string, string | number> = {}) =>
+    invoiceActionsText(locale, key, params);
   const preview = $derived(data.preview as { invoice: InvoiceRow; lines: Row[]; taxes: Row[] });
   const invoice = $derived(preview.invoice);
   const invoiceState = $derived(String(invoice.state ?? '').toLowerCase());
@@ -95,7 +102,9 @@
   const invoiceSentAt = $derived(
     typeof invoice.sent_at === 'string' && invoice.sent_at ? String(invoice.sent_at) : '',
   );
-  const invoiceStatusLabel = $derived(translateControlledValue(locale, 'status', invoiceState));
+  const invoiceStatusLabel = $derived(
+    invoiceState === 'void' ? ia('cancelled') : translateControlledValue(locale, 'status', invoiceState),
+  );
   function invoiceStatusVariant(
     state: string,
   ): 'neutral' | 'success' | 'warning' | 'danger' | 'info' {
@@ -387,6 +396,43 @@
       !isCreditNote &&
       ['issued', 'sent', 'partially_paid', 'paid', 'overdue'].includes(invoiceState),
   );
+  // R2 (plan 04 section 13): one place decides which after-issue actions are offered.
+  const canCancelAndReplace = $derived(
+    canManageInvoice &&
+      !isCreditNote &&
+      invoice.stream_type !== 'adjustment' &&
+      ['issued', 'sent', 'partially_paid', 'overdue', 'paid'].includes(invoiceState),
+  );
+  /** Snapshot-only title (plan 04 section 8): absent key = empty = today's output. */
+  const invoiceTitleValue = $derived(
+    snapshotInvoiceTitle(data.documentSnapshot, invoice.snapshot_json),
+  );
+  const replacesNumber = $derived(String(invoice.replaces_invoice_number ?? ''));
+  const replacesId = $derived(String(invoice.replaces_invoice_id ?? ''));
+  const replacedByNumber = $derived(String(invoice.replaced_by_invoice_number ?? ''));
+  const replacedById = $derived(String(invoice.replaced_by_invoice_id ?? ''));
+  const invoiceHref = (id: string) =>
+    `${base}/app/billing/invoices/${encodeURIComponent(id)}?lang=${encodeURIComponent(locale)}`;
+  const paymentsHref = $derived(
+    `${base}/app/billing?invoice=${encodeURIComponent(invoiceId)}&lang=${locale}#invoice-collections`,
+  );
+  let lifecycleNotice = $state('');
+  let sendPanelOpen = $state(false);
+  async function openSendPanel(): Promise<void> {
+    sendPanelOpen = true;
+    await tick();
+    const target = document.getElementById(`invoice-send-panel-${invoiceId}`);
+    if (target) {
+      centerNavigationTarget(target);
+      target.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
+    }
+  }
+  async function openFixInvoice(): Promise<void> {
+    issuedCorrectionOpen = true;
+    await tick();
+    const target = document.getElementById('invoice-issued-correction');
+    if (target) centerNavigationTarget(target);
+  }
   const pdfPolling = createInvoicePdfPollingController(() => invalidateAll());
   const documentSnapshot = $derived({
     ...data.documentSnapshot,
@@ -479,23 +525,6 @@
     (Array.isArray(invoice.version_history) ? invoice.version_history : []) as VersionEntry[],
   );
   let correctionNotice = $state('');
-  // Saving a correction never emails anyone. When "send the corrected invoice" is ticked,
-  // the exact email is shown here and is queued only after "Send email" (rule 2026-12-04).
-  let correctionEmail = $state<{ recipient: string; preview: EmailPreviewData } | null>(null);
-  let correctionEmailSent = false;
-  async function previewCorrectedInvoiceEmail(recipient: string) {
-    correctionEmailSent = false;
-    try {
-      const preview = await fetchEmailPreview(
-        `${base}/app/api/invoices/${encodeURIComponent(String(invoice.id))}/email-preview?recipient=${encodeURIComponent(recipient)}`,
-      );
-      correctionEmail = { recipient, preview };
-    } catch (cause) {
-      correctionNotice = `${t('The corrected invoice email was not sent.')} ${t(
-        cause instanceof Error ? cause.message : 'The email preview is unavailable.',
-      )}`;
-    }
-  }
   const payeeFieldNames = [
     'bankSwiftNumber',
     'bankAccountNumber',
@@ -661,6 +690,14 @@
     inlineError = '';
   }
   async function openPreviewField(name: string, element?: HTMLElement): Promise<void> {
+    if (name === 'invoiceTitle' && (canEditDraft || canCorrectIssued)) {
+      const field = document.getElementById('invoice-title-input');
+      if (field instanceof HTMLInputElement) {
+        field.focus({ preventScroll: true });
+        field.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+      return;
+    }
     if (canCorrectIssued && element) {
       const editor = inlineEditorFor(name, element);
       if (editor) {
@@ -1382,6 +1419,12 @@
           .join(' — ')}
       </p>
     {/if}
+    {#if replacesNumber}
+      <p class="invoice-page-heading__number" data-invoice-replaces>
+        {#if replacesId}<a href={invoiceHref(replacesId)}>{ia('replacesLink', { number: replacesNumber })}</a
+          >{:else}{ia('replacesLink', { number: replacesNumber })}{/if}
+      </p>
+    {/if}
     {#if !invoice.invoice_number && numberPreview?.number}
       <p class="invoice-page-heading__number" data-invoice-will-be>
         {q('willBeNumber').replace('{number}', String(numberPreview.number))}
@@ -1657,6 +1700,35 @@
           {pdfStatus === 'ready' ? q('issuedHelp') : q('markSentWaiting')}
         </p>
       {/if}
+      {#if lifecycleNotice}
+        <p class="invoice-lifecycle__notice" role="status" data-invoice-lifecycle-notice>{lifecycleNotice}</p>
+      {/if}
+      {#if !isCreditNote}
+        <InvoiceSendPanel
+          {invoiceId}
+          invoiceNumber={String(invoice.invoice_number ?? '')}
+          bind:open={sendPanelOpen}
+          {locale}
+          pdfReady={pdfStatus === 'ready'}
+          onsent={(message) => (lifecycleNotice = message)}
+        />
+      {/if}
+      <InvoiceAfterIssueActions
+        {invoiceId}
+        invoiceNumber={String(invoice.invoice_number ?? '')}
+        version={String(invoice.version ?? '')}
+        {locale}
+        canFix={canCorrectIssued}
+        canCancel={canCancelAndReplace}
+        canDeleteForGood={isOwner}
+        {paymentsHref}
+        creditNoteHref={paymentsHref}
+        returnHref={`${base}/app/billing?lang=${encodeURIComponent(locale)}`}
+        payments={(invoiceBalance?.history ?? []).filter((entry) => entry.kind === 'payment')}
+        currency={invoiceBalance?.currency ?? String(invoice.currency ?? '')}
+        onfix={() => void openFixInvoice()}
+        oncancelled={(message) => (lifecycleNotice = message)}
+      />
     </section>
   {/if}
   {#if !canManageInvoice && invoiceBalance && ['issued', 'sent', 'partially_paid', 'overdue', 'paid'].includes(invoiceState)}
@@ -1692,7 +1764,7 @@
       <div class="invoice-lifecycle__row">
         <div class="invoice-lifecycle__summary">
           <p id="invoice-void-heading" class="invoice-lifecycle__eyebrow">
-            {q('voidTitle')} · {invoice.invoice_number}
+            {ia('cancelled')} · {invoice.invoice_number}
           </p>
           <strong>{invoiceTotalText}</strong>
           <span
@@ -1700,6 +1772,13 @@
           >
         </div>
         <div class="invoice-lifecycle__actions">
+          {#if replacedByNumber}
+            <a
+              class="secondary-button"
+              href={replacedById ? invoiceHref(replacedById) : undefined}
+              data-invoice-replaced-by>{ia('replacedByLink', { number: replacedByNumber })}</a
+            >
+          {:else}
           <a
             class="primary-button"
             href={`${base}/app/billing?${new URLSearchParams({
@@ -1711,19 +1790,36 @@
               replaces: invoiceId,
               lang: locale,
             })}`}
-            data-invoice-create-replacement>{q('createReplacement')}</a
+            data-invoice-create-replacement>{ia('pendingFix')}</a
           >
+          {/if}
         </div>
       </div>
+      {#if !replacedByNumber}
+        <p class="invoice-lifecycle__notice" data-invoice-pending-replacement>{ia('pending')}</p>
+      {/if}
       <p class="invoice-lifecycle__help">{q('voidHelp')}</p>
     </section>
   {/if}
-  {#if isOwner}
+  {#if isOwner && !(canManageInvoice && ['issued', 'sent', 'partially_paid', 'overdue', 'paid'].includes(invoiceState))}
     <OwnerTestDataDelete
       kind="invoice"
       id={invoiceId}
       {locale}
       returnHref={`${base}/app/billing?lang=${encodeURIComponent(locale)}`}
+    />
+  {/if}
+  {#if canEditDraft || canCorrectIssued}
+    <InvoiceTitleField
+      mode={canEditDraft ? 'draft' : 'issued'}
+      value={invoiceTitleValue}
+      {locale}
+      {invoiceId}
+      version={String(invoice.version ?? '')}
+      revision={currentRevision}
+      onsaved={(message) => {
+        if (!canEditDraft) correctionNotice = message;
+      }}
     />
   {/if}
   {#if hasDraftPreview}
@@ -2193,7 +2289,8 @@
       id="invoice-issued-correction"
       bind:open={issuedCorrectionOpen}
     >
-      <summary>{t('Correct this issued invoice')}</summary>
+      <summary>{ia('fix')}</summary>
+      <p class="invoice-lifecycle__help">{ia('fixHelp')}</p>
       <p>
         {canCorrectIssued
           ? t(
@@ -2206,28 +2303,16 @@
     </details>
   {/if}
   {#if correctionNotice}
-    <p class="no-print invoice-correction-email" role="status" data-invoice-correction-saved>
-      {correctionNotice}
-    </p>
+    <div class="no-print invoice-correction-email" role="status" data-invoice-correction-saved>
+      <p>{correctionNotice}</p>
+      {#if !isCreditNote && canManageInvoice}
+        <!-- A fix never e-mails anyone; sending is always the confirmed "Send to" dialog. -->
+        <button type="button" class="secondary-button" onclick={() => void openSendPanel()} data-invoice-send-new-version
+          >{ia('sendNewVersion')}</button
+        >
+      {/if}
+    </div>
   {/if}
-  <EmailConfirmDialog
-    preview={correctionEmail?.preview ?? null}
-    action="?/emailInvoice"
-    fields={correctionEmail ? { recipient: correctionEmail.recipient } : {}}
-    {t}
-    onclose={() => {
-      if (!correctionEmailSent) correctionNotice = t('The corrected invoice email was not sent.');
-      correctionEmail = null;
-    }}
-    onresult={(result) => {
-      if (result.type === 'success') correctionEmailSent = true;
-      if (result.type === 'success')
-        correctionNotice =
-          result.data?.email === 'queued' || result.data?.email === 'accepted' || result.data?.email === 'sending'
-            ? t('The corrected invoice email is queued.')
-            : t('The corrected invoice email was not sent.');
-    }}
-  />
   {#if versionHistory.length > 1}
     <section class="no-print invoice-version-history" data-invoice-version-history>
       <h2>{t('Versions of this invoice')}</h2>
@@ -2294,16 +2379,21 @@
                 t('The change was not saved.');
               return;
             }
-            const previewEmail =
-              editor.issued && result.type === 'success'
-                ? ((result.data ?? {}) as Record<string, unknown>).previewEmail
-                : null;
-            if (editor.issued) correctionNotice = '';
+            if (editor.issued && result.type === 'success') {
+              const data = (result.data ?? {}) as Record<string, unknown>;
+              // A fix never sends an e-mail (Álvaro, 2026-12-04): sending is the confirmed dialog.
+              const saved = Number(data.revisionNumber);
+              correctionNotice = [
+                Number.isSafeInteger(saved) && saved > 1
+                  ? ia('fixDone', { n: saved, previous: saved - 1 })
+                  : '',
+                ia('fixNotSent'),
+              ]
+                .filter(Boolean)
+                .join(' ');
+            }
             closeInlineEditor();
             await update({ reset: false });
-            // Nothing was emailed by saving; show the email for review if it was asked for.
-            if (typeof previewEmail === 'string' && previewEmail)
-              await previewCorrectedInvoiceEmail(previewEmail);
           };
         }}
       >
@@ -2399,19 +2489,6 @@
             <span>{t('Reason (optional)')}</span>
             <input name="reason" maxlength="500" />
           </label>
-          <label class="invoice-inline-editor__also">
-            <input type="checkbox" name="sendCorrected" />
-            <span>{t('Email the corrected invoice to the client (you will review the email first)')}</span>
-          </label>
-          <label>
-            <span>{t('Client email')}</span>
-            <input
-              name="recipient"
-              type="email"
-              value={String(invoice.billing_email ?? '')}
-              maxlength="254"
-            />
-          </label>
         {/if}
         {#if inlineError}<p class="invoice-inline-editor__error" role="alert">{inlineError}</p>{/if}
         <div class="invoice-inline-editor__actions">
@@ -2446,6 +2523,16 @@
     border-radius: var(--ja-radius, 1rem);
     background: var(--ja-surface, #fff);
     color: var(--ja-text, #1f1f1b);
+    display: grid;
+    gap: 0.5rem;
+    justify-items: start;
+  }
+  .invoice-correction-email p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .invoice-correction-email button {
+    min-height: 2.75rem;
   }
   .invoice-version-history {
     max-width: 70rem;

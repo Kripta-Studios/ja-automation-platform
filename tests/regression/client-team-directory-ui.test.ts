@@ -20,8 +20,12 @@ describe('Client Essential client and team directory surfaces', () => {
     expect(source).toContain('data-contact-actions');
     expect(source).toContain('?view=clients&client=${encodeURIComponent(clientId)}&/createClientContact');
     expect(source).toContain('?view=clients&client=${encodeURIComponent(clientId)}&/updateClientContact');
-    expect(source).toContain('?view=clients&client=${encodeURIComponent(clientId)}&/deleteClientContact');
-    expect(source).toContain("confirm(translate('Delete this contact?'))");
+    // R2 (plan 04 section 9.2): "Archive" with a 10-second Undo replaces delete + confirm.
+    expect(source).toContain('<ContactArchiveButton');
+    expect(source).toContain('<ContactUndoToast');
+    expect(source).toContain('<ArchivedContactsList');
+    expect(source).not.toContain('/deleteClientContact');
+    expect(source).not.toContain("confirm(translate('Delete this contact?'))");
     expect(source).not.toMatch(/Begin close|Close project|transitionProject/);
   });
 

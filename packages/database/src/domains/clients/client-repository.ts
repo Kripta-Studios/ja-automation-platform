@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { canManageClients, newId, type Principal } from '@ja/domain';
 import type { Currency } from '@ja/money';
 import { isValidIanaTimeZone } from '@ja/schemas';
+import { activeClientContactSql } from '../invoices/client-contact-archive-schema.ts';
 
 export type ClientInput = Readonly<{
   clientCode?: string;
@@ -277,7 +278,8 @@ export class ClientRepository {
     }
     return deps.sqlite
       .prepare(
-        'SELECT id,client_id,name,email,phone,role,company,location,notes,contact_type,is_billing_contact,is_primary,created_at,updated_at FROM client_contact WHERE client_id=? ORDER BY is_primary DESC,name',
+        // R2: archived contacts are listed only under "Show archived".
+        `SELECT id,client_id,name,email,phone,role,company,location,notes,contact_type,is_billing_contact,is_primary,created_at,updated_at FROM client_contact WHERE client_id=?${activeClientContactSql(deps.sqlite)} ORDER BY is_primary DESC,name`,
       )
       .all(clientId);
   }
@@ -302,7 +304,7 @@ export class ClientRepository {
         `SELECT cc.id,cc.client_id,cc.name,cc.email,cc.phone,cc.role,cc.company,cc.location,cc.notes,cc.contact_type,cc.is_billing_contact,cc.is_primary,
                 c.client_number,c.display_name
          FROM client_contact cc JOIN client c ON c.id=cc.client_id
-         WHERE 1=1${restriction} ORDER BY c.client_number,cc.is_primary DESC,cc.name`,
+         WHERE 1=1${restriction}${activeClientContactSql(deps.sqlite, 'cc')} ORDER BY c.client_number,cc.is_primary DESC,cc.name`,
       )
       .all(...projectIds);
   }
@@ -390,7 +392,7 @@ export class ClientRepository {
       .prepare(
         `SELECT id,client_number,client_code,display_name,legal_name,status,currency,timezone,billing_email,
                 billing_address,po_reference,tax_id,payment_terms_days,notes,version,
-                (SELECT name FROM client_contact WHERE client_id=client.id AND is_billing_contact=1
+                (SELECT name FROM client_contact WHERE client_id=client.id AND is_billing_contact=1${activeClientContactSql(deps.sqlite)}
                  ORDER BY is_primary DESC,id LIMIT 1) AS billing_contact_name
          FROM client ORDER BY client_number`,
       )
@@ -462,9 +464,10 @@ export class ClientRepository {
           ? input.taxId?.replace(/\s+/gu, ' ').trim() || null
           : (existing.tax_id ?? null);
       if (taxId && taxId.length > 64) return deps.validation('Tax ID is too long');
+      // An archived contact is never the billing contact the setup edits (R2).
       const existingContact = deps.sqlite
         .prepare(
-          'SELECT id,name FROM client_contact WHERE client_id=? AND is_billing_contact=1 ORDER BY is_primary DESC,id LIMIT 1',
+          `SELECT id,name FROM client_contact WHERE client_id=? AND is_billing_contact=1${activeClientContactSql(deps.sqlite)} ORDER BY is_primary DESC,id LIMIT 1`,
         )
         .get(clientId) as { id: string; name: string } | undefined;
       const normalizedBillingContactName =

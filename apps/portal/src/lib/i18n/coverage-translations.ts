@@ -8999,10 +8999,12 @@ const actionExact: Record<string, readonly [string, string]> = {
   'action.projects.assignmentDeleted': ['Asignación eliminada.', 'Atribuição excluída.'],
   'action.projects.assignmentUpdated': ['Asignación actualizada.', 'Atribuição atualizada.'],
   'action.projects.clientArchived': ['Cliente archivado.', 'Cliente arquivado.'],
+  'action.projects.clientContactArchived': ['Contacto archivado.', 'Contato arquivado.'],
   'action.projects.clientContactDeleted': [
     'Contacto del cliente eliminado.',
     'Contato do cliente excluído.',
   ],
+  'action.projects.clientContactRestored': ['Contacto restaurado.', 'Contato restaurado.'],
   'action.projects.clientContactSaved': [
     'Contacto del cliente guardado.',
     'Contato do cliente salvo.',
@@ -9638,6 +9640,8 @@ function englishActionMessage(key: string): string {
     'action.validation.contactIdRequired': 'Contact ID required.',
     'action.projects.clientContactUpdated': 'Client contact updated.',
     'action.projects.clientContactDeleted': 'Client contact deleted.',
+    'action.projects.clientContactArchived': 'Contact archived.',
+    'action.projects.clientContactRestored': 'Contact restored.',
     'action.validation.assignmentIdRequired': 'Assignment ID required.',
     'action.projects.assignmentUpdated': 'Assignment updated.',
     'action.projects.assignmentDeleted': 'Assignment removed.',

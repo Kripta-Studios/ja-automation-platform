@@ -25,6 +25,8 @@ import {
   ProjectPersonDefaultsRepository,
   ProjectExtraDefaultsRepository,
   SupplierWorkforceRepository,
+  archiveClientContact,
+  restoreClientContact,
 } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { removePurgedFiles } from '$lib/server/permanent-deletion';
@@ -919,6 +921,51 @@ function schemaFieldErrors(error: z.ZodError): Record<string, string[]> {
       (entry): entry is [string, string[]] => Array.isArray(entry[1]) && entry[1].length > 0,
     ),
   );
+}
+
+type ClientContactArchiveAction = 'deleteClientContact' | 'archiveClientContact' | 'restoreClientContact';
+
+async function changeClientContactArchive(
+  { locals, request, params }: PortalActionEvent,
+  actionName: ClientContactArchiveAction,
+) {
+  if (params.section !== 'projects')
+    return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');
+  const formData = await request.formData();
+  const values = Object.fromEntries(formData);
+  const id = formData.get('contactId')?.toString();
+  const restore = actionName === 'restoreClientContact';
+  if (!id)
+    return inputFailure(
+      'CLIENT_CONTACT_ID_REQUIRED',
+      'problem.client.contactIdRequired',
+      restore ? 'Select a client contact before restoring it.' : 'Select a client contact before archiving it.',
+      { contactId: ['problem.client.contactIdRequired'] },
+      { values, actionName, correlationId: locals.correlationId },
+    );
+  const context = openPortalRepository(locals);
+  try {
+    if (restore) {
+      const result = restoreClientContact(context.sqlite, context.principal, id);
+      return {
+        ...actionSuccess('action.projects.clientContactRestored', {}, 'Contact restored.'),
+        contact: result.contact,
+        restored: result.restored,
+      };
+    }
+    const result = archiveClientContact(context.sqlite, context.principal, id);
+    return {
+      ...actionSuccess('action.projects.clientContactArchived', {}, 'Contact archived.'),
+      contact: result.contact,
+      archived: result.archived,
+      inUseProjects: result.inUseProjects,
+    };
+  } catch (error) {
+    const extras = { correlationId: locals.correlationId, recordId: id, actionName, values };
+    return knownProjectFailure(error, extras) ?? actionFailure(error, extras);
+  } finally {
+    context.sqlite.close();
+  }
 }
 
 export const projectActions = {
@@ -2296,36 +2343,14 @@ export const projectActions = {
       context.sqlite.close();
     }
   },
-  deleteClientContact: async ({ locals, request, params }: PortalActionEvent) => {
-    if (params.section !== 'projects')
-      return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');
-    const formData = await request.formData();
-    const values = Object.fromEntries(formData);
-    const id = formData.get('contactId')?.toString();
-    if (!id)
-      return inputFailure(
-        'CLIENT_CONTACT_ID_REQUIRED',
-        'problem.client.contactIdRequired',
-        'Select a client contact before deleting it.',
-        { contactId: ['problem.client.contactIdRequired'] },
-        { values, actionName: 'deleteClientContact', correlationId: locals.correlationId },
-      );
-    const context = openPortalRepository(locals);
-    try {
-      context.repository.deleteClientContact(context.principal, id);
-      return actionSuccess('action.projects.clientContactDeleted', {}, 'Client contact deleted');
-    } catch (error) {
-      const extras = {
-        correlationId: locals.correlationId,
-        recordId: id,
-        actionName: 'deleteClientContact',
-        values,
-      };
-      return knownProjectFailure(error, extras) ?? actionFailure(error, extras);
-    } finally {
-      context.sqlite.close();
-    }
-  },
+  /**
+   * R2 (plan 04, 9.2): contacts are archived, never deleted. The old "deleteClientContact"
+   * name archives too, so a stale form cannot remove a contact for good. Undo / Restore uses
+   * "restoreClientContact". Both are audited (`client_contact.archive` / `.restore`).
+   */
+  deleteClientContact: (event: PortalActionEvent) => changeClientContactArchive(event, 'deleteClientContact'),
+  archiveClientContact: (event: PortalActionEvent) => changeClientContactArchive(event, 'archiveClientContact'),
+  restoreClientContact: (event: PortalActionEvent) => changeClientContactArchive(event, 'restoreClientContact'),
   updateAssignment: async ({ locals, request, params }: PortalActionEvent) => {
     if (params.section !== 'projects')
       return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');

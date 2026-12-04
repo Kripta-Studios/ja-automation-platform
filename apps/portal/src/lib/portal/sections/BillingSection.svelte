@@ -26,10 +26,6 @@
   import type { PortalData, PortalRow as Row } from '../portal-data';
   import { ResponsiveSheet, SectionCard, StatusBadge, TableRegion } from '../ui';
   import ProblemNotice from '../ui/ProblemNotice.svelte';
-  import EmailConfirmDialog, {
-    fetchEmailPreview,
-    type EmailPreviewData,
-  } from '../ui/EmailConfirmDialog.svelte';
   import {
     privateDownloadFilename,
     typedPrivateDownloadProblem,
@@ -51,6 +47,14 @@
   import { billingFixText } from '../billing-fix-copy';
   import { confirmBeforeSubmit } from '../ui/confirm-submit';
   import { intervalLabel } from '../interval-copy';
+  import ShowCancelledChip from '../invoice-actions/ShowCancelledChip.svelte';
+  import InvoiceSendForm from '../invoice-actions/InvoiceSendForm.svelte';
+  import {
+    activeContacts,
+    cancelledCount,
+    prefillRecipients,
+    withoutCancelled,
+  } from '../invoice-actions/invoice-actions-logic';
 
   const draftPeriodWarning: ProblemData = {
     code: 'WARNING_BILLING_DRAFT_PERIOD_SCOPE',
@@ -68,31 +72,6 @@
     remedies: [{ id: 'review_invoice' }],
     correlationId: '',
   };
-  // Invoice email: preview first, queue only after "Send email" (owner rule 2026-12-04).
-  let invoiceEmail = $state<{
-    invoiceId: string;
-    recipient: string;
-    preview: EmailPreviewData;
-  } | null>(null);
-  let invoiceEmailLoading = $state('');
-  let invoiceEmailError = $state<Record<string, string>>({});
-  async function openInvoiceEmailPreview(invoiceId: string, recipient: string) {
-    invoiceEmailLoading = invoiceId;
-    invoiceEmailError = { ...invoiceEmailError, [invoiceId]: '' };
-    try {
-      const preview = await fetchEmailPreview(
-        `${base}/app/api/invoices/${encodeURIComponent(invoiceId)}/email-preview?recipient=${encodeURIComponent(recipient)}`,
-      );
-      invoiceEmail = { invoiceId, recipient, preview };
-    } catch (cause) {
-      invoiceEmailError = {
-        ...invoiceEmailError,
-        [invoiceId]: cause instanceof Error ? cause.message : 'The email preview is unavailable.',
-      };
-    } finally {
-      invoiceEmailLoading = '';
-    }
-  }
   const uncertainDeliveryWarning: ProblemData = {
     code: 'WARNING_BILLING_DELIVERY_UNCERTAIN',
     messageKey: 'problem.billing.warningDeliveryUncertain',
@@ -2458,11 +2437,36 @@
     });
   });
 
+  // R2 (plan 04 section 13.3): cancelled invoices are hidden until "Show cancelled" is on.
+  let showCancelled = $state(false);
   const visibleInvoices = $derived(
-    summaryInvoices.filter(
-      (invoice) => stageFilter === 'all' || invoiceInStage(invoice, stageFilter),
+    withoutCancelled(
+      summaryInvoices.filter(
+        (invoice) => stageFilter === 'all' || invoiceInStage(invoice, stageFilter),
+      ),
+      showCancelled,
+      selectedInvoiceId,
     ),
   );
+  /** Send form data for one invoice row (plan 04 section 9.3). */
+  function sendFormFor(invoice: Row) {
+    const project = (data.projects ?? []).find(
+      (row) => rowValue(row, 'id') === rowValue(invoice, 'project_id', 'projectId'),
+    );
+    const clientId = project ? rowValue(project, 'client_id', 'clientId') : '';
+    const contacts = activeContacts(
+      (data.contacts ?? []) as Row[],
+      clientId ? { clientId } : { clientNumber: rowValue(invoice, 'client_number', 'clientNumber') },
+    );
+    return {
+      clientId,
+      contacts,
+      prefill: prefillRecipients({
+        contacts,
+        clientBillingEmail: project ? rowValue(project, 'client_billing_email') : '',
+      }),
+    };
+  }
 
   const selectedInvoice = $derived(
     invoices.find((invoice) => rowValue(invoice, 'id') === selectedInvoiceId),
@@ -5417,6 +5421,11 @@
           placeholder={translate('Invoice, project or period')}
         />
       </label>
+      <ShowCancelledChip
+        {locale}
+        bind:pressed={showCancelled}
+        count={cancelledCount(summaryInvoices)}
+      />
       <label>
         <span>{translate('Status')}</span>
         <select bind:value={stageFilter}>
@@ -7849,50 +7858,29 @@
                           remedyLinks={problemRemedyLinks}
                         />
                       {/if}
-                      <form
-                        class="billing-section__payment-form"
-                        data-invoice-email-preview-form
-                        use:recoverBillingForm={recoveryOptions(
-                          'emailInvoice',
-                          'invoiceId',
-                          invoiceId,
-                        )}
-                        onsubmit={(event) => {
-                          event.preventDefault();
-                          const recipient = String(
-                            new FormData(event.currentTarget).get('recipient') ?? '',
-                          );
-                          void openInvoiceEmailPreview(invoiceId, recipient);
-                        }}
-                      >
-                        <input type="hidden" name="invoiceId" value={invoiceId} />
-                        <label
-                          ><span>{translate('Invoice recipient email')}</span><input
-                            type="email"
-                            name="recipient"
-                            maxlength="254"
-                            required
-                            value={form?.invoiceEmailId === invoiceId
-                              ? (form.invoiceEmailRecipient ?? '')
-                              : (invoiceEmail?.invoiceId === invoiceId ? invoiceEmail.recipient : '')}
-                          /></label
-                        >
+                      <!-- Álvaro 2026-12-04: no e-mail without the confirmation dialog (subject, text, attachment, To and CC). -->
+                      <div class="billing-section__payment-form" data-billing-send>
                         <p>
                           {translate(
                             'You will see the exact email (recipients, subject, text and PDF) before anything is sent.',
                           )}
                         </p>
-                        {#if invoiceEmailError[invoiceId]}
-                          <p class="billing-section__artifact-note" role="alert">
-                            {translate(invoiceEmailError[invoiceId])}
-                          </p>
-                        {/if}
-                        <button
-                          type="submit"
-                          disabled={pdfStatus !== 'ready' || invoiceEmailLoading === invoiceId}
-                          >{translate('Preview email')}</button
-                        >
-                      </form>
+                        <InvoiceSendForm
+                          {invoiceId}
+                          invoiceNumber={rowValue(invoice, 'invoice_number', 'invoiceNumber')}
+                          {locale}
+                          contacts={sendFormFor(invoice).contacts}
+                          prefill={sendFormFor(invoice).prefill}
+                          clientId={sendFormFor(invoice).clientId}
+                          myEmail={String(data.user.email ?? '')}
+                          pdfReady={pdfStatus === 'ready'}
+                          canAddContact={canManageBilling}
+                          alreadySentTo={(data.invoiceEmailDeliveries ?? [])
+                            .filter((delivery) => delivery.invoiceId === invoiceId)
+                            .map((delivery) => String(delivery.recipient ?? ''))}
+                          idPrefix="billing-send"
+                        />
+                      </div>
                       <div id="invoice-email-deliveries">
                         {#each (data.invoiceEmailDeliveries ?? []).filter((delivery) => delivery.invoiceId === invoiceId) as delivery}
                           <p role="status">
@@ -8441,15 +8429,6 @@
       {/if}
     </SectionCard>
   {/if}
-  <EmailConfirmDialog
-    preview={invoiceEmail?.preview ?? null}
-    action="?/emailInvoice"
-    fields={invoiceEmail
-      ? { invoiceId: invoiceEmail.invoiceId, recipient: invoiceEmail.recipient, emailChoice: 'yes' }
-      : {}}
-    t={translate}
-    onclose={() => (invoiceEmail = null)}
-  />
 </div>
 
 <style>

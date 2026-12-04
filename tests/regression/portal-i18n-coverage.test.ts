@@ -27,6 +27,8 @@ import { extrasText } from '../../apps/portal/src/lib/portal/assignment-extras-c
 import { termsText } from '../../apps/portal/src/lib/portal/client-worker-terms-copy';
 import { hoursTaxCopyKeys, hoursTaxText } from '../../apps/portal/src/lib/portal/hours-tax-copy';
 import { quickInvoiceText } from '../../apps/portal/src/lib/portal/billing-quick-invoice-copy';
+import { contactsText } from '../../apps/portal/src/lib/portal/client-contacts-copy';
+import { invoiceActionsText } from '../../apps/portal/src/lib/portal/invoice-actions-copy';
 import { conversionText } from '../../apps/portal/src/lib/portal/currency/conversion-copy';
 import { moneyText } from '../../apps/portal/src/lib/portal/money-copy';
 import { hubText } from '../../apps/portal/src/lib/portal/project-hub-copy';
@@ -57,11 +59,13 @@ function componentSources(): string[] {
 type FeatureTranslator = (locale: 'en' | 'es' | 'pt', key: never) => string;
 const featureTranslators: Readonly<Record<string, FeatureTranslator>> = {
   approvalQueueText,
+  contactsText,
   conversionsText,
   conversionText,
   extrasText,
   hoursTaxText,
   hubText,
+  invoiceActionsText,
   moneyText,
   quickInvoiceText,
   settlementText,

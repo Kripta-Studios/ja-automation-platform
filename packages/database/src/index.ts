@@ -1317,8 +1317,10 @@ export {
   invoiceEmailRecipient,
 } from './domains/invoices/invoice-email.ts';
 export * from './domains/invoices/invoice-snapshot-presentation.ts';
+export * from './domains/invoices/client-contact-archive-schema.ts';
 export * from './domains/invoices/owner-invoice-lifecycle.ts';
 export * from './domains/invoices/invoice-delete-for-good.ts';
+export * from './domains/invoices/invoice-contacts.ts';
 
 export {
   OwnerRecordManagement,

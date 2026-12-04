@@ -22,6 +22,7 @@
     type ProjectCopyKey,
   } from '$lib/portal/project-ux-round3-copy';
   import { hubText, type ProjectHubCopyKey } from '$lib/portal/project-hub-copy';
+  import ProjectActionRow from '$lib/portal/sections/ProjectActionRow.svelte';
   import { INVOICE_SETUP_NOTICE, projectInvoiceSetupMissing, projectNewInvoiceTarget } from '$lib/portal/project-new-invoice';
   import ProjectHubTeam from '$lib/portal/sections/ProjectHubTeam.svelte';
   import { personDisplayName } from '$lib/portal/display-name';
@@ -1670,6 +1671,20 @@
     </section>
   {/if}
 
+  <!-- R5 (plan 10, 8.2): every job of this project one tap away, on every tab. -->
+  <ProjectActionRow
+    projectId={String(project.id)}
+    {role}
+    backOffice={Boolean((page.data as { backOffice?: unknown }).backOffice)}
+    {locale}
+    hoursCount={hub.reviewable.timeCount || hub.pending.timeCount}
+    expensesCount={hub.reviewable.expenseCount || hub.pending.expenseCount}
+    people={hub.assignments
+      .filter((row, index, all) => all.findIndex((other) => other.workerId === row.workerId) === index)
+      .map((row) => ({ id: row.workerId, name: row.name }))}
+    newInvoiceHref={newInvoiceTarget === 'setup' ? invoiceSetupHref : quickInvoiceHref}
+    tabHref={(tab, extra = '') => tabHref(tab, extra)}
+  />
   <div class="project-tabs no-print" role="tablist" aria-label={t('Project detail sections')}>
     {#each tabs as tab}
       <button

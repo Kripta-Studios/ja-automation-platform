@@ -452,6 +452,20 @@ const copy = {
   ],
   pastTeam: ['Past team ({count})', 'Equipo anterior ({count})', 'Equipe anterior ({count})'],
   endedOn: ['Ended {date}', 'Terminó el {date}', 'Encerrou em {date}'],
+  // R5 project action row (plan 10, 8.2). Every button links to a screen that exists.
+  actionRow: ['Project actions', 'Acciones del proyecto', 'Ações do projeto'],
+  actReviewHours: ['Review hours', 'Revisar horas', 'Revisar horas'],
+  actReviewExpenses: ['Review expenses', 'Revisar gastos', 'Revisar despesas'],
+  actTerms: [
+    'Client pays / Worker gets',
+    'El cliente paga / El trabajador recibe',
+    'O cliente paga / O trabalhador recebe',
+  ],
+  actBillingSetup: ['Billing setup', 'Configurar facturación', 'Configurar faturamento'],
+  actNewInvoice: ['New invoice', 'Nueva factura', 'Nova fatura'],
+  actMissing: ['Missing', 'Falta', 'Falta'],
+  actMessage: ['Send message', 'Enviar mensaje', 'Enviar mensagem'],
+  actMore: ['More', 'Más', 'Mais'],
 } satisfies Record<string, CopyValue>;
 
 export type ProjectHubCopyKey = keyof typeof copy;

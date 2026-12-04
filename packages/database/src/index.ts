@@ -1231,7 +1231,9 @@ export type {
 export type { InvoiceOverrideInput } from './domains/billing/invoice-line-overrides.ts';
 export {
   LEAVE_OUT_COMPONENTS,
+  billedHoursKey,
   componentLeftOut,
+  type InvoiceExtraAdjustmentInput,
   type LeaveOutComponent,
 } from './domains/billing/invoice-line-overrides.ts';
 export * from './domains/commercial/assignment-extras.ts';

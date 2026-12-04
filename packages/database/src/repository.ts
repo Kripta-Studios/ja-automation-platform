@@ -45,7 +45,10 @@ import {
 } from './domains/billing/invoice-current-version.ts';
 import {
   InvoiceOverrideValidationError,
+  billedHoursKey,
   describeInvoiceOverrides,
+  invoiceExtraAdjustmentRows,
+  persistInvoiceExtraAdjustments,
   hasInvoiceOverrides,
   invoiceOverrideRows,
   loadInvoiceOverrides,
@@ -60,6 +63,7 @@ import {
 } from './domains/billing/invoice-line-overrides.ts';
 import {
   AssignmentExtrasResolver,
+  ExtraAdjustmentError,
   clientExtraCharges,
   extraChargeDescription,
   extraChargeSnapshot,
@@ -7424,6 +7428,14 @@ export class PortalRepository {
     return invoiceOverrideRows(this.sqlite, invoiceId);
   }
 
+  /** Active per diem / allowance days adjustments of an invoice (finance screen and audit). */
+  listInvoiceExtraAdjustments(principal: Principal, invoiceId: string) {
+    this.assertActive(principal);
+    if (!canManageBilling(principal) && principal.role !== 'auditor_read_only')
+      throw new AccessDeniedError('Finance role required');
+    return invoiceExtraAdjustmentRows(this.sqlite, invoiceId);
+  }
+
   /** Overrides recorded on `invoiceId` are in force for `work` unless the caller set some. */
   private withInheritedInvoiceOverrides<T>(invoiceId: string | null | undefined, work: () => T): T {
     if (this.invoiceOverrideScope || !invoiceId) return work();
@@ -7449,7 +7461,8 @@ export class PortalRepository {
           .map((slice) => ({
             key: `${slice.row.id}:${slice.sliceIndex}`,
             workerId: slice.row.worker_id,
-            category: slice.category,
+            // Travel is its own key (R3): billed travel hours never move regular hours.
+            category: billedHoursKey(slice.row.category, slice.category),
             minutes: slice.minutes,
           })),
       );
@@ -7496,6 +7509,7 @@ export class PortalRepository {
       this.invoiceOverrideScope?.value ?? null,
       row.worker_id,
       slice.category,
+      row.category,
     );
     if (invoiceRate !== null) return invoiceRate;
     // Overtime left out of this invoice is not charged: it needs no overtime rate. Double
@@ -10100,7 +10114,7 @@ export class PortalRepository {
                 sourceId: row.id,
               },
             ]);
-          const overrideRate = overrideRateFor(overrides, row.worker_id, slice.category);
+          const overrideRate = overrideRateFor(overrides, row.worker_id, slice.category, row.category);
           const overrideMinutes = billedPlan?.minutes.get(`${row.id}:${slice.sliceIndex}`);
           const sliceMinutes = overrideMinutes ?? slice.minutes;
           const billableMinutes =
@@ -10460,6 +10474,27 @@ export class PortalRepository {
             throw new ConflictError('Invoice-only changes can be made on an unissued draft only');
           throw error;
         }
+        let extraChanges: ReturnType<typeof persistInvoiceExtraAdjustments>;
+        try {
+          extraChanges = persistInvoiceExtraAdjustments(this.sqlite, {
+            invoiceId: id,
+            desired: this.invoiceOverrideScope.value.extras ?? [],
+            actorUserId: actor,
+            timestamp,
+          });
+        } catch (error) {
+          if (error instanceof InvoiceOverrideValidationError) throw new ValidationError(error.message);
+          if (error instanceof Error && /invoice extra adjustments/iu.test(error.message))
+            throw new ConflictError('Invoice-only changes can be made on an unissued draft only');
+          throw error;
+        }
+        // The reason is printed nowhere; it is kept here and on the adjustment row.
+        if (principal && (extraChanges.created.length || extraChanges.superseded.length))
+          this.audit(principal, 'invoice.extra_days_adjust', 'invoice', id, {
+            projectId: rule.project_id,
+            created: extraChanges.created,
+            superseded: extraChanges.superseded,
+          });
         if (principal && changes.created.length)
           this.audit(principal, 'invoice_line_override.create', 'invoice', id, {
             projectId: rule.project_id,
@@ -11246,8 +11281,12 @@ export class PortalRepository {
     periodEnd: string,
     invoiceId: string,
   ): ExtraCharge[] {
-    if (new AssignmentExtrasResolver(this.sqlite, projectId).none) return [];
     const overrides = this.invoiceOverrideScope?.value ?? null;
+    if (new AssignmentExtrasResolver(this.sqlite, projectId).none) {
+      if (overrides?.extras?.some((item) => item.addUnits.length))
+        throw new ValidationError('Nobody on this project has per diem or an allowance to add days to');
+      return [];
+    }
     const seen = new Set<string>();
     const workedDays: Array<{ workerId: string; date: string }> = [];
     // Hours marked "invoiced outside the system" were billed outside: their days carry no
@@ -11271,9 +11310,34 @@ export class PortalRepository {
       seen.add(key);
       workedDays.push({ workerId: row.worker_id, date: row.work_date });
     }
-    return clientExtraCharges(this.sqlite, { projectId, invoiceId, workedDays }).filter(
-      (charge) => !componentLeftOut(overrides, charge.workerId, charge.kind),
+    const adjustments = (overrides?.extras ?? []).filter(
+      (item) => !componentLeftOut(overrides, item.workerId, item.itemKind),
     );
+    for (const item of adjustments)
+      for (const unit of item.addUnits) {
+        const inPeriod =
+          unit.length === 7
+            ? unit >= periodStart.slice(0, 7) && unit <= periodEnd.slice(0, 7)
+            : unit >= periodStart && unit <= periodEnd;
+        if (!inPeriod)
+          throw new ValidationError(`Days added to this invoice must be in its period (${unit})`);
+      }
+    try {
+      return clientExtraCharges(this.sqlite, {
+        projectId,
+        invoiceId,
+        workedDays,
+        adjustments: adjustments.map((item) => ({
+          workerId: item.workerId,
+          kind: item.itemKind,
+          addUnits: item.addUnits,
+          removeUnits: item.removeUnits,
+        })),
+      }).filter((charge) => !componentLeftOut(overrides, charge.workerId, charge.kind));
+    } catch (error) {
+      if (error instanceof ExtraAdjustmentError) throw new ValidationError(error.message);
+      throw error;
+    }
   }
 
   /** "Round hours up on invoices" of the project's billing setup (owner decision 2026-12-04). */
@@ -14368,14 +14432,15 @@ export class PortalRepository {
         throw new ValidationError(
           'Only hours lines can change rate or hours here. Edit expenses in Expenses.',
         );
-      const category = String(lineSnapshot.commercialCategory ?? lineSnapshot.category ?? '') || null;
+      const keyOf = (snapshot: Record<string, unknown>) => {
+        const commercial = String(snapshot.commercialCategory ?? snapshot.category ?? '');
+        return commercial ? billedHoursKey(String(snapshot.category ?? ''), commercial) : null;
+      };
+      const category = keyOf(lineSnapshot);
       const sameGroup = lines.filter((row) => {
         if (row.source_type !== 'time') return false;
         const snapshot = parse(row.snapshot_json);
-        return (
-          snapshot.worker_id === workerId &&
-          (String(snapshot.commercialCategory ?? snapshot.category ?? '') || null) === category
-        );
+        return snapshot.worker_id === workerId && keyOf(snapshot) === category;
       });
       const minutesOf = (row: { quantity_numerator: number; quantity_denominator: number }) =>
         Math.round((Number(row.quantity_numerator) * 60) / Math.max(1, Number(row.quantity_denominator)));
@@ -14415,6 +14480,13 @@ export class PortalRepository {
           people,
           tax: existing?.tax ?? null,
           purchaseNo: existing?.purchaseNo ?? null,
+          extras: (existing?.extras ?? []).map((item) => ({
+            workerId: item.workerId,
+            itemKind: item.itemKind,
+            addUnits: item.addUnits,
+            removeUnits: item.removeUnits,
+            reason: item.reason,
+          })),
         },
         () => this.refreshInvoiceDraft(principal, invoiceId, input.expectedVersion),
       );

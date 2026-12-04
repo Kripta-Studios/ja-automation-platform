@@ -23,6 +23,34 @@ export type InvoiceOverrideInput = Readonly<{
   >;
   tax?: Readonly<{ mode: 'profile'; taxProfileId: string }> | Readonly<{ mode: 'exempt' }> | null;
   purchaseNo?: string | null;
+  /** Per diem / allowance days added to or removed from this invoice (R3), reason required. */
+  extras?: ReadonlyArray<InvoiceExtraAdjustmentInput>;
+}>;
+
+/**
+ * Days of per diem / allowance added to or removed from one invoice (plan 04 section 14, R3).
+ * Units are days (YYYY-MM-DD) or, for a monthly allowance, months (YYYY-MM). Added units are
+ * written on the extras line (`extraUnits`) like counted days, so the duplicate guard sees
+ * them; removed units are simply not charged and stay open for a later invoice. Stored in
+ * `invoice_extra_adjustment` (migration 0104), audited as `invoice.extra_days_adjust`.
+ */
+export type InvoiceExtraAdjustmentInput = Readonly<{
+  workerId: string;
+  itemKind: string;
+  addUnits?: readonly string[] | null;
+  removeUnits?: readonly string[] | null;
+  reason?: string | null;
+}>;
+
+export type ExtraAdjustmentKind = 'per_diem' | 'allowance';
+
+export type ResolvedExtraAdjustment = Readonly<{
+  workerId: string;
+  itemKind: ExtraAdjustmentKind;
+  addUnits: readonly string[];
+  removeUnits: readonly string[];
+  reason: string;
+  createdBy?: string;
 }>;
 
 export type ResolvedPersonOverride = Readonly<{
@@ -39,6 +67,8 @@ export type ResolvedInvoiceOverrides = Readonly<{
   tax: Readonly<{ mode: 'profile'; taxProfileId: string }> | Readonly<{ mode: 'exempt' }> | null;
   purchaseNo: string | null;
   invoiceCreatedBy?: string;
+  /** Absent or empty: no days adjustment (older callers, every invoice before R3). */
+  extras?: readonly ResolvedExtraAdjustment[];
 }>;
 
 export const MAX_OVERRIDE_RATE_MINOR = 100_000_000n; // 1,000,000.00 per unit
@@ -48,7 +78,68 @@ const categoryPattern = /^[a-z][a-z0-9_]{0,63}$/u;
 export class InvoiceOverrideValidationError extends Error {}
 
 export function hasInvoiceOverrides(value: ResolvedInvoiceOverrides | null | undefined): boolean {
-  return Boolean(value && (value.people.length || value.tax || value.purchaseNo));
+  return Boolean(value && (value.people.length || value.tax || value.purchaseNo || value.extras?.length));
+}
+
+/**
+ * The key billed hours are set under for one priced slice: travel is its own key (R3), even
+ * where the commercial engine prices it as regular time. Every other slice keeps its
+ * commercial category (regular, overtime, double_time).
+ */
+export function billedHoursKey(timeCategory: string | null | undefined, commercialCategory: string): string {
+  return timeCategory === 'travel' && commercialCategory === 'regular' ? 'travel' : commercialCategory;
+}
+
+const MAX_ADJUSTED_UNITS = 62;
+const EXTRA_KIND_ALIASES: Readonly<Record<string, ExtraAdjustmentKind>> = {
+  per_diem: 'per_diem',
+  allowance: 'allowance',
+  safety: 'allowance',
+};
+
+/** A real calendar day (YYYY-MM-DD) or month (YYYY-MM). */
+export function isExtraUnit(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  if (/^\d{4}-(0[1-9]|1[0-2])$/u.test(value)) return true;
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function extraUnits(values: readonly string[] | null | undefined): string[] {
+  const units = [...new Set((values ?? []).map((value) => String(value).trim()))];
+  if (units.length > MAX_ADJUSTED_UNITS)
+    throw new InvoiceOverrideValidationError(`At most ${MAX_ADJUSTED_UNITS} days can be changed per item`);
+  for (const unit of units)
+    if (!isExtraUnit(unit)) throw new InvoiceOverrideValidationError('Choose valid days to add or remove');
+  return units.sort();
+}
+
+function resolveExtraAdjustments(
+  input: ReadonlyArray<InvoiceExtraAdjustmentInput> | undefined,
+): ResolvedExtraAdjustment[] {
+  const seen = new Set<string>();
+  const extras: ResolvedExtraAdjustment[] = [];
+  for (const item of input ?? []) {
+    if (!item || typeof item.workerId !== 'string' || !idPattern.test(item.workerId))
+      throw new InvoiceOverrideValidationError('Days adjustment person is invalid');
+    const itemKind = EXTRA_KIND_ALIASES[String(item.itemKind ?? '')];
+    if (!itemKind) throw new InvoiceOverrideValidationError('Days adjustment item is invalid');
+    const key = `${item.workerId}\u0000${itemKind}`;
+    if (seen.has(key)) throw new InvoiceOverrideValidationError('Duplicate days adjustment');
+    seen.add(key);
+    const addUnits = extraUnits(item.addUnits);
+    const removeUnits = extraUnits(item.removeUnits);
+    if (addUnits.some((unit) => removeUnits.includes(unit)))
+      throw new InvoiceOverrideValidationError('A day cannot be added and removed at the same time');
+    if (!addUnits.length && !removeUnits.length) continue;
+    const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
+    if (reason.length < 3)
+      throw new InvoiceOverrideValidationError('Say why the days change (at least 3 characters)');
+    if (reason.length > 2000) throw new InvoiceOverrideValidationError('The reason is too long');
+    extras.push({ workerId: item.workerId, itemKind, addUnits, removeUnits, reason });
+  }
+  return extras.sort((a, b) => a.workerId.localeCompare(b.workerId) || a.itemKind.localeCompare(b.itemKind));
 }
 
 /** Validates the shape of a request's overrides (scope checks happen in the engine). */
@@ -100,7 +191,8 @@ export function resolveInvoiceOverrides(
       ? input.purchaseNo.trim().slice(0, 200)
       : null;
   people.sort((a, b) => a.workerId.localeCompare(b.workerId) || (a.category ?? '').localeCompare(b.category ?? ''));
-  return { people, tax, purchaseNo };
+  const extras = resolveExtraAdjustments(input.extras);
+  return { people, tax, purchaseNo, ...(extras.length ? { extras } : {}) };
 }
 
 type OverrideRow = {
@@ -140,9 +232,11 @@ export function loadInvoiceOverrides(
   invoiceId: string,
 ): ResolvedInvoiceOverrides | null {
   const rows = activeRows(sqlite, invoiceId);
-  if (!rows.length) return null;
+  const extras = activeExtraAdjustments(sqlite, invoiceId);
+  if (!rows.length && !extras.length) return null;
   const invoiceRow = rows.find((row) => row.target_kind === 'invoice');
   return {
+    ...(extras.length ? { extras } : {}),
     people: rows
       .filter((row) => row.target_kind === 'person')
       .map((row) => ({
@@ -174,6 +268,17 @@ export function describeInvoiceOverrides(value: ResolvedInvoiceOverrides) {
     })),
     tax: value.tax,
     purchaseNo: value.purchaseNo,
+    // Present only when days are adjusted, so every other fingerprint stays byte-for-byte.
+    ...(value.extras?.length
+      ? {
+          extras: value.extras.map((item) => ({
+            workerId: item.workerId,
+            itemKind: item.itemKind,
+            addUnits: [...item.addUnits],
+            removeUnits: [...item.removeUnits],
+          })),
+        }
+      : {}),
   };
 }
 
@@ -212,8 +317,17 @@ export function overrideRateFor(
   value: ResolvedInvoiceOverrides | null,
   workerId: string,
   category: string,
+  timeCategory?: string | null,
 ): bigint | null {
   if (!value) return null;
+  // Travel has its own key (R3); without a travel rate it keeps the regular one.
+  const key = billedHoursKey(timeCategory, category);
+  if (key !== category) {
+    const travel = value.people.find(
+      (person) => person.workerId === workerId && person.category === key && person.rateMinor !== null,
+    );
+    if (travel) return travel.rateMinor;
+  }
   const exact = value.people.find(
     (person) => person.workerId === workerId && person.category === category && person.rateMinor !== null,
   );
@@ -397,6 +511,141 @@ export function invoiceOverrideRows(sqlite: DatabaseSync, invoiceId: string) {
     tax: row.tax_mode,
     taxProfileId: row.tax_profile_id,
     purchaseNo: row.purchase_no,
+    reason: row.reason,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+  }));
+}
+
+type ExtraAdjustmentRow = {
+  id: string;
+  worker_id: string;
+  item_kind: string;
+  add_units_json: string;
+  remove_units_json: string;
+  reason: string;
+  created_by: string;
+  created_at: string;
+};
+
+function hasExtraAdjustmentTable(sqlite: DatabaseSync): boolean {
+  return Boolean(
+    sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='invoice_extra_adjustment'").get(),
+  );
+}
+
+function activeExtraAdjustmentRows(sqlite: DatabaseSync, invoiceId: string): ExtraAdjustmentRow[] {
+  if (!hasExtraAdjustmentTable(sqlite)) return [];
+  return sqlite
+    .prepare(
+      `SELECT id,worker_id,item_kind,add_units_json,remove_units_json,reason,created_by,created_at
+         FROM invoice_extra_adjustment WHERE invoice_id=? AND superseded_at IS NULL
+        ORDER BY worker_id,item_kind,id`,
+    )
+    .all(invoiceId) as ExtraAdjustmentRow[];
+}
+
+function unitList(json: string): string[] {
+  try {
+    const value = JSON.parse(json) as unknown;
+    return Array.isArray(value) ? value.filter(isExtraUnit).sort() : [];
+  } catch {
+    return [];
+  }
+}
+
+function activeExtraAdjustments(sqlite: DatabaseSync, invoiceId: string): ResolvedExtraAdjustment[] {
+  return activeExtraAdjustmentRows(sqlite, invoiceId)
+    .filter((row) => row.item_kind === 'per_diem' || row.item_kind === 'allowance')
+    .map((row) => ({
+      workerId: row.worker_id,
+      itemKind: row.item_kind as ExtraAdjustmentKind,
+      addUnits: unitList(row.add_units_json),
+      removeUnits: unitList(row.remove_units_json),
+      reason: row.reason,
+      createdBy: row.created_by,
+    }));
+}
+
+/**
+ * Make the invoice's active days adjustments equal to `desired` (append-only: a changed or
+ * removed adjustment is superseded, a new one appended). Triggers refuse any write once the
+ * invoice leaves draft. Returns what changed for the `invoice.extra_days_adjust` audit event.
+ */
+export function persistInvoiceExtraAdjustments(
+  sqlite: DatabaseSync,
+  input: Readonly<{
+    invoiceId: string;
+    desired: readonly ResolvedExtraAdjustment[];
+    actorUserId: string;
+    timestamp: string;
+  }>,
+): { created: Record<string, unknown>[]; superseded: Record<string, unknown>[] } {
+  const created: Record<string, unknown>[] = [];
+  const superseded: Record<string, unknown>[] = [];
+  if (!hasExtraAdjustmentTable(sqlite)) {
+    if (input.desired.length)
+      throw new InvoiceOverrideValidationError('Days adjustments need the current database version');
+    return { created, superseded };
+  }
+  const wanted = new Map(input.desired.map((item) => [`${item.workerId}\u0000${item.itemKind}`, item]));
+  const supersede = sqlite.prepare(
+    'UPDATE invoice_extra_adjustment SET superseded_at=? WHERE id=? AND superseded_at IS NULL',
+  );
+  for (const row of activeExtraAdjustmentRows(sqlite, input.invoiceId)) {
+    const key = `${row.worker_id}\u0000${row.item_kind}`;
+    const item = wanted.get(key);
+    const addUnits = unitList(row.add_units_json);
+    const removeUnits = unitList(row.remove_units_json);
+    if (
+      item &&
+      JSON.stringify(item.addUnits) === JSON.stringify(addUnits) &&
+      JSON.stringify(item.removeUnits) === JSON.stringify(removeUnits) &&
+      item.reason === row.reason
+    ) {
+      wanted.delete(key);
+      continue;
+    }
+    supersede.run(input.timestamp, row.id);
+    superseded.push({ id: row.id, workerId: row.worker_id, itemKind: row.item_kind, addUnits, removeUnits, reason: row.reason });
+  }
+  const insert = sqlite.prepare(
+    `INSERT INTO invoice_extra_adjustment(id,invoice_id,worker_id,item_kind,item_name,add_units_json,
+       remove_units_json,reason,created_by,created_at) VALUES(?,?,?,?,NULL,?,?,?,?,?)`,
+  );
+  for (const item of wanted.values()) {
+    const id = newId();
+    insert.run(
+      id,
+      input.invoiceId,
+      item.workerId,
+      item.itemKind,
+      JSON.stringify(item.addUnits),
+      JSON.stringify(item.removeUnits),
+      item.reason,
+      item.createdBy ?? input.actorUserId,
+      input.timestamp,
+    );
+    created.push({
+      id,
+      workerId: item.workerId,
+      itemKind: item.itemKind,
+      addUnits: [...item.addUnits],
+      removeUnits: [...item.removeUnits],
+      reason: item.reason,
+    });
+  }
+  return { created, superseded };
+}
+
+/** Active days adjustments as stored rows (invoice screen, preview echo). */
+export function invoiceExtraAdjustmentRows(sqlite: DatabaseSync, invoiceId: string) {
+  return activeExtraAdjustmentRows(sqlite, invoiceId).map((row) => ({
+    id: row.id,
+    workerId: row.worker_id,
+    itemKind: row.item_kind,
+    addUnits: unitList(row.add_units_json),
+    removeUnits: unitList(row.remove_units_json),
     reason: row.reason,
     createdBy: row.created_by,
     createdAt: row.created_at,

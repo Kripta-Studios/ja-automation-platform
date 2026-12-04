@@ -1247,7 +1247,7 @@
       "version": 102,
       "canonicalName": "pay_currency_named_extras",
       "file": "0102_pay_currency_named_extras.sql",
-      "sha256": "3654dbc350e2416d467cd1fc4a7d492853b4fa034bc70584dd78b99d9acc0c2b",
+      "sha256": "f6190e7b1a0c0a9ec3d4d0d6f87a72ea888ce5f920fb62867d74e16bd3b12e22",
       "descriptor": "J&A B5 migration 102 pay_currency_named_extras",
       "descriptorSha256": "2510e89d6450803018d55556e21caba656e9de464c43685dd1b85019fd437f03",
       "projectionSha256": "dc0322e062bffce4ae3385824c2ed892c90e61448387a42a8f7f38fec5f3c029",

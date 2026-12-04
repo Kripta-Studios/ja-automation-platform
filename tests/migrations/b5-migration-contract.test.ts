@@ -398,7 +398,7 @@ const EXPECTED_PROJECTIONS: Record<string, { rowCount: number; sha256: string }>
     sha256: '1b4d05f536d30146c62eaeb83cd3a3f4d698c829fa11675f0c80aeeb0600a0e2',
   },
 };
-const EXPECTED_MANIFEST_SHA256 = 'fd07c8871d772f978cbc9ce80d967f9fa0f7a6cd204564cfe78610be87791ecc';
+const EXPECTED_MANIFEST_SHA256 = '52422da6f4ad6f2ffe757db7a5bbae9d05b122ccdef0a8f11cc21702870301dc';
 const EXPECTED_MIGRATION_HASHES: Record<string, string> = {
   '0019_lifecycle_security.sql': '93a56b070237e6be436ff1b0b2ae3bf3a78767bdef58f03619f634520dac1b8c',
   '0020_finance_v2.sql': '21c8e230e98c71d96dbf790284ed56fa6d417638443d17e0ccd9b580655824db',
@@ -552,7 +552,7 @@ const EXPECTED_MIGRATION_HASHES: Record<string, string> = {
   '0101_owner_time_billing_controls.sql':
     '28569aabca76a4819971b5c02c1b0fe19e34cfb657113c1b05d2ae826f515a74',
   '0102_pay_currency_named_extras.sql':
-    '3654dbc350e2416d467cd1fc4a7d492853b4fa034bc70584dd78b99d9acc0c2b',
+    'f6190e7b1a0c0a9ec3d4d0d6f87a72ea888ce5f920fb62867d74e16bd3b12e22',
 };
 const EXPECTED_METADATA = Object.keys(EXPECTED_MIGRATION_HASHES)
   .sort()
@@ -1306,7 +1306,7 @@ describe('frozen B5 migration contract', () => {
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='migration_contract_metadata'",
           )
           .get(),
-      ).toMatchObject({ sql: expect.stringContaining('BETWEEN 19 AND 102') });
+      ).toMatchObject({ sql: expect.stringContaining('BETWEEN 19 AND 103') });
       expect(upgraded.sqlite.prepare('PRAGMA foreign_key_list(finance_v2_cutover)').all()).toEqual([
         expect.objectContaining({
           table: 'migration_contract_metadata',

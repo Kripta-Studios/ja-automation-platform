@@ -352,7 +352,7 @@ const MIGRATION_CONTRACT_MANIFEST_RELATIVE_PATH = 'contracts/ja-b5-migration-con
 // startup.  The manifest is a release artifact: changing it without changing
 // this constant fails closed before any migration SQL can run.
 export const MIGRATION_CONTRACT_MANIFEST_SHA256 =
-  'fd07c8871d772f978cbc9ce80d967f9fa0f7a6cd204564cfe78610be87791ecc';
+  '52422da6f4ad6f2ffe757db7a5bbae9d05b122ccdef0a8f11cc21702870301dc';
 
 type MigrationContractEntry = Readonly<{
   version: number;

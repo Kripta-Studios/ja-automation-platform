@@ -140,35 +140,23 @@ function setup() {
     workerUnitMinor: number | null;
     replaces: string[];
   }) => {
-    new AssignmentExtrasRepository(f.sqlite).set(f.owner, {
+    // Saved through the Extras repository (named items, merged model): its real item row.
+    const saved = new AssignmentExtrasRepository(f.sqlite).set(f.owner, {
       projectMemberId: member,
       expectedVersion: 0,
-      allowanceBasis: 'day',
-      allowanceWorkerMinor: '1',
-    } as never);
-    const extra = f.sqlite
-      .prepare(
-        'SELECT id FROM assignment_extra WHERE project_member_id=? ORDER BY version DESC LIMIT 1',
-      )
-      .get(member) as { id: string };
-    const id = `item-${item.counted}`;
-    f.sqlite
-      .prepare(
-        `INSERT INTO assignment_extra_item(id,assignment_extra_id,position,kind,name,counted,
-           client_unit_minor,worker_unit_minor,replaces_categories_json) VALUES(?,?,?,?,?,?,?,?,?)`,
-      )
-      .run(
-        id,
-        extra.id,
-        1,
-        'meals',
-        'Meals',
-        item.counted,
-        item.clientUnitMinor,
-        item.workerUnitMinor,
-        JSON.stringify(item.replaces),
-      );
-    return id;
+      items: [
+        {
+          kind: 'meals',
+          counted: item.counted,
+          clientUnitMinor: item.clientUnitMinor === null ? null : String(item.clientUnitMinor),
+          workerUnitMinor: item.workerUnitMinor === null ? null : String(item.workerUnitMinor),
+          replacesCategories: item.replaces,
+        },
+      ],
+    });
+    const stored = saved.extras?.items.find((entry) => entry.kind === 'meals');
+    if (!stored) throw new Error('Extras item not saved');
+    return stored.id;
   };
   return { ...f, rule, member, expense, state, ecb, extrasItem };
 }

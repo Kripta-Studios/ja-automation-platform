@@ -7,7 +7,7 @@ import { actionFail, actionSuccess } from '$lib/server/actions/action-message';
 import { decimalToMinor } from '$lib/server/action-utils';
 import { formObject } from '$lib/server/action-utils';
 import { base } from '$app/paths';
-import { ConflictError, ValidationError, queueInvoiceEmail } from '@ja/database';
+import { ConflictError, ValidationError } from '@ja/database';
 import { ensureInvoiceRevisionPdf } from '$lib/server/invoice-revision-pdf';
 import type { Actions, PageServerLoad } from './$types';
 

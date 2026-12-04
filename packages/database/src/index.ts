@@ -1316,6 +1316,8 @@ export {
   listInvoiceEmailDeliveries,
   invoiceEmailRecipient,
 } from './domains/invoices/invoice-email.ts';
+export * from './domains/invoices/owner-invoice-lifecycle.ts';
+export * from './domains/invoices/invoice-delete-for-good.ts';
 
 export {
   OwnerRecordManagement,

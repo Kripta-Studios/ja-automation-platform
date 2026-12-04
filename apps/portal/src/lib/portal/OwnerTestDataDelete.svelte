@@ -30,7 +30,16 @@
     locale,
     returnHref,
     reimbursed = false,
-  }: { kind: Kind; id: string; locale: PortalLocale; returnHref: string; reimbursed?: boolean } = $props();
+    labels = {},
+  }: {
+    kind: Kind;
+    id: string;
+    locale: PortalLocale;
+    returnHref: string;
+    reimbursed?: boolean;
+    /** R2 "Delete for good" wording on the invoice page (plan 04 section 13.4): same purge. */
+    labels?: { summary?: string; confirm?: (word: string) => string; delete?: string };
+  } = $props();
 
   const w = (key: OwnerTestDataCopyKey, params: Record<string, string | number> = {}) =>
     ownerTestDataText(locale, key, params);
@@ -134,7 +143,7 @@
 </script>
 
 <details class="owner-test-data no-print" data-owner-test-data={kind}>
-  <summary>{w('title')}</summary>
+  <summary>{labels.summary ?? w('title')}</summary>
   <div class="owner-test-data__body">
     <p class="owner-test-data__intro">{w('intro')}</p>
     {#if kind === 'invoice'}
@@ -223,12 +232,12 @@
             <input bind:value={reason} maxlength="2000" placeholder={w('reasonPlaceholder')} data-owner-test-data-reason />
           </label>
           <label class="owner-test-data__field">
-            <span>{w('confirm', { word })}</span>
+            <span>{labels.confirm ? labels.confirm(word) : w('confirm', { word })}</span>
             <input bind:value={typed} autocomplete="off" spellcheck="false" data-owner-test-data-confirm />
           </label>
           <div class="owner-test-data__actions">
             <button type="button" class="danger-button" disabled={!canDelete || done} onclick={purge} data-owner-test-data-delete
-              >{deleting ? w('deleting') : w('delete')}</button
+              >{deleting ? w('deleting') : (labels.delete ?? w('delete'))}</button
             >
             <button type="button" class="secondary-button" onclick={reset}>{w('cancel')}</button>
           </div>

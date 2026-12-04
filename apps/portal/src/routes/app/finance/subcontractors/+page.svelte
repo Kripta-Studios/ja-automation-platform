@@ -463,6 +463,27 @@
                     >
                   </tr>
                 {/each}
+                {#each worker.rounding as line, index (index)}
+                  <tr data-settlement-rounding={line.hourType}>
+                    <td data-label={t('day')}
+                      >{t('roundingUp', {
+                        real: hours(line.minutes),
+                        paid: line.paidMinutes / 60,
+                      })}</td
+                    >
+                    <td data-label={t('project')}
+                      >{worker.entries.find((entry) => entry.projectId === line.projectId)
+                        ?.projectNumber ?? ''}</td
+                    >
+                    <td data-label={t('hoursCol')} class="num">+{hours(line.roundingMinutes)}</td>
+                    <td data-label={t('rate')} class="num"
+                      >{fmt(line.rateMinor, line.currency)}{t('perHour')}</td
+                    >
+                    <td data-label={t('amount')} class="num"
+                      >{fmt(line.amountMinor, line.currency)}</td
+                    >
+                  </tr>
+                {/each}
               </tbody>
             </table>
           </details>

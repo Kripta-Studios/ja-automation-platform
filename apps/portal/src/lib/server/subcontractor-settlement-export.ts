@@ -141,6 +141,25 @@ export function settlementCsv(
           entry.amountMinor === null ? '' : minorToInputText(entry.amountMinor, entry.currency),
       }),
     );
+  // Pay rounding ("Also round up the hours you pay"): one line per pay line, part of the total.
+  for (const rounding of detail.rounding)
+    rows.push(
+      line({
+        kind: t('roundingUp', {
+          real: decimalHoursFromMinutes(rounding.minutes),
+          paid: rounding.paidMinutes / 60,
+        }),
+        worker: detail.workers.find((worker) => worker.id === rounding.workerId)?.name ?? '',
+        project:
+          detail.entries.find((entry) => entry.projectId === rounding.projectId)?.projectNumber ??
+          '',
+        hours: decimalHoursFromMinutes(rounding.roundingMinutes),
+        currency: rounding.currency,
+        rate: minorToInputText(rounding.rateMinor, rounding.currency),
+        basis: t('perHour'),
+        amount: minorToInputText(rounding.amountMinor, rounding.currency),
+      }),
+    );
   // The settlement total per currency: the same figure as the PDF total.
   for (const total of detail.totals)
     rows.push(

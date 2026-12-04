@@ -168,9 +168,20 @@ const copy = {
     'Arredondar horas para cima nas faturas',
   ],
   roundHoursUpHint: [
-    'Each hours row on the client invoice (per person and hour type) is billed in full hours: 32:57 becomes 33 h. Worker pay keeps the exact time.',
-    'Cada fila de horas de la factura al cliente (por persona y tipo de hora) se factura en horas completas: 32:57 pasa a 33 h. El pago al trabajador mantiene el tiempo exacto.',
-    'Cada linha de horas da fatura ao cliente (por pessoa e tipo de hora) é faturada em horas completas: 32:57 vira 33 h. O pagamento ao trabalhador mantém o tempo exato.',
+    'Each hours row on the client invoice (per person and hour type) is billed in full hours: 32:57 becomes 33 h.',
+    'Cada fila de horas de la factura al cliente (por persona y tipo de hora) se factura en horas completas: 32:57 pasa a 33 h.',
+    'Cada linha de horas da fatura ao cliente (por pessoa e tipo de hora) é faturada em horas completas: 32:57 vira 33 h.',
+  ],
+  // Plan 12 §4.6 (R1): pay side of the rounding switch, default off.
+  roundPay: [
+    'Also round up the hours you pay',
+    'Redondear hacia arriba también las horas que pagas',
+    'Arredondar para cima também as horas que você paga',
+  ],
+  roundPayHelp: [
+    'Each line of the pay statement goes up to the next full hour. Leave off to pay exact time.',
+    'Cada línea del resumen de pago sube a la hora completa siguiente. Déjalo desactivado para pagar el tiempo exacto.',
+    'Cada linha do resumo de pagamento sobe para a hora completa seguinte. Deixe desligado para pagar o tempo exato.',
   ],
   // Archived documents (B8)
   archivedDocuments: ['Archived documents', 'Documentos archivados', 'Documentos arquivados'],

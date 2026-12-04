@@ -60,6 +60,8 @@ const en = {
   perHour: '/h',
   perDay: '/day',
   noHours: 'No approved hours for this subcontractor in this period.',
+  // Pay rounding ("Also round up the hours you pay", plan 02 §8.3 / plan 12 lineRounding).
+  roundingUp: 'Rounding up · {real} → {paid} h',
 };
 type Key = keyof typeof en;
 const es: Record<Key, string> = {
@@ -122,6 +124,7 @@ const es: Record<Key, string> = {
   perHour: '/h',
   perDay: '/día',
   noHours: 'Este subcontratista no tiene horas aprobadas en este período.',
+  roundingUp: 'Redondeo hacia arriba · {real} → {paid} h',
 };
 const pt: Record<Key, string> = {
   title: 'Acerto de subcontratados',
@@ -183,6 +186,7 @@ const pt: Record<Key, string> = {
   perHour: '/h',
   perDay: '/dia',
   noHours: 'Este subcontratado não tem horas aprovadas neste período.',
+  roundingUp: 'Arredondamento para cima · {real} → {paid} h',
 };
 const copies = { en, es, pt };
 export type SettlementCopyKey = Key;

@@ -64,6 +64,9 @@ vi.mock('@ja/database', async (importOriginal) => ({
     roundsInvoiceHoursUp() {
       return false;
     }
+    roundsPaidHoursUp() {
+      return false;
+    }
   },
 }));
 

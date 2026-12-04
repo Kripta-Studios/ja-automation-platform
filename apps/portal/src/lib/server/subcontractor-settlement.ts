@@ -336,11 +336,38 @@ function extraRows(groups: readonly ExtrasGroup[]) {
   );
 }
 
+type RoundingGroup = ReturnType<V3Repository['subcontractorSettlementRounding']>[number];
+
+/** "Rounding up" lines of the period (pay rounding, plan 02 §8.3) as display rows. */
+function roundingRows(groups: readonly RoundingGroup[]) {
+  return groups.flatMap((group) =>
+    group.lines.map((line) => ({
+      workerId: group.workerId,
+      projectId: group.projectId,
+      settled: group.settled,
+      hourType: line.hourType,
+      minutes: line.minutes,
+      paidMinutes: line.paidMinutes,
+      roundingMinutes: line.roundingMinutes,
+      currency: line.currency,
+      rateMinor: line.rateMinor,
+      amountMinor: line.amountMinor,
+    })),
+  );
+}
+
+function roundingMoney(groups: readonly RoundingGroup[]) {
+  return groups.flatMap((group) =>
+    group.lines.map((line) => ({ currency: line.currency, minorUnits: BigInt(line.amountMinor) })),
+  );
+}
+
 function summarize(
   entries: readonly Entry[],
   allSettlements: readonly SettlementRow[],
   week: Readonly<{ start: string; end: string }>,
   extras: readonly ExtrasGroup[] = [],
+  rounding: readonly RoundingGroup[] = [],
 ) {
   const pairs = new Map<string, { minutes: number }>();
   const uncovered = new Set<string>();
@@ -389,6 +416,8 @@ function summarize(
         minorUnits: charge.amountMinor,
       })),
     ),
+    // Pay rounding is paid with the hours too (frozen into the settlement amount).
+    ...roundingMoney(rounding),
   ];
   const remainingTotal = [
     ...remaining,
@@ -470,6 +499,7 @@ export function settlementOverview(
       settlements,
       input,
       context.v3.subcontractorSettlementExtras(context.principal, scope),
+      context.v3.subcontractorSettlementRounding(context.principal, scope),
     );
     if (input.status !== 'all' && summary.status !== input.status) continue;
     matched += 1;
@@ -555,9 +585,15 @@ export function settlementDetail(
     periodStart: input.start,
     periodEnd: input.end,
   });
+  const rounding = context.v3.subcontractorSettlementRounding(context.principal, {
+    workerIds: ids,
+    periodStart: input.start,
+    periodEnd: input.end,
+  });
   const workers = payee.workers.map((worker) => {
     const own = entries.filter((entry) => entry.workerId === worker.id);
     const ownExtras = extras.filter((group) => group.workerId === worker.id);
+    const ownRounding = rounding.filter((group) => group.workerId === worker.id);
     const ownSettlements = settlements.filter((row) => row.worker_id === worker.id);
     return {
       id: worker.id,
@@ -580,17 +616,20 @@ export function settlementDetail(
             minorUnits: charge.amountMinor,
           })),
         ),
+        ...roundingMoney(ownRounding),
       ]).map((row) => ({ currency: row.currency, minor: row.minorUnits.toString() })),
       extras: extraRows(ownExtras),
+      rounding: roundingRows(ownRounding),
     };
   });
-  const summary = summarize(entries, settlements, input, extras);
+  const summary = summarize(entries, settlements, input, extras, rounding);
   return {
     payee,
     workers,
     entries,
     ...summary,
     extras: extraRows(extras),
+    rounding: roundingRows(rounding),
     expenses:
       payee.kind === 'supplier'
         ? supplierExpenseSummary(

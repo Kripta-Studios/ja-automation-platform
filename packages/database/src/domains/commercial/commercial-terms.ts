@@ -162,18 +162,6 @@ type SetupRow = Readonly<{
   config_json: string;
 }>;
 
-type ItemRow = Readonly<{
-  id: string;
-  kind: CommercialExtraKind;
-  name: string | null;
-  counted: CommercialExtraCounted;
-  client_unit_minor: string | null;
-  worker_unit_minor: string | null;
-  invoice_text: string | null;
-  replaces_categories_json: string | null;
-  worker_currency?: string | null;
-}>;
-
 const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 const DEFAULT_WEEK_START_DAY = 1;
 
@@ -223,35 +211,12 @@ function rateCardOvertime(rule: {
   return null;
 }
 
-function parseCategories(json: string | null): readonly string[] {
-  if (!json) return [];
-  try {
-    const parsed = JSON.parse(json) as unknown;
-    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
 export class CommercialTerms {
   private readonly hasPayCurrency: boolean;
-  private readonly hasExtraWorkerCurrency: boolean;
-  private readonly hasExtraItems: boolean;
-  private readonly hasProjectDefaults: boolean;
 
   constructor(private readonly sqlite: DatabaseSync) {
     // Migration 0102 (pay currency, named extras items) may or may not be applied yet.
     this.hasPayCurrency = this.hasColumn('project_member', 'pay_currency');
-    this.hasExtraWorkerCurrency = this.hasColumn('assignment_extra', 'worker_currency');
-    this.hasExtraItems = this.hasTable('assignment_extra_item');
-    this.hasProjectDefaults =
-      this.hasTable('project_extra_default') && this.hasTable('project_extra_default_item');
-  }
-
-  private hasTable(name: string): boolean {
-    return Boolean(
-      this.sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name),
-    );
   }
 
   private hasColumn(table: string, column: string): boolean {
@@ -366,14 +331,7 @@ export class CommercialTerms {
       setup?.mode === 'separate' ? 'expenses_invoice' : 'hours_invoice',
       'default',
     );
-    const extras = this.extraItems(
-      projectId,
-      date,
-      extra,
-      project.currency,
-      workerCurrency,
-      issues,
-    );
+    const extras = this.extraItems(extra, project.currency, workerCurrency, issues);
 
     const client = {
       currency: project.currency,
@@ -694,142 +652,43 @@ export class CommercialTerms {
   }
 
   /**
-   * Named items in force: the person's Extras version (its items, or the two legacy columns)
-   * over the project's "Defaults for new people" items, field by field (empty follows the
-   * project). A project default worker amount applies only in its own worker currency.
+   * Named items in force: the items of the person's Extras version on that day (a version
+   * saved before migration 0102 reads its two fixed slots as "Per diem" and "Safety
+   * allowance"), exactly as invoices and pay read them. Project "Defaults for new people" are
+   * a template copied into a person's first version when he is added, not a level read here:
+   * people already on the project do not change when the defaults change.
    */
   private extraItems(
-    projectId: string,
-    date: string,
     extra: AssignmentExtras | null,
     projectCurrency: string,
     workerCurrency: string,
     issues: ResolvedTermsIssue[],
   ): ExtraItemTerms[] {
-    const person = extra ? this.personItems(extra) : [];
-    const clientOk = !extra || extra.currency === projectCurrency;
-    let personWorkerCurrency = extra?.currency ?? projectCurrency;
-    if (extra && this.hasExtraWorkerCurrency) {
-      const row = this.sqlite
-        .prepare('SELECT worker_currency FROM assignment_extra WHERE id=?')
-        .get(extra.id) as { worker_currency: string | null } | undefined;
-      personWorkerCurrency = row?.worker_currency ?? extra.currency;
-    }
-    const workerOk = personWorkerCurrency === workerCurrency;
-    if (extra && !clientOk && person.some((row) => amount(row.client_unit_minor) !== null))
+    if (!extra) return [];
+    const clientOk = extra.currency === projectCurrency;
+    const workerOk = extra.workerCurrency === workerCurrency;
+    if (!clientOk && extra.items.some((item) => amount(item.clientUnitMinor) !== null))
       issues.push({ code: 'extras_client_currency_mismatch', side: 'client' });
-    if (extra && !workerOk && person.some((row) => amount(row.worker_unit_minor) !== null))
+    if (!workerOk && extra.items.some((item) => amount(item.workerUnitMinor) !== null))
       issues.push({ code: 'extras_worker_currency_mismatch', side: 'worker' });
-    const defaults = this.projectDefaultItems(projectId, date);
-    const key = (row: ItemRow) => (row.kind === 'other' ? `other:${row.name ?? ''}` : row.kind);
-    const byKey = new Map(defaults.map((row) => [key(row), row]));
     const items: ExtraItemTerms[] = [];
-    const used = new Set<string>();
-    for (const row of person) {
-      const fallback = byKey.get(key(row));
-      used.add(key(row));
-      const ownClient = clientOk ? amount(row.client_unit_minor) : null;
-      const ownWorker = workerOk ? amount(row.worker_unit_minor) : null;
-      const client = ownClient ?? (fallback ? amount(fallback.client_unit_minor) : null);
-      const worker =
-        ownWorker ??
-        (fallback && (fallback.worker_currency ?? projectCurrency) === workerCurrency
-          ? amount(fallback.worker_unit_minor)
-          : null);
+    for (const item of extra.items) {
+      const client = clientOk ? amount(item.clientUnitMinor) : null;
+      const worker = workerOk ? amount(item.workerUnitMinor) : null;
       if (client === null && worker === null) continue;
       items.push({
-        itemId: row.id,
-        kind: row.kind,
-        name: row.name,
-        counted: row.counted,
-        replacesCategories: parseCategories(row.replaces_categories_json),
-        client: {
-          unitMinor: client,
-          invoiceText: row.invoice_text ?? (ownClient === null ? (fallback?.invoice_text ?? null) : null),
-        },
+        itemId: item.id,
+        kind: item.kind,
+        name: item.name,
+        counted: item.counted,
+        replacesCategories: item.replacesCategories,
+        client: { unitMinor: client, invoiceText: item.invoiceText },
         worker: { unitMinor: worker },
-        source: ownClient !== null || ownWorker !== null ? 'person' : 'project',
-      });
-    }
-    for (const row of defaults) {
-      if (used.has(key(row))) continue;
-      const client = amount(row.client_unit_minor);
-      const worker =
-        (row.worker_currency ?? projectCurrency) === workerCurrency
-          ? amount(row.worker_unit_minor)
-          : null;
-      if (client === null && worker === null) continue;
-      items.push({
-        itemId: row.id,
-        kind: row.kind,
-        name: row.name,
-        counted: row.counted,
-        replacesCategories: parseCategories(row.replaces_categories_json),
-        client: { unitMinor: client, invoiceText: row.invoice_text },
-        worker: { unitMinor: worker },
-        source: 'project',
+        source: 'person',
       });
     }
     return items;
   }
-
-  /** Items of one Extras version; a version without items reads its legacy columns. */
-  private personItems(extra: AssignmentExtras): ItemRow[] {
-    const rows: ItemRow[] = this.hasExtraItems
-      ? (this.sqlite
-          .prepare(
-            `SELECT id,kind,name,counted,CAST(client_unit_minor AS TEXT) client_unit_minor,
-                    CAST(worker_unit_minor AS TEXT) worker_unit_minor,invoice_text,
-                    replaces_categories_json
-               FROM assignment_extra_item WHERE assignment_extra_id=? ORDER BY position`,
-          )
-          .all(extra.id) as ItemRow[])
-      : [];
-    return rows.length ? rows : legacyItems(extra);
-  }
-
-  /** Items of the project's extras defaults version in force on `date` (none before 0102). */
-  private projectDefaultItems(projectId: string, date: string): ItemRow[] {
-    if (!this.hasProjectDefaults) return [];
-    return this.sqlite
-      .prepare(
-        `SELECT i.id,i.kind,i.name,i.counted,CAST(i.client_unit_minor AS TEXT) client_unit_minor,
-                CAST(i.worker_unit_minor AS TEXT) worker_unit_minor,i.invoice_text,
-                i.replaces_categories_json,i.worker_currency
-           FROM project_extra_default_item i
-          WHERE i.project_extra_default_id=(
-            SELECT d.id FROM project_extra_default d
-             WHERE d.project_id=? AND (d.effective_from IS NULL OR d.effective_from<=?)
-             ORDER BY d.version DESC LIMIT 1)
-          ORDER BY i.position`,
-      )
-      .all(projectId, date) as ItemRow[];
-  }
-}
-
-function legacyItems(extra: AssignmentExtras): ItemRow[] {
-  return [
-    {
-      id: 'legacy:per_diem',
-      kind: 'per_diem',
-      name: 'Per diem',
-      counted: 'day',
-      client_unit_minor: extra.perDiemClientMinor,
-      worker_unit_minor: extra.perDiemWorkerMinor,
-      invoice_text: null,
-      replaces_categories_json: null,
-    },
-    {
-      id: 'legacy:allowance',
-      kind: 'safety',
-      name: 'Safety allowance',
-      counted: extra.allowanceBasis ?? 'day',
-      client_unit_minor: extra.allowanceClientMinor,
-      worker_unit_minor: extra.allowanceWorkerMinor,
-      invoice_text: null,
-      replaces_categories_json: null,
-    },
-  ];
 }
 
 function clientBasis(rule: ClientLaborRateRow): 'hourly' | 'daily' | 'weekly' {

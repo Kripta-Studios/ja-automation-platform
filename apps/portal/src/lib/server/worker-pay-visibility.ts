@@ -60,7 +60,9 @@ const PROGRESS_KEYS = [
 // `currency` either: on an extra it is the PROJECT (client) currency, not the worker's pay
 // currency (plan 02 §12.2, R0). A client-only item (worker amount empty or 0) never becomes
 // a row upstream (`addUnit` in assignment-extras.ts), so it is not even named here.
-const EXTRA_KEYS = ['projectId', 'state', 'kind', 'basis', 'units'] as const;
+// R1 named items: the item's kind and own name (worker half only) tell "Hotel allowance"
+// from "Safety allowance"; still no amount, no rate, no currency.
+const EXTRA_KEYS = ['projectId', 'state', 'kind', 'itemKind', 'itemName', 'basis', 'units'] as const;
 const SETTLEMENT_KEYS = [
   'id',
   'projectId',

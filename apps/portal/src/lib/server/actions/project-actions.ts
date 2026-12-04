@@ -23,6 +23,7 @@ import {
   V3ValidationError,
   ValidationError,
   ProjectPersonDefaultsRepository,
+  ProjectExtraDefaultsRepository,
   SupplierWorkforceRepository,
 } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
@@ -1668,6 +1669,12 @@ export const projectActions = {
           .prepare('SELECT currency FROM project WHERE id=?')
           .get(parsed.data.projectId) as { currency: Currency } | undefined;
         if (!project) throw new ValidationError('Project not found');
+        // R1: Project Settings > "Defaults for new people" (Extras items) become this person's
+        // first Extras version (nothing when the project has none).
+        new ProjectExtraDefaultsRepository(context.sqlite).applyToAssignment(
+          context.principal,
+          assignment.id,
+        );
         if (object.useProjectDefaults === 'on') {
           new ProjectPersonDefaultsRepository(
             context.sqlite,

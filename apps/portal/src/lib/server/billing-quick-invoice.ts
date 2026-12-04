@@ -875,7 +875,14 @@ function groupLines(
       const notBilledYet = Boolean(
         through && units.some((unit) => (unit.length === 7 ? `${unit}-01` : unit) <= through),
       );
-      key = `extra:${worker}:${extraKind}:${line.unitPriceMinor}:${notBilledYet ? 'late' : ''}`;
+      // Named items (R1): a hotel and a safety allowance at the same price stay two groups.
+      const itemKey =
+        typeof snapshot.extraItemKind === 'string' &&
+        snapshot.extraItemKind !== 'per_diem' &&
+        snapshot.extraItemKind !== 'safety'
+          ? `${snapshot.extraItemKind}:${String(snapshot.extraItemName ?? '')}`
+          : '';
+      key = `extra:${worker}:${extraKind}:${itemKey}:${line.unitPriceMinor}:${notBilledYet ? 'late' : ''}`;
       group = {
         kind: 'fee',
         label: personDisplayName(names.get(worker)) || '—',

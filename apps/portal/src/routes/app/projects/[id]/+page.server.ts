@@ -1,8 +1,12 @@
 import { setAssignmentPurchaseOrder } from '$lib/server/assignment-po';
 import {
+  newPersonExtraItems,
+  projectExtraDefaultsValues,
   projectExtrasChecks,
   projectExtrasValues,
+  projectSheetContexts,
   saveAssignmentExtras,
+  saveProjectExtraDefaults,
 } from '$lib/server/assignment-extras-form';
 import {
   parsePayIntervalForm,
@@ -297,6 +301,16 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
           : null,
       // Owner request 2026-12-04: per diem check per person and day (owner/finance only).
       assignmentExtrasChecks: projectExtrasChecks(context, params.id),
+      // R1 "Client pays / Worker gets" sheet: hours of both sides and the worker preview.
+      assignmentSheets: projectSheetContexts(context, params.id, String(overview.project.currency)),
+      // R1 Project Settings > Defaults for new people (Extras items), and the items a person
+      // added now starts with.
+      extraDefaults: projectExtraDefaultsValues(
+        context,
+        params.id,
+        String(overview.project.currency),
+      ),
+      newPersonExtras: newPersonExtraItems(context, params.id, String(overview.project.currency)),
       // D4 (2026-11-26): who pays external technicians' expenses (project rule + people).
       supplierExpenseRules:
         context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin'
@@ -2446,6 +2460,68 @@ export const actions: Actions = {
           ...extras,
           code: status === 409 ? 'INVOICE_COUNTER_CONFLICT' : 'INVOICE_COUNTER_FAILED',
           ...(reason ? { counterMessage: reason } : {}),
+        },
+      );
+    } finally {
+      context?.sqlite.close();
+    }
+  },
+  setProjectExtraDefaults: async ({ request, locals, params }) => {
+    const data = await request.formData();
+    const values = Object.fromEntries(
+      [...data.entries()].map(([key, value]) => [key, typeof value === 'string' ? value : '']),
+    );
+    const meta = { action: 'setProjectExtraDefaults', actionName: 'setProjectExtraDefaults' };
+    if (!locals.user)
+      return actionFail(401, 'action.error.unauthenticated', {}, undefined, {
+        ...meta,
+        code: 'PROJECT_DETAIL_SIGN_IN_REQUIRED',
+      });
+    let context: ReturnType<typeof openPortalRepository> | undefined;
+    try {
+      context = openPortalRepository(locals);
+      const saved = saveProjectExtraDefaults(context, params.id, values);
+      if (!saved.ok)
+        return actionFail(400, 'action.error.validation', {}, saved.message, {
+          ...meta,
+          code: 'PROJECT_EXTRA_DEFAULTS_INVALID',
+          extrasMessage: saved.message,
+        });
+      return {
+        ...actionSuccess('action.projects.projectUpdated', {}, 'Defaults saved'),
+        ...meta,
+        extraDefaults: saved.values,
+      };
+    } catch (cause) {
+      const status =
+        cause instanceof AccessDeniedError || cause instanceof V3AccessDeniedError
+          ? 403
+          : cause instanceof ConflictError
+            ? 409
+            : cause instanceof ValidationError
+              ? 400
+              : 500;
+      if (status === 500) {
+        console.error('Project extras defaults save failed', cause);
+        return actionFail(500, 'action.error.unavailable', {}, undefined, {
+          ...meta,
+          code: 'PROJECT_EXTRA_DEFAULTS_FAILED',
+        });
+      }
+      const reason = cause instanceof Error ? cause.message : undefined;
+      return actionFail(
+        status,
+        status === 409
+          ? 'action.error.conflict'
+          : status === 403
+            ? 'action.error.forbidden'
+            : 'action.error.validation',
+        {},
+        reason,
+        {
+          ...meta,
+          code: status === 409 ? 'PROJECT_EXTRA_DEFAULTS_CONFLICT' : 'PROJECT_EXTRA_DEFAULTS_FAILED',
+          ...(reason ? { extrasMessage: reason } : {}),
         },
       );
     } finally {

@@ -22,7 +22,8 @@
   import AssignmentEndPanel from './AssignmentEndPanel.svelte';
   import AssignmentDatesPanel from './AssignmentDatesPanel.svelte';
   import { intervalCopy, intervalLabel, type IntervalCopyKey } from '../interval-copy';
-  import AssignmentExtrasFields from './AssignmentExtrasFields.svelte';
+  import ClientPaysWorkerGetsSheet from './ClientPaysWorkerGetsSheet.svelte';
+  import { extraItemDisplayName, termsText } from '$lib/portal/client-worker-terms-copy';
   import {
     supplierCarrierLabel,
     supplierExpenseText,
@@ -36,6 +37,7 @@
     extrasSummary,
     extrasText,
     type AssignmentExtrasCopyKey,
+    type ExtraItemValues,
     type ExtrasValues,
   } from '$lib/portal/assignment-extras-copy';
 
@@ -82,6 +84,8 @@
     canSetRates = false,
     extras = null,
     extrasChecks = null,
+    sheets = null,
+    newPersonExtras = [],
     supplierExpenses = null,
     supplierPayers = null,
     payIntervals = null,
@@ -108,6 +112,22 @@
     canSetRates?: boolean;
     /** Owner/Finance: optional per-person extras by assignment id (null: not shown). */
     extras?: Record<string, ExtrasValues> | null;
+    /** Owner/Finance, R1 sheet: hours of both sides and the worker preview per assignment. */
+    sheets?: Record<
+      string,
+      {
+        workerCurrency: string;
+        hours: { clientRate: string; clientSource: string; workerPay: string; workerSource: string };
+        approvedDays: number;
+        approvedMonths: number;
+        workerLines: Record<
+          string,
+          { counted: 'day' | 'month' | 'quantity'; units: number; unitMinor: string | null; unit: string; total: string }
+        >;
+      }
+    > | null;
+    /** Owner/Finance: the items a person added now starts with (project defaults). */
+    newPersonExtras?: ExtraItemValues[];
     /** Owner/Finance: per diem check per assignment id (owner request 2026-12-04). */
     extrasChecks?: Record<
       string,
@@ -116,6 +136,8 @@
         startsOn: string;
         firstExtrasFrom: string | null;
         daysBeforeExtras: number;
+        /** R1: one client / worker column pair per item seen on any day. */
+        columns?: Array<{ key: string; kind: string; name: string | null; counted: 'day' | 'month' }>;
         days: Array<{
           date: string;
           hours: string;
@@ -126,6 +148,7 @@
           workerPerDiem: string;
           workerAllowance: string;
           invoice: string;
+          items?: Record<string, { client: string; worker: string; invoice: string }>;
         }>;
         totals: {
           approvedDays: number;
@@ -228,7 +251,12 @@
   let busy = $state(false);
   let addErrors = $state<string[]>([]);
   // Owner request 2026-11-25: optional extras for the people being added.
-  let addExtras = $state<ExtrasValues>(emptyExtras());
+  // R1: a person added now starts with the project's "Defaults for new people".
+  const startExtras = (): ExtrasValues => ({
+    ...emptyExtras(),
+    items: newPersonExtras.map((item) => ({ ...item, replaces: [...item.replaces] })),
+  });
+  let addExtras = $state<ExtrasValues>(startExtras());
   const x = (key: AssignmentExtrasCopyKey, params: Record<string, string | number> = {}) =>
     extrasText(locale, key, params);
 
@@ -400,7 +428,7 @@
       await invalidateAll();
       if (!addErrors.length && !missingTerms.length) {
         addOpen = false;
-        addExtras = emptyExtras();
+        addExtras = startExtras();
       }
     }
   }
@@ -458,6 +486,8 @@
     const saved = extras?.[row.id] ?? emptyExtras();
     extrasDraft = {
       ...saved,
+      // Own copies: editing the draft must not change the loaded page data.
+      items: (saved.items ?? []).map((item) => ({ ...item, replaces: [...item.replaces] })),
       effectiveFrom: saved.version > 0 ? today : row.startsOn || today,
     };
     endingId = '';
@@ -812,7 +842,7 @@
         {#if extras !== null}
           <details class="hub-extras" data-hub-add-extras>
             <summary>{x('extras')}{#if extrasChosen(addExtras)}<small>{' '}· {extrasSummary(locale, addExtras)}</small>{/if}</summary>
-            <AssignmentExtrasFields bind:values={addExtras} {currency} {locale} idPrefix="add" />
+            <ClientPaysWorkerGetsSheet bind:values={addExtras} {currency} {locale} idPrefix="add" />
           </details>
         {/if}
         {#if addErrors.length}
@@ -1133,10 +1163,23 @@
                           <th scope="col">{x('checkDate')}</th>
                           <th scope="col">{x('checkHours')}</th>
                           <th scope="col">{x('checkStatus')}</th>
-                          <th scope="col">{x('checkClientPerDiem')}</th>
-                          <th scope="col">{x('checkClientAllowance')}</th>
-                          <th scope="col">{x('checkWorkerPerDiem')}</th>
-                          <th scope="col">{x('checkWorkerAllowance')}</th>
+                          {#if check.columns}
+                            {#each check.columns as column (column.key)}
+                              <th scope="col" data-hub-extras-check-column={column.key}
+                                >{extraItemDisplayName(locale, column.kind, column.name)} · {termsText(locale, 'colClient', { currency: check.currency })}</th
+                              >
+                              <th scope="col"
+                                >{extraItemDisplayName(locale, column.kind, column.name)} · {termsText(locale, 'colWorker', {
+                                  currency: sheets?.[row.id]?.workerCurrency ?? check.currency,
+                                })}</th
+                              >
+                            {/each}
+                          {:else}
+                            <th scope="col">{x('checkClientPerDiem')}</th>
+                            <th scope="col">{x('checkClientAllowance')}</th>
+                            <th scope="col">{x('checkWorkerPerDiem')}</th>
+                            <th scope="col">{x('checkWorkerAllowance')}</th>
+                          {/if}
                           <th scope="col">{x('checkInvoice')}</th>
                         </tr>
                       </thead>
@@ -1156,14 +1199,26 @@
                                       : 'checkDraft',
                               )}</td
                             >
-                            <td data-label={x('checkClientPerDiem')}>{day.clientPerDiem || '—'}</td>
-                            <td data-label={x('checkClientAllowance')}
-                              >{day.clientAllowance || '—'}</td
-                            >
-                            <td data-label={x('checkWorkerPerDiem')}>{day.workerPerDiem || '—'}</td>
-                            <td data-label={x('checkWorkerAllowance')}
-                              >{day.workerAllowance || '—'}</td
-                            >
+                            {#if check.columns}
+                              {#each check.columns as column (column.key)}
+                                {@const name = extraItemDisplayName(locale, column.kind, column.name)}
+                                <td data-label={`${name} · ${termsText(locale, 'colClient', { currency: check.currency })}`}
+                                  >{day.items?.[column.key]?.client || '—'}</td
+                                >
+                                <td data-label={`${name} · ${termsText(locale, 'colWorker', { currency: sheets?.[row.id]?.workerCurrency ?? check.currency })}`}
+                                  >{day.items?.[column.key]?.worker || '—'}</td
+                                >
+                              {/each}
+                            {:else}
+                              <td data-label={x('checkClientPerDiem')}>{day.clientPerDiem || '—'}</td>
+                              <td data-label={x('checkClientAllowance')}
+                                >{day.clientAllowance || '—'}</td
+                              >
+                              <td data-label={x('checkWorkerPerDiem')}>{day.workerPerDiem || '—'}</td>
+                              <td data-label={x('checkWorkerAllowance')}
+                                >{day.workerAllowance || '—'}</td
+                              >
+                            {/if}
                             <td data-label={x('checkInvoice')}>{day.invoice || '—'}</td>
                           </tr>
                         {/each}
@@ -1316,10 +1371,12 @@
           {#if extrasFor === row.id}
             <div class="hub-row-panel" data-hub-extras-panel={row.workerId}>
               <form class="hub-extras-form" onsubmit={(event) => saveExtras(event, row)}>
-                <strong>{x('extrasFor', { name: row.name })}</strong>
-                <AssignmentExtrasFields
+                <strong>{termsText(locale, 'title')} · {row.name}</strong>
+                <ClientPaysWorkerGetsSheet
                   bind:values={extrasDraft}
                   {currency}
+                  workerCurrency={sheets?.[row.id]?.workerCurrency ?? extrasDraft.workerCurrency ?? currency}
+                  sheet={sheets?.[row.id] ?? null}
                   {locale}
                   idPrefix={row.id}
                   showEffectiveFrom

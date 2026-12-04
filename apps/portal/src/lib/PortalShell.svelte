@@ -4,7 +4,7 @@
   import { intervalCopy, payIntervalWithSource, periodRange } from '$lib/portal/interval-copy';
   import PortalNavIcon from '$lib/PortalNavIcon.svelte';
   import { navIconPath } from '$lib/portal/nav-icons';
-  import { extrasText } from '$lib/portal/assignment-extras-copy';
+  import { extrasText, payExtraText } from '$lib/portal/assignment-extras-copy';
   import { personDisplayName } from './portal/display-name';
   import ArchivedProjectHistory from '$lib/portal/ui/ArchivedProjectHistory.svelte';
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
@@ -4758,19 +4758,7 @@
                   {#each data.pay.extras ?? [] as row, index (index)}
                     <li>
                       <span
-                        >{extrasText(locale, row.kind === 'per_diem' ? 'payPerDiem' : 'payAllowance', {
-                          count: row.units,
-                          unit: extrasText(
-                            locale,
-                            row.basis === 'month'
-                              ? row.units === 1
-                                ? 'month'
-                                : 'months'
-                              : row.units === 1
-                                ? 'day'
-                                : 'days',
-                          ),
-                        })}{#if row.state === 'pending'}<small>{` · ${extrasText(locale, 'waiting')}`}</small>{/if}</span
+                        >{payExtraText(locale, row)}{#if row.state === 'pending'}<small>{` · ${extrasText(locale, 'waiting')}`}</small>{/if}</span
                       >
                     </li>
                   {/each}
@@ -4847,19 +4835,7 @@
                   {#each payExtras as row, index (index)}
                     <li>
                       <span
-                        >{extrasText(locale, row.kind === 'per_diem' ? 'payPerDiem' : 'payAllowance', {
-                          count: row.units,
-                          unit: extrasText(
-                            locale,
-                            row.basis === 'month'
-                              ? row.units === 1
-                                ? 'month'
-                                : 'months'
-                              : row.units === 1
-                                ? 'day'
-                                : 'days',
-                          ),
-                        })}{#if row.state === 'pending'}<small>{` · ${extrasText(locale, 'waiting')}`}</small>{/if}</span
+                        >{payExtraText(locale, row)}{#if row.state === 'pending'}<small>{` · ${extrasText(locale, 'waiting')}`}</small>{/if}</span
                       >
                       <strong>{paymentMoney(row.amountMinor, row.currency, documentLanguage(locale))}</strong>
                     </li>

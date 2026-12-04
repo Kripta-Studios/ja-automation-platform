@@ -24,6 +24,7 @@ import {
   type ControlledValueDomain,
 } from '../../apps/portal/src/lib/i18n/controlled-values';
 import { extrasText } from '../../apps/portal/src/lib/portal/assignment-extras-copy';
+import { termsText } from '../../apps/portal/src/lib/portal/client-worker-terms-copy';
 import { hoursTaxCopyKeys, hoursTaxText } from '../../apps/portal/src/lib/portal/hours-tax-copy';
 import { quickInvoiceText } from '../../apps/portal/src/lib/portal/billing-quick-invoice-copy';
 import { conversionText } from '../../apps/portal/src/lib/portal/currency/conversion-copy';
@@ -64,6 +65,7 @@ const featureTranslators: Readonly<Record<string, FeatureTranslator>> = {
   moneyText,
   quickInvoiceText,
   settlementText,
+  termsText,
   timeWeekText,
   weeklyHoursText,
   workflowText,
@@ -201,7 +203,7 @@ describe('portal i18n coverage contract', () => {
         key,
       ).toBe(true);
       // The extras copy (EN/ES/PT) falls back to the key itself: a missing key would pass silently.
-      if (feature === extrasText)
+      if (feature === extrasText || feature === termsText)
         expect(
           translated.every((value) => value !== key),
           `assignment extras copy key: ${key}`,

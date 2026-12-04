@@ -28,6 +28,7 @@ vi.mock('$lib/server/portal-repository', () => ({
 // Owner/Finance extras and pay intervals (2026-11-25) read their own tables; none here.
 vi.mock('$lib/server/assignment-extras-form', () => ({
   projectExtrasValues: () => ({}),
+  projectExtrasChecks: () => null,
   saveAssignmentExtras: vi.fn(),
 }));
 vi.mock('$lib/server/intervals', async (importOriginal) => ({

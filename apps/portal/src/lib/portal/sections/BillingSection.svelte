@@ -406,9 +406,8 @@
     const id = $page.url.searchParams.get('issuerSettings');
     return id ? { id, mode: 'edit' as const } : null;
   });
-  const taxProfileEditId = $derived.by(
-    () =>
-      selectedTaxProfileId ||
+  const taxProfileEditId = $derived.by(() =>
+    selectedTaxProfileId ||
       (['updateTaxProfile', 'archiveTaxProfile'].includes(billingFailureOperation)
         ? billingFailureValues.taxProfileId
         : $page.url.searchParams.get('taxProfile')) ||
@@ -961,13 +960,12 @@
       billingFailureValues.originalInvoiceId ||
       String(form?.invoiceEmailId ?? ''),
   );
-  const selectedInvoiceId = $derived.by(
-    () =>
-      (selectedInvoiceIntent !== null &&
-      (!billingProblem?.correlationId ||
-        selectedInvoiceIntentProblemId === billingProblem.correlationId)
-        ? selectedInvoiceIntent
-        : null) ??
+  const selectedInvoiceId = $derived.by(() =>
+    (selectedInvoiceIntent !== null &&
+    (!billingProblem?.correlationId ||
+      selectedInvoiceIntentProblemId === billingProblem.correlationId)
+      ? selectedInvoiceIntent
+      : null) ??
       paymentDraft?.invoiceId ??
       (reversalInvoiceId || invoiceFailureId || $page.url.searchParams.get('invoice') || ''),
   );
@@ -2170,9 +2168,7 @@
       ? ($page.url.searchParams.get('numberingEntity') ?? '')
       : '',
   );
-  const canVoidInvoice = $derived(
-    ['owner_admin', 'finance_admin'].includes(String(data.user.role)),
-  );
+  const canVoidInvoice = $derived(['owner_admin', 'finance_admin'].includes(String(data.user.role)));
 
   useViewPreferences({
     scope: 'billing',
@@ -2778,8 +2774,7 @@
   const quickInvoicePrefill = (() => {
     const params = $page.url.searchParams;
     if (params.get('newInvoice') !== '1') return null;
-    const date = (value: string | null) =>
-      value && /^\d{4}-\d{2}-\d{2}$/u.test(value) ? value : '';
+    const date = (value: string | null) => (value && /^\d{4}-\d{2}-\d{2}$/u.test(value) ? value : '');
     return {
       periodStart: date(params.get('periodStart')),
       periodEnd: date(params.get('periodEnd')),
@@ -3469,12 +3464,7 @@
     // T60: one vocabulary with the invoice page. An overdue invoice reads "Overdue" here too,
     // with the partial payment as a detail instead of a second, different state.
     const payment = String(ledger.paymentStatus ?? '').toLowerCase();
-    if (
-      invoice &&
-      invoiceStage(invoice) === 'overdue' &&
-      payment !== 'paid' &&
-      payment !== 'overdue'
-    )
+    if (invoice && invoiceStage(invoice) === 'overdue' && payment !== 'paid' && payment !== 'overdue')
       return payment === 'partially_paid'
         ? `${controlledValue('status', 'overdue')} · ${own}`
         : controlledValue('status', 'overdue');
@@ -3516,8 +3506,7 @@
       return translate(
         'Record money received from the client. That is the only path that counts as collected.',
       );
-    if (state === 'paid')
-      return translate('Issued invoices are never changed; fix mistakes with a credit note');
+    if (state === 'paid') return translate('Issued invoices are never changed; fix mistakes with a credit note');
     return translate('No lifecycle action available');
   }
   let invoicePage = $state<typeof visibleInvoices>([]);
@@ -4611,10 +4600,8 @@
                           ?.focus()}>{translate('Review selected period')}</button
                     >
                   {:else if wizardReadinessRemedy === 'retry_readiness'}
-                    <button
-                      type="button"
-                      class="secondary-button"
-                      onclick={() => checkWizardPeriod(true)}>{translate('Retry')}</button
+                    <button type="button" class="secondary-button" onclick={() => checkWizardPeriod(true)}
+                      >{translate('Retry')}</button
                     >
                   {/if}
                 </div>
@@ -5255,10 +5242,7 @@
                 {#each wizardReadinessRecovery()?.links ?? [] as link}
                   <a class="secondary-button" href={link.href}>{link.label}</a>
                 {/each}
-                <button
-                  type="button"
-                  class="secondary-button"
-                  onclick={() => checkWizardPeriod(true)}
+                <button type="button" class="secondary-button" onclick={() => checkWizardPeriod(true)}
                   >{translate('Check selected period')}</button
                 >
               {/if}
@@ -5375,6 +5359,7 @@
   </div>
 
   {#if workspace === 'invoices'}
+
     <form
       class="billing-section__filters"
       aria-label={translate('Filter billing')}
@@ -5934,11 +5919,9 @@
                                     ? 500
                                     : ['bankAchRouting', 'bankWireRouting'].includes(name)
                                       ? 40
-                                      : [
-                                            'bankSwiftNumber',
-                                            'bankAccountNumber',
-                                            'bankSwiftEur',
-                                          ].includes(name)
+                                      : ['bankSwiftNumber', 'bankAccountNumber', 'bankSwiftEur'].includes(
+                                            name,
+                                          )
                                         ? 160
                                         : 300}
                               inputmode={['bankAchRouting', 'bankWireRouting'].includes(name)
@@ -6551,10 +6534,7 @@
               >
               <label>
                 <span>{translate('Currency')}</span>
-                <select name="currency"
-                  >{#each CURRENCIES as code (code)}<option value={code}>{code}</option
-                    >{/each}</select
-                >
+                <select name="currency">{#each CURRENCIES as code (code)}<option value={code}>{code}</option>{/each}</select>
               </label>
               <label
                 ><span>{translate('Issuer address and phone')}</span><textarea
@@ -6608,10 +6588,7 @@
               <label><span>{translate('Name')}</span><input name="name" required /></label>
               <label>
                 <span>{translate('Currency')}</span>
-                <select name="currency"
-                  >{#each CURRENCIES as code (code)}<option value={code}>{code}</option
-                    >{/each}</select
-                >
+                <select name="currency">{#each CURRENCIES as code (code)}<option value={code}>{code}</option>{/each}</select>
               </label>
               <label
                 ><span>{translate('Effective from')}</span><input
@@ -7073,7 +7050,10 @@
   {/if}
 
   {#if workspace === 'invoices'}
-    <SectionCard title={quickInvoiceText(locale, 'tabInvoices')} class="billing-section__invoices">
+    <SectionCard
+      title={quickInvoiceText(locale, 'tabInvoices')}
+      class="billing-section__invoices"
+    >
       <div class="billing-section__section-intro">
         <p>
           {stageFilter === 'all'
@@ -7143,7 +7123,7 @@
                     <td>
                       <span class="billing-section__client">{invoiceClientName(invoice)}</span>
                       <small class="billing-section__project-line"
-                        >{invoiceProjectLine(invoice)}</small
+>{invoiceProjectLine(invoice)}</small
                       >
                     </td>
                     <td>{invoiceServicePeriod(invoice)}</td>
@@ -7160,19 +7140,15 @@
                           >{balanceDisplay(invoice, ledger)}</small
                         >
                       {/if}
-                      <span
-                        hidden
-                        data-invoice-pdf-status={pdfStatus}
-                        data-invoice-pdf-preview={draftPreview ? 'preview' : undefined}
-                      ></span>
+                      <span hidden data-invoice-pdf-status={pdfStatus}
+                        data-invoice-pdf-preview={draftPreview ? 'preview' : undefined}></span>
                     </td>
                     <td>{invoiceDue(invoice)}</td>
                     <td>
                       <button
                         type="button"
                         class="secondary-button"
-                        onclick={() => openInvoice(invoice)}
-                        >{translate(canManageBilling ? 'Manage' : 'View')}</button
+                        onclick={() => openInvoice(invoice)}>{translate(canManageBilling ? 'Manage' : 'View')}</button
                       >
                     </td>
                   </tr>
@@ -7329,9 +7305,7 @@
                 >
                   <div>
                     <span>{translate('Planned issue')}</span><strong
-                      >{calendarDateValue(
-                        rowValue(invoice, 'planned_issue_on', 'plannedIssueOn'),
-                      )}</strong
+                      >{calendarDateValue(rowValue(invoice, 'planned_issue_on', 'plannedIssueOn'))}</strong
                     >
                   </div>
                   <div>
@@ -7436,8 +7410,7 @@
                       <strong>{balanceDisplay(invoice, ledger)}</strong></span
                     >
                     <span
-                      >{translate('Payment state')}:
-                      <strong>{paymentStatus(ledger, invoice)}</strong></span
+                      >{translate('Payment state')}: <strong>{paymentStatus(ledger, invoice)}</strong></span
                     >
                   </div>
                 {/if}
@@ -7541,8 +7514,7 @@
                             use:enhance={(input) =>
                               confirmBeforeSubmit(() =>
                                 billingFixText(locale, 'confirmReversePayment', {
-                                  amount:
-                                    `${String(input.formData.get('amount') ?? '')} ${rowValue(invoice, 'currency')}`.trim(),
+                                  amount: `${String(input.formData.get('amount') ?? '')} ${rowValue(invoice, 'currency')}`.trim(),
                                 }),
                               )(input)}
                           >
@@ -7866,9 +7838,7 @@
                     />
                   {:else if isAuditor}
                     <span class="billing-section__read-only"
-                      >{translate(
-                        'Issued invoices are never changed; fix mistakes with a credit note',
-                      )}</span
+                      >{translate('Issued invoices are never changed; fix mistakes with a credit note')}</span
                     >
                   {:else if invoiceStateValue === 'draft'}
                     {#if problemFor('approveInvoice', 'invoiceId', invoiceId)}
@@ -7909,28 +7879,28 @@
                         remedyLinks={invoiceReviewRemedyLinks(invoiceId)}
                       />
                     {/if}
-                    {#if !(data.user.role === 'finance_admin' && financeDraftHasKnownLinkedLines(invoice))}
-                      <form
-                        method="POST"
-                        action="?/deleteInvoice"
-                        use:recoverBillingForm={recoveryOptions(
-                          'deleteInvoice',
-                          'invoiceId',
-                          invoiceId,
-                        )}
+{#if !(data.user.role === 'finance_admin' && financeDraftHasKnownLinkedLines(invoice))}
+                    <form
+                      method="POST"
+                      action="?/deleteInvoice"
+                      use:recoverBillingForm={recoveryOptions(
+                        'deleteInvoice',
+                        'invoiceId',
+                        invoiceId,
+                      )}
+                    >
+                      <input type="hidden" name="version" value={invoice.version} />
+                      <input type="hidden" name="invoiceId" value={invoiceId} />
+                      <label
+                        >{translate('Correction reason')}<input
+                          name="reason"
+                          minlength="3"
+                          maxlength="2000"
+                          required
+                        /></label
                       >
-                        <input type="hidden" name="version" value={invoice.version} />
-                        <input type="hidden" name="invoiceId" value={invoiceId} />
-                        <label
-                          >{translate('Correction reason')}<input
-                            name="reason"
-                            minlength="3"
-                            maxlength="2000"
-                            required
-                          /></label
-                        >
-                        <button type="submit" class="danger">{translate('Discard draft')}</button>
-                      </form>
+                      <button type="submit" class="danger">{translate('Discard draft')}</button>
+                    </form>
                     {/if}
                   {:else if invoiceStateValue === 'approved'}
                     {#if problemFor('recalculateApprovedInvoice', 'invoiceId', invoiceId)}
@@ -8103,8 +8073,7 @@
                           use:enhance={(input) =>
                             confirmBeforeSubmit(() =>
                               billingFixText(locale, 'confirmRecordPayment', {
-                                amount:
-                                  `${String(input.formData.get('amount') ?? '')} ${rowValue(invoice, 'currency')}`.trim(),
+                                amount: `${String(input.formData.get('amount') ?? '')} ${rowValue(invoice, 'currency')}`.trim(),
                               }),
                             )(input)}
                           use:rememberReversalScroll
@@ -8529,6 +8498,7 @@
     color: var(--portal-muted, #67675f);
     font-size: 0.8125rem;
   }
+
 
   .billing-section__table td .billing-section__period-form {
     margin-bottom: 0.5rem;
@@ -8988,6 +8958,13 @@
     font-weight: 750;
     white-space: nowrap;
   }
+
+
+
+
+
+
+
 
   .billing-section__filters {
     display: grid;
@@ -10029,6 +10006,7 @@
     .billing-section__workspace-tab {
       width: 100%;
     }
+
 
     .billing-section__filters,
     .billing-section__config-form,

@@ -27,6 +27,7 @@ import { extrasText } from '../../apps/portal/src/lib/portal/assignment-extras-c
 import { quickInvoiceText } from '../../apps/portal/src/lib/portal/billing-quick-invoice-copy';
 import { conversionText } from '../../apps/portal/src/lib/portal/currency/conversion-copy';
 import { moneyText } from '../../apps/portal/src/lib/portal/money-copy';
+import { hubText } from '../../apps/portal/src/lib/portal/project-hub-copy';
 import { approvalQueueText } from '../../apps/portal/src/lib/portal/sections/approval-queue-copy';
 import { timeWeekText } from '../../apps/portal/src/lib/portal/sections/time-week-copy';
 import { workflowText } from '../../apps/portal/src/lib/portal/workflow/copy';
@@ -56,6 +57,7 @@ const featureTranslators: Readonly<Record<string, FeatureTranslator>> = {
   conversionsText,
   conversionText,
   extrasText,
+  hubText,
   moneyText,
   quickInvoiceText,
   settlementText,

@@ -1,0 +1,120 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { OwnerRecordManagement, OwnerTimeControls } from '@ja/database';
+import { projectRecords } from '../../apps/portal/src/lib/server/project-records';
+import {
+  closeB5LifecycleSecurityFixture,
+  createB5LifecycleSecurityFixture,
+  signInB5Principal,
+  stepUpB5Principal,
+  type B5LifecycleSecurityFixture,
+} from '../fixtures/b5-lifecycle-security-fixture.ts';
+
+/**
+ * R2 (plan 06, sections 10 and 10.3): the project Hours tab counts records by state, lists one
+ * state 25 at a time with each row's allowed actions, keeps invoiced-outside apart, is only for
+ * Owner/Finance; /app/manage reads one page of records with the total.
+ */
+const fixtures: B5LifecycleSecurityFixture[] = [];
+afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
+
+describe('Project Hours tab by state (R2 section 10)', () => {
+  it('counts, filters, pages and gives row actions; manage pages on the server', () => {
+    const f = createB5LifecycleSecurityFixture();
+    fixtures.push(f);
+    const owner = stepUpB5Principal(f.sqlite, f.owner, 'project-records');
+    const finance = stepUpB5Principal(f.sqlite, f.finance, 'project-records');
+    const worker = signInB5Principal(f.sqlite, f.worker, 'project-records');
+    const entry = (day: number) =>
+      f.repository.createTimeEntry(worker, {
+        projectId: f.project.id,
+        workDate: `2026-08-${String(day).padStart(2, '0')}`,
+        category: 'regular',
+        minutes: 60,
+        summary: `Day ${day}`,
+      });
+    const version = (id: string) =>
+      Number(
+        (f.sqlite.prepare('SELECT version FROM time_entry WHERE id=?').get(id) as { version: number })
+          .version,
+      );
+    const drafts = [entry(1), entry(2)];
+    const waiting = Array.from({ length: 27 }, (_, index) => entry(3 + index));
+    for (const row of waiting) f.repository.submitTime(worker, row.id, row.version);
+    const approved = waiting.slice(0, 3);
+    for (const row of approved) {
+      f.repository.operationalApproveTime(f.manager, row.id, 'approved');
+      f.repository.financeApproveTime(finance, row.id, true);
+    }
+    new OwnerTimeControls(f.sqlite).markInvoicedExternally(finance, {
+      timeEntryId: approved[0]!.id,
+      version: version(approved[0]!.id),
+      reason: 'Invoiced by hand',
+    });
+    const context = { sqlite: f.sqlite, principal: owner } as never;
+    const first = projectRecords(context, f.project.id, {
+      kind: 'hours',
+      filter: null,
+      person: null,
+      page: 1,
+    })!;
+    expect(first.counts.hours).toMatchObject({
+      draft: 2,
+      submitted: 24,
+      approved: 3,
+      outside: 1,
+    });
+    // Waiting is the default state while it has rows; 25 per page, newest first.
+    expect(first.filter).toBe('submitted');
+    expect(first.total).toBe(24);
+    expect(first.rows).toHaveLength(24);
+    expect(first.rows[0]!.date >= first.rows[1]!.date).toBe(true);
+    const outside = projectRecords(context, f.project.id, {
+      kind: 'hours',
+      filter: 'outside',
+      person: null,
+      page: 1,
+    })!;
+    expect(outside.rows.map((row) => row.id)).toEqual([approved[0]!.id]);
+    expect(outside.rows[0]!.ops.revert_external).toBeNull();
+    expect(outside.rows[0]!.ops.mark_external?.code).toBe('already_external');
+    const approvedList = projectRecords(context, f.project.id, {
+      kind: 'hours',
+      filter: 'approved',
+      person: null,
+      page: 1,
+    })!;
+    expect(approvedList.rows).toHaveLength(3);
+    expect(approvedList.totals).toEqual([{ key: 'regular', value: 180 }]);
+    expect(projectRecords({ sqlite: f.sqlite, principal: worker } as never, f.project.id, {
+      kind: 'hours',
+      filter: null,
+      person: null,
+      page: 1,
+    })).toBeNull();
+    expect(drafts).toHaveLength(2);
+    const expenses = projectRecords(context, f.project.id, {
+      kind: 'expenses',
+      filter: 'approved',
+      person: f.worker.userId,
+      page: 3,
+    })!;
+    expect(expenses).toMatchObject({ kind: 'expenses', total: 0, page: 1, rows: [], totals: [] });
+    expect(Object.values(expenses.counts.expenses).every((count) => count === 0)).toBe(true);
+
+    const manager = new OwnerRecordManagement(f.sqlite);
+    const page = manager.listPage(owner, 'time_entry', {
+      projectIds: [f.project.id],
+      page: 2,
+      pageSize: 20,
+    });
+    expect(page).toMatchObject({ total: 29, page: 2, pageSize: 20 });
+    expect(page.rows).toHaveLength(9);
+    expect(
+      manager.listPage(owner, 'time_entry', {
+        projectIds: [f.project.id],
+        state: 'draft',
+      }).total,
+    ).toBe(2);
+    expect(manager.listPage(owner, 'time_entry', { projectIds: [] }).total).toBe(0);
+  });
+});

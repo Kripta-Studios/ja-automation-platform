@@ -42,6 +42,15 @@
     for (const key of [...params.keys()]) if (key.startsWith('/')) params.delete(key);
     return `?/${name}&${params}`;
   }
+  // R2 (plan 06, 10.3): server paging (50 per page) and a state filter for the record lists.
+  const pagingCopy = {
+    en: { prev: 'Previous', next: 'Next', page: 'Page {page} of {pages} · {total} records', all: 'All states', state: 'State' },
+    es: { prev: 'Anterior', next: 'Siguiente', page: 'Página {page} de {pages} · {total} registros', all: 'Todos los estados', state: 'Estado' },
+    pt: { prev: 'Anterior', next: 'Próxima', page: 'Página {page} de {pages} · {total} registros', all: 'Todos os estados', state: 'Estado' },
+  };
+  const paging = $derived(pagingCopy[normalizePortalLocale(data.locale)]);
+  const recordPages = $derived(Math.max(1, Math.ceil(data.recordsTotal / data.recordsPageSize)));
+  const recordStates = ['draft', 'submitted', 'needs_changes', 'approved', 'rejected', 'void'];
   const inactiveHistory = $derived($page.url.searchParams.get('includeInactive') === '1');
   const inactiveHistoryCopy = {
     en: { show: 'Show inactive workers', hide: 'Show active workers only' },
@@ -347,7 +356,7 @@
     <SectionCard title={t('Operational records')}>
       <nav aria-label={t('Record type')} class="management-tabs">
         {#each types as [type, label]}<a
-            href={managementHref({ type, area: '' })}
+            href={managementHref({ type, area: '', page: '', state: '' })}
             aria-current={data.recordType === type ? 'page' : undefined}>{t(label ?? '')}</a
           >{/each}
       </nav>
@@ -357,6 +366,24 @@
           href={`${base}/app/${section}`}>{t('Add or edit records')} <DirectionIcon /></a
         >
       </div>
+      <nav class="management-tabs" aria-label={paging.state} data-manage-state-filter>
+        <a
+          href={managementHref({ state: '', page: '' })}
+          aria-current={!data.recordState ? 'page' : undefined}>{paging.all}</a
+        >
+        {#each recordStates as state (state)}<a
+            href={managementHref({ state, page: '' })}
+            aria-current={data.recordState === state ? 'page' : undefined}
+            >{controlled('status', state) || t(state)}</a
+          >{/each}
+      </nav>
+      {#if recordPages > 1}
+        <nav class="management-paging" aria-label={paging.page.replace('{page}', String(data.recordsPage)).replace('{pages}', String(recordPages)).replace('{total}', String(data.recordsTotal))} data-manage-paging>
+          {#if data.recordsPage > 1}<a class="management-action" href={managementHref({ page: String(data.recordsPage - 1) })}>{paging.prev}</a>{/if}
+          <span>{paging.page.replace('{page}', String(data.recordsPage)).replace('{pages}', String(recordPages)).replace('{total}', String(data.recordsTotal))}</span>
+          {#if data.recordsPage < recordPages}<a class="management-action" href={managementHref({ page: String(data.recordsPage + 1) })}>{paging.next}</a>{/if}
+        </nav>
+      {/if}
       <div class="management-records">
         <RecordBrowser
           rows={records}
@@ -633,6 +660,18 @@
     border-color: var(--ja-primary);
     border-radius: 8px;
     font-weight: 700;
+  }
+  .management-paging {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.5rem 0;
+  }
+  .management-paging a {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
   }
   .management-records,
   .management-domains {

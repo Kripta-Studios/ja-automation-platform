@@ -77,6 +77,9 @@
     translateControlledValue,
     type ControlledValueDomain,
   } from '$lib/i18n/controlled-values';
+  import { localToday } from '$lib/portal/ui/time-entry-clock';
+  import { projectRecordsText, type ProjectRecordsCopyKey } from '$lib/portal/project-records-copy';
+  import ProjectRecordsTab from '$lib/portal/sections/ProjectRecordsTab.svelte';
 
   type Primitive = string | number | boolean | null | undefined;
   type Row = Record<string, Primitive>;
@@ -593,6 +596,41 @@
       worker: workerId,
       lang: locale,
     });
+  }
+  // R2 (plan 06 section 10): hours by state; each chip opens the project's entries in that state
+  // in the Hours overview list, where they can be ticked and changed together.
+  const rc = (key: ProjectRecordsCopyKey, params: Record<string, string | number> = {}) =>
+    projectRecordsText(locale, key, params);
+  const hourStates = $derived.by(() => {
+    const sum = (pick: (row: (typeof hub.hours.people)[number]) => number) =>
+      hub.hours.people.reduce((total, row) => total + pick(row), 0);
+    const states: Array<{ status: string; label: ProjectRecordsCopyKey; minutes: number }> = [
+      { status: 'submitted', label: 'stWaiting', minutes: sum((row) => row.waitingMinutes) },
+      { status: 'needs_changes', label: 'stSentBack', minutes: sum((row) => row.sentBackMinutes) },
+      { status: 'draft', label: 'stNotSent', minutes: sum((row) => row.draftMinutes) },
+      { status: 'approved', label: 'stApproved', minutes: sum((row) => row.approvedMinutes ?? 0) },
+    ];
+    return states.filter((state) => state.minutes > 0);
+  });
+  function hoursStateHref(status: string): string {
+    const today = localToday();
+    const iso = (value: unknown) =>
+      typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value) ? value : '';
+    const start = iso(project.start_date);
+    const end = iso(project.planned_end_date);
+    const from = start && start <= today ? start : `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
+    const to = end && end > today ? end : today;
+    const query = new URLSearchParams({
+      view: 'overview',
+      period: 'custom',
+      from,
+      to,
+      project: String(project.id),
+      status,
+      cell: '*|*',
+      lang: locale,
+    });
+    return `${base}/app/time?${query.toString()}`;
   }
   function expensesOverviewHref(workerId = ''): string {
     return sharedExpensesOverviewHref(base, {
@@ -1938,9 +1976,38 @@
             <h2 id="hub-hours-title">{h('tabHours')}</h2>
             <a class="primary-button" href={hoursOverviewHref()}>{h('openHoursOverview')}</a>
           </div>
+          {#if data.records}
+            <ProjectRecordsTab
+              records={data.records}
+              kind="hours"
+              {locale}
+              projectLabel={String(project.project_number ?? project.name ?? '')}
+              categoryLabel={(value) => controlled('timeCategory', value)}
+            />
+          {/if}
           {#if hub.hours.people.length === 0}
             <p class="empty-state">{h('noHours')}</p>
           {:else}
+            {#if hourStates.length && !data.records}
+              <nav class="hub-states" aria-label={rc('chipsLabel')} data-hub-hour-states>
+                <p class="hub-states-help">{rc('chipsLabel')}</p>
+                <ul>
+                  {#each hourStates as state (state.status)}
+                    <li>
+                      <a
+                        class="hub-state-chip"
+                        data-status={state.status}
+                        href={hoursStateHref(state.status)}
+                        data-hub-hour-state={state.status}
+                        >{rc(state.label)} · <strong>{hours(state.minutes)} h</strong></a
+                      >
+                    </li>
+                  {/each}
+                </ul>
+              </nav>
+            {/if}
+            <details class="hub-by-person" open={hourStates.length === 0}>
+              <summary>{rc('byPerson')}</summary>
             <div class="hub-table-wrap">
               <table class="hub-table">
                 <thead>
@@ -1996,6 +2063,7 @@
                 </tfoot>
               </table>
             </div>
+            </details>
           {/if}
           {#if hub.hours.weeks?.length}
             <!-- Items 17/27: the project's own weeks, same figures as the invoice (minutes only). -->
@@ -2058,6 +2126,15 @@
               </p>
             {/if}
             <p class="expense-totals__help">{expenseCopy(locale, 'totalHelp')}</p>
+          {/if}
+          {#if data.records}
+            <ProjectRecordsTab
+              records={data.records}
+              kind="expenses"
+              {locale}
+              projectLabel={String(project.project_number ?? project.name ?? '')}
+              categoryLabel={(value) => controlled('expenseCategory', value)}
+            />
           {/if}
           {#if hub.expenses.people.length === 0}
             <p class="empty-state">{h('noExpenses')}</p>
@@ -4612,6 +4689,54 @@
   }
   .hub-table-wrap {
     overflow-x: auto;
+  }
+  .hub-states {
+    display: grid;
+    gap: 0.4rem;
+    margin-bottom: 0.75rem;
+  }
+  .hub-states-help {
+    margin: 0;
+    color: var(--ja-steel, #5b6573);
+    font-size: 0.9rem;
+  }
+  .hub-states ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .hub-state-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: var(--ja-target-min, 44px);
+    padding: 0 1rem;
+    border: 1px solid var(--ja-control-border, #b8c0cc);
+    border-radius: 999px;
+    background: var(--ja-white, #fff);
+    color: var(--ja-ink, #1c2430);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  .hub-state-chip[data-status='submitted'] {
+    border-color: var(--ja-status-info, #2563eb);
+  }
+  .hub-state-chip[data-status='needs_changes'] {
+    border-color: var(--ja-status-warning, #b45309);
+  }
+  .hub-state-chip:focus-visible {
+    outline: 3px solid var(--ja-focus, #2563eb);
+    outline-offset: 2px;
+  }
+  .hub-by-person > summary {
+    display: flex;
+    align-items: center;
+    min-height: var(--ja-target-min, 44px);
+    font-weight: 700;
+    cursor: pointer;
   }
   .hub-table {
     width: 100%;

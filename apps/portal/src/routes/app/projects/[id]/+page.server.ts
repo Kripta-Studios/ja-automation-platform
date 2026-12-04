@@ -1,3 +1,4 @@
+import { projectRecords } from '$lib/server/project-records';
 import { setAssignmentPurchaseOrder } from '$lib/server/assignment-po';
 import {
   newPersonExtraItems,
@@ -274,8 +275,25 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       financeVisible && projectRow.client_id
         ? clientBillingInterval(context.sqlite, projectRow.client_id)
         : null;
+    // R2 (plan 06, section 10): Hours and Expenses tabs by state, Owner/Finance only.
+    // Optional: a failure hides the lists and is logged, never breaks the project page.
+    let records: ReturnType<typeof projectRecords> = null;
+    try {
+      records = projectRecords(context, params.id, {
+        kind: url.searchParams.get('tab') === 'expenses' ? 'expenses' : 'hours',
+        filter: url.searchParams.get('state'),
+        person: url.searchParams.get('person'),
+        page: Number(url.searchParams.get('page') ?? '1'),
+      });
+    } catch (caught) {
+      console.error('Project records unavailable', {
+        correlationId: locals.correlationId,
+        cause: caught instanceof Error ? { name: caught.name, message: caught.message } : 'unknown',
+      });
+    }
     return {
       user: locals.user,
+      records,
       periodStart,
       periodEnd,
       periodValues,

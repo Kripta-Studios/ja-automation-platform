@@ -116,10 +116,18 @@ export const load: PageServerLoad = ({ locals, url }) => {
       canonical.searchParams.delete('focus');
       redirect(303, `${canonical.pathname}${canonical.search}`);
     }
-    const records = visibleProjectRecords(
-      manager.list(ctx.principal, recordType),
-      scope.projectIds,
-    ).filter((row) => !selectedProjectId || row.project_id === selectedProjectId);
+    // R2 (plan 06, 10.3): server paging, 50 per page, newest first, by project and state.
+    const recordStates = ['draft', 'submitted', 'needs_changes', 'approved', 'rejected', 'void'];
+    const requestedState = url.searchParams.get('state') ?? '';
+    const recordState = recordStates.includes(requestedState) ? requestedState : '';
+    const recordPage = manager.listPage(ctx.principal, recordType, {
+      projectIds: [...scope.projectIds],
+      projectId: selectedProjectId || undefined,
+      state: recordState || undefined,
+      page: Number(url.searchParams.get('page') ?? '1'),
+      pageSize: 50,
+    });
+    const records = visibleProjectRecords(recordPage.rows, scope.projectIds);
     const workers = ctx.sqlite
       .prepare(
         `SELECT id,name,email,status FROM user WHERE role IN ('worker','project_manager')
@@ -201,6 +209,10 @@ export const load: PageServerLoad = ({ locals, url }) => {
       managementUser: locals.user!,
       recordType,
       records,
+      recordsTotal: recordPage.total,
+      recordsPage: recordPage.page,
+      recordsPageSize: recordPage.pageSize,
+      recordState,
       area,
       catalog: area ? ownerCatalogs[area]! : null,
       technicalReports: visibleProjectRecords(

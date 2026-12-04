@@ -1,0 +1,404 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Principal } from '@ja/domain';
+import { AssignmentExpensePolicyRepository } from '../../packages/database/src/domains/expenses/assignment-expense-policy-repository.ts';
+import {
+  OwnerExpenseBatchBlockedError,
+  OwnerExpenseBlockedError,
+  OwnerExpenseControls,
+  OwnerTimeControls,
+  AccessDeniedError,
+} from '@ja/database';
+import {
+  closeB5LifecycleSecurityFixture,
+  createB5LifecycleSecurityFixture,
+  signInB5Principal,
+  stepUpB5Principal,
+  type B5LifecycleSecurityFixture,
+} from '../fixtures/b5-lifecycle-security-fixture.ts';
+
+/**
+ * R2 (plan 06, section 3.2): expenses get the hours verbs. Edit in any open state (an amount
+ * or date change sends a classified expense back to classification), "Edit and approve" on a
+ * waiting one, reopen and delete even with a classification history (delete then voids),
+ * "invoiced outside" as a classification revision with its undo, and all-or-nothing bulk.
+ */
+const fixtures: B5LifecycleSecurityFixture[] = [];
+afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
+
+function setup() {
+  const base = createB5LifecycleSecurityFixture();
+  fixtures.push(base);
+  const owner = stepUpB5Principal(base.sqlite, base.owner, 'owner-expense');
+  const finance = stepUpB5Principal(base.sqlite, base.finance, 'owner-expense');
+  const worker = signInB5Principal(base.sqlite, base.worker, 'owner-expense');
+  const manager = signInB5Principal(base.sqlite, base.manager, 'owner-expense');
+  const legacy = base.repository.createLegalEntity(owner, {
+    code: 'OEC',
+    legalName: 'Owner expense controls',
+    currency: 'EUR',
+    billingAddress: 'Test address',
+    companyIdentifiers: 'OEC',
+  });
+  const revision = (base.v3 as unknown as Record<string, (...args: unknown[]) => unknown>)[
+    'createCanonicalLegalEntityRevision'
+  ]!.call(base.v3, finance, {
+    legacyLegalEntityId: legacy.id,
+    effectiveFrom: '2026-01-01',
+    legalName: 'Owner Expense Controls S.L.',
+    taxIdentifier: 'ESB12345678',
+    registrationIdentifier: 'OEC-REG',
+    addressLine1: 'Calle 1',
+    addressLine2: '',
+    locality: 'Madrid',
+    region: 'Madrid',
+    postalCode: '28001',
+    countryCode: 'ES',
+    baseCurrency: 'EUR',
+    timezone: 'Europe/Madrid',
+    reason: 'Canonical authority for owner expense controls',
+    idempotencyKey: 'oec:revision',
+  }) as { revisionId: string };
+  (base.v3 as unknown as Record<string, (...args: unknown[]) => unknown>)[
+    'assignCanonicalLegalEntityToProject'
+  ]!.call(base.v3, finance, {
+    projectId: base.project.id,
+    legalEntityRevisionId: revision.revisionId,
+    effectiveFrom: '2026-01-01',
+    reason: 'Bind project for owner expense controls',
+    idempotencyKey: 'oec:assignment',
+  });
+  const member = base.sqlite
+    .prepare('SELECT id FROM project_member WHERE project_id=? AND user_id=?')
+    .get(base.project.id, base.worker.userId) as { id: string };
+  new AssignmentExpensePolicyRepository(base.sqlite).create(finance, {
+    projectMemberId: member.id,
+    payer: 'worker',
+    category: 'hotel',
+    effectiveFrom: '2026-01-01',
+    workerReimbursement: 'at_cost',
+    clientRecovery: 'at_cost',
+    reason: 'Hotels are reimbursed and recovered at cost',
+  });
+  const controls = new OwnerExpenseControls(base.sqlite, {
+    classify: (principal, input) => base.repository.classifyExpenseCommercially(principal, input),
+    approve: (principal, id) =>
+      base.repository.operationalApproveExpense(principal, id, 'approved'),
+  });
+  let keys = 0;
+  const row = (id: string) =>
+    base.sqlite.prepare('SELECT * FROM expense WHERE id=?').get(id) as
+      | Record<string, string | number | null>
+      | undefined;
+  const version = (id: string) => Number(row(id)!.version);
+  const draft = (amount = 12_345) =>
+    base.repository.createExpense(worker, {
+      projectId: base.project.id,
+      spentOn: '2026-08-20',
+      vendor: 'Hotel',
+      category: 'hotel',
+      description: 'Lodging',
+      currency: 'EUR',
+      amountMinor: BigInt(amount),
+      whoPaid: 'worker',
+      receiptRequired: false,
+    } as never).id;
+  const submitted = (amount?: number) => {
+    const id = draft(amount);
+    base.repository.submitExpense(worker, id, version(id));
+    return id;
+  };
+  const approved = (amount?: number) => {
+    const id = submitted(amount);
+    base.repository.operationalApproveExpense(manager, id, 'approved');
+    return id;
+  };
+  const classified = (amount?: number) => {
+    const id = approved(amount);
+    base.repository.classifyExpenseCommercially(finance, {
+      expenseId: id,
+      expectedVersion: version(id),
+      clientTreatment: 'reimbursable',
+      billingTreatment: 'reimbursable_at_cost',
+      markupBps: 0,
+      taxBps: 0,
+      reason: 'Finance classified the hotel as recoverable',
+      idempotencyKey: `oec:classify:${(keys += 1)}`,
+    });
+    return id;
+  };
+  const audits = (action: string) =>
+    base.sqlite
+      .prepare(
+        'SELECT entity_id,reason,metadata_json FROM audit_event WHERE action=? ORDER BY rowid',
+      )
+      .all(action) as Array<{ entity_id: string; reason: string; metadata_json: string }>;
+  return {
+    ...base,
+    owner,
+    finance,
+    worker,
+    manager,
+    controls,
+    row,
+    version,
+    draft,
+    submitted,
+    approved,
+    classified,
+    audits,
+  };
+}
+
+const editOf = (f: ReturnType<typeof setup>, id: string, change: Record<string, unknown>) => {
+  const current = f.row(id)!;
+  return {
+    expenseId: id,
+    version: Number(current.version),
+    reason: 'Owner correction',
+    spentOn: String(current.spent_on),
+    category: String(current.category),
+    vendor: String(current.vendor ?? ''),
+    description: String(current.description ?? ''),
+    amountMinor: Number(current.amount_minor),
+    ...change,
+  };
+};
+
+describe('Owner expense controls (R2, plan 06 section 3.2)', () => {
+  it('marks an approved classified expense as invoiced outside and undoes it', () => {
+    const f = setup();
+    const id = f.classified();
+    expect(f.controls.status(f.finance, id).blocks.mark_external).toBeNull();
+    const marked = f.controls.markInvoicedExternally(f.finance, {
+      expenseId: id,
+      version: f.version(id),
+      reason: 'Charged on invoice 2231',
+      reference: '2231',
+    });
+    expect(marked.version).toBe(f.version(id));
+    expect(f.row(id)).toMatchObject({
+      billing_treatment: 'internal_non_billable',
+      client_treatment: 'non_billable',
+      approval_state: 'approved',
+    });
+    const status = f.controls.status(f.finance, id);
+    expect(status.externalInvoice).toMatchObject({ reference: '2231' });
+    expect(status.blocks.mark_external?.code).toBe('already_external');
+    expect(f.audits('expense.external_invoice_mark')).toHaveLength(1);
+    f.controls.revertInvoicedExternally(f.finance, {
+      expenseId: id,
+      version: f.version(id),
+      reason: 'Marked by mistake',
+    });
+    expect(f.row(id)).toMatchObject({
+      billing_treatment: 'reimbursable_at_cost',
+      client_treatment: 'reimbursable',
+    });
+    expect(f.controls.status(f.finance, id).externalInvoice).toBeNull();
+    // Two classification revisions were appended, never rewritten.
+    expect(
+      (
+        f.sqlite
+          .prepare('SELECT COUNT(*) count FROM expense_classification_revision WHERE expense_id=?')
+          .get(id) as { count: number }
+      ).count,
+    ).toBe(3);
+  });
+
+  it('refuses invoiced outside on a not yet classified expense with its code', () => {
+    const f = setup();
+    const id = f.approved();
+    expect(() =>
+      f.controls.markInvoicedExternally(f.finance, {
+        expenseId: id,
+        version: f.version(id),
+        reason: 'Charged outside',
+      }),
+    ).toThrow(OwnerExpenseBlockedError);
+    expect(f.controls.status(f.owner, id).blocks.mark_external?.code).toBe('not_classified');
+  });
+
+  it('reopens and deletes an expense with a classification history (delete voids)', () => {
+    const f = setup();
+    const reopened = f.classified();
+    f.controls.manageExpense(f.owner, {
+      expenseId: reopened,
+      version: f.version(reopened),
+      operation: 'reopen',
+      reason: 'Wrong project',
+    });
+    expect(f.row(reopened)).toMatchObject({
+      approval_state: 'draft',
+      commercial_classification_state: 'unclassified',
+    });
+    const voided = f.classified();
+    const result = f.controls.manageExpense(f.owner, {
+      expenseId: voided,
+      version: f.version(voided),
+      operation: 'delete',
+      reason: 'Duplicate receipt',
+    });
+    expect(result.voided).toBe(true);
+    expect(f.row(voided)).toMatchObject({ approval_state: 'void' });
+    expect(f.audits('expense.void').map((event) => event.entity_id)).toEqual([voided]);
+    expect(f.controls.status(f.owner, voided).blocks.delete?.code).toBe('void_entry');
+    const removed = f.submitted();
+    expect(
+      f.controls.manageExpense(f.owner, {
+        expenseId: removed,
+        version: f.version(removed),
+        operation: 'delete',
+        reason: 'Test data',
+      }).voided,
+    ).toBe(false);
+    expect(f.row(removed)).toBeUndefined();
+  });
+
+  it('edits approved expenses: a new amount sends it back to classification, a category keeps it', () => {
+    const f = setup();
+    const id = f.classified();
+    f.controls.editExpense(f.owner, editOf(f, id, { category: 'lodging' }));
+    expect(f.row(id)).toMatchObject({
+      category: 'lodging',
+      commercial_classification_state: 'classified',
+      approval_state: 'approved',
+    });
+    f.controls.editExpense(f.owner, editOf(f, id, { amountMinor: 10_000 }));
+    expect(f.row(id)).toMatchObject({
+      amount_minor: 10_000,
+      commercial_classification_state: 'unclassified',
+      billing_amount_minor: null,
+      finance_approved_at: null,
+      approval_state: 'approved',
+    });
+    expect(() => f.controls.editExpense(f.owner, editOf(f, id, {}))).toThrow('Nothing changed');
+    expect(() => f.controls.editExpense(f.finance, editOf(f, id, { category: 'x' }))).toThrow(
+      AccessDeniedError,
+    );
+    const events = f.audits('expense.owner_edit');
+    expect(events).toHaveLength(2);
+    expect(JSON.parse(events[1]!.metadata_json)).toMatchObject({
+      changedFields: ['amount_minor'],
+      classificationReset: true,
+    });
+  });
+
+  it('edits and approves a waiting expense in one step, only when waiting', () => {
+    const f = setup();
+    const id = f.submitted();
+    const result = f.controls.editAndApprove(f.owner, editOf(f, id, { amountMinor: 11_000 }));
+    expect(result.approved).toBe(true);
+    expect(f.row(id)).toMatchObject({ approval_state: 'approved', amount_minor: 11_000 });
+    expect(f.audits('expense.owner_edit_approve')).toHaveLength(1);
+    expect(() => f.controls.editAndApprove(f.owner, editOf(f, id, { amountMinor: 9_000 }))).toThrow(
+      OwnerExpenseBlockedError,
+    );
+    expect(f.controls.status(f.owner, id).blocks.edit_and_approve?.code).toBe('not_waiting');
+  });
+
+  it('applies a bulk change to all or none, listing every blocked expense', () => {
+    const f = setup();
+    const first = f.approved();
+    const second = f.approved();
+    const waiting = f.submitted();
+    const before = [first, second, waiting].map((id) => f.row(id));
+    try {
+      f.controls.applyBatch(f.finance, {
+        operation: 'mark_external',
+        reason: 'Charged outside',
+        items: [first, second, waiting].map((id) => ({ id, version: f.version(id) })),
+      });
+      expect.unreachable();
+    } catch (caught) {
+      expect(caught).toBeInstanceOf(OwnerExpenseBatchBlockedError);
+      expect(
+        (caught as OwnerExpenseBatchBlockedError).blocked.map((item) => [item.id, item.code]),
+      ).toEqual([
+        [first, 'not_classified'],
+        [second, 'not_classified'],
+        [waiting, 'not_approved'],
+      ]);
+    }
+    expect([first, second, waiting].map((id) => f.row(id))).toEqual(before);
+    const result = f.controls.applyBatch(f.owner, {
+      operation: 'edit',
+      reason: 'All lodging',
+      change: { category: 'lodging' },
+      items: [first, second, waiting].map((id) => ({ id, version: f.version(id) })),
+    });
+    expect(result).toMatchObject({ count: 3, totals: [{ currency: 'EUR', amountMinor: 37_035 }] });
+    expect([first, second, waiting].map((id) => f.row(id)!.category)).toEqual([
+      'lodging',
+      'lodging',
+      'lodging',
+    ]);
+    const events = f.audits('expense.owner_edit').map((event) => JSON.parse(event.metadata_json));
+    expect(new Set(events.map((event) => event.batch.batchId))).toEqual(new Set([result.batchId]));
+    expect(() =>
+      f.controls.applyBatch(f.finance, {
+        operation: 'delete',
+        reason: 'Remove',
+        items: [{ id: first, version: f.version(first) }],
+      }),
+    ).toThrow(AccessDeniedError);
+    const deleted = f.controls.applyBatch(f.owner, {
+      operation: 'delete',
+      reason: 'Duplicates',
+      items: [first, second].map((id) => ({ id, version: f.version(id) })),
+    });
+    expect(deleted.applied).toEqual([
+      { id: first, version: null },
+      { id: second, version: null },
+    ]);
+  });
+});
+
+describe('Owner "Edit and approve" on waiting hours (R2, plan 06 section 5.5)', () => {
+  it('edits and approves waiting hours in one step and refuses other states', () => {
+    const f = setup();
+    const entry = f.repository.createTimeEntry(f.worker, {
+      projectId: f.project.id,
+      workDate: '2026-08-20',
+      category: 'regular',
+      minutes: 480,
+      summary: 'Commissioning',
+    });
+    f.repository.submitTime(f.worker, entry.id, entry.version);
+    const controls = new OwnerTimeControls(f.sqlite);
+    const timeVersion = () =>
+      Number(
+        (
+          f.sqlite.prepare('SELECT version FROM time_entry WHERE id=?').get(entry.id) as {
+            version: number;
+          }
+        ).version,
+      );
+    const input = (minutes: number) => ({
+      timeEntryId: entry.id,
+      version: timeVersion(),
+      reason: 'Worker forgot one hour',
+      workDate: '2026-08-20',
+      category: 'regular',
+      minutes,
+      startTime: null,
+      endTime: null,
+      breakMinutes: null,
+      summary: 'Commissioning',
+    });
+    const approve = (id: string) =>
+      f.repository.operationalApproveTime(f.owner as Principal, id, 'approved');
+    const result = controls.editAndApprove(f.owner, input(540), approve);
+    expect(result).toMatchObject({ approved: true, changedFields: ['minutes'] });
+    expect(
+      f.sqlite.prepare('SELECT approval_state,minutes FROM time_entry WHERE id=?').get(entry.id),
+    ).toMatchObject({ approval_state: 'approved', minutes: 540 });
+    expect(
+      f.sqlite
+        .prepare("SELECT COUNT(*) count FROM audit_event WHERE action='time.owner_edit_approve'")
+        .get(),
+    ).toMatchObject({ count: 1 });
+    expect(() => controls.editAndApprove(f.owner, input(600), approve)).toThrow(
+      'Only waiting hours can be edited and approved here.',
+    );
+  });
+});

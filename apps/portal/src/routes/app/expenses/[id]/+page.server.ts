@@ -7,6 +7,7 @@ import { expenseActions } from '$lib/server/actions/expense-actions';
 import { actionFail, type ActionMessageKey } from '$lib/server/actions/action-message';
 import { expenseTimeOptions } from '$lib/server/expense-time-options';
 import { resolvePortalLocalePreference } from '$lib/i18n/context';
+import { ownerExpenseControls } from '$lib/server/owner-expense-controls';
 import type { Actions, PageServerLoad } from './$types';
 
 type ExpenseDetailAction =
@@ -282,9 +283,23 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
       context.principal.role === 'finance_admin' ||
       context.principal.role === 'auditor_read_only' ||
       String(record.worker_id) === context.principal.userId;
+    // R2 (plan 06, 3.2): Owner/Finance controls on the expense. Optional: a failure hides the
+    // panel and is logged, never breaks the page.
+    let ownerControls: ReturnType<ReturnType<typeof ownerExpenseControls>['status']> | null = null;
+    if (['owner_admin', 'finance_admin'].includes(context.principal.role)) {
+      try {
+        ownerControls = ownerExpenseControls(context).status(context.principal, params.id);
+      } catch (caught) {
+        console.error('Owner expense controls unavailable', {
+          correlationId: locals.correlationId,
+          cause: caught instanceof Error ? { name: caught.name, message: caught.message } : 'unknown',
+        });
+      }
+    }
     return {
       user: locals.user,
       reviewOnly: false,
+      ownerControls,
       // T41: "Open project" only when that page opens for this person.
       canOpenProject:
         !locals.user?.workforceProfile &&

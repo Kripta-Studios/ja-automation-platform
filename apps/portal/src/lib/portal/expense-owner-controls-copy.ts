@@ -1,0 +1,413 @@
+import type { PortalLocale } from '$lib/portal-i18n';
+
+/**
+ * Owner/Finance controls on one expense (R2, plan 06 section 3.2; catalogue plan 12, 4.14):
+ * the same verbs and words as the hours panel, in en/es/pt. Block texts follow the block
+ * codes of OwnerExpenseControls (OWNER_EXPENSE_BLOCK_CODES); server sentences that reach the
+ * panel are translated by their exact English text.
+ */
+type Triple = readonly [en: string, es: string, pt: string];
+
+const copy = {
+  titleOwner: ['Owner controls', 'Controles del propietario', 'Controles do proprietário'],
+  titleFinance: ['Billing controls', 'Controles de facturación', 'Controles de faturamento'],
+  actOutside: ['Invoiced outside', 'Facturado fuera', 'Faturado fora'],
+  helpOutside: [
+    'The client was already charged for this outside this system. The worker keeps the refund.',
+    'Al cliente ya se le cobró esto fuera de este sistema. El trabajador conserva el reembolso.',
+    'O cliente já foi cobrado por isto fora deste sistema. O trabalhador mantém o reembolso.',
+  ],
+  outsideActive: [
+    'Marked as invoiced outside on {date}{by}.',
+    'Marcado como facturado fuera el {date}{by}.',
+    'Marcado como faturado fora em {date}{by}.',
+  ],
+  by: [' by {name}', ' por {name}', ' por {name}'],
+  actOutsideUndo: ['Make billable again', 'Volver a facturable', 'Tornar faturável novamente'],
+  reference: [
+    'External invoice number (optional)',
+    'Número de la factura externa (opcional)',
+    'Número da fatura externa (opcional)',
+  ],
+  actEdit: ['Edit', 'Editar', 'Editar'],
+  helpEdit: [
+    'Change date, amount or type. An approved expense stays approved; a new amount or date goes back to Finance for the rate and the charge.',
+    'Cambia fecha, importe o tipo. Un gasto aprobado sigue aprobado; un importe o fecha nuevos vuelven a Finanzas para el tipo de cambio y el cobro.',
+    'Altere data, valor ou tipo. Uma despesa aprovada continua aprovada; um novo valor ou data volta para Finanças para a taxa e a cobrança.',
+  ],
+  actEditApprove: ['Edit and approve', 'Editar y aprobar', 'Editar e aprovar'],
+  helpEditApprove: [
+    'Fix it and approve in one step. The worker is told what changed.',
+    'Corrígelo y aprueba en un paso. Se avisa al trabajador de lo que cambió.',
+    'Corrija e aprove em um passo. O trabalhador é avisado do que mudou.',
+  ],
+  date: ['Date', 'Fecha', 'Data'],
+  category: ['Category', 'Categoría', 'Categoria'],
+  vendor: ['Vendor', 'Proveedor', 'Fornecedor'],
+  description: ['Description', 'Descripción', 'Descrição'],
+  amount: ['Amount ({currency})', 'Importe ({currency})', 'Valor ({currency})'],
+  charge: ['Charge to client', 'Cobrar al cliente', 'Cobrar do cliente'],
+  chargeYes: ['Charge to client', 'Cobrar al cliente', 'Cobrar do cliente'],
+  chargeNo: ['Not charged', 'No se cobra', 'Não cobrado'],
+  reason: [
+    'Reason (saved in the history)',
+    'Motivo (queda en el historial)',
+    'Motivo (fica no histórico)',
+  ],
+  reasonPlaceholder: ['Why is this changing?', '¿Por qué cambia?', 'Por que está mudando?'],
+  save: ['Save changes', 'Guardar cambios', 'Salvar alterações'],
+  saveApprove: ['Save and approve', 'Guardar y aprobar', 'Salvar e aprovar'],
+  manageTitle: ['Reopen or delete', 'Reabrir o eliminar', 'Reabrir ou excluir'],
+  helpReopen: [
+    'Back to "Not sent". Amounts are cleared.',
+    'Vuelve a «Sin enviar». Se quitan los importes.',
+    'Volta para "Não enviado". Os valores são limpos.',
+  ],
+  helpDelete: [
+    'Removes it from invoices, refunds and reports. The history keeps a copy.',
+    'Lo quita de facturas, reembolsos e informes. El historial guarda una copia.',
+    'Remove de faturas, reembolsos e relatórios. O histórico guarda uma cópia.',
+  ],
+  actReopen: ['Reopen as draft', 'Reabrir como borrador', 'Reabrir como rascunho'],
+  actDelete: ['Delete', 'Eliminar', 'Excluir'],
+  deleteConfirmExpense: [
+    'Delete the expense of {amount} from {name}?',
+    '¿Eliminar el gasto de {amount} de {name}?',
+    'Excluir a despesa de {amount} de {name}?',
+  ],
+  draftAskExpense: [
+    'This expense is on draft invoice {label}. Change it and take it off the draft?',
+    'Este gasto está en el borrador de factura {label}. ¿Cambiarlo y quitarlo del borrador?',
+    'Esta despesa está no rascunho de fatura {label}. Alterar e tirar do rascunho?',
+  ],
+  draftYes: [
+    'Change and take off the draft',
+    'Cambiar y quitar del borrador',
+    'Alterar e tirar do rascunho',
+  ],
+  draftDone: [
+    'Saved. Draft {label} needs a refresh.',
+    'Guardado. Hay que actualizar el borrador {label}.',
+    'Salvo. O rascunho {label} precisa ser atualizado.',
+  ],
+  draftEmptied: [
+    'The draft had nothing left and was removed.',
+    'El borrador quedó vacío y se eliminó.',
+    'O rascunho ficou vazio e foi excluído.',
+  ],
+  saved: ['Saved.', 'Guardado.', 'Salvo.'],
+  approvedDone: ['Saved and approved.', 'Guardado y aprobado.', 'Salvo e aprovado.'],
+  reopenedDone: ['Reopened as draft.', 'Reabierto como borrador.', 'Reaberto como rascunho.'],
+  saving: ['Saving…', 'Guardando…', 'Salvando…'],
+  reasonRequired: [
+    'Write a reason of at least 3 characters.',
+    'Escribe un motivo de al menos 3 caracteres.',
+    'Escreva um motivo de pelo menos 3 caracteres.',
+  ],
+  amountInvalid: [
+    'Enter an amount greater than 0.',
+    'Escribe un importe mayor que 0.',
+    'Digite um valor maior que 0.',
+  ],
+  failed: ['Not saved: {reason}', 'No se guardó: {reason}', 'Não foi salvo: {reason}'],
+  failedUnknown: [
+    'Something went wrong. Nothing changed.',
+    'Algo salió mal. No cambió nada.',
+    'Algo deu errado. Nada mudou.',
+  ],
+  unavailable: [
+    'Not possible now: {reason}',
+    'No es posible ahora: {reason}',
+    'Não é possível agora: {reason}',
+  ],
+  // Bulk bar of the project Expenses tab (plan 06 sections 5.5 and 8, catalogue 4.15).
+  bulkSelected: [
+    '{count} selected · {totals}',
+    '{count} seleccionados · {totals}',
+    '{count} selecionados · {totals}',
+  ],
+  bulkClear: ['Clear selection', 'Quitar selección', 'Limpar seleção'],
+  bulkWhat: ['What needs to change?', '¿Qué hay que cambiar?', 'O que precisa mudar?'],
+  bulkEdit: [
+    'Change category or charge',
+    'Cambiar categoría o cobro',
+    'Alterar categoria ou cobrança',
+  ],
+  bulkEditHelp: [
+    'Change one thing for all selected rows. Amounts are never changed in bulk.',
+    'Cambia una cosa en todas las filas seleccionadas. Los importes nunca se cambian en bloque.',
+    'Altere uma coisa em todas as linhas selecionadas. Valores nunca são alterados em bloco.',
+  ],
+  bulkNewCategory: ['New category', 'Categoría nueva', 'Nova categoria'],
+  bulkApply: ['{action} ({count})', '{action} ({count})', '{action} ({count})'],
+  bulkCancel: ['Close', 'Cerrar', 'Fechar'],
+  bulkNothingChanged: ['Nothing was changed.', 'No se cambió nada.', 'Nada foi alterado.'],
+  bulkBlockedTitle: [
+    '{count} of {total} cannot be changed',
+    '{count} de {total} no se pueden cambiar',
+    '{count} de {total} não podem ser alterados',
+  ],
+  bulkUntick: ['Untick these', 'Desmarcar estos', 'Desmarcar estes'],
+  bulkDone: ['Done: {count} changed.', 'Hecho: {count} cambiados.', 'Feito: {count} alterados.'],
+  bulkDrafts: [
+    '{count} are on draft invoices {labels}. They come off the drafts.',
+    '{count} están en los borradores {labels}. Se quitan de los borradores.',
+    '{count} estão nos rascunhos {labels}. Saem dos rascunhos.',
+  ],
+  bulkPartly: [
+    "{count} of the selected expenses can't do this",
+    '{count} de los gastos seleccionados no pueden hacer esto',
+    '{count} das despesas selecionadas não podem fazer isto',
+  ],
+  fixReload: ['Reload', 'Recargar', 'Recarregar'],
+  fixOpenInvoice: ['Open invoice', 'Abrir factura', 'Abrir fatura'],
+  fixOpenReport: ['Open report', 'Abrir informe', 'Abrir relatório'],
+  fixOpenCorrection: ['Open correction', 'Abrir corrección', 'Abrir correção'],
+  fixEditInstead: ['Edit instead', 'Editar', 'Editar'],
+  fixOpenReceipt: ['Open receipt', 'Abrir recibo', 'Abrir recibo'],
+  fixRefunded: ['Open refund', 'Abrir reembolso', 'Abrir reembolso'],
+  fixOpenRequest: ['Open request', 'Abrir solicitud', 'Abrir solicitação'],
+  fixOpenDraft: ['Open draft', 'Abrir borrador', 'Abrir rascunho'],
+} as const satisfies Record<string, Triple>;
+
+/** One sentence per block code (OWNER_EXPENSE_BLOCK_CODES). */
+const blockCopy = {
+  not_found: [
+    'This expense no longer exists.',
+    'Este gasto ya no existe.',
+    'Esta despesa não existe mais.',
+  ],
+  stale: [
+    'Someone changed this. Reload and try again.',
+    'Alguien cambió esto. Recarga e inténtalo de nuevo.',
+    'Alguém alterou isto. Recarregue e tente de novo.',
+  ],
+  not_approved: [
+    'Only approved expenses can be changed here.',
+    'Aquí solo se pueden cambiar gastos aprobados.',
+    'Aqui só é possível alterar despesas aprovadas.',
+  ],
+  not_editable: [
+    'Rejected expenses cannot be edited. Reopen it first.',
+    'Los gastos rechazados no se pueden editar. Reábrelo primero.',
+    'Despesas rejeitadas não podem ser editadas. Reabra primeiro.',
+  ],
+  not_waiting: [
+    'Only waiting expenses can be edited and approved.',
+    'Solo se pueden editar y aprobar gastos en espera.',
+    'Só é possível editar e aprovar despesas aguardando.',
+  ],
+  already_draft: ['It is already a draft.', 'Ya es un borrador.', 'Já é um rascunho.'],
+  void_entry: ['This expense was deleted.', 'Este gasto se eliminó.', 'Esta despesa foi excluída.'],
+  locked: [
+    'Locked in a billing draft. Open the invoice first.',
+    'Bloqueado en un borrador de facturación. Abre primero la factura.',
+    'Bloqueado em um rascunho de faturamento. Abra a fatura primeiro.',
+  ],
+  on_invoice: [
+    'On invoice {number}. Fix or cancel the invoice first.',
+    'En la factura {number}. Corrige o anula primero la factura.',
+    'Na fatura {number}. Corrija ou cancele a fatura primeiro.',
+  ],
+  on_approved_invoice: [
+    'On invoice {number}. Fix or cancel the invoice first.',
+    'En la factura {number}. Corrige o anula primero la factura.',
+    'Na fatura {number}. Corrija ou cancele a fatura primeiro.',
+  ],
+  on_draft_invoice: [
+    'On draft invoice {number}.',
+    'En el borrador de factura {number}.',
+    'No rascunho de fatura {number}.',
+  ],
+  correction_open: [
+    'A correction is waiting. Finish or withdraw it.',
+    'Hay una corrección pendiente. Termínala o retírala.',
+    'Há uma correção pendente. Conclua ou retire.',
+  ],
+  correction_history: [
+    'It has a correction history. You can edit it, not delete it.',
+    'Tiene historial de correcciones. Puedes editarlo, no eliminarlo.',
+    'Tem histórico de correções. Você pode editar, não excluir.',
+  ],
+  final_report: [
+    'In a final report sent to the client.',
+    'En un informe final enviado al cliente.',
+    'Em um relatório final enviado ao cliente.',
+  ],
+  reimbursed: [
+    'Already refunded to the worker.',
+    'Ya reembolsado al trabajador.',
+    'Já reembolsado ao trabalhador.',
+  ],
+  shared_receipt: [
+    'Linked to a shared receipt. The date cannot change here.',
+    'Vinculado a un recibo compartido. Aquí no se puede cambiar la fecha.',
+    'Ligado a um recibo compartilhado. A data não pode mudar aqui.',
+  ],
+  linked_request: [
+    'Linked to a draft request. Withdraw it first.',
+    'Vinculado a una solicitud en borrador. Retírala primero.',
+    'Ligado a uma solicitação em rascunho. Retire-a primeiro.',
+  ],
+  not_classified: [
+    'Finance has not set the charge yet.',
+    'Finanzas aún no ha fijado el cobro.',
+    'Finanças ainda não definiu a cobrança.',
+  ],
+  already_external: [
+    'Already marked as invoiced outside.',
+    'Ya marcado como facturado fuera.',
+    'Já marcado como faturado fora.',
+  ],
+  already_non_billable: [
+    'Not charged to the client already.',
+    'Ya no se cobra al cliente.',
+    'Já não é cobrado do cliente.',
+  ],
+  not_external: [
+    'Not marked as invoiced outside.',
+    'No está marcado como facturado fuera.',
+    'Não está marcado como faturado fora.',
+  ],
+  invalid_edit: [
+    'Check the new values.',
+    'Revisa los valores nuevos.',
+    'Confira os novos valores.',
+  ],
+  no_change: ['Nothing would change.', 'No cambiaría nada.', 'Nada mudaria.'],
+  owner_only: [
+    'Only the owner can do this.',
+    'Solo el propietario puede hacer esto.',
+    'Só o proprietário pode fazer isto.',
+  ],
+  record_blocked: [
+    'This expense cannot be changed here.',
+    'Este gasto no se puede cambiar aquí.',
+    'Esta despesa não pode ser alterada aqui.',
+  ],
+} as const satisfies Record<string, Triple>;
+
+const onInvoiceNoNumber: Triple = [
+  'On an invoice. Fix or cancel the invoice first.',
+  'En una factura. Corrige o anula primero la factura.',
+  'Em uma fatura. Corrija ou cancele a fatura primeiro.',
+];
+
+/** Server sentences (OwnerExpenseControls, its routes, classification) in the viewer's language. */
+export const expenseOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
+  'Check the values and the reason.': [
+    'Check the values and the reason.',
+    'Revisa los valores y el motivo.',
+    'Confira os valores e o motivo.',
+  ],
+  'Nothing changed': ['Nothing changed', 'No cambió nada', 'Nada mudou'],
+  'Enter an amount greater than 0': [
+    'Enter an amount greater than 0',
+    'Escribe un importe mayor que 0',
+    'Digite um valor maior que 0',
+  ],
+  'Enter a valid date': [
+    'Enter a valid date',
+    'Escribe una fecha válida',
+    'Digite uma data válida',
+  ],
+  'Choose a valid category': [
+    'Choose a valid category',
+    'Elige una categoría válida',
+    'Escolha uma categoria válida',
+  ],
+  'A reason between 3 and 2000 characters is required': [
+    'A reason between 3 and 2000 characters is required',
+    'Hace falta un motivo de 3 a 2000 caracteres',
+    'É preciso um motivo de 3 a 2000 caracteres',
+  ],
+  'Owner administration required': [
+    'Owner administration required',
+    'Hace falta ser propietario',
+    'É preciso ser o proprietário',
+  ],
+  'Owner or Finance role required': [
+    'Owner or Finance role required',
+    'Hace falta el rol de propietario o Finanzas',
+    'É preciso o papel de proprietário ou Finanças',
+  ],
+  'Expense is not submitted': [
+    'Expense is not submitted',
+    'El gasto no está enviado',
+    'A despesa não foi enviada',
+  ],
+  'Expense classification conflicts with the assignment policy': [
+    'Expense classification conflicts with the assignment policy',
+    'La clasificación del gasto no coincide con la política de la asignación',
+    'A classificação da despesa não coincide com a política da alocação',
+  ],
+  'Expense reimbursement requires an exact currency conversion': [
+    'Expense reimbursement requires an exact currency conversion',
+    'El reembolso del gasto necesita una conversión de moneda exacta',
+    'O reembolso da despesa precisa de uma conversão de moeda exata',
+  ],
+};
+
+export type ExpenseOwnerControlsCopyKey = keyof typeof copy;
+export const EXPENSE_OWNER_CONTROLS_COPY_KEYS = Object.keys(copy) as ExpenseOwnerControlsCopyKey[];
+export const EXPENSE_OWNER_BLOCK_CODES = Object.keys(blockCopy) as Array<keyof typeof blockCopy>;
+
+function index(locale: PortalLocale | string): 0 | 1 | 2 {
+  return locale === 'es' ? 1 : locale === 'pt' ? 2 : 0;
+}
+
+function fill(text: string, params: Readonly<Record<string, string | number>>): string {
+  return Object.entries(params).reduce<string>(
+    (current, [name, value]) => current.replaceAll(`{${name}}`, String(value)),
+    text,
+  );
+}
+
+export function expenseOwnerControlsText(
+  locale: PortalLocale | string,
+  key: ExpenseOwnerControlsCopyKey,
+  params: Readonly<Record<string, string | number>> = {},
+): string {
+  return fill(copy[key][index(locale)], params);
+}
+
+/** The sentence for a block code; unknown codes fall back to the generic one. */
+export function expenseOwnerBlockText(
+  locale: PortalLocale | string,
+  code: string,
+  params: Readonly<{ number?: string }> = {},
+): string {
+  if ((code === 'on_invoice' || code === 'on_approved_invoice') && !params.number)
+    return onInvoiceNoNumber[index(locale)];
+  const triple = (blockCopy as Record<string, Triple>)[code] ?? blockCopy.record_blocked;
+  return fill(triple[index(locale)], { number: params.number ?? '' }).replace(/\s+\./u, '.');
+}
+
+export function expenseOwnerControlsReason(locale: PortalLocale | string, message: string): string {
+  return expenseOwnerControlsServerCopy[message]?.[index(locale)] ?? message;
+}
+
+/** The label of a fix button (OwnerExpenseFixAction). */
+export function expenseOwnerFixLabel(locale: PortalLocale | string, action: string): string {
+  const key: ExpenseOwnerControlsCopyKey =
+    action === 'reload'
+      ? 'fixReload'
+      : action === 'open_invoice'
+        ? 'fixOpenInvoice'
+        : action === 'release_draft'
+          ? 'fixOpenDraft'
+          : action === 'open_report'
+            ? 'fixOpenReport'
+            : action === 'open_correction'
+              ? 'fixOpenCorrection'
+              : action === 'edit_instead'
+                ? 'fixEditInstead'
+                : action === 'open_receipt'
+                  ? 'fixOpenReceipt'
+                  : action === 'open_refund'
+                    ? 'fixRefunded'
+                    : action === 'open_request'
+                      ? 'fixOpenRequest'
+                      : 'fixReload';
+  return expenseOwnerControlsText(locale, key);
+}

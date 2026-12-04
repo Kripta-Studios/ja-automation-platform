@@ -1348,6 +1348,28 @@ export {
   type OwnerTimeFixAction,
 } from './domains/owner/owner-time-controls.ts';
 export {
+  OWNER_EXPENSE_BLOCK_CODES,
+  OwnerExpenseBatchBlockedError,
+  OwnerExpenseBlockedError,
+  OwnerExpenseControls,
+  type OwnerExpenseBatchBlockedItem,
+  type OwnerExpenseBatchChange,
+  type OwnerExpenseBatchOperation,
+  type OwnerExpenseBatchResult,
+  type OwnerExpenseBlock,
+  type OwnerExpenseBlockCode,
+  type OwnerExpenseControlStatus,
+  type OwnerExpenseControlsDeps,
+  type OwnerExpenseDraftInvoice,
+  type OwnerExpenseEditInput,
+  type OwnerExpenseExternalMark,
+  type OwnerExpenseFix,
+  type OwnerExpenseFixAction,
+  type OwnerExpenseInvoiceRef,
+  type OwnerExpenseListStatus,
+  type OwnerExpenseOperation,
+} from './domains/owner/owner-expense-controls.ts';
+export {
   draftHolders,
   releaseFromDraftInvoices,
   type DraftHolder,

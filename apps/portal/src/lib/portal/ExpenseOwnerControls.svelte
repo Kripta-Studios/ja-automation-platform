@@ -1,0 +1,604 @@
+<script lang="ts">
+  import { base } from '$app/paths';
+  import { goto, invalidateAll } from '$app/navigation';
+  import type { PortalLocale } from '$lib/portal-i18n';
+  import { inputTextToMinor, minorToInputText, paymentMoney } from '$lib/portal/payment-money';
+  import {
+    expenseOwnerBlockText,
+    expenseOwnerControlsReason,
+    expenseOwnerControlsText,
+    expenseOwnerFixLabel,
+    type ExpenseOwnerControlsCopyKey,
+  } from '$lib/portal/expense-owner-controls-copy';
+
+  /**
+   * R2 (plan 06, section 3.2): the hours verbs on one expense. "Invoiced outside" and its undo
+   * (Owner, Finance); for the Owner: edit (any open state), "Edit and approve" (waiting),
+   * reopen as draft and delete. Each action asks for a reason; the server checks every block
+   * and answers its code and one fix button. On a draft invoice the change asks first and is
+   * resent with the consent. Nothing here sends an email.
+   */
+  type Block = {
+    code: string;
+    message: string;
+    invoice: { id: string; number: string; state: string } | null;
+    fix: { action: string; href: string | null } | null;
+  } | null;
+  type Status = {
+    version: number;
+    approvalState: string;
+    amountMinor: number;
+    currency: string;
+    externalInvoice: {
+      reason: string;
+      reference: string | null;
+      markedAt: string;
+      markedByName: string | null;
+    } | null;
+    deleteVoids: boolean;
+    blocks: Record<
+      'mark_external' | 'revert_external' | 'delete' | 'reopen' | 'edit' | 'edit_and_approve',
+      Block
+    >;
+    draftInvoice: { invoiceId: string; label: string; releasable: boolean } | null;
+  };
+  let {
+    id,
+    status,
+    role,
+    locale,
+    workerName,
+    record,
+  }: {
+    id: string;
+    status: Status;
+    role: string;
+    locale: PortalLocale;
+    workerName: string;
+    record: {
+      spent_on: string;
+      category: string;
+      vendor: string;
+      description: string;
+      amount_minor: number;
+      currency: string;
+      client_treatment: string;
+    };
+  } = $props();
+
+  const c = (key: ExpenseOwnerControlsCopyKey, params: Record<string, string | number> = {}) =>
+    expenseOwnerControlsText(locale, key, params);
+  const isOwner = $derived(role === 'owner_admin');
+  type Form = 'outside' | 'edit' | 'manage';
+  type Operation =
+    | 'mark_external'
+    | 'revert_external'
+    | 'edit'
+    | 'edit_and_approve'
+    | 'reopen'
+    | 'delete';
+
+  let busy = $state<Operation | null>(null);
+  let form = $state<Form | null>(null);
+  let message = $state('');
+  let failed = $state(false);
+  let fix = $state<{ action: string; href: string | null } | null>(null);
+  /** The change waiting for the draft-invoice consent (plan 06, 6.5). */
+  let pending = $state<{
+    operation: Operation;
+    payload: Record<string, unknown>;
+    label: string;
+    invoiceId: string | null;
+  } | null>(null);
+  let done = $state('');
+
+  let outsideReason = $state('');
+  let outsideReference = $state('');
+  let editDate = $state('');
+  let editCategory = $state('');
+  let editVendor = $state('');
+  let editDescription = $state('');
+  let editAmount = $state('');
+  let editCharge = $state('');
+  let editReason = $state('');
+  let manageReason = $state('');
+
+  $effect.pre(() => {
+    void status.version;
+    editDate = record.spent_on;
+    editCategory = record.category;
+    editVendor = record.vendor;
+    editDescription = record.description;
+    editAmount = minorToInputText(record.amount_minor, record.currency);
+    editCharge = record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable';
+  });
+
+  const blockText = (block: NonNullable<Block>) =>
+    expenseOwnerBlockText(locale, block.code, { number: block.invoice?.number ?? '' });
+  const formOf = (operation: Operation): Form =>
+    operation === 'mark_external' || operation === 'revert_external'
+      ? 'outside'
+      : operation === 'edit' || operation === 'edit_and_approve'
+        ? 'edit'
+        : 'manage';
+
+  async function send(operation: Operation, payload: Record<string, unknown>, reason: string) {
+    if (busy) return;
+    form = formOf(operation);
+    done = '';
+    fix = null;
+    pending = null;
+    if (reason.trim().length < 3) {
+      failed = true;
+      message = c('reasonRequired');
+      return;
+    }
+    busy = operation;
+    failed = false;
+    message = c('saving');
+    try {
+      const response = await fetch(
+        `${base}/app/api/expenses/${encodeURIComponent(id)}/owner-controls`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({
+            operation,
+            version: status.version,
+            reason: reason.trim(),
+            ...payload,
+          }),
+        },
+      );
+      const body = (await response.json().catch(() => ({}))) as {
+        success?: boolean;
+        message?: string;
+        code?: string;
+        invoice?: { id: string; number: string; state: string } | null;
+        fix?: { action: string; href: string | null } | null;
+        result?: { releasedDrafts?: Array<{ label: string; emptied: boolean }> };
+      };
+      if (!response.ok || !body.success) {
+        failed = true;
+        if (
+          response.status === 409 &&
+          body.code === 'on_draft_invoice' &&
+          body.fix?.action === 'release_draft'
+        ) {
+          message = '';
+          pending = {
+            operation,
+            payload: { ...payload, releaseDraft: true, reasonText: reason },
+            label: body.invoice?.number || status.draftInvoice?.label || '',
+            invoiceId: body.invoice?.id ?? status.draftInvoice?.invoiceId ?? null,
+          };
+          return;
+        }
+        const reasonText =
+          response.status === 409 && body.code
+            ? expenseOwnerBlockText(locale, body.code, { number: body.invoice?.number ?? '' })
+            : body.message
+              ? expenseOwnerControlsReason(locale, body.message)
+              : c('failedUnknown');
+        message = c('failed', { reason: reasonText });
+        fix = body.fix ?? null;
+        return;
+      }
+      outsideReason = '';
+      outsideReference = '';
+      editReason = '';
+      manageReason = '';
+      message = '';
+      if (operation === 'delete') {
+        await goto(`${base}/app/expenses?lang=${encodeURIComponent(locale)}&deleted=1`);
+        return;
+      }
+      const released = body.result?.releasedDrafts ?? [];
+      done = released.some((draft) => draft.emptied)
+        ? c('draftEmptied')
+        : released.length
+          ? c('draftDone', { label: released.map((draft) => draft.label).join(', ') })
+          : operation === 'edit_and_approve'
+            ? c('approvedDone')
+            : operation === 'reopen'
+              ? c('reopenedDone')
+              : c('saved');
+      await invalidateAll();
+    } catch {
+      failed = true;
+      message = c('failed', { reason: c('failedUnknown') });
+    } finally {
+      busy = null;
+    }
+  }
+
+  function confirmDraft() {
+    if (!pending) return;
+    const { operation, payload } = pending;
+    const { reasonText, ...rest } = payload as Record<string, unknown> & { reasonText: string };
+    void send(operation, rest, reasonText);
+  }
+
+  function submitOutside(event: SubmitEvent) {
+    event.preventDefault();
+    if (status.externalInvoice) void send('revert_external', {}, outsideReason);
+    else
+      void send(
+        'mark_external',
+        outsideReference.trim() ? { reference: outsideReference.trim() } : {},
+        outsideReason,
+      );
+  }
+
+  function saveEdit(operation: 'edit' | 'edit_and_approve') {
+    const minor = inputTextToMinor(editAmount, record.currency);
+    if (minor === null || minor <= 0n) {
+      form = 'edit';
+      failed = true;
+      message = c('amountInvalid');
+      return;
+    }
+    void send(
+      operation,
+      {
+        spentOn: editDate,
+        category: editCategory.trim(),
+        vendor: editVendor.trim(),
+        description: editDescription.trim(),
+        amountMinor: Number(minor),
+        ...(editCharge !==
+        (record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable')
+          ? { clientTreatment: editCharge }
+          : {}),
+      },
+      editReason,
+    );
+  }
+
+  function manage(operation: 'reopen' | 'delete') {
+    if (
+      operation === 'delete' &&
+      manageReason.trim().length >= 3 &&
+      !confirm(
+        c('deleteConfirmExpense', {
+          amount: paymentMoney(
+            record.amount_minor,
+            record.currency,
+            locale === 'pt' ? 'pt-BR' : locale,
+          ),
+          name: workerName,
+        }),
+      )
+    )
+      return;
+    void send(operation, {}, manageReason);
+  }
+
+  async function useFix() {
+    const current = fix;
+    fix = null;
+    failed = false;
+    message = '';
+    if (current?.action === 'edit_instead') form = 'edit';
+    else await invalidateAll();
+  }
+
+  const outsideBlock = $derived(
+    status.externalInvoice ? status.blocks.revert_external : status.blocks.mark_external,
+  );
+  const showOutside = $derived(
+    status.approvalState === 'approved' &&
+      (status.externalInvoice !== null ||
+        !outsideBlock ||
+        !['not_classified', 'already_non_billable'].includes(outsideBlock.code)),
+  );
+  const waiting = $derived(status.approvalState === 'submitted');
+  const editBlock = $derived(waiting ? status.blocks.edit_and_approve : status.blocks.edit);
+  const manageBlock = $derived(
+    status.blocks.delete && status.blocks.reopen ? status.blocks.delete : null,
+  );
+</script>
+
+{#snippet feedback(current: Form)}
+  {#if form === current && message}
+    <p class="eoc-message" class:is-danger={failed} role={failed ? 'alert' : 'status'}>{message}</p>
+  {/if}
+  {#if form === current && fix}
+    {#if fix.href && fix.action !== 'edit_instead'}
+      <a class="secondary-button eoc-fix" href={`${base}${fix.href}`} data-owner-expense-fix
+        >{expenseOwnerFixLabel(locale, fix.action)}</a
+      >
+    {:else}
+      <button type="button" class="secondary-button eoc-fix" onclick={useFix} data-owner-expense-fix
+        >{expenseOwnerFixLabel(locale, fix.action)}</button
+      >
+    {/if}
+  {/if}
+  {#if form === current && pending}
+    <div class="eoc-ask" role="alertdialog" aria-live="assertive" data-owner-expense-draft-ask>
+      <p>{c('draftAskExpense', { label: pending.label })}</p>
+      <div class="eoc-actions">
+        <button type="button" class="primary-button" onclick={confirmDraft} disabled={busy !== null}
+          >{c('draftYes')}</button
+        >
+        {#if pending.invoiceId}
+          <a
+            class="secondary-button eoc-fix"
+            href={`${base}/app/billing/invoices/${encodeURIComponent(pending.invoiceId)}`}
+            >{expenseOwnerFixLabel(locale, 'release_draft')}</a
+          >
+        {/if}
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
+<section
+  class="detail-panel owner-expense-controls"
+  data-owner-expense-controls
+  aria-labelledby="owner-expense-controls-title"
+>
+  <h2 id="owner-expense-controls-title">{isOwner ? c('titleOwner') : c('titleFinance')}</h2>
+  {#if done}<p class="eoc-done" role="status" data-owner-expense-status>{done}</p>{/if}
+
+  {#if showOutside}
+    <details class="eoc-block" open={form === 'outside'}>
+      <summary>{status.externalInvoice ? c('actOutsideUndo') : c('actOutside')}</summary>
+      <div class="eoc-body">
+        {#if status.externalInvoice}
+          <p class="eoc-notice" data-owner-expense-outside-active>
+            {c('outsideActive', {
+              date: status.externalInvoice.markedAt.slice(0, 10),
+              by: status.externalInvoice.markedByName
+                ? c('by', { name: status.externalInvoice.markedByName })
+                : '',
+            })}
+            {#if status.externalInvoice.reference}· {status.externalInvoice.reference}{/if}
+          </p>
+        {:else}
+          <p class="eoc-help">{c('helpOutside')}</p>
+        {/if}
+        {#if outsideBlock}
+          <p class="eoc-help">{c('unavailable', { reason: blockText(outsideBlock) })}</p>
+        {:else}
+          <form class="eoc-form" novalidate onsubmit={submitOutside}>
+            {#if !status.externalInvoice}
+              <label
+                ><span>{c('reference')}</span><input
+                  maxlength="200"
+                  autocomplete="off"
+                  bind:value={outsideReference}
+                /></label
+              >
+            {/if}
+            <label
+              ><span>{c('reason')}</span><input
+                maxlength="2000"
+                autocomplete="off"
+                required
+                minlength="3"
+                placeholder={c('reasonPlaceholder')}
+                bind:value={outsideReason}
+              /></label
+            >
+            {@render feedback('outside')}
+            <div class="eoc-actions">
+              <button
+                type="submit"
+                class="primary-button"
+                disabled={busy !== null}
+                data-owner-expense-outside
+                >{status.externalInvoice ? c('actOutsideUndo') : c('actOutside')}</button
+              >
+            </div>
+          </form>
+        {/if}
+      </div>
+    </details>
+  {/if}
+
+  {#if isOwner}
+    <details class="eoc-block" open={waiting || form === 'edit'}>
+      <summary>{waiting ? c('actEditApprove') : c('actEdit')}</summary>
+      <div class="eoc-body">
+        <p class="eoc-help">{waiting ? c('helpEditApprove') : c('helpEdit')}</p>
+        {#if editBlock && !(waiting && !status.blocks.edit)}
+          <p class="eoc-help">{c('unavailable', { reason: blockText(editBlock) })}</p>
+        {:else}
+          <form
+            class="eoc-form"
+            novalidate
+            onsubmit={(event) => {
+              event.preventDefault();
+              saveEdit('edit');
+            }}
+            data-owner-expense-edit
+          >
+            <div class="eoc-grid">
+              <label
+                ><span>{c('date')}</span><input type="date" required bind:value={editDate} /></label
+              >
+              <label
+                ><span>{c('amount', { currency: record.currency })}</span><input
+                  inputmode="decimal"
+                  autocomplete="off"
+                  required
+                  bind:value={editAmount}
+                /></label
+              >
+              <label
+                ><span>{c('category')}</span><input
+                  maxlength="80"
+                  required
+                  bind:value={editCategory}
+                /></label
+              >
+              <label
+                ><span>{c('vendor')}</span><input maxlength="200" bind:value={editVendor} /></label
+              >
+            </div>
+            <label
+              ><span>{c('description')}</span><textarea
+                rows="2"
+                maxlength="5000"
+                bind:value={editDescription}
+              ></textarea></label
+            >
+            {#if record.client_treatment !== 'all_in'}
+              <label
+                ><span>{c('charge')}</span><select bind:value={editCharge}>
+                  <option value="reimbursable">{c('chargeYes')}</option>
+                  <option value="non_billable">{c('chargeNo')}</option>
+                </select></label
+              >
+            {/if}
+            <label
+              ><span>{c('reason')}</span><input
+                maxlength="2000"
+                autocomplete="off"
+                required
+                minlength="3"
+                placeholder={c('reasonPlaceholder')}
+                bind:value={editReason}
+              /></label
+            >
+            {@render feedback('edit')}
+            <div class="eoc-actions">
+              {#if waiting && !status.blocks.edit_and_approve}
+                <button
+                  type="button"
+                  class="primary-button"
+                  disabled={busy !== null}
+                  onclick={() => saveEdit('edit_and_approve')}
+                  data-owner-expense-edit-approve>{c('saveApprove')}</button
+                >
+              {/if}
+              {#if !status.blocks.edit}
+                <button
+                  type="submit"
+                  class={waiting ? 'secondary-button' : 'primary-button'}
+                  disabled={busy !== null}
+                  data-owner-expense-edit-submit>{c('save')}</button
+                >
+              {/if}
+            </div>
+          </form>
+        {/if}
+      </div>
+    </details>
+
+    <details class="eoc-block" open={form === 'manage'}>
+      <summary>{c('manageTitle')}</summary>
+      <div class="eoc-body">
+        <p class="eoc-help">{c('helpReopen')} {c('helpDelete')}</p>
+        {#if manageBlock}
+          <p class="eoc-help">{c('unavailable', { reason: blockText(manageBlock) })}</p>
+        {:else}
+          <div class="eoc-form">
+            <label
+              ><span>{c('reason')}</span><input
+                maxlength="2000"
+                autocomplete="off"
+                required
+                minlength="3"
+                placeholder={c('reasonPlaceholder')}
+                bind:value={manageReason}
+              /></label
+            >
+            {@render feedback('manage')}
+            <div class="eoc-actions">
+              {#if !status.blocks.reopen}
+                <button
+                  type="button"
+                  class="secondary-button"
+                  disabled={busy !== null}
+                  onclick={() => manage('reopen')}
+                  data-owner-expense-reopen>{c('actReopen')}</button
+                >
+              {/if}
+              {#if !status.blocks.delete}
+                <button
+                  type="button"
+                  class="secondary-button eoc-danger"
+                  disabled={busy !== null}
+                  onclick={() => manage('delete')}
+                  data-owner-expense-delete>{c('actDelete')}</button
+                >
+              {/if}
+            </div>
+          </div>
+        {/if}
+      </div>
+    </details>
+  {/if}
+</section>
+
+<style>
+  .owner-expense-controls {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .eoc-block {
+    border: 1px solid var(--line, #d8dde3);
+    border-radius: 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+  .eoc-block summary {
+    cursor: pointer;
+    font-weight: 600;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+  .eoc-body,
+  .eoc-form {
+    display: grid;
+    gap: 0.6rem;
+  }
+  .eoc-form label {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+  .eoc-form input,
+  .eoc-form select,
+  .eoc-form textarea {
+    min-height: 44px;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .eoc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 0.6rem;
+  }
+  .eoc-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .eoc-actions :global(button),
+  .eoc-fix {
+    min-height: 44px;
+  }
+  .eoc-help {
+    margin: 0;
+    color: var(--muted, #5b6573);
+  }
+  .eoc-message.is-danger,
+  .eoc-danger {
+    color: var(--danger, #b42318);
+  }
+  .eoc-done,
+  .eoc-notice,
+  .eoc-ask {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    background: var(--surface-muted, #f3f5f7);
+  }
+  .eoc-ask {
+    display: grid;
+    gap: 0.5rem;
+  }
+</style>

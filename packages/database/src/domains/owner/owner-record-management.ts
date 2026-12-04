@@ -63,21 +63,97 @@ export class OwnerRecordManagement {
     ).map((row) => ({ ...row, managementBlock: this.block(table, row) }));
   }
 
-  /** Why the Owner cannot delete or reopen this record now (null when allowed). */
-  managementBlock(recordType: string, row: Record<string, string | number | null>): string | null {
-    return this.block(this.type(recordType), row as Row);
+  /**
+   * R2 (plan 06, 10.3): one page of records, newest first (`created_at DESC, id`), with the
+   * total. `projectIds` limits the rows to the projects the caller may see; `projectId` and
+   * `state` (approval state) narrow them further. Page size at most 100 (default 50).
+   */
+  listPage(
+    principal: Principal,
+    recordType: string,
+    options: Readonly<{
+      projectIds: ReadonlyArray<string>;
+      projectId?: string;
+      state?: string;
+      page?: number;
+      pageSize?: number;
+    }>,
+  ): {
+    rows: Array<Row & { managementBlock: string | null }>;
+    total: number;
+    page: number;
+    pageSize: number;
+  } {
+    this.assertOwner(principal);
+    const table = this.type(recordType);
+    const pageSize = Math.min(Math.max(1, Math.floor(options.pageSize ?? 50)), 100);
+    const conditions = ['r.project_id IN (SELECT value FROM json_each(?))'];
+    const values: Array<string> = [JSON.stringify([...options.projectIds])];
+    if (options.projectId) {
+      conditions.push('r.project_id=?');
+      values.push(options.projectId);
+    }
+    if (options.state) {
+      conditions.push('r.approval_state=?');
+      values.push(options.state);
+    }
+    const where = conditions.join(' AND ');
+    const total = Number(
+      (
+        this.sqlite.prepare(`SELECT COUNT(*) count FROM ${table} r WHERE ${where}`).get(...values) as {
+          count: number;
+        }
+      ).count,
+    );
+    const pages = Math.max(1, Math.ceil(total / pageSize));
+    const page = Math.min(Math.max(1, Math.floor(options.page ?? 1) || 1), pages);
+    const rows = this.sqlite
+      .prepare(
+        `SELECT r.*,p.project_number,u.name worker_name FROM ${table} r
+      JOIN project p ON p.id=r.project_id JOIN user u ON u.id=r.${table === 'technical_report' ? 'author_id' : 'worker_id'}
+      WHERE ${where} ORDER BY r.created_at DESC, r.id LIMIT ? OFFSET ?`,
+      )
+      .all(...values, pageSize, (page - 1) * pageSize) as Row[];
+    return {
+      rows: rows.map((row) => ({ ...row, managementBlock: this.block(table, row) })),
+      total,
+      page,
+      pageSize,
+    };
   }
 
-  private block(table: OwnerRecordType, row: Row): string | null {
+  /** Why the Owner cannot delete or reopen this record now (null when allowed). */
+  managementBlock(
+    recordType: string,
+    row: Record<string, string | number | null>,
+    options?: { skipDraftBilling?: boolean },
+  ): string | null {
+    return this.block(this.type(recordType), row as Row, options?.skipDraftBilling === true);
+  }
+
+  /**
+   * `skipDraftBilling`: the caller takes the record off a draft invoice in the same
+   * transaction (owner-draft-release.ts), so the draft link and its billing lock are not a
+   * block; an invoice_id (issued invoice) still is.
+   */
+  private block(
+    table: OwnerRecordType,
+    row: Row,
+    skipDraftBilling = false,
+    allowExpenseClassificationHistory = false,
+  ): string | null {
+    if (row.invoice_id)
+      return 'This record is linked to billing. Manage the invoice before changing its sources.';
     if (
-      row.invoice_id ||
-      row.billing_lock_id ||
-      row.billing_status === 'locked' ||
-      row.billing_state === 'locked' ||
-      row.locked_at
+      !skipDraftBilling &&
+      (row.billing_lock_id ||
+        row.billing_status === 'locked' ||
+        row.billing_state === 'locked' ||
+        row.locked_at)
     )
       return 'This record is linked to billing. Manage the invoice before changing its sources.';
     if (
+      !skipDraftBilling &&
       this.sqlite
         .prepare('SELECT 1 FROM invoice_source WHERE source_type=? AND source_id=? LIMIT 1')
         .get(table === 'time_entry' ? 'time' : table, row.id)
@@ -106,7 +182,10 @@ export class OwnerRecordManagement {
     if (table === 'expense') {
       if (row.reimbursed_at || ['paid', 'reimbursed'].includes(String(row.reimbursement_state)))
         return 'This expense has a reimbursement. Reverse or adjust the payment first.';
+      // R2 (plan 06, 3.2): OwnerExpenseControls reopens with the history kept (the next
+      // classification appends a revision) and voids instead of deleting.
       if (
+        !allowExpenseClassificationHistory &&
         this.sqlite
           .prepare('SELECT 1 FROM expense_classification_series WHERE expense_id=? LIMIT 1')
           .get(row.id)
@@ -142,7 +221,7 @@ export class OwnerRecordManagement {
   mutate(
     principal: Principal,
     input: { recordType: string; id: string; version: number; operation: string; reason: string },
-    options?: { audit?: Record<string, unknown> },
+    options?: { audit?: Record<string, unknown>; allowExpenseClassificationHistory?: boolean },
   ) {
     return runImmediateTransaction(this.sqlite, 'owner-record-management', () => {
       this.assertOwner(principal);
@@ -162,7 +241,19 @@ export class OwnerRecordManagement {
       if (!before) throw new ValidationError('Record not found');
       if (before.version !== input.version)
         throw new ConflictError('Record changed. Reload before continuing.');
-      const blocked = this.block(table, before);
+      const allowHistory = options?.allowExpenseClassificationHistory === true;
+      if (
+        allowHistory &&
+        input.operation === 'delete' &&
+        table === 'expense' &&
+        this.sqlite
+          .prepare('SELECT 1 FROM expense_classification_series WHERE expense_id=? LIMIT 1')
+          .get(input.id)
+      )
+        throw new ConflictError(
+          'This expense has a financial classification history. Use a financial correction.',
+        );
+      const blocked = this.block(table, before, false, allowHistory);
       if (blocked) throw new ConflictError(blocked);
       const reports = this.sqlite
         .prepare(
@@ -258,6 +349,7 @@ export class OwnerRecordManagement {
         before,
         after,
         reason,
+        actorRole: principal.role,
         refreshedReports: reports,
         timeLinks,
       });

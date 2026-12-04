@@ -1,0 +1,1544 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { isStrictIsoCalendarDate } from '@ja/billing-engine';
+import { newId, type Principal } from '@ja/domain';
+import { AccessDeniedError, ConflictError, ValidationError } from '../../repository.ts';
+import { assertLiveSession } from '../../core/authorization.ts';
+import { runImmediateTransaction } from '../../core/transaction.ts';
+import { recordAuditEvent } from '../../core/audit.ts';
+import type {
+  ExpenseCommercialClassificationInput,
+  ExpenseCommercialClassificationResult,
+} from '../finance/expense-commercial-classification-repository.ts';
+import { OwnerRecordManagement } from './owner-record-management.ts';
+import {
+  draftHolders,
+  releaseFromDraftInvoices,
+  type DraftHolder,
+  type DraftReleaseCause,
+  type DraftReleaseResult,
+} from './owner-draft-release.ts';
+
+/**
+ * R2 "Owner fixes anything fast" (plan 06, section 3.2): expenses get the same verbs as hours.
+ *
+ * - Edit: the Owner corrects a not sent, waiting, sent back or approved expense in place. A
+ *   change of amount or date on an approved expense clears the stored conversion and billing
+ *   amounts and sends it back to classification and Finance review (section 9.4); category,
+ *   vendor and description keep them.
+ * - Edit and approve: single waiting expense, Owner only, through the regular approval.
+ * - Reopen as draft: allowed with a classification history (the series stays; the next
+ *   classification appends a revision).
+ * - Delete: with a classification history the expense is voided (`expense.void`), never
+ *   removed; without one the row is removed by OwnerRecordManagement as before.
+ * - Invoiced outside / undo (Owner, Finance): "the client was charged for this outside the
+ *   system". Written as a new classification revision (not billable), so the append-only
+ *   classification history stays the authority; the undo reclassifies with what the mark
+ *   recorded.
+ *
+ * Every refusal carries a stable code (OWNER_EXPENSE_BLOCK_CODES), the unchanged English
+ * message, the blocking invoice and the next step (`fix`, a portal path without base path).
+ * Expenses on a draft invoice leave it in the same transaction with `releaseDraft`.
+ * Bulk changes validate every expense first and write in one transaction (all or nothing).
+ */
+
+type ExpenseRow = {
+  id: string;
+  project_id: string;
+  worker_id: string;
+  spent_on: string;
+  category: string;
+  currency: string;
+  amount_minor: number;
+  vendor: string | null;
+  description: string | null;
+  client_treatment: string;
+  billing_treatment: string;
+  markup_bps: number | null;
+  approval_state: string;
+  invoice_id: string | null;
+  billing_state: string;
+  billing_lock_id: string | null;
+  commercial_classification_state: string;
+  reimbursement_state: string | null;
+  reimbursed_at: string | null;
+  finance_approved_by: string | null;
+  finance_approved_at: string | null;
+  version: number;
+} & Record<string, string | number | null>;
+
+export const OWNER_EXPENSE_BLOCK_CODES = [
+  'not_found',
+  'stale',
+  'not_approved',
+  'not_editable',
+  'not_waiting',
+  'already_draft',
+  'void_entry',
+  'locked',
+  'on_invoice',
+  'on_approved_invoice',
+  'on_draft_invoice',
+  'correction_open',
+  'correction_history',
+  'final_report',
+  'reimbursed',
+  'shared_receipt',
+  'linked_request',
+  'not_classified',
+  'already_external',
+  'already_non_billable',
+  'not_external',
+  'invalid_edit',
+  'no_change',
+  'owner_only',
+  'record_blocked',
+] as const;
+export type OwnerExpenseBlockCode = (typeof OWNER_EXPENSE_BLOCK_CODES)[number];
+export type OwnerExpenseInvoiceRef = Readonly<{ id: string; number: string; state: string }>;
+export type OwnerExpenseFixAction =
+  | 'open_report'
+  | 'open_invoice'
+  | 'release_draft'
+  | 'open_correction'
+  | 'edit_instead'
+  | 'open_receipt'
+  | 'open_refund'
+  | 'open_request'
+  | 'reload';
+export type OwnerExpenseFix = Readonly<{ action: OwnerExpenseFixAction; href: string | null }>;
+export type OwnerExpenseBlock = Readonly<{
+  code: OwnerExpenseBlockCode;
+  message: string;
+  invoice: OwnerExpenseInvoiceRef | null;
+  fix: OwnerExpenseFix | null;
+}>;
+
+export class OwnerExpenseBlockedError extends ConflictError {
+  readonly block: OwnerExpenseBlock;
+  constructor(block: OwnerExpenseBlock) {
+    super(block.message);
+    this.block = block;
+  }
+}
+
+export type OwnerExpenseBatchOperation =
+  | 'mark_external'
+  | 'revert_external'
+  | 'delete'
+  | 'reopen'
+  | 'edit';
+export type OwnerExpenseBatchChange =
+  | Readonly<{ category: string }>
+  | Readonly<{ clientTreatment: 'reimbursable' | 'non_billable' }>;
+export type OwnerExpenseBatchBlockedItem = Readonly<{
+  id: string;
+  code: OwnerExpenseBlockCode;
+  message: string;
+  invoice: OwnerExpenseInvoiceRef | null;
+  fix: OwnerExpenseFix | null;
+  spentOn: string | null;
+  workerName: string | null;
+  amountMinor: number | null;
+  currency: string | null;
+}>;
+
+export class OwnerExpenseBatchBlockedError extends ConflictError {
+  readonly blocked: ReadonlyArray<OwnerExpenseBatchBlockedItem>;
+  constructor(blocked: ReadonlyArray<OwnerExpenseBatchBlockedItem>) {
+    super('Some of these expenses cannot be changed. Nothing was changed.');
+    this.blocked = blocked;
+  }
+  get drafts(): Array<{ id: string; label: string }> {
+    const out = new Map<string, string>();
+    for (const item of this.blocked)
+      if (item.code === 'on_draft_invoice' && item.invoice)
+        out.set(item.invoice.id, item.invoice.number);
+    return [...out].map(([id, label]) => ({ id, label }));
+  }
+}
+
+export type OwnerExpenseDraftInvoice = Readonly<{
+  invoiceId: string;
+  label: string;
+  releasable: boolean;
+}>;
+
+export type OwnerExpenseExternalMark = Readonly<{
+  reason: string;
+  reference: string | null;
+  markedAt: string;
+  markedByName: string | null;
+}>;
+
+export type OwnerExpenseOperation = OwnerExpenseBatchOperation | 'edit_and_approve';
+
+export type OwnerExpenseControlStatus = Readonly<{
+  version: number;
+  approvalState: string;
+  amountMinor: number;
+  currency: string;
+  externalInvoice: OwnerExpenseExternalMark | null;
+  /** Delete voids the expense (it has a classification history) instead of removing it. */
+  deleteVoids: boolean;
+  blocks: Readonly<Record<OwnerExpenseOperation, OwnerExpenseBlock | null>>;
+  draftInvoice: OwnerExpenseDraftInvoice | null;
+}>;
+
+export type OwnerExpenseListStatus = Readonly<{
+  id: string;
+  version: number;
+  amountMinor: number;
+  currency: string;
+  spentOn: string;
+  workerId: string;
+  projectId: string;
+  approvalState: string;
+  external: Readonly<{ reference: string | null }> | null;
+  draftInvoice: OwnerExpenseDraftInvoice | null;
+  ops: Readonly<Record<OwnerExpenseBatchOperation, OwnerExpenseBlock | null>>;
+}>;
+
+export type OwnerExpenseEditInput = Readonly<{
+  expenseId: string;
+  version: number;
+  reason: string;
+  spentOn: string;
+  category: string;
+  vendor: string;
+  description: string;
+  amountMinor: number;
+  clientTreatment?: 'reimbursable' | 'non_billable';
+  releaseDraft?: boolean;
+}>;
+
+export type OwnerExpenseBatchResult = {
+  batchId: string;
+  operation: OwnerExpenseBatchOperation;
+  applied: Array<{ id: string; version: number | null }>;
+  count: number;
+  /** Per original currency, never summed across currencies. */
+  totals: Array<{ currency: string; amountMinor: number }>;
+  releasedDrafts: DraftReleaseResult[];
+};
+
+export type OwnerExpenseControlsDeps = Readonly<{
+  /** The repository's commercial classification (append-only revision + projection). */
+  classify?: (
+    principal: Principal,
+    input: ExpenseCommercialClassificationInput,
+  ) => ExpenseCommercialClassificationResult;
+  /** The repository's Owner operational approval of a waiting expense. */
+  approve?: (principal: Principal, expenseId: string) => void;
+}>;
+
+type ApplyExtra = {
+  batch?: { batchId: string; index: number; size: number };
+  releasedFrom?: string[];
+};
+
+type MarkEvent = {
+  action: string;
+  reason: string | null;
+  metadata: Record<string, unknown>;
+  occurredAt: string;
+  actorName: string | null;
+};
+
+type Facts = {
+  sourceInvoice: OwnerExpenseInvoiceRef | null;
+  rowInvoice: OwnerExpenseInvoiceRef | null;
+  holder: DraftHolder | null;
+  openCorrectionId: string | null;
+  isCorrection: boolean;
+  correctionHistory: boolean;
+  finalReportId: string | null;
+  reimbursed: boolean;
+  classificationHistory: boolean;
+  financialHistory: boolean;
+  sharedReceipt: boolean;
+  linkedRequestTimeId: string | null;
+  supplierRecovery: boolean;
+  lastEvent: MarkEvent | null;
+};
+
+const MESSAGES = {
+  notFound: 'Expense not found',
+  stale: 'This expense changed. Reload before continuing.',
+  notApproved: 'Only approved expenses can be changed here.',
+  notEditable: 'Only not sent, waiting, sent back or approved expenses can be edited here.',
+  notWaiting: 'Only waiting expenses can be edited and approved here.',
+  alreadyDraft: 'This expense is already a draft.',
+  voidEntry: 'This expense is void and cannot be changed.',
+  onInvoice: 'This expense is on an invoice. Fix or cancel the invoice first.',
+  locked: 'This expense is locked in a billing draft. Discard or finish the draft first.',
+  correctionOpen: 'A correction of this expense is waiting. Finish or withdraw it first.',
+  correctionHistory: 'This expense has a correction history. You can edit it, not delete it.',
+  isCorrection: 'This expense is a correction of another one. Manage it from the correction.',
+  finalReport: 'This expense is in a final period report. Manage the report first.',
+  reimbursed: 'This expense was already refunded to the worker. Change the refund first.',
+  sharedReceipt: 'This receipt is shared across crew shifts. Manage the receipt first.',
+  linkedRequest: 'This expense is linked to a time and meal draft. Withdraw it first.',
+  notClassified: 'Classify this expense before marking it as invoiced outside.',
+  financialHistory: 'This expense has financial history. Use a financial correction.',
+  supplierRecovery: 'This expense is recharged to a supplier. Manage that invoice first.',
+  alreadyExternal: 'This expense is already marked as invoiced outside the system.',
+  alreadyNonBillable: 'This expense is already not charged to the client.',
+  notExternal: 'This expense is not marked as invoiced outside the system.',
+  ownerOnly: 'Owner administration required',
+  nothingChanged: 'Nothing changed',
+  amount: 'Enter an amount greater than 0',
+  classifyMissing: 'Expense classification is not available here',
+} as const;
+
+const LIVE_INVOICE_EXCLUDED = new Set(['void', 'cancelled', 'superseded']);
+const BATCH_OPERATIONS: ReadonlyArray<OwnerExpenseBatchOperation> = [
+  'mark_external',
+  'revert_external',
+  'delete',
+  'reopen',
+  'edit',
+];
+const BATCH_LIMITS: Readonly<Record<OwnerExpenseBatchOperation, number>> = {
+  mark_external: 200,
+  revert_external: 200,
+  delete: 50,
+  reopen: 50,
+  edit: 50,
+};
+const EDITABLE_STATES = ['draft', 'submitted', 'needs_changes', 'approved'];
+const CHUNK = 400;
+const STATUS_MANY_LIMIT = 200;
+const CLASSIFIED = ['classified', 'legacy_classified'];
+const enc = encodeURIComponent;
+const marks = (count: number) => Array.from({ length: count }, () => '?').join(',');
+
+function chunks<T>(values: ReadonlyArray<T>): T[][] {
+  const out: T[][] = [];
+  for (let index = 0; index < values.length; index += CHUNK)
+    out.push(values.slice(index, index + CHUNK));
+  return out;
+}
+
+function cleanReason(value: string): string {
+  const reason = String(value ?? '').trim();
+  if (reason.length < 3 || reason.length > 2000)
+    throw new ValidationError('A reason between 3 and 2000 characters is required');
+  return reason;
+}
+
+function block(
+  code: OwnerExpenseBlockCode,
+  message: string,
+  invoice: OwnerExpenseInvoiceRef | null = null,
+): OwnerExpenseBlock {
+  return { code, message, invoice, fix: null };
+}
+
+function parseMetadata(value: string | null): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(value ?? '{}') as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function billable(row: { billing_treatment: string }): boolean {
+  return (
+    String(row.billing_treatment).startsWith('reimbursable') ||
+    row.billing_treatment === 'allowance_per_diem'
+  );
+}
+
+function cleanChange(change: unknown): OwnerExpenseBatchChange {
+  if (!change || typeof change !== 'object' || Array.isArray(change))
+    throw new ValidationError('Choose one change for the selected expenses');
+  const keys = Object.keys(change);
+  if (keys.length !== 1) throw new ValidationError('Choose one change for the selected expenses');
+  const value = (change as Record<string, unknown>)[keys[0]!];
+  if (keys[0] === 'category') {
+    const category = typeof value === 'string' ? value.trim() : '';
+    if (!category || category.length > 80) throw new ValidationError('Choose a valid category');
+    return { category };
+  }
+  if (keys[0] === 'clientTreatment') {
+    if (value !== 'reimbursable' && value !== 'non_billable')
+      throw new ValidationError('Choose whether the client is charged');
+    return { clientTreatment: value };
+  }
+  throw new ValidationError('Choose one change for the selected expenses');
+}
+
+export class OwnerExpenseControls {
+  private readonly sqlite: DatabaseSync;
+  private readonly records: OwnerRecordManagement;
+  private readonly deps: OwnerExpenseControlsDeps;
+  constructor(sqlite: DatabaseSync, deps: OwnerExpenseControlsDeps = {}) {
+    this.sqlite = sqlite;
+    this.records = new OwnerRecordManagement(sqlite);
+    this.deps = deps;
+  }
+
+  private assertOwnerOrFinance(principal: Principal): void {
+    const user = this.sqlite
+      .prepare('SELECT role,status FROM user WHERE id=?')
+      .get(principal.userId) as { role: string; status: string } | undefined;
+    if (
+      !['owner_admin', 'finance_admin'].includes(principal.role) ||
+      user?.role !== principal.role ||
+      user.status !== 'active'
+    )
+      throw new AccessDeniedError('Owner or Finance role required');
+    assertLiveSession(this.sqlite, principal, AccessDeniedError);
+  }
+
+  private row(id: string): ExpenseRow {
+    const row = this.sqlite.prepare('SELECT * FROM expense WHERE id=?').get(id) as
+      | ExpenseRow
+      | undefined;
+    if (!row) throw new ValidationError(MESSAGES.notFound);
+    return row;
+  }
+
+  private rows(
+    ids: ReadonlyArray<string>,
+  ): Map<string, ExpenseRow & { worker_name: string | null }> {
+    const out = new Map<string, ExpenseRow & { worker_name: string | null }>();
+    for (const chunk of chunks(ids))
+      for (const row of this.sqlite
+        .prepare(
+          `SELECT e.*,u.name worker_name FROM expense e LEFT JOIN user u ON u.id=e.worker_id
+            WHERE e.id IN (${marks(chunk.length)})`,
+        )
+        .all(...chunk) as Array<ExpenseRow & { worker_name: string | null }>)
+        out.set(row.id, row);
+    return out;
+  }
+
+  private idMap(
+    sql: (placeholders: string) => string,
+    ids: ReadonlyArray<string>,
+  ): Map<string, Record<string, string>> {
+    const out = new Map<string, Record<string, string>>();
+    for (const chunk of chunks(ids))
+      for (const item of this.sqlite.prepare(sql(marks(chunk.length))).all(...chunk) as Array<
+        Record<string, string>
+      >)
+        if (!out.has(item.id!)) out.set(item.id!, item);
+    return out;
+  }
+
+  private lastEvents(ids: ReadonlyArray<string>): Map<string, MarkEvent> {
+    const out = new Map<string, MarkEvent>();
+    for (const chunk of chunks(ids))
+      for (const event of this.sqlite
+        .prepare(
+          `SELECT entity_id,action,reason,metadata_json,occurred_at,actor_name FROM (
+             SELECT e.entity_id,e.action,e.reason,e.metadata_json,e.occurred_at,u.name actor_name,
+                    ROW_NUMBER() OVER (PARTITION BY e.entity_id ORDER BY e.occurred_at DESC, e.rowid DESC) position
+               FROM audit_event e LEFT JOIN user u ON u.id=e.actor_id
+              WHERE e.entity_type='expense' AND e.entity_id IN (${marks(chunk.length)})
+                AND e.action IN ('expense.external_invoice_mark','expense.external_invoice_revert')
+           ) WHERE position=1`,
+        )
+        .all(...chunk) as Array<{
+        entity_id: string;
+        action: string;
+        reason: string | null;
+        metadata_json: string | null;
+        occurred_at: string;
+        actor_name: string | null;
+      }>)
+        out.set(event.entity_id, {
+          action: event.action,
+          reason: event.reason,
+          metadata: parseMetadata(event.metadata_json),
+          occurredAt: event.occurred_at,
+          actorName: event.actor_name,
+        });
+    return out;
+  }
+
+  private facts(rows: ReadonlyArray<ExpenseRow>): Map<string, Facts> {
+    const ids = rows.map((row) => row.id);
+    const holders = draftHolders(this.sqlite, 'expense', ids);
+    const sources = new Map<string, OwnerExpenseInvoiceRef>();
+    for (const chunk of chunks(ids))
+      for (const item of this.sqlite
+        .prepare(
+          `SELECT source.source_id,invoice.id,invoice.invoice_number,invoice.state
+             FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
+            WHERE source.source_type='expense' AND source.source_id IN (${marks(chunk.length)})`,
+        )
+        .all(...chunk) as Array<{
+        source_id: string;
+        id: string;
+        invoice_number: string | null;
+        state: string;
+      }>) {
+        const current = sources.get(item.source_id);
+        if (current && !LIVE_INVOICE_EXCLUDED.has(current.state)) continue;
+        sources.set(item.source_id, {
+          id: item.id,
+          number: item.invoice_number ?? '',
+          state: item.state,
+        });
+      }
+    const rowInvoices = this.idMap(
+      (placeholders) => `SELECT id,invoice_number,state FROM invoice WHERE id IN (${placeholders})`,
+      [...new Set(rows.map((row) => row.invoice_id).filter((id): id is string => Boolean(id)))],
+    );
+    const openCorrections = this.idMap(
+      (placeholders) =>
+        `SELECT link.original_id id,link.correction_id FROM record_correction_link link
+           JOIN expense correction ON correction.id=link.correction_id
+          WHERE link.record_type='expense' AND link.original_id IN (${placeholders})
+            AND correction.approval_state NOT IN ('rejected','void')`,
+      ids,
+    );
+    const history = this.idMap(
+      (placeholders) =>
+        `SELECT original_id id FROM record_correction_link WHERE record_type='expense' AND original_id IN (${placeholders})
+         UNION SELECT correction_id id FROM record_correction_link WHERE record_type='expense' AND correction_id IN (${placeholders})`,
+      ids,
+    );
+    const corrections = this.idMap(
+      (placeholders) =>
+        `SELECT correction_id id FROM record_correction_link WHERE record_type='expense' AND correction_id IN (${placeholders})`,
+      ids,
+    );
+    const finalReports = this.idMap(
+      (placeholders) =>
+        `SELECT rs.source_id id,pr.id report_id FROM report_source rs JOIN period_report pr ON pr.id=rs.report_id
+          WHERE rs.source_type='expense' AND rs.source_id IN (${placeholders}) AND pr.state='final'
+          ORDER BY pr.period_end DESC,pr.id`,
+      ids,
+    );
+    const classified = this.idMap(
+      (placeholders) =>
+        `SELECT expense_id id FROM expense_classification_series WHERE expense_id IN (${placeholders})`,
+      ids,
+    );
+    const principalSeries = this.idMap(
+      (placeholders) =>
+        `SELECT expense_id id FROM reimbursement_principal_series WHERE expense_id IN (${placeholders})`,
+      ids,
+    );
+    const directCost = this.idMap(
+      (placeholders) =>
+        `SELECT source_id id FROM direct_cost_series WHERE source_id IN (${placeholders})`,
+      ids,
+    );
+    const shared = this.idMap(
+      (placeholders) =>
+        `SELECT expense_id id FROM crew_shared_expense_allocation_group WHERE expense_id IN (${placeholders})`,
+      ids,
+    );
+    const linked = this.idMap(
+      (placeholders) =>
+        `SELECT expense_id id,time_entry_id FROM operational_time_expense_request WHERE expense_id IN (${placeholders})`,
+      ids,
+    );
+    const recovered = this.idMap(
+      (placeholders) =>
+        `SELECT r.expense_id id FROM supplier_expense_recovery r JOIN invoice i ON i.id=r.invoice_id
+          WHERE r.expense_id IN (${placeholders}) AND i.state NOT IN ('void','cancelled','superseded')`,
+      ids,
+    );
+    const events = this.lastEvents(ids);
+    const out = new Map<string, Facts>();
+    for (const row of rows) {
+      const rowInvoice = row.invoice_id ? rowInvoices.get(row.invoice_id) : undefined;
+      out.set(row.id, {
+        sourceInvoice: sources.get(row.id) ?? null,
+        rowInvoice: rowInvoice
+          ? {
+              id: rowInvoice.id!,
+              number: rowInvoice.invoice_number ?? '',
+              state: rowInvoice.state!,
+            }
+          : null,
+        holder: holders.get(row.id) ?? null,
+        openCorrectionId: openCorrections.get(row.id)?.correction_id ?? null,
+        isCorrection: corrections.has(row.id),
+        correctionHistory: history.has(row.id),
+        finalReportId: finalReports.get(row.id)?.report_id ?? null,
+        reimbursed:
+          Boolean(row.reimbursed_at) ||
+          ['paid', 'reimbursed'].includes(String(row.reimbursement_state)) ||
+          principalSeries.has(row.id),
+        classificationHistory: classified.has(row.id),
+        financialHistory: directCost.has(row.id),
+        sharedReceipt: shared.has(row.id),
+        linkedRequestTimeId: linked.has(row.id)
+          ? String(linked.get(row.id)?.time_entry_id ?? '') || null
+          : null,
+        supplierRecovery: recovered.has(row.id),
+        lastEvent: events.get(row.id) ?? null,
+      });
+    }
+    return out;
+  }
+
+  private factsOf(row: ExpenseRow): Facts {
+    return this.facts([row]).get(row.id)!;
+  }
+
+  private fixFor(
+    found: OwnerExpenseBlock,
+    row: ExpenseRow | undefined,
+    facts: Facts | undefined,
+    isOwner: boolean,
+  ): OwnerExpenseFix | null {
+    const invoiceHref = found.invoice ? `/app/billing/invoices/${enc(found.invoice.id)}` : null;
+    switch (found.code) {
+      case 'stale':
+        return { action: 'reload', href: null };
+      case 'on_draft_invoice':
+        return facts?.holder?.releasable
+          ? { action: 'release_draft', href: invoiceHref }
+          : invoiceHref
+            ? { action: 'open_invoice', href: invoiceHref }
+            : null;
+      case 'on_invoice':
+      case 'on_approved_invoice':
+      case 'locked':
+        return invoiceHref ? { action: 'open_invoice', href: invoiceHref } : null;
+      case 'final_report':
+        return facts?.finalReportId
+          ? { action: 'open_report', href: `/app/reports/period/${enc(facts.finalReportId)}` }
+          : null;
+      case 'correction_open':
+        return facts?.openCorrectionId
+          ? { action: 'open_correction', href: `/app/expenses/${enc(facts.openCorrectionId)}` }
+          : null;
+      case 'correction_history':
+        return isOwner && row
+          ? { action: 'edit_instead', href: `/app/expenses/${enc(row.id)}` }
+          : null;
+      case 'reimbursed':
+        return row ? { action: 'open_refund', href: `/app/expenses/${enc(row.id)}` } : null;
+      case 'shared_receipt':
+        return row ? { action: 'open_receipt', href: `/app/expenses/${enc(row.id)}` } : null;
+      case 'linked_request':
+        return facts?.linkedRequestTimeId
+          ? { action: 'open_request', href: `/app/time/${enc(facts.linkedRequestTimeId)}` }
+          : null;
+      default:
+        return null;
+    }
+  }
+
+  private finish(
+    found: OwnerExpenseBlock | null,
+    row: ExpenseRow | undefined,
+    facts: Facts | undefined,
+    isOwner: boolean,
+  ): OwnerExpenseBlock | null {
+    return found ? { ...found, fix: this.fixFor(found, row, facts, isOwner) } : null;
+  }
+
+  private blockedError(
+    found: OwnerExpenseBlock,
+    row: ExpenseRow | undefined,
+    facts: Facts | undefined,
+    principal: Principal,
+  ): OwnerExpenseBlockedError {
+    return new OwnerExpenseBlockedError(
+      this.finish(found, row, facts, principal.role === 'owner_admin')!,
+    );
+  }
+
+  private staleError(): OwnerExpenseBlockedError {
+    return new OwnerExpenseBlockedError({
+      ...block('stale', MESSAGES.stale),
+      fix: { action: 'reload', href: null },
+    });
+  }
+
+  private externalMark(row: ExpenseRow, facts: Facts): OwnerExpenseExternalMark | null {
+    const event = facts.lastEvent;
+    if (!event || event.action !== 'expense.external_invoice_mark') return null;
+    if (billable(row) || !['approved', 'locked'].includes(row.approval_state)) return null;
+    const reference =
+      typeof event.metadata.reference === 'string' && event.metadata.reference
+        ? event.metadata.reference
+        : null;
+    return {
+      reason: event.reason ?? '',
+      reference,
+      markedAt: event.occurredAt,
+      markedByName: event.actorName,
+    };
+  }
+
+  private live(facts: Facts): OwnerExpenseInvoiceRef | null {
+    return facts.sourceInvoice && !LIVE_INVOICE_EXCLUDED.has(facts.sourceInvoice.state)
+      ? facts.sourceInvoice
+      : null;
+  }
+
+  private invoiceBlock(row: ExpenseRow, facts: Facts, releaseDraft: boolean) {
+    if (row.invoice_id) {
+      const invoice = facts.rowInvoice ?? this.live(facts);
+      return block(
+        invoice?.state === 'approved' ? 'on_approved_invoice' : 'on_invoice',
+        MESSAGES.onInvoice,
+        invoice,
+      );
+    }
+    const live = this.live(facts);
+    const locked = Boolean(row.billing_lock_id || row.billing_state !== 'unlocked');
+    if (live) {
+      if (live.state === 'draft') {
+        if (facts.holder?.releasable) {
+          if (releaseDraft) return null;
+          return block('on_draft_invoice', locked ? MESSAGES.locked : MESSAGES.onInvoice, live);
+        }
+        return block('locked', MESSAGES.locked, live);
+      }
+      return block(
+        live.state === 'approved' ? 'on_approved_invoice' : 'on_invoice',
+        MESSAGES.onInvoice,
+        live,
+      );
+    }
+    if (locked) return block('locked', MESSAGES.locked);
+    if (facts.supplierRecovery) return block('record_blocked', MESSAGES.supplierRecovery);
+    return null;
+  }
+
+  private editBlock(row: ExpenseRow, facts: Facts, releaseDraft: boolean) {
+    if (row.approval_state === 'void') return block('void_entry', MESSAGES.voidEntry);
+    if (!EDITABLE_STATES.includes(row.approval_state))
+      return block('not_editable', MESSAGES.notEditable);
+    const invoice = this.invoiceBlock(row, facts, releaseDraft);
+    if (invoice) return invoice;
+    if (facts.isCorrection) return block('record_blocked', MESSAGES.isCorrection);
+    if (facts.openCorrectionId) return block('correction_open', MESSAGES.correctionOpen);
+    if (facts.finalReportId) return block('final_report', MESSAGES.finalReport);
+    if (facts.reimbursed) return block('reimbursed', MESSAGES.reimbursed);
+    if (facts.linkedRequestTimeId !== null || this.linked(row.id))
+      return block('linked_request', MESSAGES.linkedRequest);
+    return null;
+  }
+
+  private linked(id: string): boolean {
+    return Boolean(
+      this.sqlite
+        .prepare('SELECT 1 FROM operational_time_expense_request WHERE expense_id=? LIMIT 1')
+        .get(id),
+    );
+  }
+
+  private manageBlock(
+    row: ExpenseRow,
+    facts: Facts,
+    operation: 'delete' | 'reopen',
+    releaseDraft: boolean,
+  ) {
+    if (row.approval_state === 'void') return block('void_entry', MESSAGES.voidEntry);
+    if (operation === 'reopen' && row.approval_state === 'draft')
+      return block('already_draft', MESSAGES.alreadyDraft);
+    const invoice = this.invoiceBlock(row, facts, releaseDraft);
+    if (invoice) return invoice;
+    if (facts.correctionHistory) return block('correction_history', MESSAGES.correctionHistory);
+    if (facts.finalReportId) return block('final_report', MESSAGES.finalReport);
+    if (facts.reimbursed) return block('reimbursed', MESSAGES.reimbursed);
+    if (facts.financialHistory) return block('record_blocked', MESSAGES.financialHistory);
+    if (facts.linkedRequestTimeId !== null || this.linked(row.id))
+      return block('linked_request', MESSAGES.linkedRequest);
+    if (operation === 'delete' && facts.sharedReceipt)
+      return block('shared_receipt', MESSAGES.sharedReceipt);
+    return null;
+  }
+
+  private markBlock(row: ExpenseRow, facts: Facts, releaseDraft: boolean) {
+    if (row.approval_state !== 'approved') return block('not_approved', MESSAGES.notApproved);
+    const invoice = this.invoiceBlock(row, facts, releaseDraft);
+    if (invoice) return invoice;
+    if (facts.openCorrectionId) return block('correction_open', MESSAGES.correctionOpen);
+    if (!CLASSIFIED.includes(row.commercial_classification_state))
+      return block('not_classified', MESSAGES.notClassified);
+    if (!billable(row))
+      return this.externalMark(row, facts)
+        ? block('already_external', MESSAGES.alreadyExternal)
+        : block('already_non_billable', MESSAGES.alreadyNonBillable);
+    return null;
+  }
+
+  private revertBlock(row: ExpenseRow, facts: Facts) {
+    if (!this.externalMark(row, facts)) return block('not_external', MESSAGES.notExternal);
+    if (row.approval_state !== 'approved') return block('not_approved', MESSAGES.notApproved);
+    const invoice = this.invoiceBlock(row, facts, false);
+    if (invoice) return invoice;
+    if (facts.openCorrectionId) return block('correction_open', MESSAGES.correctionOpen);
+    return null;
+  }
+
+  private operationBlock(
+    operation: OwnerExpenseOperation,
+    row: ExpenseRow,
+    facts: Facts,
+    isOwner: boolean,
+    releaseDraft = false,
+  ): OwnerExpenseBlock | null {
+    if (operation === 'mark_external') return this.markBlock(row, facts, releaseDraft);
+    if (operation === 'revert_external') return this.revertBlock(row, facts);
+    if (!isOwner) return block('owner_only', MESSAGES.ownerOnly);
+    if (operation === 'edit') return this.editBlock(row, facts, releaseDraft);
+    if (operation === 'edit_and_approve')
+      return row.approval_state === 'submitted'
+        ? this.editBlock(row, facts, false)
+        : row.approval_state === 'void'
+          ? block('void_entry', MESSAGES.voidEntry)
+          : block('not_waiting', MESSAGES.notWaiting);
+    return this.manageBlock(row, facts, operation, releaseDraft);
+  }
+
+  private draftInvoiceOf(facts: Facts): OwnerExpenseDraftInvoice | null {
+    const holder = facts.holder;
+    if (!holder || holder.state !== 'draft') return null;
+    return { invoiceId: holder.invoiceId, label: holder.label, releasable: holder.releasable };
+  }
+
+  status(principal: Principal, expenseId: string): OwnerExpenseControlStatus {
+    this.assertOwnerOrFinance(principal);
+    const row = this.row(expenseId);
+    const facts = this.factsOf(row);
+    const isOwner = principal.role === 'owner_admin';
+    const operations: OwnerExpenseOperation[] = [...BATCH_OPERATIONS, 'edit_and_approve'];
+    const blocks = Object.fromEntries(
+      operations.map((operation) => [
+        operation,
+        this.finish(this.operationBlock(operation, row, facts, isOwner), row, facts, isOwner),
+      ]),
+    ) as Record<OwnerExpenseOperation, OwnerExpenseBlock | null>;
+    return {
+      version: row.version,
+      approvalState: row.approval_state,
+      amountMinor: Number(row.amount_minor),
+      currency: row.currency,
+      externalInvoice: this.externalMark(row, facts),
+      deleteVoids: facts.classificationHistory,
+      blocks,
+      draftInvoice: this.draftInvoiceOf(facts),
+    };
+  }
+
+  statusMany(
+    principal: Principal,
+    ids: ReadonlyArray<string>,
+  ): Map<string, OwnerExpenseListStatus> {
+    this.assertOwnerOrFinance(principal);
+    const unique = [...new Set(ids.map(String))];
+    if (unique.length > STATUS_MANY_LIMIT) throw new ValidationError('Choose up to 200 expenses');
+    const out = new Map<string, OwnerExpenseListStatus>();
+    if (!unique.length) return out;
+    const rows = this.rows(unique);
+    const facts = this.facts([...rows.values()]);
+    const isOwner = principal.role === 'owner_admin';
+    for (const id of unique) {
+      const row = rows.get(id);
+      if (!row) continue;
+      const rowFacts = facts.get(id)!;
+      const external = this.externalMark(row, rowFacts);
+      out.set(id, {
+        id,
+        version: row.version,
+        amountMinor: Number(row.amount_minor),
+        currency: row.currency,
+        spentOn: row.spent_on,
+        workerId: row.worker_id,
+        projectId: row.project_id,
+        approvalState: row.approval_state,
+        external: external ? { reference: external.reference } : null,
+        draftInvoice: this.draftInvoiceOf(rowFacts),
+        ops: Object.fromEntries(
+          BATCH_OPERATIONS.map((operation) => [
+            operation,
+            this.finish(
+              this.operationBlock(operation, row, rowFacts, isOwner),
+              row,
+              rowFacts,
+              isOwner,
+            ),
+          ]),
+        ) as Record<OwnerExpenseBatchOperation, OwnerExpenseBlock | null>,
+      });
+    }
+    return out;
+  }
+
+  private batchAudit(principal: Principal, extra?: ApplyExtra): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    if (extra?.releasedFrom?.length) out.releasedFrom = extra.releasedFrom;
+    if (!extra?.batch) return out;
+    return {
+      ...out,
+      batch: { ...extra.batch },
+      correlationId: principal.correlationId ?? extra.batch.batchId,
+    };
+  }
+
+  private release(
+    principal: Principal,
+    row: ExpenseRow,
+    facts: Facts,
+    releaseDraft: boolean,
+    cause: DraftReleaseCause,
+    reason: string,
+  ): { row: ExpenseRow; facts: Facts; released: DraftReleaseResult[] } {
+    if (!releaseDraft || !facts.holder?.releasable || row.invoice_id)
+      return { row, facts, released: [] };
+    const released = releaseFromDraftInvoices(this.sqlite, principal, {
+      sourceType: 'expense',
+      sourceIds: [row.id],
+      cause,
+      reason,
+    });
+    const fresh = this.row(row.id);
+    return { row: fresh, facts: this.factsOf(fresh), released };
+  }
+
+  private classify(principal: Principal, input: ExpenseCommercialClassificationInput) {
+    if (!this.deps.classify) throw new ConflictError(MESSAGES.classifyMissing);
+    return this.deps.classify(principal, input);
+  }
+
+  /** The tax rate of the current classification revision (0 for legacy classifications). */
+  private currentTaxBps(expenseId: string): number {
+    const row = this.sqlite
+      .prepare(
+        `SELECT r.tax_bps FROM expense_classification_series s
+           JOIN expense_classification_revision r ON r.id=s.tail_revision_id WHERE s.expense_id=?`,
+      )
+      .get(expenseId) as { tax_bps: number } | undefined;
+    return Number(row?.tax_bps ?? 0);
+  }
+
+  markInvoicedExternally(
+    principal: Principal,
+    input: {
+      expenseId: string;
+      version: number;
+      reason: string;
+      reference?: string | null;
+      releaseDraft?: boolean;
+    },
+    extra?: ApplyExtra,
+  ): { id: string; version: number; releasedDrafts?: DraftReleaseResult[] } {
+    return runImmediateTransaction(this.sqlite, 'owner-expense-controls', () => {
+      this.assertOwnerOrFinance(principal);
+      const reason = cleanReason(input.reason);
+      const reference = String(input.reference ?? '').trim();
+      if (reference.length > 200)
+        throw new ValidationError('The external invoice reference can have up to 200 characters');
+      let row = this.row(input.expenseId);
+      if (row.version !== input.version) throw this.staleError();
+      let facts = this.factsOf(row);
+      const releaseDraft = input.releaseDraft === true;
+      const blocked = this.markBlock(row, facts, releaseDraft);
+      if (blocked) throw this.blockedError(blocked, row, facts, principal);
+      const release = this.release(principal, row, facts, releaseDraft, 'mark_external', reason);
+      ({ row, facts } = release);
+      const before = {
+        clientTreatment: row.client_treatment,
+        billingTreatment: row.billing_treatment,
+        markupBps: Number(row.markup_bps ?? 0),
+        taxBps: this.currentTaxBps(row.id),
+        version: row.version,
+      };
+      this.classify(principal, {
+        expenseId: row.id,
+        expectedVersion: row.version,
+        clientTreatment: 'non_billable',
+        billingTreatment: 'internal_non_billable',
+        markupBps: 0,
+        taxBps: before.taxBps,
+        reason: `Invoiced outside the system: ${reason}`.slice(0, 2000),
+        idempotencyKey: `owner-expense-mark:${row.id}:${row.version}`,
+        overrideExpensePolicy: true,
+      });
+      const after = this.row(row.id);
+      const releasedFrom = [
+        ...(extra?.releasedFrom ?? []),
+        ...release.released.map((draft) => draft.invoiceId),
+      ];
+      recordAuditEvent(this.sqlite, principal, 'expense.external_invoice_mark', 'expense', row.id, {
+        projectId: row.project_id,
+        workerId: row.worker_id,
+        spentOn: row.spent_on,
+        amountMinor: Number(row.amount_minor),
+        currency: row.currency,
+        reason,
+        reference: reference || null,
+        actorRole: principal.role,
+        before,
+        after: {
+          clientTreatment: 'non_billable',
+          billingTreatment: 'internal_non_billable',
+          version: after.version,
+        },
+        ...this.batchAudit(principal, { ...(extra ?? {}), releasedFrom }),
+      });
+      return release.released.length
+        ? { id: row.id, version: after.version, releasedDrafts: release.released }
+        : { id: row.id, version: after.version };
+    });
+  }
+
+  revertInvoicedExternally(
+    principal: Principal,
+    input: { expenseId: string; version: number; reason: string },
+    extra?: ApplyExtra,
+  ): { id: string; version: number } {
+    return runImmediateTransaction(this.sqlite, 'owner-expense-controls', () => {
+      this.assertOwnerOrFinance(principal);
+      const reason = cleanReason(input.reason);
+      const row = this.row(input.expenseId);
+      if (row.version !== input.version) throw this.staleError();
+      const facts = this.factsOf(row);
+      const blocked = this.revertBlock(row, facts);
+      if (blocked) throw this.blockedError(blocked, row, facts, principal);
+      const recorded = (facts.lastEvent?.metadata.before ?? {}) as Record<string, unknown>;
+      // A mark is only made on a billable expense, so the undo restores a reimbursable one.
+      const clientTreatment = 'reimbursable' as const;
+      const billingTreatment =
+        typeof recorded.billingTreatment === 'string' &&
+        ['reimbursable_at_cost', 'reimbursable_plus_markup', 'allowance_per_diem'].includes(
+          recorded.billingTreatment,
+        )
+          ? (recorded.billingTreatment as ExpenseCommercialClassificationInput['billingTreatment'])
+          : 'reimbursable_at_cost';
+      const markupBps =
+        billingTreatment === 'reimbursable_plus_markup' && Number(recorded.markupBps) > 0
+          ? Number(recorded.markupBps)
+          : 0;
+      const taxBps = Number.isSafeInteger(Number(recorded.taxBps))
+        ? Number(recorded.taxBps)
+        : this.currentTaxBps(row.id);
+      this.classify(principal, {
+        expenseId: row.id,
+        expectedVersion: row.version,
+        clientTreatment,
+        billingTreatment,
+        markupBps,
+        taxBps,
+        reason: `Invoiced outside undone: ${reason}`.slice(0, 2000),
+        idempotencyKey: `owner-expense-revert:${row.id}:${row.version}`,
+        overrideExpensePolicy: true,
+      });
+      const after = this.row(row.id);
+      recordAuditEvent(
+        this.sqlite,
+        principal,
+        'expense.external_invoice_revert',
+        'expense',
+        row.id,
+        {
+          projectId: row.project_id,
+          workerId: row.worker_id,
+          spentOn: row.spent_on,
+          reason,
+          actorRole: principal.role,
+          before: {
+            clientTreatment: row.client_treatment,
+            billingTreatment: row.billing_treatment,
+            version: row.version,
+          },
+          after: { clientTreatment, billingTreatment, markupBps, taxBps, version: after.version },
+          ...this.batchAudit(principal, extra),
+        },
+      );
+      return { id: row.id, version: after.version };
+    });
+  }
+
+  /**
+   * Owner delete or reopen in any state money has not moved on. Reopen goes through
+   * OwnerRecordManagement (classification history allowed). Delete removes a never-classified
+   * expense through OwnerRecordManagement and voids one with a classification history.
+   */
+  manageExpense(
+    principal: Principal,
+    input: {
+      expenseId: string;
+      version: number;
+      operation: 'delete' | 'reopen';
+      reason: string;
+      releaseDraft?: boolean;
+    },
+    extra?: ApplyExtra,
+  ): {
+    id: string;
+    version: number | null;
+    voided: boolean;
+    releasedDrafts?: DraftReleaseResult[];
+  } {
+    return runImmediateTransaction(this.sqlite, 'owner-expense-controls', () => {
+      this.records.assertOwner(principal);
+      if (!['delete', 'reopen'].includes(input.operation))
+        throw new ValidationError('Invalid management operation');
+      const reason = cleanReason(input.reason);
+      let row = this.row(input.expenseId);
+      if (row.version !== input.version) throw this.staleError();
+      let facts = this.factsOf(row);
+      const releaseDraft = input.releaseDraft === true;
+      const blocked = this.manageBlock(row, facts, input.operation, releaseDraft);
+      if (blocked) throw this.blockedError(blocked, row, facts, principal);
+      const release = this.release(principal, row, facts, releaseDraft, input.operation, reason);
+      ({ row, facts } = release);
+      const releasedFrom = [
+        ...(extra?.releasedFrom ?? []),
+        ...release.released.map((draft) => draft.invoiceId),
+      ];
+      const audit = this.batchAudit(principal, { ...(extra ?? {}), releasedFrom });
+      const withDrafts = <T extends object>(result: T) =>
+        release.released.length ? { ...result, releasedDrafts: release.released } : result;
+      if (input.operation === 'delete' && facts.classificationHistory) {
+        const timestamp = new Date().toISOString();
+        const changed = this.sqlite
+          .prepare(
+            `UPDATE expense SET approval_state='void',updated_at=?,version=version+1
+              WHERE id=? AND version=? AND invoice_id IS NULL AND billing_state='unlocked'
+                AND billing_lock_id IS NULL AND approval_state<>'void'`,
+          )
+          .run(timestamp, row.id, row.version);
+        if (changed.changes !== 1) throw this.staleError();
+        this.sqlite
+          .prepare(
+            'INSERT INTO approval_event(id,entity_type,entity_id,from_state,to_state,actor_id,reason,occurred_at) VALUES(?,?,?,?,?,?,?,?)',
+          )
+          .run(
+            newId(),
+            'expense',
+            row.id,
+            row.approval_state,
+            'void',
+            principal.userId,
+            reason,
+            timestamp,
+          );
+        recordAuditEvent(this.sqlite, principal, 'expense.void', 'expense', row.id, {
+          ...audit,
+          projectId: row.project_id,
+          before: row,
+          after: { ...row, approval_state: 'void', version: row.version + 1 },
+          reason,
+          actorRole: principal.role,
+          ownerDelete: true,
+        });
+        return withDrafts({ id: row.id, version: row.version + 1, voided: true });
+      }
+      this.records.mutate(
+        principal,
+        {
+          recordType: 'expense',
+          id: row.id,
+          version: row.version,
+          operation: input.operation,
+          reason,
+        },
+        { audit, allowExpenseClassificationHistory: true },
+      );
+      return withDrafts({
+        id: row.id,
+        version: input.operation === 'delete' ? null : row.version + 1,
+        voided: false,
+      });
+    });
+  }
+
+  /** Writes the corrected fields of one expense; validation as for any expense. */
+  private applyEdit(
+    principal: Principal,
+    row: ExpenseRow,
+    facts: Facts,
+    values: {
+      spentOn: string;
+      category: string;
+      vendor: string;
+      description: string;
+      amountMinor: number;
+      clientTreatment?: 'reimbursable' | 'non_billable';
+    },
+    reason: string,
+    extra: ApplyExtra | undefined,
+    auditAction: 'expense.owner_edit' | 'expense.owner_edit_approve' = 'expense.owner_edit',
+    allowNoChange = false,
+  ): { id: string; version: number; changedFields: string[] } {
+    if (!isStrictIsoCalendarDate(values.spentOn)) throw new ValidationError('Enter a valid date');
+    const category = String(values.category ?? '').trim();
+    if (!category || category.length > 80) throw new ValidationError('Choose a valid category');
+    const vendor = String(values.vendor ?? '').trim();
+    if (vendor.length > 200) throw new ValidationError('Vendor must be 200 characters or fewer');
+    const description = String(values.description ?? '').trim();
+    if (description.length > 5000)
+      throw new ValidationError('Enter a description of up to 5000 characters');
+    if (!Number.isSafeInteger(values.amountMinor) || values.amountMinor <= 0)
+      throw new ValidationError(MESSAGES.amount);
+    const before = {
+      spent_on: row.spent_on,
+      category: row.category,
+      vendor: row.vendor ?? '',
+      description: row.description ?? '',
+      amount_minor: Number(row.amount_minor),
+      client_treatment: row.client_treatment,
+    };
+    const after = {
+      spent_on: values.spentOn,
+      category,
+      vendor,
+      description,
+      amount_minor: values.amountMinor,
+      client_treatment: values.clientTreatment ?? row.client_treatment,
+    };
+    const changedFields = (Object.keys(after) as Array<keyof typeof after>).filter(
+      (key) => after[key] !== before[key],
+    );
+    if (!changedFields.length && !allowNoChange) throw new ValidationError(MESSAGES.nothingChanged);
+    if (!changedFields.length) {
+      recordAuditEvent(this.sqlite, principal, auditAction, 'expense', row.id, {
+        projectId: row.project_id,
+        workerId: row.worker_id,
+        reason,
+        actorRole: principal.role,
+        approvalState: row.approval_state,
+        changedFields,
+        before: { version: row.version },
+        after: { version: row.version },
+        ...this.batchAudit(principal, extra),
+      });
+      return { id: row.id, version: row.version, changedFields };
+    }
+    const moneyOrDate = changedFields.some(
+      (field) => field === 'amount_minor' || field === 'spent_on',
+    );
+    if (moneyOrDate && facts.sharedReceipt)
+      throw this.blockedError(
+        block('shared_receipt', MESSAGES.sharedReceipt),
+        row,
+        facts,
+        principal,
+      );
+    if (
+      after.spent_on !== before.spent_on &&
+      this.sqlite
+        .prepare(
+          `SELECT 1 FROM period_report WHERE project_id=? AND state='final'
+            AND period_start<=? AND period_end>=? LIMIT 1`,
+        )
+        .get(row.project_id, after.spent_on, after.spent_on)
+    )
+      throw this.blockedError(block('final_report', MESSAGES.finalReport), row, facts, principal);
+    const classified = CLASSIFIED.includes(row.commercial_classification_state);
+    // A new amount or date makes the stored conversion and billing amounts wrong: they are
+    // cleared and the expense goes back to classification and Finance review (section 9.4).
+    const resetClassification = moneyOrDate && classified;
+    const treatmentChanged = after.client_treatment !== before.client_treatment;
+    const timestamp = new Date().toISOString();
+    const result = this.sqlite
+      .prepare(
+        `UPDATE expense SET spent_on=?,category=?,vendor=?,description=?,amount_minor=?,
+            client_treatment=CASE WHEN ?=1 THEN ? ELSE client_treatment END,
+            reimbursement_amount_minor=CASE
+              WHEN ?=0 THEN reimbursement_amount_minor
+              WHEN expense_policy_required=1 THEN reimbursement_amount_minor
+              WHEN who_paid='worker'
+                AND currency=(SELECT currency FROM project WHERE id=expense.project_id)
+                THEN ?
+              ELSE reimbursement_amount_minor
+            END,
+            billing_amount_minor=CASE WHEN ?=1 THEN NULL ELSE billing_amount_minor END,
+            project_currency_amount_minor=CASE WHEN ?=1 THEN NULL ELSE project_currency_amount_minor END,
+            tax_amount_minor=CASE WHEN ?=1 THEN NULL ELSE tax_amount_minor END,
+            fx_rate_bps=CASE WHEN ?=1 THEN NULL ELSE fx_rate_bps END,
+            commercial_classification_state=CASE WHEN ?=1 THEN 'unclassified' ELSE commercial_classification_state END,
+            finance_approved_by=CASE WHEN ?=1 THEN NULL ELSE finance_approved_by END,
+            finance_approved_at=CASE WHEN ?=1 THEN NULL ELSE finance_approved_at END,
+            updated_at=?,version=version+1
+          WHERE id=? AND version=? AND approval_state IN ('draft','submitted','needs_changes','approved')
+            AND invoice_id IS NULL AND billing_state='unlocked' AND billing_lock_id IS NULL`,
+      )
+      .run(
+        after.spent_on,
+        after.category,
+        after.vendor,
+        after.description,
+        after.amount_minor,
+        treatmentChanged && !classified ? 1 : 0,
+        after.client_treatment,
+        after.amount_minor !== before.amount_minor ? 1 : 0,
+        after.amount_minor,
+        resetClassification ? 1 : 0,
+        resetClassification ? 1 : 0,
+        resetClassification ? 1 : 0,
+        resetClassification ? 1 : 0,
+        resetClassification ? 1 : 0,
+        resetClassification ? 1 : 0,
+        resetClassification ? 1 : 0,
+        timestamp,
+        row.id,
+        row.version,
+      );
+    if (result.changes !== 1) throw this.staleError();
+    let version = row.version + 1;
+    // On a classified expense "charge to client" is a classification: a new revision.
+    if (treatmentChanged && classified && !resetClassification) {
+      const charged = after.client_treatment === 'reimbursable';
+      this.classify(principal, {
+        expenseId: row.id,
+        expectedVersion: version,
+        clientTreatment: charged ? 'reimbursable' : 'non_billable',
+        billingTreatment: charged ? 'reimbursable_at_cost' : 'internal_non_billable',
+        markupBps: 0,
+        taxBps: this.currentTaxBps(row.id),
+        reason: `Owner edit: ${reason}`.slice(0, 2000),
+        idempotencyKey: `owner-expense-edit:${row.id}:${version}`,
+        overrideExpensePolicy: true,
+      });
+      version = this.row(row.id).version;
+    }
+    recordAuditEvent(this.sqlite, principal, auditAction, 'expense', row.id, {
+      projectId: row.project_id,
+      workerId: row.worker_id,
+      reason,
+      actorRole: principal.role,
+      approvalState: row.approval_state,
+      changedFields,
+      classificationReset: resetClassification,
+      before: {
+        ...before,
+        billingAmountMinor: row.billing_amount_minor ?? null,
+        projectCurrencyAmountMinor: row.project_currency_amount_minor ?? null,
+        fxRateBps: row.fx_rate_bps ?? null,
+        version: row.version,
+      },
+      after: { ...after, version },
+      ...this.batchAudit(principal, extra),
+    });
+    return { id: row.id, version, changedFields };
+  }
+
+  /** Owner edit of a not sent, waiting, sent back or approved expense, in place. */
+  editExpense(principal: Principal, input: OwnerExpenseEditInput) {
+    return runImmediateTransaction(this.sqlite, 'owner-expense-controls', () => {
+      this.records.assertOwner(principal);
+      const reason = cleanReason(input.reason);
+      let row = this.row(input.expenseId);
+      if (row.version !== input.version) throw this.staleError();
+      let facts = this.factsOf(row);
+      const releaseDraft = input.releaseDraft === true;
+      const blocked = this.editBlock(row, facts, releaseDraft);
+      if (blocked) throw this.blockedError(blocked, row, facts, principal);
+      const release = this.release(principal, row, facts, releaseDraft, 'edit', reason);
+      ({ row, facts } = release);
+      const result = this.applyEdit(principal, row, facts, input, reason, {
+        releasedFrom: release.released.map((draft) => draft.invoiceId),
+      });
+      return release.released.length ? { ...result, releasedDrafts: release.released } : result;
+    });
+  }
+
+  /**
+   * "Edit and approve" a waiting expense (single record, Owner only). The approval is the
+   * repository's regular Owner approval run in this transaction: a refusal rolls back the edit.
+   */
+  editAndApprove(principal: Principal, input: OwnerExpenseEditInput) {
+    return runImmediateTransaction(this.sqlite, 'owner-expense-controls', () => {
+      this.records.assertOwner(principal);
+      if (!this.deps.approve) throw new ConflictError('Expense approval is not available here');
+      const reason = cleanReason(input.reason);
+      const row = this.row(input.expenseId);
+      if (row.version !== input.version) throw this.staleError();
+      const facts = this.factsOf(row);
+      const blocked = this.operationBlock('edit_and_approve', row, facts, true);
+      if (blocked) throw this.blockedError(blocked, row, facts, principal);
+      const result = this.applyEdit(
+        principal,
+        row,
+        facts,
+        input,
+        reason,
+        undefined,
+        'expense.owner_edit_approve',
+        true,
+      );
+      this.deps.approve(principal, row.id);
+      const after = this.row(row.id);
+      if (after.approval_state !== 'approved') throw this.staleError();
+      return { ...result, version: after.version, approved: true as const };
+    });
+  }
+
+  applyBatch(
+    principal: Principal,
+    input: {
+      operation: OwnerExpenseBatchOperation;
+      reason: string;
+      reference?: string | null;
+      change?: unknown;
+      releaseDraft?: boolean;
+      items: ReadonlyArray<{ id: string; version: number }>;
+    },
+  ): OwnerExpenseBatchResult {
+    const operation = input?.operation;
+    if (!BATCH_OPERATIONS.includes(operation)) throw new ValidationError('Invalid batch operation');
+    const items = Array.isArray(input.items) ? input.items : [];
+    const limit = BATCH_LIMITS[operation];
+    if (items.length < 1 || items.length > limit)
+      throw new ValidationError(`Choose between 1 and ${limit} expenses`);
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (
+        !item ||
+        typeof item.id !== 'string' ||
+        !item.id ||
+        item.id.length > 200 ||
+        !Number.isSafeInteger(item.version) ||
+        item.version < 1
+      )
+        throw new ValidationError('Invalid expense in the selection');
+      if (seen.has(item.id)) throw new ValidationError('Each expense can be chosen only once');
+      seen.add(item.id);
+    }
+    const reason = cleanReason(input.reason);
+    if (operation !== 'mark_external' && input.reference !== undefined && input.reference !== null)
+      throw new ValidationError('An external invoice reference is only used for invoiced outside');
+    const reference =
+      operation === 'mark_external' ? String(input.reference ?? '').trim() || null : null;
+    if (reference && reference.length > 200)
+      throw new ValidationError('The external invoice reference can have up to 200 characters');
+    if (operation !== 'edit' && input.change !== undefined && input.change !== null)
+      throw new ValidationError('A change is only used to edit expenses');
+    const change = operation === 'edit' ? cleanChange(input.change) : null;
+    const releaseDraft = input.releaseDraft === true && operation !== 'revert_external';
+
+    return runImmediateTransaction(this.sqlite, 'owner-expense-batch', () => {
+      this.assertOwnerOrFinance(principal);
+      if (operation === 'delete' || operation === 'reopen' || operation === 'edit')
+        this.records.assertOwner(principal);
+      const isOwner = principal.role === 'owner_admin';
+      const rows = this.rows(items.map((item) => item.id));
+      const facts = this.facts([...rows.values()]);
+      const blocked: OwnerExpenseBatchBlockedItem[] = [];
+      const push = (
+        id: string,
+        found: OwnerExpenseBlock,
+        row: (ExpenseRow & { worker_name: string | null }) | undefined,
+      ) =>
+        blocked.push({
+          id,
+          code: found.code,
+          message: found.message,
+          invoice: found.invoice,
+          fix: found.fix,
+          spentOn: row?.spent_on ?? null,
+          workerName: row?.worker_name ?? null,
+          amountMinor: row ? Number(row.amount_minor) : null,
+          currency: row?.currency ?? null,
+        });
+      for (const item of items) {
+        const row = rows.get(item.id);
+        const rowFacts = row ? facts.get(row.id) : undefined;
+        let found = !row
+          ? block('not_found', MESSAGES.notFound)
+          : row.version !== item.version
+            ? block('stale', MESSAGES.stale)
+            : this.operationBlock(operation, row, rowFacts!, isOwner, releaseDraft);
+        if (!found && row && change) {
+          if ('category' in change && change.category === row.category)
+            found = block('no_change', MESSAGES.nothingChanged);
+          if ('clientTreatment' in change && change.clientTreatment === row.client_treatment)
+            found = block('no_change', MESSAGES.nothingChanged);
+        }
+        if (found) push(item.id, this.finish(found, row, rowFacts, isOwner)!, row);
+      }
+      if (blocked.length) throw new OwnerExpenseBatchBlockedError(blocked);
+
+      const batchId = newId();
+      const size = items.length;
+      const releasable = releaseDraft
+        ? items.filter((item) => facts.get(item.id)!.holder?.releasable).map((item) => item.id)
+        : [];
+      const releasedDrafts = releasable.length
+        ? releaseFromDraftInvoices(this.sqlite, principal, {
+            sourceType: 'expense',
+            sourceIds: releasable,
+            cause: operation === 'revert_external' ? 'edit' : (operation as DraftReleaseCause),
+            reason,
+            batch: { batchId, size },
+          })
+        : [];
+      const releasedFromOf = new Map(
+        releasable.map((id) => [id, [facts.get(id)!.holder!.invoiceId]]),
+      );
+      const applied: Array<{ id: string; version: number | null }> = [];
+      const totals = new Map<string, number>();
+      items.forEach((item, index) => {
+        const row = rows.get(item.id)!;
+        const extra: ApplyExtra = {
+          batch: { batchId, index, size },
+          releasedFrom: releasedFromOf.get(item.id),
+        };
+        totals.set(row.currency, (totals.get(row.currency) ?? 0) + Number(row.amount_minor));
+        if (operation === 'mark_external')
+          applied.push(
+            this.markInvoicedExternally(
+              principal,
+              { expenseId: item.id, version: item.version, reason, reference },
+              extra,
+            ),
+          );
+        else if (operation === 'revert_external')
+          applied.push(
+            this.revertInvoicedExternally(
+              principal,
+              { expenseId: item.id, version: item.version, reason },
+              extra,
+            ),
+          );
+        else if (operation === 'edit') {
+          const fresh = this.row(item.id);
+          const result = this.applyEdit(
+            principal,
+            fresh,
+            this.factsOf(fresh),
+            {
+              spentOn: fresh.spent_on,
+              category: change && 'category' in change ? change.category : fresh.category,
+              vendor: fresh.vendor ?? '',
+              description: fresh.description ?? '',
+              amountMinor: Number(fresh.amount_minor),
+              clientTreatment:
+                change && 'clientTreatment' in change ? change.clientTreatment : undefined,
+            },
+            reason,
+            extra,
+          );
+          applied.push({ id: result.id, version: result.version });
+        } else {
+          const result = this.manageExpense(
+            principal,
+            { expenseId: item.id, version: item.version, operation, reason },
+            extra,
+          );
+          applied.push({ id: result.id, version: result.version });
+        }
+      });
+      return {
+        batchId,
+        operation,
+        applied,
+        count: applied.length,
+        totals: [...totals]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([currency, amountMinor]) => ({ currency, amountMinor })),
+        releasedDrafts,
+      };
+    });
+  }
+}

@@ -5,6 +5,7 @@
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
   import { base } from '$app/paths';
   import OwnerTestDataDelete from '$lib/portal/OwnerTestDataDelete.svelte';
+  import ExpenseOwnerControls from '$lib/portal/ExpenseOwnerControls.svelte';
   import { personDisplayName } from '$lib/portal/display-name';
   import { enhance } from '$app/forms';
   import type { SubmitFunction } from '@sveltejs/kit';
@@ -1304,6 +1305,24 @@
         {/if}
       {/if}
     </section>
+    {#if data.ownerControls && record.approval_state !== 'void'}
+      <ExpenseOwnerControls
+        id={String(record.id)}
+        status={data.ownerControls}
+        role={String(data.user?.role)}
+        {locale}
+        workerName={String(record.worker_name ?? '')}
+        record={{
+          spent_on: String(record.spent_on),
+          category: String(record.category),
+          vendor: String(record.vendor ?? ''),
+          description: String(record.description ?? ''),
+          amount_minor: Number(record.amount_minor),
+          currency: String(record.currency),
+          client_treatment: String(record.client_treatment),
+        }}
+      />
+    {/if}
     {#if data.user?.role === 'owner_admin'}
       <OwnerTestDataDelete
         kind="expense"

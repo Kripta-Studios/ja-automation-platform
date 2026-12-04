@@ -572,7 +572,7 @@
           <span class="rates__amount">{t('payPercent')}</span>
         {:else}
           <span class="rates__amount"
-            >{money(row.payRateMinor, row.currency)}{row.payType === 'FixedPerBillingPeriod'
+            >{money(row.payRateMinor, row.payCurrency ?? row.currency)}{row.payType === 'FixedPerBillingPeriod'
               ? t('perPeriod')
               : row.payType === 'FixedProjectAmount'
                 ? t('fixedProject')
@@ -597,15 +597,15 @@
       {/if}
     </td>
     <td data-label={t('laborCost')}>
-      {#if row.costRateMinor}{money(row.costRateMinor, row.currency)}{t('perHour')}{:else if row.lastCost}<span
+      {#if row.costRateMinor}{money(row.costRateMinor, row.payCurrency ?? row.currency)}{t('perHour')}{:else if row.lastCost}<span
           class="rates__muted"
           data-rate-last-cost
           >{row.lastCost.effectiveTo
             ? t('lastCostUntil', {
-                rate: `${money(row.lastCost.rateMinor, row.currency)}${t('perHour')}`,
+                rate: `${money(row.lastCost.rateMinor, row.payCurrency ?? row.currency)}${t('perHour')}`,
                 date: shortDate(row.lastCost.effectiveTo),
               })
-            : `${money(row.lastCost.rateMinor, row.currency)}${t('perHour')}`}</span
+            : `${money(row.lastCost.rateMinor, row.payCurrency ?? row.currency)}${t('perHour')}`}</span
         >{:else}—{/if}
     </td>
   </tr>
@@ -617,7 +617,7 @@
           kind,
           row.projectId,
           row.workerId,
-          row.currency,
+          kind === 'client' ? row.currency : (row.payCurrency ?? row.currency),
           kind === 'client' ? row.clientRateMinor : row.payRateMinor,
           kind === 'client' ? row.clientRateBasis : row.payBasis,
           `${kind === 'client' ? t('chargeForm') : t('payForm')} · ${row.workerName} · ${row.projectName}`,

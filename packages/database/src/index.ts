@@ -1225,6 +1225,7 @@ export {
 export * from './domains/commercial/assignment-extras.ts';
 export * from './domains/commercial/assignment-extras-check.ts';
 export * from './domains/commercial/pay-billing-intervals.ts';
+export * from './domains/commercial/pay-currency.ts';
 export * from './domains/commercial/project-week.ts';
 export * from './domains/commercial/weekly-hours-classification.ts';
 export * from './domains/billing/expense-invoice-arrangement.ts';

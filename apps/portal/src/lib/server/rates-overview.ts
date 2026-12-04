@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { withCommercialRuleSnapshot, type V3Repository } from '@ja/database';
+import { payCurrencyForWorker, withCommercialRuleSnapshot, type V3Repository } from '@ja/database';
 import type { Principal } from '@ja/domain';
 import type {
   RatePersonRow,
@@ -57,7 +57,15 @@ export function withEffectiveRuleEnds(rules: readonly RateRuleRow[], today: stri
 }
 
 /** Hourly cost (internal cost, else hourly pay) above the hourly client rate. */
-export function isNegativeMargin(row: Pick<RatePersonRow, 'clientRateMinor' | 'clientRateBasis' | 'payRateMinor' | 'payType' | 'costRateMinor'>): boolean {
+export function isNegativeMargin(
+  row: Pick<
+    RatePersonRow,
+    'clientRateMinor' | 'clientRateBasis' | 'payRateMinor' | 'payType' | 'costRateMinor'
+  > &
+    Partial<Pick<RatePersonRow, 'currency' | 'payCurrency'>>,
+): boolean {
+  // R1: pay in another currency than the client rate is never compared (no conversion).
+  if (row.payCurrency && row.currency && row.payCurrency !== row.currency) return false;
   if (!row.clientRateMinor || (row.clientRateBasis && row.clientRateBasis !== 'hourly')) return false;
   const cost =
     row.costRateMinor ?? (row.payRateMinor && (!row.payType || row.payType === 'Hourly') ? row.payRateMinor : null);
@@ -205,6 +213,8 @@ export function buildRatesOverview(
         projectName: text(project.name),
         clientName: clientOf(project),
         currency: text(project.currency),
+        payCurrency:
+          payCurrencyForWorker(sqlite, member.project_id, member.user_id) ?? text(project.currency),
         workerId: member.user_id,
         workerName: personDisplayName(member.name, member.email) || member.name,
         ...(startsLater ? { startsOn: asOf } : {}),

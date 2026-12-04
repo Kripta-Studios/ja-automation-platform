@@ -39,6 +39,8 @@ export type ExtrasCheck = Readonly<{
   projectMemberId: string;
   workerId: string;
   currency: string | null;
+  /** R1: currency of the worker amounts (the person's pay currency when the extras were saved). */
+  workerCurrency: string | null;
   startsOn: string;
   endsOn: string | null;
   days: ExtrasCheckDay[];
@@ -133,6 +135,7 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
   const monthAllowanceShown = new Set<string>();
   const savedVersions = assignmentExtrasVersions(sqlite, member.id);
   const currency = savedVersions[0]?.currency ?? null;
+  const workerCurrency = savedVersions[0]?.workerCurrency ?? null;
   const firstExtrasFrom = savedVersions.length
     ? savedVersions.map((version) => version.effectiveFrom ?? member.starts_on).sort()[0]!
     : null;
@@ -200,6 +203,7 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
     projectMemberId: member.id,
     workerId: member.user_id,
     currency,
+    workerCurrency,
     startsOn: member.starts_on,
     endsOn: member.ends_on,
     days,

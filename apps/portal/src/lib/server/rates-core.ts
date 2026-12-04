@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { recordAuditEvent, type V3Repository } from '@ja/database';
+import { payCurrencyForWorker, recordAuditEvent, type V3Repository } from '@ja/database';
 import type { Principal } from '@ja/domain';
 import { currencyMinorDigits, isCurrency } from '@ja/billing-engine';
 import { withAssignmentFinanceTransaction } from './actions/assignment-finance';
@@ -441,7 +441,10 @@ export function saveWorkerPay(
     | { currency: string }
     | undefined;
   if (!project) throw new RateSaveError('invalid_project');
-  const minor = amountMinor(object.amount, project.currency);
+  // R1: pay and internal cost are in the person's pay currency on the project (NULL = project
+  // currency); client rates stay in the project currency.
+  const payCurrency = payCurrencyForWorker(sqlite, projectId, workerId) ?? project.currency;
+  const minor = amountMinor(object.amount, payCurrency);
   return withAssignmentFinanceTransaction(sqlite, () => {
     const member = activeMember(sqlite, projectId, workerId, date);
     if (!member) throw new RateSaveError('not_on_project');
@@ -499,7 +502,7 @@ export function saveWorkerPay(
       payRuleId = v3.createCompensationRule(principal, {
         workerId,
         projectId,
-        currency: project.currency,
+        currency: payCurrency,
         ...carry,
         ruleType,
         rateBasis: basis,
@@ -512,7 +515,7 @@ export function saveWorkerPay(
       costRuleId = v3.createInternalCostRule(principal, {
         workerId,
         projectId,
-        currency: project.currency,
+        currency: payCurrency,
         hourlyRateMinor: minor,
         costMethod: 'loaded_hourly',
         effectiveFrom: date,
@@ -604,7 +607,10 @@ export function saveWorkerCost(
     | { currency: string }
     | undefined;
   if (!project) throw new RateSaveError('invalid_project');
-  const minor = amountMinor(object.amount, project.currency);
+  // R1: pay and internal cost are in the person's pay currency on the project (NULL = project
+  // currency); client rates stay in the project currency.
+  const payCurrency = payCurrencyForWorker(sqlite, projectId, workerId) ?? project.currency;
+  const minor = amountMinor(object.amount, payCurrency);
   return withAssignmentFinanceTransaction(sqlite, () => {
     const member = activeMember(sqlite, projectId, workerId, date);
     if (!member) throw new RateSaveError('not_on_project');
@@ -620,7 +626,7 @@ export function saveWorkerCost(
     const costRuleId = v3.createInternalCostRule(principal, {
       workerId,
       projectId,
-      currency: project.currency,
+      currency: payCurrency,
       hourlyRateMinor: minor,
       costMethod: 'loaded_hourly',
       effectiveFrom: date,

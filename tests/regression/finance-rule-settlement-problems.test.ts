@@ -100,6 +100,36 @@ const cases = [
     remedy: 'review_compensation_rules',
   },
   {
+    action: 'createCompensationRule',
+    error: new V3ValidationError(
+      "Compensation currency must match this person's pay currency on the project (USD)",
+    ),
+    code: 'FINANCE_RULE_PAY_CURRENCY_MISMATCH',
+    key: 'problem.finance.ruleCurrencyMustBePayCurrency',
+    field: 'currency',
+    remedy: 'correct_field',
+  },
+  {
+    action: 'settleCompensation',
+    error: new V3ConflictError(
+      `Pay currency mismatch for ${recordId}: pay rule ${recordId} is in EUR but this person's pay currency on the project is USD. One settlement is one currency: add a pay rule in USD (Team, person, Worker pay) or set the pay currency back to EUR, then settle again.`,
+    ),
+    code: 'FINANCE_SETTLEMENT_PAY_CURRENCY_MISMATCH',
+    key: 'problem.finance.settlementPayCurrencyMismatch',
+    field: null,
+    remedy: 'review_compensation_rules',
+  },
+  {
+    action: 'settleCompensation',
+    error: new V3ConflictError(
+      "Extras currency mismatch: the worker per diem from 2026-08-03 is saved in EUR but this person's pay currency on the project is USD. One settlement is one currency: open Team, person, Extras, enter the worker amounts in USD and save, then settle again.",
+    ),
+    code: 'FINANCE_SETTLEMENT_EXTRAS_CURRENCY_MISMATCH',
+    key: 'problem.finance.settlementExtrasCurrencyMismatch',
+    field: null,
+    remedy: 'review_compensation_rules',
+  },
+  {
     action: 'settleCompensation',
     error: new V3ValidationError(`Compensation currency mismatch for ${recordId}`),
     code: 'FINANCE_SETTLEMENT_COMPENSATION_CURRENCY_MISMATCH',

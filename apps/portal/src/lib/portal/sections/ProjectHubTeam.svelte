@@ -23,6 +23,7 @@
   import AssignmentDatesPanel from './AssignmentDatesPanel.svelte';
   import { intervalCopy, intervalLabel, type IntervalCopyKey } from '../interval-copy';
   import AssignmentExtrasFields from './AssignmentExtrasFields.svelte';
+  import PayCurrencyRow from './PayCurrencyRow.svelte';
   import {
     supplierCarrierLabel,
     supplierExpenseText,
@@ -85,6 +86,7 @@
     supplierExpenses = null,
     supplierPayers = null,
     payIntervals = null,
+    payCurrencies = null,
     viewerId = '',
     roleLabel,
     formatDate,
@@ -170,6 +172,11 @@
         version: number;
         personInterval: string | null;
       }
+    > | null;
+    /** R1, Owner/Finance: pay currency per assignment id (null: not shown). */
+    payCurrencies?: Record<
+      string,
+      { projectCurrency: string; payCurrency: string; differs: boolean; locked: boolean }
     > | null;
     /** Signed-in user id (hides "End assignment" on a manager's own row). */
     viewerId?: string;
@@ -1245,6 +1252,18 @@
                 </form>
               </div>
             {/if}
+          {/if}
+          {#if payCurrencies?.[row.id] && row.role !== 'project_manager' && row.role !== 'supplier_coordinator'}
+            <PayCurrencyRow
+              {projectHref}
+              assignmentId={row.id}
+              workerId={row.workerId}
+              name={row.name}
+              {locale}
+              value={payCurrencies[row.id]!}
+              {describe}
+              {notify}
+            />
           {/if}
           {#if supplierPayers?.find((payer) => payer.workerId === row.workerId)}
             {@const payer = supplierPayers.find((item) => item.workerId === row.workerId)!}

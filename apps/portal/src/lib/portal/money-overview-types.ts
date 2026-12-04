@@ -77,6 +77,8 @@ export type RatePersonRow = {
   projectName: string;
   clientName: string;
   currency: string;
+  /** R1: the person's pay currency on the project (pay and cost amounts); absent = currency. */
+  payCurrency?: string;
   workerId: string;
   workerName: string;
   clientRateMinor: string | null;

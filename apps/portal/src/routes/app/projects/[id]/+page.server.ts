@@ -30,6 +30,8 @@ import {
   ConflictError,
   ProjectBillingSetupRepository,
   PayBillingIntervalRepository,
+  PayCurrencyRepository,
+  projectPayCurrencies,
   clientBillingInterval,
   ExpenseInvoiceSettingsRepository,
   SupplierExpenseRuleRepository,
@@ -319,6 +321,11 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       assignmentPayIntervals:
         context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin'
           ? projectAssignmentPayIntervals(context.sqlite, params.id)
+          : null,
+      // R1: the currency each person is paid in on this project (owner/finance only).
+      assignmentPayCurrencies:
+        context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin'
+          ? projectPayCurrencies(context.sqlite, params.id)
           : null,
       personDefaults: financeVisible
         ? new ProjectPersonDefaultsRepository(context.sqlite, context.repository).latest(
@@ -2560,6 +2567,63 @@ export const actions: Actions = {
         ...extras,
       };
     } catch (cause) {
+      return actionFailure(cause, extras);
+    } finally {
+      context?.sqlite.close();
+    }
+  },
+  setAssignmentPayCurrency: async ({ request, locals, params }) => {
+    const data = await request.formData();
+    const extras = { action: 'setAssignmentPayCurrency', actionName: 'setAssignmentPayCurrency' };
+    if (!locals.user)
+      return actionFail(401, 'action.error.unauthenticated', {}, undefined, {
+        ...extras,
+        code: 'PROJECT_DETAIL_SIGN_IN_REQUIRED',
+      });
+    const assignmentId = String(data.get('assignmentId') ?? '');
+    const payCurrency = String(data.get('payCurrency') ?? '')
+      .trim()
+      .toUpperCase();
+    if (!/^[A-Za-z0-9_-]{1,200}$/u.test(assignmentId) || !/^(?:[A-Z]{3})?$/u.test(payCurrency))
+      return actionFail(400, 'action.error.validation', {}, 'Choose a pay currency.', {
+        ...extras,
+        code: 'PAY_CURRENCY_INVALID',
+      });
+    let context: ReturnType<typeof openPortalRepository> | undefined;
+    try {
+      context = openPortalRepository(locals);
+      const member = context.sqlite
+        .prepare('SELECT id FROM project_member WHERE id=? AND project_id=?')
+        .get(assignmentId, params.id);
+      if (!member)
+        return actionFail(404, 'action.error.validation', {}, 'Assignment not found.', {
+          ...extras,
+          code: 'PAY_CURRENCY_ASSIGNMENT_NOT_FOUND',
+        });
+      new PayCurrencyRepository(context.sqlite).set(context.principal, {
+        projectMemberId: assignmentId,
+        payCurrency: payCurrency || null,
+      });
+      return {
+        ...actionSuccess('action.finance.payCurrencySaved', {}, 'Pay currency saved'),
+        ...extras,
+      };
+    } catch (cause) {
+      // A refusal (fixed after settlement, unsupported code) carries its own explanation.
+      const reason =
+        cause instanceof ConflictError || cause instanceof ValidationError ? cause.message : '';
+      if (reason)
+        return actionFail(
+          cause instanceof ConflictError ? 409 : 400,
+          cause instanceof ConflictError ? 'action.error.conflict' : 'action.error.validation',
+          {},
+          reason,
+          {
+            ...extras,
+            code: cause instanceof ConflictError ? 'PAY_CURRENCY_FIXED' : 'PAY_CURRENCY_INVALID',
+            payCurrencyMessage: reason,
+          },
+        );
       return actionFailure(cause, extras);
     } finally {
       context?.sqlite.close();

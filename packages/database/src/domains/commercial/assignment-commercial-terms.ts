@@ -231,6 +231,7 @@ type RuleSnapshot = {
   refs: Map<string, AssignmentRuleRefs>;
   overrides: Map<string, ReadonlyArray<OverrideRow & { effective_to: string | null }>>;
   projects: Map<string, { currency: Currency } | undefined>;
+  payCurrencies: Map<string, Currency | null>;
 };
 const ruleSnapshots = new WeakMap<DatabaseSync, RuleSnapshot>();
 
@@ -248,6 +249,7 @@ export function withCommercialRuleSnapshot<T>(sqlite: DatabaseSync, work: () => 
     refs: new Map(),
     overrides: new Map(),
     projects: new Map(),
+    payCurrencies: new Map(),
   });
   try {
     return work();
@@ -417,13 +419,21 @@ function provenance(
   };
 }
 
+/**
+ * R1 (plan 02 section 7.3): client rates are in the project currency; pay and internal cost
+ * rules are in the person's pay currency. A worker-side rule still in the project currency
+ * stays visible (it is chosen only when no rule in the pay currency applies), so pay and
+ * settlement can name the fix instead of reporting a missing rule.
+ */
 function validScope(
   rule: RuleWithScope,
   context: CommercialTermsContext,
   kind: RuleKind,
   projectCurrency: Currency,
+  payCurrency: Currency = projectCurrency,
 ): boolean {
-  if (rule.currency !== projectCurrency) return false;
+  if (rule.currency !== projectCurrency && (kind === 'client' || rule.currency !== payCurrency))
+    return false;
   if (rule.effective_from > context.workDate) return false;
   if (rule.effective_to !== null && rule.effective_to < context.workDate) return false;
   if (kind === 'client') {
@@ -500,6 +510,33 @@ function projectCurrency(
   return row;
 }
 
+const payCurrencyColumn = new WeakMap<DatabaseSync, boolean>();
+
+/** The person's pay currency on the project (migration 0102), null when not set. */
+function payCurrencyOf(sqlite: DatabaseSync, context: CommercialTermsContext): Currency | null {
+  let hasColumn = payCurrencyColumn.get(sqlite);
+  if (hasColumn === undefined) {
+    hasColumn = Boolean(
+      sqlite
+        .prepare("SELECT 1 FROM pragma_table_info('project_member') WHERE name='pay_currency'")
+        .get(),
+    );
+    payCurrencyColumn.set(sqlite, hasColumn);
+  }
+  if (!hasColumn) return null;
+  const key = `${context.projectId}|${context.workerId}`;
+  const snapshot = ruleSnapshots.get(sqlite);
+  if (snapshot?.payCurrencies.has(key)) return snapshot.payCurrencies.get(key) ?? null;
+  const row = statement(
+    sqlite,
+    `SELECT pay_currency FROM project_member WHERE project_id=? AND user_id=?
+        AND pay_currency IS NOT NULL ORDER BY starts_on DESC,id LIMIT 1`,
+  ).get(context.projectId, context.workerId) as { pay_currency: Currency } | undefined;
+  const value = row?.pay_currency ?? null;
+  snapshot?.payCurrencies.set(key, value);
+  return value;
+}
+
 function resolveRule<T extends RuleWithScope>(
   sqlite: DatabaseSync,
   context: CommercialTermsContext,
@@ -509,6 +546,8 @@ function resolveRule<T extends RuleWithScope>(
   const [missingCode, ambiguousCode, unavailableCode] = ISSUE[kind];
   const project = projectCurrency(sqlite, context.projectId);
   if (!project) return { selected: null, issues: [issue(missingCode)] };
+  const payCurrency =
+    kind === 'client' ? project.currency : (payCurrencyOf(sqlite, context) ?? project.currency);
   if (assignment !== null) {
     const override = chooseOverride(sqlite, assignment.id, context, kind);
     if (override.ambiguous.length)
@@ -517,7 +556,7 @@ function resolveRule<T extends RuleWithScope>(
       const row = statement(sqlite, `${SELECT[kind]} WHERE id=?`).get(override.selected.rule_id) as
         | T
         | undefined;
-      if (!row || !validScope(row, context, kind, project.currency))
+      if (!row || !validScope(row, context, kind, project.currency, payCurrency))
         return { selected: null, issues: [issue(unavailableCode, [override.selected.id])] };
       return {
         selected: { rule: row, provenance: provenance(row, kind, override.selected, assignment) },
@@ -527,7 +566,7 @@ function resolveRule<T extends RuleWithScope>(
     const directId = assignment[ASSIGNMENT_COLUMN[kind]];
     if (directId) {
       const row = statement(sqlite, `${SELECT[kind]} WHERE id=?`).get(directId) as T | undefined;
-      if (!row || !validScope(row, context, kind, project.currency))
+      if (!row || !validScope(row, context, kind, project.currency, payCurrency))
         return {
           selected: null,
           issues: [issue(UNAVAILABLE_ASSIGNMENT_ISSUE[kind], [assignment.id, directId])],
@@ -544,11 +583,14 @@ function resolveRule<T extends RuleWithScope>(
       ? assignment.allow_global_compensation_fallback === 1
       : kind === 'internal' && assignment.allow_global_internal_cost_fallback === 1);
   const rows = candidateRules<T>(sqlite, context, kind);
-  const eligible = rows.filter(
+  const inScope = rows.filter(
     (row) =>
-      validScope(row, context, kind, project.currency) &&
+      validScope(row, context, kind, project.currency, payCurrency) &&
       (kind === 'client' || allowGlobalFallback || row.project_id !== null),
   );
+  // A rule in the pay currency wins over an older one in the project currency.
+  const inPayCurrency = inScope.filter((row) => row.currency === payCurrency);
+  const eligible = inPayCurrency.length ? inPayCurrency : inScope;
   eligible.sort(
     (left, right) =>
       scopeRank(right, kind) - scopeRank(left, kind) ||

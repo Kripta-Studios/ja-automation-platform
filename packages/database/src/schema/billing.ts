@@ -45,6 +45,8 @@ export const legalEntities = sqliteTable('legal_entity', {
   billingAddress: text('billing_address').notNull(),
   companyIdentifiers: text('company_identifiers').notNull(),
   status: text('status').notNull().default('active'),
+  /** One company that invoices in several currencies (migration 0104); NULL = its own company. */
+  issuerGroupId: text('issuer_group_id'),
   version: integer('version').notNull().default(1),
   ...lifecycle,
 });

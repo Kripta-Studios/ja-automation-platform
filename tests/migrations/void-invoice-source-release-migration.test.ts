@@ -125,7 +125,7 @@ describe('void invoice source release migration78', () => {
     process.env.JA_MIGRATIONS_PATH = resolve('migrations');
     f.sqlite = createDatabase(join(f.directory, 'app.db')).sqlite;
     expect(f.sqlite.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
-      version: 101,
+      version: 104,
     });
     expect(loadInvoice()).toEqual(invoiceBefore);
     expect(loadLines()).toEqual(linesBefore);

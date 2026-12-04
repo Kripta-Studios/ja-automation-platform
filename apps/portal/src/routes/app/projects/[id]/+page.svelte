@@ -2699,6 +2699,7 @@
               personDefaults={data.personDefaults}
               version={billingSetup.version}
               rulesFingerprint={billingSetup.rulesFingerprint}
+              roundHoursUp={billingSetup.roundHoursUp}
               issuingPrerequisites={billingSetup.issuingPrerequisites}
               requestKey={billingSetup.requestKey}
               canEdit={canWriteFinance}

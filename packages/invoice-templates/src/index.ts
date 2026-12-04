@@ -755,6 +755,18 @@ const EXPENSE_CATEGORY_WORDS: Readonly<Record<string, readonly [es: string, pt: 
 };
 
 /**
+ * Hour types of new hours lines (owner request 2026-12-04), in Spanish and Portuguese. Older
+ * issued lines keep their stored words ("overtime", "regular → double time"), handled below.
+ */
+const HOURS_LABEL_WORDS: Readonly<Record<string, readonly [string, string]>> = {
+  'Regular Hours': ['Horas normales', 'Horas normais'],
+  'OT Hours': ['Horas extra', 'Horas extras'],
+  'DT Hours': ['Horas dobles', 'Horas em dobro'],
+  'Travel Hours': ['Horas de viaje', 'Horas de viagem'],
+  'Standby Hours': ['Horas de espera', 'Horas de espera'],
+};
+
+/**
  * Stored line text in the invoice language (owner/finance/auditor review 2026-11-29): the
  * "regular" hours category is left out, overtime and expense categories are translated.
  * Only whole " · " parts that are exactly a known code or label change.
@@ -771,14 +783,17 @@ const localizedLineText = (
     // Premium weekday hours (project overtime rules, e.g. every Friday hour).
     const doubleTime =
       locale === 'es' ? 'horas dobles' : locale === 'pt' ? 'horas em dobro' : 'double time';
+    const hours = locale === 'en' ? undefined : HOURS_LABEL_WORDS;
     return parts
       .filter((part, index) => index === 0 || part !== 'regular')
       .map((part, index) =>
-        index > 0 && (part === 'overtime' || part === 'regular → overtime')
-          ? overtime
-          : index > 0 && /^[a-z_]+ → double time$/u.test(part)
-            ? doubleTime
-            : part,
+        index > 0 && hours?.[part]
+          ? hours[part]![locale === 'es' ? 0 : 1]
+          : index > 0 && (part === 'overtime' || part === 'regular → overtime')
+            ? overtime
+            : index > 0 && /^[a-z_]+ → double time$/u.test(part)
+              ? doubleTime
+              : part,
       )
       .join(' · ');
   }

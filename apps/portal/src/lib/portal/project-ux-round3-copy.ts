@@ -162,6 +162,16 @@ const copy = {
     'Puedes continuar y fijar ya las tarifas y el pago de cada persona; el emisor solo hace falta para guardar la configuración de facturas.',
     'Você pode continuar e definir já as tarifas e o pagamento de cada pessoa; o emissor só é necessário para salvar a configuração de faturas.',
   ],
+  roundHoursUp: [
+    'Round hours up on invoices',
+    'Redondear horas hacia arriba en las facturas',
+    'Arredondar horas para cima nas faturas',
+  ],
+  roundHoursUpHint: [
+    'Each hours row on the client invoice (per person and hour type) is billed in full hours: 32:57 becomes 33 h. Worker pay keeps the exact time.',
+    'Cada fila de horas de la factura al cliente (por persona y tipo de hora) se factura en horas completas: 32:57 pasa a 33 h. El pago al trabajador mantiene el tiempo exacto.',
+    'Cada linha de horas da fatura ao cliente (por pessoa e tipo de hora) é faturada em horas completas: 32:57 vira 33 h. O pagamento ao trabalhador mantém o tempo exato.',
+  ],
   // Archived documents (B8)
   archivedDocuments: ['Archived documents', 'Documentos archivados', 'Documentos arquivados'],
   archivedDocumentsEmpty: [

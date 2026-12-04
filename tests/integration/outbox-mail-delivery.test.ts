@@ -15,7 +15,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import tls from 'node:tls';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createDatabase } from '@ja/database';
+import {
+  createDatabase,
+  emailPreviewFingerprint,
+  invitationEmailPreview,
+  publicInquiryEmailPreview,
+} from '@ja/database';
 import {
   claimOutboxDelivery,
   failOutboxDelivery,
@@ -249,7 +254,7 @@ describe('signed outbox mail delivery', () => {
       const eventId = 'uncertain-event';
       fixture.sqlite
         .prepare(
-          "INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at,attempts) VALUES(?,'invitation.created','notification-1','uncertain-key','{\"emailConfirmed\":true}',?,?,1)",
+          "INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at,attempts) VALUES(?,'invitation.created','notification-1','uncertain-key','{\"emailConfirmed\":true,\"emailFingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}',?,?,1)",
         )
         .run(eventId, now, now);
       const request = parseSignedOutboxRequest(
@@ -297,7 +302,7 @@ describe('signed outbox mail delivery', () => {
       // A worker HTTP error cannot erase an endpoint claim or terminal failure.
       fixture.sqlite
         .prepare(
-          "INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at) VALUES('http-event','invitation.created','notification-1','http-key','{\"emailConfirmed\":true}',?,?)",
+          "INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at) VALUES('http-event','invitation.created','notification-1','http-key','{\"emailConfirmed\":true,\"emailFingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}',?,?)",
         )
         .run(now, now);
       const outcome = await fixture.v3.runDueOutbox(1, async (event) => {
@@ -320,7 +325,7 @@ describe('signed outbox mail delivery', () => {
       // Definitive pre-DATA failures remain retryable after the endpoint releases its claim.
       fixture.sqlite
         .prepare(
-          "INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at) VALUES('retry-event','invitation.created','notification-1','retry-key','{\"emailConfirmed\":true}',?,?)",
+          "INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at) VALUES('retry-event','invitation.created','notification-1','retry-key','{\"emailConfirmed\":true,\"emailFingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}',?,?)",
         )
         .run(now, now);
       await fixture.v3.runDueOutbox(1, async (event) => {
@@ -348,7 +353,7 @@ describe('signed outbox mail delivery', () => {
       // A known SMTP acceptance followed by SQL acknowledgement failure is equally terminal.
       fixture.sqlite
         .prepare(
-          "INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at,attempts) VALUES('ack-event','invitation.created','notification-1','ack-key','{\"emailConfirmed\":true}',?,?,1)",
+          "INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at,attempts) VALUES('ack-event','invitation.created','notification-1','ack-key','{\"emailConfirmed\":true,\"emailFingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}',?,?,1)",
         )
         .run(now, now);
       const ack = { ...request, eventId: 'ack-event', idempotencyKey: 'ack-key' };
@@ -362,7 +367,7 @@ describe('signed outbox mail delivery', () => {
       // An active claim survives another worker; only an expired claim becomes uncertain.
       fixture.sqlite
         .prepare(
-          "INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at,attempts) VALUES('stale-event','invitation.created','notification-1','stale-key','{\"emailConfirmed\":true}',?,?,1)",
+          "INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at,attempts) VALUES('stale-event','invitation.created','notification-1','stale-key','{\"emailConfirmed\":true,\"emailFingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}',?,?,1)",
         )
         .run(now, now);
       const stale = { ...request, eventId: 'stale-event', idempotencyKey: 'stale-key' };
@@ -398,15 +403,32 @@ describe('signed outbox mail delivery', () => {
       const before = fixture.sqlite.prepare('SELECT count(*) n FROM invitation').get() as {
         n: number;
       };
+      const invitePreview = (email: string) =>
+        emailPreviewFingerprint(invitationEmailPreview({ email, expiresInDays: 7 }));
       expect(() =>
         fixture.v3.createInvitation(
           owner,
-          { email: 'new@example.test', role: 'worker', emailConfirmed: true },
+          {
+            email: 'new@example.test',
+            role: 'worker',
+            emailConfirmed: true,
+            emailFingerprint: invitePreview('new@example.test'),
+          },
           () => {
             throw new Error('seal failed');
           },
         ),
       ).toThrow('seal failed');
+      // "Send email" without the accepted preview, or with another one, creates nothing.
+      for (const emailFingerprint of [undefined, invitePreview('other@example.test')])
+        expect(() =>
+          fixture.v3.createInvitation(
+            owner,
+            { email: 'new@example.test', role: 'worker', emailConfirmed: true, emailFingerprint },
+            (token, id) => sealInvitationToken(token, id, 'secret'.repeat(10)),
+          ),
+        ).toThrow(/confirmation required|changed after it was previewed/);
+      expect(fixture.sqlite.prepare('SELECT count(*) n FROM outbox_event').get()).toEqual({ n: 0 });
       expect(fixture.sqlite.prepare('SELECT count(*) n FROM invitation').get()).toEqual(before);
       const manual = fixture.v3.createInvitation(owner, {
         email: 'manual@example.test',
@@ -417,7 +439,12 @@ describe('signed outbox mail delivery', () => {
       ).toBeUndefined();
       const emailed = fixture.v3.createInvitation(
         owner,
-        { email: 'mail@example.test', role: 'worker', emailConfirmed: true },
+        {
+          email: 'mail@example.test',
+          role: 'worker',
+          emailConfirmed: true,
+          emailFingerprint: invitePreview('mail@example.test'),
+        },
         (token, id) => sealInvitationToken(token, id, 'secret'.repeat(10)),
       );
       const row = fixture.sqlite
@@ -455,10 +482,14 @@ describe('signed outbox mail delivery', () => {
         .run(createHash('sha256').update(token).digest('hex'), expiresAt, now);
       const payload = {
         emailConfirmed: true,
+        emailFingerprint: emailPreviewFingerprint(
+          invitationEmailPreview({ email: 'external@example.test', expiresInDays: 1 }),
+        ),
         invitationId: 'invite-1',
         email: 'external@example.test',
         role: 'worker',
         expiresAt,
+        expiresInDays: 1,
         encryptedToken,
       };
       sqlite
@@ -748,7 +779,18 @@ describe('signed outbox mail delivery', () => {
           'public-inquiry.received',
           'inquiry-1',
           'public-inquiry:inquiry-1',
-          JSON.stringify({ inquiryId: 'inquiry-1', kind: 'contact', emailConfirmed: true }),
+          JSON.stringify({
+            inquiryId: 'inquiry-1',
+            kind: 'contact',
+            emailConfirmed: true,
+            emailFingerprint: emailPreviewFingerprint(
+              publicInquiryEmailPreview({
+                kind: 'contact',
+                payload: { name: 'Client', email: 'client@example.test', message: 'Call me' },
+                recipient: 'antonny.luty@j-aautomation.com',
+              }),
+            ),
+          }),
           now,
           now,
         );
@@ -777,6 +819,10 @@ describe('signed outbox mail delivery', () => {
       });
       expect(() => resolveMailDelivery(sqlite, request, 'outside@example.test')).toThrow(
         'corporate J&A mailbox',
+      );
+      // Another corporate mailbox than the one the visitor saw in the preview is refused.
+      expect(() => resolveMailDelivery(sqlite, request, 'other@j-aautomation.com')).toThrow(
+        'EMAIL_PREVIEW_MISMATCH',
       );
     } finally {
       sqlite.close();

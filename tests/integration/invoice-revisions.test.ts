@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { queueInvoiceEmail } from '@ja/database';
+import { previewInvoiceEmail, queueInvoiceEmail } from '@ja/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installB5TestDeploymentIdentity } from '../fixtures/b5-test-environment.js';
 import {
@@ -232,23 +232,28 @@ describe('issued invoice versions', () => {
     });
   });
 
-  it('sends the corrected version by email with its own PDF', () => {
+  it('never emails a corrected invoice by itself; it is sent only after its preview is confirmed', () => {
     const f = issued();
     const previousRoot = process.env.JA_DOCUMENT_ROOT;
     const root = join(f.directory, 'documents');
     process.env.JA_DOCUMENT_ROOT = root;
     try {
+      const outboxCount = () =>
+        Number((f.sqlite.prepare('SELECT count(*) n FROM outbox_event').get() as Row).n);
       f.repository.correctIssuedInvoice(f.owner, f.invoice.id, {
         expectedRevision: 1,
         field: 'line',
         lineId: f.lineId,
         amountMinor: 11_000n,
       });
+      // Saving the correction queues nothing.
+      expect(outboxCount()).toBe(0);
       expect(() =>
         queueInvoiceEmail(f.sqlite, f.owner, {
           invoiceId: f.invoice.id,
           recipient: 'billing@impc.example',
           emailConfirmed: true,
+          emailFingerprint: 'a'.repeat(64),
         }),
       ).toThrow(/corrected version is not ready/u);
       const bytes = Buffer.from('%PDF-1.4\ncorrected\n%%EOF\n');
@@ -261,19 +266,79 @@ describe('issued invoice versions', () => {
         sha256,
         byteLength: bytes.byteLength,
       });
+      // Rendering the corrected PDF queues nothing either.
+      expect(outboxCount()).toBe(0);
+      const preview = previewInvoiceEmail(f.sqlite, f.owner, {
+        invoiceId: f.invoice.id,
+        recipient: 'billing@impc.example',
+      });
+      expect(preview).toMatchObject({
+        to: ['billing@impc.example'],
+        cc: [],
+        subject: 'J&A Automation corrected invoice CP-IMPC-001',
+        body: 'Please find the corrected J&A Automation invoice CP-IMPC-001 (version 2) attached. It replaces the earlier version.',
+        attachments: [{ filename: 'CP-IMPC-001.pdf', byteLength: bytes.byteLength, sha256 }],
+        revisionNumber: 2,
+      });
+      expect(outboxCount()).toBe(0);
+      for (const refused of [
+        { emailConfirmed: undefined, emailFingerprint: preview.fingerprint },
+        { emailConfirmed: false, emailFingerprint: preview.fingerprint },
+        { emailConfirmed: true, emailFingerprint: undefined },
+        { emailConfirmed: true, emailFingerprint: 'b'.repeat(64) },
+      ])
+        expect(() =>
+          queueInvoiceEmail(f.sqlite, f.owner, {
+            invoiceId: f.invoice.id,
+            recipient: 'billing@impc.example',
+            ...refused,
+          }),
+        ).toThrow(/confirmation required|changed after it was previewed/u);
+      expect(outboxCount()).toBe(0);
       const queued = queueInvoiceEmail(f.sqlite, f.owner, {
         invoiceId: f.invoice.id,
         recipient: 'billing@impc.example',
         emailConfirmed: true,
+        emailFingerprint: preview.fingerprint,
       });
       expect(queued.status).toBe('queued');
+      expect(outboxCount()).toBe(1);
       const payload = JSON.parse(
         String(
           (f.sqlite.prepare('SELECT payload_json FROM outbox_event WHERE id=?').get(queued.id) as Row)
             .payload_json,
         ),
       );
-      expect(payload).toMatchObject({ revisionNumber: 2, pdfSha256: sha256 });
+      expect(payload).toMatchObject({
+        revisionNumber: 2,
+        pdfSha256: sha256,
+        emailConfirmed: true,
+        emailFingerprint: preview.fingerprint,
+      });
+      // A newer correction changes the email, so the earlier preview no longer sends it.
+      f.repository.correctIssuedInvoice(f.owner, f.invoice.id, {
+        expectedRevision: 2,
+        field: 'dueDate',
+        value: '2026-12-31',
+      });
+      const bytes3 = Buffer.from('%PDF-1.4\ncorrected again\n%%EOF\n');
+      const key3 = `invoices/${f.invoice.id}/versions/v3-test.pdf`;
+      writeFileSync(join(root, key3), bytes3);
+      f.repository.recordInvoiceRevisionPdf(f.owner, f.invoice.id, 3, {
+        storageKey: key3,
+        sha256: createHash('sha256').update(bytes3).digest('hex'),
+        byteLength: bytes3.byteLength,
+      });
+      expect(outboxCount()).toBe(1);
+      expect(() =>
+        queueInvoiceEmail(f.sqlite, f.owner, {
+          invoiceId: f.invoice.id,
+          recipient: 'billing@impc.example',
+          emailConfirmed: true,
+          emailFingerprint: preview.fingerprint,
+        }),
+      ).toThrow(/changed after it was previewed/u);
+      expect(outboxCount()).toBe(1);
     } finally {
       if (previousRoot === undefined) delete process.env.JA_DOCUMENT_ROOT;
       else process.env.JA_DOCUMENT_ROOT = previousRoot;

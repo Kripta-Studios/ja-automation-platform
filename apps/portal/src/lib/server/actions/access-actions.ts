@@ -1416,7 +1416,13 @@ export const accessActions = {
     try {
       const result = opened.context.v3.createInvitation(
         opened.context.principal,
-        { ...parsed.data, emailConfirmed: object.emailChoice === 'yes' },
+        {
+          ...parsed.data,
+          // Emailed only from the preview dialog's "Send email" (exact text + recipient shown).
+          // "Yes" without the preview fingerprint is refused by the repository.
+          emailConfirmed: object.emailChoice === 'yes',
+          emailFingerprint: String(object.emailFingerprint ?? ''),
+        },
         (token, id) => sealInvitationToken(token, id, process.env.JA_AUTH_SECRET),
       );
       const publicBase = process.env.JA_PUBLIC_BASE_PATH ?? '/j-aautomation';

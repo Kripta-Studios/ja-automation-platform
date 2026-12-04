@@ -24,6 +24,10 @@
   import { dirtyFormGuard, hasUnsavedFormChanges } from '$lib/portal/dirty-form-guard';
   import { createInvoicePdfPollingController } from '$lib/portal/invoice-pdf-polling';
   import ProblemNotice from '$lib/portal/ui/ProblemNotice.svelte';
+  import EmailConfirmDialog, {
+    fetchEmailPreview,
+    type EmailPreviewData,
+  } from '$lib/portal/ui/EmailConfirmDialog.svelte';
   import formValidation, { reportFormFieldErrors } from '$lib/portal/ui/form-validation';
   import {
     privateDownloadFilename,
@@ -475,6 +479,23 @@
     (Array.isArray(invoice.version_history) ? invoice.version_history : []) as VersionEntry[],
   );
   let correctionNotice = $state('');
+  // Saving a correction never emails anyone. When "send the corrected invoice" is ticked,
+  // the exact email is shown here and is queued only after "Send email" (rule 2026-12-04).
+  let correctionEmail = $state<{ recipient: string; preview: EmailPreviewData } | null>(null);
+  let correctionEmailSent = false;
+  async function previewCorrectedInvoiceEmail(recipient: string) {
+    correctionEmailSent = false;
+    try {
+      const preview = await fetchEmailPreview(
+        `${base}/app/api/invoices/${encodeURIComponent(String(invoice.id))}/email-preview?recipient=${encodeURIComponent(recipient)}`,
+      );
+      correctionEmail = { recipient, preview };
+    } catch (cause) {
+      correctionNotice = `${t('The corrected invoice email was not sent.')} ${t(
+        cause instanceof Error ? cause.message : 'The email preview is unavailable.',
+      )}`;
+    }
+  }
   const payeeFieldNames = [
     'bankSwiftNumber',
     'bankAccountNumber',
@@ -2189,6 +2210,24 @@
       {correctionNotice}
     </p>
   {/if}
+  <EmailConfirmDialog
+    preview={correctionEmail?.preview ?? null}
+    action="?/emailInvoice"
+    fields={correctionEmail ? { recipient: correctionEmail.recipient } : {}}
+    {t}
+    onclose={() => {
+      if (!correctionEmailSent) correctionNotice = t('The corrected invoice email was not sent.');
+      correctionEmail = null;
+    }}
+    onresult={(result) => {
+      if (result.type === 'success') correctionEmailSent = true;
+      if (result.type === 'success')
+        correctionNotice =
+          result.data?.email === 'queued' || result.data?.email === 'accepted' || result.data?.email === 'sending'
+            ? t('The corrected invoice email is queued.')
+            : t('The corrected invoice email was not sent.');
+    }}
+  />
   {#if versionHistory.length > 1}
     <section class="no-print invoice-version-history" data-invoice-version-history>
       <h2>{t('Versions of this invoice')}</h2>
@@ -2255,18 +2294,16 @@
                 t('The change was not saved.');
               return;
             }
-            if (editor.issued && result.type === 'success') {
-              const data = (result.data ?? {}) as Record<string, unknown>;
-              // The saved message itself comes from the action; only the email outcome is added.
-              correctionNotice =
-                typeof data.email === 'string' && data.email !== 'queued'
-                  ? t('The corrected invoice email was not queued.')
-                  : data.email === 'queued'
-                    ? t('The corrected invoice email is queued.')
-                    : '';
-            }
+            const previewEmail =
+              editor.issued && result.type === 'success'
+                ? ((result.data ?? {}) as Record<string, unknown>).previewEmail
+                : null;
+            if (editor.issued) correctionNotice = '';
             closeInlineEditor();
             await update({ reset: false });
+            // Nothing was emailed by saving; show the email for review if it was asked for.
+            if (typeof previewEmail === 'string' && previewEmail)
+              await previewCorrectedInvoiceEmail(previewEmail);
           };
         }}
       >
@@ -2364,7 +2401,7 @@
           </label>
           <label class="invoice-inline-editor__also">
             <input type="checkbox" name="sendCorrected" />
-            <span>{t('Send the corrected invoice to the client')}</span>
+            <span>{t('Email the corrected invoice to the client (you will review the email first)')}</span>
           </label>
           <label>
             <span>{t('Client email')}</span>

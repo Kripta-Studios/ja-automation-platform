@@ -1,4 +1,25 @@
-export { hasEmailConsent, quarantineUnconfirmedEmail } from './core/email-policy.ts';
+export {
+  hasEmailConsent,
+  quarantineUnconfirmedEmail,
+  CONFIRMABLE_EMAIL_TOPICS,
+} from './core/email-policy.ts';
+export {
+  EmailConfirmationError,
+  INVITATION_LINK_PLACEHOLDER,
+  assertEmailConfirmed,
+  emailPreviewFingerprint,
+  invitationEmailPreview,
+  invoiceAttachmentFilename,
+  invoiceEmailCopy,
+  invoiceEmailPreview,
+  isEmailFingerprint,
+  publicInquiryEmailPreview,
+  withEmailFingerprint,
+  type ConfirmedEmailPreview,
+  type EmailPreview,
+  type EmailPreviewAttachment,
+  type EmailPreviewKind,
+} from './core/email-preview.ts';
 export {
   ProjectBillingSetupRepository,
   percentToBasisPoints,
@@ -1291,6 +1312,7 @@ export {
 
 export {
   queueInvoiceEmail,
+  previewInvoiceEmail,
   listInvoiceEmailDeliveries,
   invoiceEmailRecipient,
 } from './domains/invoices/invoice-email.ts';

@@ -2624,10 +2624,13 @@ export const billingActions = {
         return billingInputFailure('invoiceId', 'emailInvoice', object, {
           invoiceId: invoiceId.error.issues.map((issue) => issue.message),
         });
+      // Only the "Send email" button of the preview dialog sends these two fields;
+      // the database refuses the request unless they match the exact email shown.
       const result = queueInvoiceEmail(context.sqlite, context.principal, {
         invoiceId: invoiceId.data,
         recipient: String(object.recipient ?? ''),
-        emailConfirmed: true,
+        emailConfirmed: object.emailConfirmed === 'true',
+        emailFingerprint: String(object.emailFingerprint ?? ''),
       });
       if (result.status === 'uncertain')
         return actionFail(

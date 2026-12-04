@@ -14,6 +14,7 @@ import {
   V3Repository,
   createDatabase,
   queueInvoiceEmail,
+  previewInvoiceEmail,
   listInvoiceEmailDeliveries,
 } from '@ja/database';
 import type { Principal } from '@ja/domain';
@@ -161,6 +162,7 @@ describe('explicit invoice email lifecycle', () => {
     expect(() =>
       queueInvoiceEmail(sqlite, finance, {
         emailConfirmed: true,
+        emailFingerprint: 'a'.repeat(64),
         invoiceId: original.id,
         recipient: 'billing@example.test',
       }),
@@ -170,6 +172,13 @@ describe('explicit invoice email lifecycle', () => {
     expect(() =>
       queueInvoiceEmail(sqlite, finance, {
         emailConfirmed: true,
+        emailFingerprint: 'a'.repeat(64),
+        invoiceId: original.id,
+        recipient: 'billing@example.test',
+      }),
+    ).toThrow(/ready PDF/);
+    expect(() =>
+      previewInvoiceEmail(sqlite, finance, {
         invoiceId: original.id,
         recipient: 'billing@example.test',
       }),
@@ -182,8 +191,36 @@ describe('explicit invoice email lifecycle', () => {
     const oldRoot = process.env.JA_DOCUMENT_ROOT;
     process.env.JA_DOCUMENT_ROOT = directory;
     try {
+      const outboxCount = () =>
+        Number(sqlite.prepare('SELECT count(*) n FROM outbox_event').get()?.n);
+      const preview = previewInvoiceEmail(sqlite, finance, {
+        invoiceId: original.id,
+        recipient: 'Billing@Example.Test',
+      });
+      const previewNumber = String(
+        sqlite.prepare('SELECT invoice_number FROM invoice WHERE id=?').get(original.id)
+          ?.invoice_number,
+      );
+      // The dialog shows exactly what will be sent; previewing never queues anything.
+      expect(preview).toMatchObject({
+        kind: 'invoice',
+        to: ['billing@example.test'],
+        cc: [],
+        subject: `J&A Automation invoice ${previewNumber}`,
+        body: 'Please find your J&A Automation invoice attached.',
+        attachments: [{ filename: `${previewNumber}.pdf`, byteLength: bytes.length, sha256: hash }],
+      });
+      expect(preview.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+      expect(outboxCount()).toBe(0);
+      expect(() =>
+        previewInvoiceEmail(sqlite, { ...finance, role: 'worker' }, {
+          invoiceId: original.id,
+          recipient: 'billing@example.test',
+        }),
+      ).toThrow(/Finance/);
       const input = {
         emailConfirmed: true,
+        emailFingerprint: preview.fingerprint,
         invoiceId: original.id,
         recipient: 'billing@example.test',
       };
@@ -214,6 +251,20 @@ describe('explicit invoice email lifecycle', () => {
       expect(() =>
         queueInvoiceEmail(sqlite, finance, { ...input, emailConfirmed: undefined }),
       ).toThrow(/confirmation/);
+      expect(() =>
+        queueInvoiceEmail(sqlite, finance, { ...input, emailFingerprint: undefined }),
+      ).toThrow(/confirmation/);
+      expect(() =>
+        queueInvoiceEmail(sqlite, finance, { ...input, emailFingerprint: 'not-a-fingerprint' }),
+      ).toThrow(/confirmation/);
+      // A fingerprint of some other email (another recipient, an older PDF) is refused.
+      expect(() =>
+        queueInvoiceEmail(sqlite, finance, { ...input, emailFingerprint: 'b'.repeat(64) }),
+      ).toThrow(/changed after it was previewed/);
+      expect(() =>
+        queueInvoiceEmail(sqlite, finance, { ...input, recipient: 'other@example.test' }),
+      ).toThrow(/changed after it was previewed/);
+      expect(outboxCount()).toBe(0);
       const queued = queueInvoiceEmail(sqlite, finance, input);
       expect(queued.status).toBe('queued');
       expect(queueInvoiceEmail(sqlite, finance, input)).toEqual(queued);
@@ -297,29 +348,46 @@ describe('explicit invoice email lifecycle', () => {
         sqlite.prepare('SELECT sent_at FROM invoice WHERE id=?').get(original.id)?.sent_at,
       ).toBeTruthy();
       expect(queueInvoiceEmail(sqlite, finance, input).status).toBe('accepted');
-      const legacyInput = { ...input, recipient: 'legacy@example.test' };
-      const legacy = queueInvoiceEmail(sqlite, finance, legacyInput);
+      // A row without the accepted preview's fingerprint, or with another one, is never sent.
+      const otherPreview = previewInvoiceEmail(sqlite, finance, {
+        invoiceId: original.id,
+        recipient: 'legacy@example.test',
+      });
+      const legacy = queueInvoiceEmail(sqlite, finance, {
+        ...input,
+        recipient: 'legacy@example.test',
+        emailFingerprint: otherPreview.fingerprint,
+      });
+      const legacyRow = sqlite.prepare('SELECT * FROM outbox_event WHERE id=?').get(legacy.id)!;
+      const legacyRequest = parseSignedOutboxRequest(
+        JSON.stringify({
+          eventId: legacyRow.id,
+          topic: legacyRow.topic,
+          aggregateId: legacyRow.aggregate_id,
+          idempotencyKey: legacyRow.idempotency_key,
+          attempts: 1,
+          payload: JSON.parse(String(legacyRow.payload_json)),
+        }),
+      );
+      expect(resolveMailDelivery(sqlite, legacyRequest, undefined, { documentRoot: directory })).toMatchObject({
+        recipient: 'legacy@example.test',
+      });
       sqlite
         .prepare(
-          "UPDATE outbox_event SET payload_json=json_remove(payload_json,'$.emailConfirmed') WHERE id=?",
+          "UPDATE outbox_event SET payload_json=json_set(payload_json,'$.emailFingerprint',?) WHERE id=?",
+        )
+        .run('c'.repeat(64), legacy.id);
+      expect(() =>
+        resolveMailDelivery(sqlite, legacyRequest, undefined, { documentRoot: directory }),
+      ).toThrow(/EMAIL_PREVIEW_MISMATCH/);
+      sqlite
+        .prepare(
+          "UPDATE outbox_event SET payload_json=json_remove(payload_json,'$.emailFingerprint') WHERE id=?",
         )
         .run(legacy.id);
-      const reconfirmed = queueInvoiceEmail(sqlite, finance, legacyInput);
-      expect(reconfirmed.id).not.toBe(legacy.id);
-      expect(reconfirmed.status).toBe('queued');
-      expect(queueInvoiceEmail(sqlite, finance, legacyInput)).toEqual(reconfirmed);
-      expect(
-        sqlite.prepare('SELECT last_error FROM outbox_event WHERE id=?').get(legacy.id),
-      ).toEqual({ last_error: 'EMAIL_NOT_CONFIRMED' });
-      sqlite
-        .prepare(
-          "UPDATE outbox_event SET payload_json=json_remove(payload_json,'$.emailConfirmed'),last_error='SMTP_DELIVERY_UNCERTAIN',failed_at=? WHERE id=?",
-        )
-        .run(new Date().toISOString(), reconfirmed.id);
-      expect(queueInvoiceEmail(sqlite, finance, legacyInput)).toMatchObject({
-        id: reconfirmed.id,
-        status: 'uncertain',
-      });
+      expect(() =>
+        resolveMailDelivery(sqlite, legacyRequest, undefined, { documentRoot: directory }),
+      ).toThrow(/EMAIL_NOT_CONFIRMED/);
 
       expect(
         listInvoiceEmailDeliveries(sqlite, finance).filter(

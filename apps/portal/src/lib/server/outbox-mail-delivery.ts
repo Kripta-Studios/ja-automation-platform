@@ -1,4 +1,11 @@
-import { hasEmailConsent } from '@ja/database';
+import {
+  emailPreviewFingerprint,
+  hasEmailConsent,
+  invitationEmailPreview,
+  invoiceEmailPreview,
+  publicInquiryEmailPreview,
+  type EmailPreview,
+} from '@ja/database';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import {
   readFileSync,
@@ -15,7 +22,6 @@ import { openInvitationToken } from './invitation-mail-token.ts';
 import net, { type Socket } from 'node:net';
 import tls, { type TLSSocket } from 'node:tls';
 import type { DatabaseSync } from 'node:sqlite';
-import { notificationCopy, normalizeNotificationLocale } from './notification-copy.ts';
 
 const CORPORATE_DOMAIN = 'j-aautomation.com';
 const MAX_WEBHOOK_BYTES = 256 * 1024;
@@ -67,7 +73,7 @@ const recipientAddress = (value: unknown, field: string): string => {
   return address;
 };
 
-const corporateAddress = (value: unknown, field: string): string => {
+export const corporateAddress = (value: unknown, field: string): string => {
   const address = requiredText(value, field, 320).toLowerCase();
   if (!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@j-aautomation\.com$/u.test(address))
     throw new Error(`${field} must be a corporate J&A mailbox`);
@@ -121,30 +127,6 @@ export const parseSignedOutboxRequest = (body: string): SignedOutboxRequest => {
   };
 };
 
-const publicInquiryCopy = (
-  kind: string,
-  payload: Record<string, unknown>,
-): { subject: string; body: string } => {
-  const labels: Record<string, string> = {
-    contact: 'New website contact request',
-    support: 'New website support request',
-    'project-inquiry': 'New project inquiry',
-    'technical-support': 'New technical support request',
-    'career-interest': 'New career inquiry',
-    aquarex: 'New Aquarex inquiry',
-  };
-  const safePayload = Object.fromEntries(
-    Object.entries(payload).map(([key, value]) => [
-      key.slice(0, 80),
-      typeof value === 'string' ? value.slice(0, 8_000) : value,
-    ]),
-  );
-  return {
-    subject: labels[kind] ?? 'New J&A Automation website inquiry',
-    body: `A new ${kind} request was submitted through j-aautomation.com.\n\n${JSON.stringify(safePayload, null, 2)}`,
-  };
-};
-
 export const resolveMailDelivery = (
   sqlite: DatabaseSync,
   request: SignedOutboxRequest,
@@ -191,22 +173,12 @@ export const resolveMailDelivery = (
   let attachment: MailDelivery['attachment'];
   let recipient: string;
   let copy: { subject: string; body: string };
-  if (request.topic === 'notification.email.requested') {
-    const userId = requiredText(payload.userId, 'payload.userId');
-    const notificationId = requiredText(payload.notificationId, 'payload.notificationId');
-    if (notificationId !== request.aggregateId)
-      throw new Error('Notification identity does not match the outbox event');
-    const row = sqlite
-      .prepare(
-        `SELECT u.email,n.kind
-           FROM notification n
-           JOIN user u ON u.id=n.user_id
-          WHERE n.id=? AND n.user_id=? AND u.status='active' AND u.email_verified=1`,
-      )
-      .get(notificationId, userId) as { email: string; kind: string } | undefined;
-    if (!row) throw new Error('Notification recipient is unavailable');
-    recipient = recipientAddress(row.email, 'notification recipient');
-    copy = notificationCopy(row.kind, normalizeNotificationLocale(payload.locale));
+  // What the person saw and accepted in the confirmation dialog; recomputed
+  // from the database below and compared with the stored fingerprint.
+  let previewed: EmailPreview | undefined;
+  if (request.topic === 'notification.email.requested' || request.topic === 'invoice.issued') {
+    // In-app notices only: the app never emails these by itself.
+    throw new Error('EMAIL_NOT_CONFIRMED');
   } else if (request.topic === 'invitation.created') {
     const invitation = sqlite
       .prepare('SELECT email,token_hash,role,expires_at,used_at FROM invitation WHERE id=?')
@@ -253,23 +225,16 @@ export const resolveMailDelivery = (
     const base = options.publicBasePath ?? '/j-aautomation';
     if (!/^(?:\/[a-zA-Z0-9_-]+)*$/u.test(base)) throw new Error('Invalid public base path');
     recipient = recipientAddress(invitation.email, 'invitation recipient');
-    copy = {
-      subject: 'J&A Automation invitation',
-      body: `You have been invited to J&A Automation. Accept before ${invitation.expires_at}:\n${origin.origin}${base}/app/invite/${token}`,
-    };
-  } else if (request.topic === 'invoice.issued') {
-    if (payload.invoiceId !== request.aggregateId) throw new Error('Invoice identity mismatch');
-    const issuer = sqlite
-      .prepare(
-        "SELECT u.email,i.invoice_number FROM invoice i JOIN audit_event a ON a.entity_id=i.id AND a.action='invoice.issue' JOIN user u ON u.id=a.actor_id WHERE i.id=? AND i.issued_at IS NOT NULL AND u.status='active' AND u.email_verified=1 AND u.role IN ('owner_admin','finance_admin') ORDER BY a.occurred_at LIMIT 1",
-      )
-      .get(request.aggregateId) as { email: string; invoice_number: string } | undefined;
-    if (!issuer) throw new Error('Invoice issuer unavailable');
-    recipient = recipientAddress(issuer.email, 'invoice issuer');
-    copy = {
-      subject: `Invoice ${issuer.invoice_number} issued`,
-      body: 'The invoice was issued in the portal. This internal notice does not send the invoice to the client. Use the explicit invoice email action to request client delivery.',
-    };
+    const expiresInDays = Number(payload.expiresInDays);
+    if (!Number.isSafeInteger(expiresInDays) || expiresInDays < 1 || expiresInDays > 14)
+      throw new Error('Invitation is unavailable');
+    previewed = invitationEmailPreview({ email: recipient, expiresInDays });
+    const sent = invitationEmailPreview({
+      email: recipient,
+      expiresInDays,
+      link: `${origin.origin}${base}/app/invite/${token}`,
+    });
+    copy = { subject: sent.subject, body: sent.body };
   } else if (request.topic === 'invoice.email.requested') {
     if (payload.invoiceId !== request.aggregateId) throw new Error('Invoice identity mismatch');
     const invoice = sqlite
@@ -355,20 +320,16 @@ export const resolveMailDelivery = (
     )
       throw new Error('Invoice PDF integrity mismatch');
     recipient = recipientAddress(payload.recipient, 'invoice recipient');
-    attachment = {
-      // Same name as the portal download: "<invoice number>.pdf".
-      filename: `${invoice.invoice_number.replace(/[^a-zA-Z0-9_-]/gu, '_')}.pdf`,
-      content,
-    };
-    copy = corrected
-      ? {
-          subject: `J&A Automation corrected invoice ${invoice.invoice_number}`,
-          body: `Please find the corrected J&A Automation invoice ${invoice.invoice_number} (version ${revisionNumber}) attached. It replaces the earlier version.`,
-        }
-      : {
-          subject: `J&A Automation invoice ${invoice.invoice_number}`,
-          body: 'Please find your J&A Automation invoice attached.',
-        };
+    previewed = invoiceEmailPreview({
+      invoiceNumber: invoice.invoice_number,
+      revisionNumber: corrected ? revisionNumber : null,
+      recipient,
+      pdfSha256: invoice.pdf_sha256,
+      pdfByteLength: content.length,
+    });
+    // Same name as the portal download: "<invoice number>.pdf".
+    attachment = { filename: previewed.attachments[0]!.filename, content };
+    copy = { subject: previewed.subject, body: previewed.body };
   } else {
     recipient = corporateAddress(formRecipient, 'JA_FORM_RECIPIENT');
     if (payload.inquiryId !== request.aggregateId)
@@ -377,8 +338,16 @@ export const resolveMailDelivery = (
       .prepare('SELECT kind,payload_json FROM public_inquiry WHERE id=?')
       .get(request.aggregateId) as { kind: string; payload_json: string } | undefined;
     if (!row) throw new Error('Inquiry is unavailable');
-    copy = publicInquiryCopy(row.kind, JSON.parse(row.payload_json) as Record<string, unknown>);
+    previewed = publicInquiryEmailPreview({
+      kind: row.kind,
+      payload: JSON.parse(row.payload_json) as Record<string, unknown>,
+      recipient,
+    });
+    copy = { subject: previewed.subject, body: previewed.body };
   }
+  // Only what was previewed and accepted is ever sent.
+  if (!previewed || emailPreviewFingerprint(previewed) !== payload.emailFingerprint)
+    throw new Error('EMAIL_PREVIEW_MISMATCH');
 
   const digest = createHash('sha256').update(request.idempotencyKey).digest('hex').slice(0, 40);
   return {

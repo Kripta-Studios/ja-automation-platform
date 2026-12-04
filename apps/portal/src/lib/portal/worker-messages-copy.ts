@@ -185,8 +185,9 @@ export function workerMessagesText(
 /** Server messages of the message routes, in the sender's language (English when unknown). */
 const serverCopy: Record<string, Triple> = {
   'This needs the database update. Ask the administrator.': copy.schemaMissing,
-  'The e-mail changed since you checked it. Check it again before sending.': copy.emailChanged,
-  'Confirm the e-mail before sending: check the recipients and the text.': [
+  // Messages of the canonical EmailConfirmationError (core/email-preview.ts).
+  'The email changed after it was previewed. Review it again before sending.': copy.emailChanged,
+  'Email confirmation required': [
     'Confirm the e-mail before sending: check the recipients and the text.',
     'Confirma el correo antes de enviar: revisa los destinatarios y el texto.',
     'Confirme o e-mail antes de enviar: confira os destinatários e o texto.',

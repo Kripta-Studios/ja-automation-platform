@@ -164,7 +164,8 @@
       if (!ok) {
         error = json.message ? workerMessagesReason(locale, String(json.message)) : t('failed');
         // A changed e-mail must be checked again: back to a fresh preview.
-        if (json.code === 'EMAIL_CONFIRMATION_REQUIRED') step = 'form';
+        if (json.code === 'EMAIL_CONFIRMATION_REQUIRED' || json.code === 'EMAIL_PREVIEW_CHANGED')
+          step = 'form';
         return;
       }
       const sent = Array.isArray(json.sent) ? json.sent.length : 0;

@@ -228,3 +228,19 @@ export function emailBatchFingerprint(previews: readonly EmailPreview[]): string
     )
     .digest('hex');
 }
+
+/**
+ * `assertEmailConfirmed` for one confirmation that covers several e-mails.
+ * Returns the batch fingerprint; throws EmailConfirmationError otherwise.
+ */
+export function assertEmailBatchConfirmed(
+  previews: readonly EmailPreview[],
+  input: Readonly<{ emailConfirmed?: unknown; emailFingerprint?: unknown }>,
+): string {
+  if (input.emailConfirmed !== true || !isEmailFingerprint(input.emailFingerprint))
+    throw new EmailConfirmationError('EMAIL_CONFIRMATION_REQUIRED');
+  const fingerprint = emailBatchFingerprint(previews);
+  if (fingerprint !== input.emailFingerprint)
+    throw new EmailConfirmationError('EMAIL_PREVIEW_CHANGED');
+  return fingerprint;
+}

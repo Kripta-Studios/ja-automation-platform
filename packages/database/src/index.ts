@@ -7,6 +7,7 @@ export {
   EmailConfirmationError,
   INVITATION_LINK_PLACEHOLDER,
   assertEmailConfirmed,
+  assertEmailBatchConfirmed,
   emailPreviewFingerprint,
   invitationEmailPreview,
   invoiceAttachmentFilename,
@@ -1403,7 +1404,6 @@ export {
 } from './domains/owner/owner-draft-release.ts';
 
 export {
-  EmailConfirmationRequiredError,
   WORKER_MESSAGE_DAILY_LIMIT,
   WORKER_MESSAGE_EMAIL_TOPIC,
   WORKER_MESSAGE_MAX_RECIPIENTS,

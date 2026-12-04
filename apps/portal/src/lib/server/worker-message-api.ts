@@ -5,7 +5,6 @@ import {
   AccessDeniedError,
   ConflictError,
   EmailConfirmationError,
-  EmailConfirmationRequiredError,
   ValidationError,
 } from '@ja/database';
 
@@ -80,8 +79,7 @@ export function failure(caught: unknown, correlationId: string, label: string): 
       ? 403
       : caught instanceof ValidationError && (caught as Error).message === 'Message not found'
         ? 404
-        : caught instanceof EmailConfirmationRequiredError ||
-          caught instanceof EmailConfirmationError ||
+        : caught instanceof EmailConfirmationError ||
           caught instanceof ConflictError
           ? 409
           : caught instanceof ValidationError

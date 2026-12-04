@@ -17,6 +17,7 @@ import { recordAuditEvent } from '../../core/audit.ts';
 import { readBackOffice, r5TableExists } from '../../core/back-office-read.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import {
+  assertEmailBatchConfirmed,
   emailBatchFingerprint,
   emailPreviewFingerprint,
   workerMessageEmailPreview,
@@ -125,11 +126,6 @@ export type WorkerMessageRow = Readonly<{
   createdAt: string;
   readAt: string | null;
 }>;
-
-/** Thrown when an e-mail copy is asked for without the accepted preview (route answers 409). */
-export class EmailConfirmationRequiredError extends ConflictError {
-  readonly code = 'EMAIL_CONFIRMATION_REQUIRED';
-}
 
 type Normalized = Readonly<{
   requestId: string;
@@ -404,14 +400,12 @@ export class WorkerMessageRepository {
       if (replay) return replay;
       const preview = this.build(principal, message);
       if (message.emailCopy && preview.emails.length) {
-        if (input.emailConfirmed !== true)
-          throw new EmailConfirmationRequiredError(
-            'Confirm the e-mail before sending: check the recipients and the text.',
-          );
-        if (input.emailFingerprint !== preview.emailFingerprint)
-          throw new EmailConfirmationRequiredError(
-            'The e-mail changed since you checked it. Check it again before sending.',
-          );
+        // Canonical gate (core/email-preview.ts): emailConfirmed: true plus the fingerprint of
+        // the exact e-mails the sender accepted, recomputed here from the database.
+        assertEmailBatchConfirmed(
+          preview.emails.map(({ userId: _userId, ...shown }) => shown),
+          input,
+        );
       }
       const batchId = newId();
       const createdAt = this.now();

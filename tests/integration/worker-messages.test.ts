@@ -3,7 +3,7 @@ import {
   AccessDeniedError,
   BackOfficeAccess,
   ConflictError,
-  EmailConfirmationRequiredError,
+  EmailConfirmationError,
   emailPreviewFingerprint,
   ValidationError,
   WorkerMessageRepository,
@@ -265,11 +265,11 @@ describe('e-mail only after the accepted preview (M8-M10, EM1-EM6)', () => {
     const { owner, messages, base, outbox, verifyEmail, f } = setup();
     verifyEmail(f.worker.userId);
     const input = base({ emailCopy: true, emailLocale: 'es' });
-    expect(() => messages.send(owner, input)).toThrow(EmailConfirmationRequiredError);
-    expect(() => messages.send(owner, { ...input, emailConfirmed: true })).toThrow(EmailConfirmationRequiredError);
+    expect(() => messages.send(owner, input)).toThrow(EmailConfirmationError);
+    expect(() => messages.send(owner, { ...input, emailConfirmed: true })).toThrow(EmailConfirmationError);
     expect(() =>
       messages.send(owner, { ...input, emailConfirmed: true, emailFingerprint: 'a'.repeat(64) }),
-    ).toThrow('The e-mail changed since you checked it.');
+    ).toThrow('The email changed after it was previewed.');
     expect(outbox()).toHaveLength(0);
     expect(f.sqlite.prepare('SELECT COUNT(*) n FROM worker_message').get()).toEqual({ n: 0 });
     // The preview names every recipient, the exact subject and text, no CC and no attachment.
@@ -298,7 +298,7 @@ describe('e-mail only after the accepted preview (M8-M10, EM1-EM6)', () => {
         emailConfirmed: true,
         emailFingerprint: preview.emailFingerprint!,
       }),
-    ).toThrow(EmailConfirmationRequiredError);
+    ).toThrow(EmailConfirmationError);
   });
 
   it('the accepted preview queues exactly one row per recipient; delivery reads the database and ignores forged values', () => {

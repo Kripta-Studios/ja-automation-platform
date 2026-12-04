@@ -180,7 +180,7 @@ describe('outbox writers', () => {
       return /\.(ts|js|mjs|svelte)$/u.test(name) && !/\.test\./u.test(name) ? [path] : [];
     });
 
-  it('only the three confirmed paths can insert into the mail outbox', () => {
+  it('only the confirmed paths can insert into the mail outbox', () => {
     const writers = ['packages/database/src', 'apps/portal/src', 'deployment/scripts']
       .flatMap((directory) => files(join(root, directory)))
       .filter((path) =>
@@ -191,6 +191,8 @@ describe('outbox writers', () => {
     expect(writers).toEqual([
       'apps/portal/src/lib/server/public-form.ts',
       'packages/database/src/domains/invoices/invoice-email.ts',
+      // R5: the e-mail copy of a typed message to workers.
+      'packages/database/src/domains/notifications/worker-message-repository.ts',
       'packages/database/src/v3-repository.ts',
     ]);
     // Each of them checks the accepted preview's fingerprint before inserting.
@@ -200,6 +202,12 @@ describe('outbox writers', () => {
     expect(readFileSync(join(root, 'packages/database/src/v3-repository.ts'), 'utf8')).toContain(
       'assertEmailConfirmed(',
     );
+    expect(
+      readFileSync(
+        join(root, 'packages/database/src/domains/notifications/worker-message-repository.ts'),
+        'utf8',
+      ),
+    ).toContain('assertEmailBatchConfirmed(');
     expect(readFileSync(join(root, 'apps/portal/src/lib/server/public-form.ts'), 'utf8')).toContain(
       'emailPreviewFingerprint(preview) !== raw.emailFingerprint',
     );

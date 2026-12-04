@@ -5,6 +5,7 @@
   import { base } from '$app/paths';
   import OwnerTestDataDelete from '$lib/portal/OwnerTestDataDelete.svelte';
   import TimeSplitOvertime from '$lib/portal/TimeSplitOvertime.svelte';
+  import TimeOwnerControls from '$lib/portal/TimeOwnerControls.svelte';
   import { page } from '$app/stores';
   import { onMount, tick } from 'svelte';
   import {
@@ -778,6 +779,24 @@
         approvalState={String(record.approval_state)}
         role={String(data.user?.role)}
         {locale}
+      />
+    {/if}
+    {#if data.ownerControls && record.approval_state === 'approved' && record.version}
+      <TimeOwnerControls
+        id={String(record.id)}
+        version={Number(record.version)}
+        status={data.ownerControls}
+        role={String(data.user?.role)}
+        {locale}
+        record={{
+          work_date: String(record.work_date),
+          category: String(record.category),
+          minutes: Number(record.minutes),
+          start_time: record.start_time ? String(record.start_time) : null,
+          end_time: record.end_time ? String(record.end_time) : null,
+          break_minutes: record.break_minutes == null ? null : Number(record.break_minutes),
+          activity_summary: String(record.activity_summary ?? ''),
+        }}
       />
     {/if}
     {#if data.user?.role === 'owner_admin'}

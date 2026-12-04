@@ -1,6 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
 import { randomUUID } from 'node:crypto';
-import { AccessDeniedError, ValidationError } from '@ja/database';
+import { AccessDeniedError, OwnerTimeControls, ValidationError } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { reportActions } from '$lib/server/actions/operations-actions';
 import { timeActions } from '$lib/server/actions/time-actions';
@@ -263,9 +263,24 @@ export const load: PageServerLoad = ({ locals, params }) => {
         throw caught;
       }
     }
+    // Owner request 2026-12-04: Owner/Finance controls on approved hours (invoiced outside the
+    // system, Owner edit/delete/reopen). Only computed for those roles.
+    // The panel is optional: a failure hides it and is logged, never breaks the entry page.
+    let ownerControls: ReturnType<OwnerTimeControls['status']> | null = null;
+    if (['owner_admin', 'finance_admin'].includes(context.principal.role)) {
+      try {
+        ownerControls = new OwnerTimeControls(context.sqlite).status(context.principal, params.id);
+      } catch (caught) {
+        console.error('Owner time controls unavailable', {
+          correlationId: locals.correlationId,
+          cause: caught instanceof Error ? { name: caught.name, message: caught.message } : 'unknown',
+        });
+      }
+    }
     return {
       user: locals.user,
       reviewOnly: false,
+      ownerControls,
       record: safeRecord,
       // #31: hours a crew chief entered for the worker say who entered them (name only).
       enteredByName: crewRecorderName(context.sqlite, params.id),

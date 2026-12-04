@@ -1,0 +1,323 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  AccessDeniedError,
+  ConflictError,
+  OwnerRecordManagement,
+  OwnerTimeControls,
+  ValidationError,
+} from '@ja/database';
+import {
+  closeB5LifecycleSecurityFixture,
+  createB5LifecycleSecurityFixture,
+  stepUpB5Principal,
+  type B5LifecycleSecurityFixture,
+} from '../fixtures/b5-lifecycle-security-fixture.ts';
+
+/**
+ * Owner request 2026-12-04 (BBS Mexico): 16 approved hours were invoiced outside the
+ * platform. Owner/Finance mark them "invoiced outside the system" so they leave billing while
+ * the worker keeps them; the Owner can also edit, reopen or delete approved hours that are
+ * not on an invoice. Every action needs a reason and leaves an audit event.
+ */
+const fixtures: B5LifecycleSecurityFixture[] = [];
+afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
+
+function setup() {
+  const base = createB5LifecycleSecurityFixture();
+  fixtures.push(base);
+  const f = {
+    ...base,
+    owner: stepUpB5Principal(base.sqlite, base.owner, 'owner-time-controls'),
+    finance: stepUpB5Principal(base.sqlite, base.finance, 'owner-time-controls'),
+  };
+  const controls = new OwnerTimeControls(f.sqlite);
+  const approvedTime = (date: string, minutes: number, financeReview = true) => {
+    const row = f.repository.createTimeEntry(f.worker, {
+      projectId: f.project.id,
+      workDate: date,
+      category: 'regular',
+      minutes,
+      summary: `Work ${date}`,
+    });
+    f.repository.submitTime(f.worker, row.id, row.version);
+    f.repository.operationalApproveTime(f.manager, row.id, 'approved');
+    if (financeReview) f.repository.financeApproveTime(f.finance, row.id, true);
+    return row.id;
+  };
+  const row = (id: string) =>
+    f.sqlite
+      .prepare(
+        'SELECT approval_state,billability_state,minutes,work_date,activity_summary,finance_approved_at,version FROM time_entry WHERE id=?',
+      )
+      .get(id) as {
+      approval_state: string;
+      billability_state: string;
+      minutes: number;
+      work_date: string;
+      activity_summary: string;
+      finance_approved_at: string | null;
+      version: number;
+    };
+  // Same filter as the billing queue, dashboard and project hub "hours to invoice".
+  const billableMinutes = () =>
+    Number(
+      (
+        f.sqlite
+          .prepare(
+            `SELECT COALESCE(SUM(minutes),0) minutes FROM time_entry
+              WHERE project_id=? AND approval_state IN ('approved','locked') AND invoice_id IS NULL
+                AND billability_state IN ('pending','billable')`,
+          )
+          .get(f.project.id) as { minutes: number }
+      ).minutes,
+    );
+  const audits = (id: string, action: string) =>
+    f.sqlite
+      .prepare(
+        'SELECT reason,metadata_json,before_json,after_json FROM audit_event WHERE entity_type=? AND entity_id=? AND action=?',
+      )
+      .all('time_entry', id, action) as Array<{
+      reason: string;
+      metadata_json: string;
+      before_json: string | null;
+      after_json: string | null;
+    }>;
+  return { f, controls, approvedTime, row, billableMinutes, audits };
+}
+
+describe('Invoiced outside the system', () => {
+  it('takes approved hours out of billing, keeps them for the worker and audits the reason', () => {
+    const { f, controls, approvedTime, row, billableMinutes, audits } = setup();
+    const first = approvedTime('2026-11-07', 630);
+    const second = approvedTime('2026-11-11', 330);
+    expect(billableMinutes()).toBe(960);
+    expect(controls.status(f.owner, first)).toMatchObject({
+      externalInvoice: null,
+      canMarkExternal: true,
+      canOwnerEdit: true,
+      canOwnerManage: true,
+    });
+
+    const result = controls.markInvoicedExternally(f.owner, {
+      timeEntryId: first,
+      version: row(first).version,
+      reason: 'Invoiced by email in November',
+      reference: 'EXT-2026-11',
+    });
+    expect(result.version).toBe(row(first).version);
+    expect(row(first)).toMatchObject({
+      approval_state: 'approved',
+      billability_state: 'non_billable',
+      minutes: 630,
+    });
+    expect(billableMinutes()).toBe(330);
+    const [event] = audits(first, 'time.external_invoice_mark');
+    expect(event?.reason).toBe('Invoiced by email in November');
+    expect(JSON.parse(event!.metadata_json)).toMatchObject({ reference: 'EXT-2026-11' });
+    expect(controls.status(f.owner, first)).toMatchObject({
+      externalInvoice: { reason: 'Invoiced by email in November', reference: 'EXT-2026-11' },
+      canMarkExternal: false,
+      canRevertExternal: true,
+    });
+
+    // Finance can do the same; a second mark of the same hours is refused.
+    controls.markInvoicedExternally(f.finance, {
+      timeEntryId: second,
+      version: row(second).version,
+      reason: 'Same external invoice',
+    });
+    expect(billableMinutes()).toBe(0);
+    expect(() =>
+      controls.markInvoicedExternally(f.owner, {
+        timeEntryId: second,
+        version: row(second).version,
+        reason: 'Again',
+      }),
+    ).toThrow(ConflictError);
+  });
+
+  it('can be undone with a reason, making the hours billable again', () => {
+    const { f, controls, approvedTime, row, billableMinutes, audits } = setup();
+    const id = approvedTime('2026-11-07', 630);
+    controls.markInvoicedExternally(f.owner, {
+      timeEntryId: id,
+      version: row(id).version,
+      reason: 'Invoiced outside',
+    });
+    expect(() =>
+      controls.revertInvoicedExternally(f.owner, {
+        timeEntryId: id,
+        version: row(id).version,
+        reason: '',
+      }),
+    ).toThrow(ValidationError);
+    controls.revertInvoicedExternally(f.finance, {
+      timeEntryId: id,
+      version: row(id).version,
+      reason: 'Marked by mistake',
+    });
+    expect(row(id).billability_state).toBe('billable');
+    expect(billableMinutes()).toBe(630);
+    expect(audits(id, 'time.external_invoice_revert')[0]?.reason).toBe('Marked by mistake');
+    expect(controls.status(f.owner, id)).toMatchObject({
+      externalInvoice: null,
+      canMarkExternal: true,
+    });
+  });
+
+  it('closes the Finance review of hours that were still pending it', () => {
+    const { f, controls, approvedTime, row } = setup();
+    const id = approvedTime('2026-11-07', 480, false);
+    expect(row(id).finance_approved_at).toBeNull();
+    controls.markInvoicedExternally(f.owner, {
+      timeEntryId: id,
+      version: row(id).version,
+      reason: 'Invoiced outside',
+    });
+    expect(row(id).billability_state).toBe('non_billable');
+    expect(row(id).finance_approved_at).not.toBeNull();
+  });
+
+  it('refuses other roles, missing reasons, stale versions and invoiced hours', () => {
+    const { f, controls, approvedTime, row } = setup();
+    const id = approvedTime('2026-11-07', 480);
+    const version = row(id).version;
+    expect(() =>
+      controls.markInvoicedExternally(f.manager, { timeEntryId: id, version, reason: 'Outside' }),
+    ).toThrow(AccessDeniedError);
+    expect(() =>
+      controls.markInvoicedExternally(f.worker, { timeEntryId: id, version, reason: 'Outside' }),
+    ).toThrow(AccessDeniedError);
+    expect(() => controls.status(f.worker, id)).toThrow(AccessDeniedError);
+    expect(() =>
+      controls.markInvoicedExternally(f.owner, { timeEntryId: id, version, reason: 'x' }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      controls.markInvoicedExternally(f.owner, {
+        timeEntryId: id,
+        version: version - 1,
+        reason: 'Outside',
+      }),
+    ).toThrow(ConflictError);
+    f.sqlite.prepare("UPDATE time_entry SET billing_status='locked' WHERE id=?").run(id);
+    expect(controls.status(f.owner, id)).toMatchObject({
+      canMarkExternal: false,
+      canOwnerEdit: false,
+    });
+    expect(() =>
+      controls.markInvoicedExternally(f.owner, { timeEntryId: id, version, reason: 'Outside' }),
+    ).toThrow(ConflictError);
+    expect(row(id).billability_state).toBe('billable');
+  });
+});
+
+describe('Owner edit, reopen and delete of approved hours', () => {
+  it('edits approved hours in place, keeps approval and records before/after', () => {
+    const { f, controls, approvedTime, row, billableMinutes, audits } = setup();
+    const id = approvedTime('2026-11-07', 630);
+    const version = row(id).version;
+    const result = controls.editApprovedTime(f.owner, {
+      timeEntryId: id,
+      version,
+      reason: 'Worker logged the wrong day',
+      workDate: '2026-11-08',
+      category: 'regular',
+      minutes: 600,
+      startTime: null,
+      endTime: null,
+      breakMinutes: null,
+      summary: 'Work Completed',
+    });
+    expect(result.changedFields).toEqual(['work_date', 'minutes', 'activity_summary']);
+    expect(row(id)).toMatchObject({
+      approval_state: 'approved',
+      billability_state: 'billable',
+      work_date: '2026-11-08',
+      minutes: 600,
+      version: version + 1,
+    });
+    expect(billableMinutes()).toBe(600);
+    const [event] = audits(id, 'time.owner_edit');
+    expect(event?.reason).toBe('Worker logged the wrong day');
+    expect(JSON.parse(event!.before_json!)).toMatchObject({
+      minutes: 630,
+      work_date: '2026-11-07',
+    });
+    expect(JSON.parse(event!.after_json!)).toMatchObject({ minutes: 600, work_date: '2026-11-08' });
+  });
+
+  it('validates the edit and is Owner-only', () => {
+    const { f, controls, approvedTime, row } = setup();
+    const id = approvedTime('2026-11-07', 630);
+    approvedTime('2026-11-09', 1000);
+    const edit = {
+      timeEntryId: id,
+      version: row(id).version,
+      reason: 'Fix',
+      workDate: '2026-11-07',
+      category: 'regular',
+      minutes: 630,
+      startTime: null,
+      endTime: null,
+      breakMinutes: null,
+      summary: 'Work 2026-11-07',
+    };
+    expect(() => controls.editApprovedTime(f.owner, edit)).toThrow(ValidationError); // nothing changed
+    expect(() => controls.editApprovedTime(f.finance, { ...edit, minutes: 600 })).toThrow(
+      AccessDeniedError,
+    );
+    expect(() => controls.editApprovedTime(f.owner, { ...edit, minutes: 0 })).toThrow(
+      ValidationError,
+    );
+    // More than 24 hours on one day for the worker.
+    expect(() =>
+      controls.editApprovedTime(f.owner, { ...edit, workDate: '2026-11-09', minutes: 600 }),
+    ).toThrow(ValidationError);
+    // Start/end must match the hours.
+    expect(() =>
+      controls.editApprovedTime(f.owner, {
+        ...edit,
+        startTime: '08:00',
+        endTime: '16:00',
+        breakMinutes: 0,
+        minutes: 600,
+      }),
+    ).toThrow(ValidationError);
+    controls.editApprovedTime(f.owner, {
+      ...edit,
+      startTime: '08:00',
+      endTime: '16:30',
+      breakMinutes: 30,
+      minutes: 480,
+    });
+    expect(row(id).minutes).toBe(480);
+  });
+
+  it('lets the Owner reopen or delete approved, not-invoiced hours with a reason', () => {
+    const { f, controls, approvedTime, row } = setup();
+    const reopened = approvedTime('2026-11-07', 630);
+    const deleted = approvedTime('2026-11-11', 330);
+    const records = new OwnerRecordManagement(f.sqlite);
+    records.mutate(f.owner, {
+      recordType: 'time_entry',
+      id: reopened,
+      version: row(reopened).version,
+      operation: 'reopen',
+      reason: 'Owner will correct it',
+    });
+    expect(row(reopened).approval_state).toBe('draft');
+    expect(controls.status(f.owner, deleted).canOwnerManage).toBe(true);
+    records.mutate(f.owner, {
+      recordType: 'time_entry',
+      id: deleted,
+      version: row(deleted).version,
+      operation: 'delete',
+      reason: 'Invoiced outside, not needed here',
+    });
+    expect(f.sqlite.prepare('SELECT 1 FROM time_entry WHERE id=?').get(deleted)).toBeUndefined();
+    expect(controls.status(f.finance, reopened)).toMatchObject({
+      canOwnerEdit: false,
+      canOwnerManage: false,
+    });
+  });
+});

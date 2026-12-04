@@ -333,6 +333,7 @@ const REVIEWED_B5_MIGRATION_NAMES: Readonly<Record<number, string>> = {
   98: 'supplier_recovery_invoice',
   99: 'owner_test_data_purge',
   100: 'project_overtime_rules',
+  101: 'owner_time_billing_controls',
 };
 
 const MIGRATION_CONTRACT_VERSION = 'ja-migration-contract-v1';
@@ -341,7 +342,7 @@ const MIGRATION_CONTRACT_MANIFEST_RELATIVE_PATH = 'contracts/ja-b5-migration-con
 // startup.  The manifest is a release artifact: changing it without changing
 // this constant fails closed before any migration SQL can run.
 export const MIGRATION_CONTRACT_MANIFEST_SHA256 =
-  '5fabaf665c7366609eded96269254c657cd29a1cb3fd83f37cd9625502243dc9';
+  'd7768d8c7969b7c97d04dcf667eee73422f01e965a62424c5f8de44ff7e8dd90';
 
 type MigrationContractEntry = Readonly<{
   version: number;
@@ -1280,6 +1281,13 @@ export {
   OwnerRecordManagement,
   ownerRecordTypes,
 } from './domains/owner/owner-record-management.ts';
+
+export {
+  OwnerTimeControls,
+  type ExternalInvoiceMark,
+  type OwnerTimeControlStatus,
+  type OwnerTimeEditInput,
+} from './domains/owner/owner-time-controls.ts';
 
 export { OwnerCatalogManagement, ownerCatalogs } from './domains/owner/owner-catalog-management.ts';
 export {

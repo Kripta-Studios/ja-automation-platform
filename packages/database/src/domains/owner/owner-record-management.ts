@@ -62,6 +62,11 @@ export class OwnerRecordManagement {
     ).map((row) => ({ ...row, managementBlock: this.block(table, row) }));
   }
 
+  /** Why the Owner cannot delete or reopen this record now (null when allowed). */
+  managementBlock(recordType: string, row: Record<string, string | number | null>): string | null {
+    return this.block(this.type(recordType), row as Row);
+  }
+
   private block(table: OwnerRecordType, row: Row): string | null {
     if (
       row.invoice_id ||

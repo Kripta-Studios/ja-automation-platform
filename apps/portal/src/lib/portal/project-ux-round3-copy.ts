@@ -157,6 +157,18 @@ const copy = {
     'Por que reativar? (obrigatório)',
   ],
   closeDate: ['Close date', 'Fecha de cierre', 'Data de encerramento'],
+  // Plan 04-invoicing.md section 2: the save skipped the invoice part (no company in the currency).
+  ratesSavedInvoicePending: [
+    'Rates are saved. Invoices need a company in {currency}.',
+    'Tarifas guardadas. Para facturar falta una empresa en {currency}.',
+    'Tarifas salvas. Para faturar falta uma empresa em {currency}.',
+  ],
+  addCurrencyToCompany: [
+    'Add {currency} to {company}',
+    'Añadir {currency} a {company}',
+    'Adicionar {currency} a {company}',
+  ],
+  chooseCompany: ['Choose the company', 'Elegir la empresa', 'Escolher a empresa'],
   issuerOnlyForInvoices: [
     'You can still continue and set each person’s rates and pay now; the issuer is only needed to save the invoice setup.',
     'Puedes continuar y fijar ya las tarifas y el pago de cada persona; el emisor solo hace falta para guardar la configuración de facturas.',

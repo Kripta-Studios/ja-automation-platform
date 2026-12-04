@@ -2745,6 +2745,7 @@
               requestKey={billingSetup.requestKey}
               canEdit={canWriteFinance}
               canEditProject={canEditProjectDetails}
+              canAddIssuerCurrency={isOwner}
               onEditProject={() => (editOpen = true)}
               form={visibleForm}
               {t}

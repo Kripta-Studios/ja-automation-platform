@@ -51,6 +51,8 @@ const scopeSchema = z
   .refine((value) => value.periodEnd >= value.periodStart, { path: ['periodEnd'] });
 const idSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/u);
 const decimal = z.string().trim().regex(/^\d{1,10}(?:[.,]\d{1,2})?$/u);
+/** A day (YYYY-MM-DD) or, for a monthly allowance, a month (YYYY-MM). */
+const extraUnit = z.union([z.iso.date(), z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/u)]);
 /**
  * "Change for this invoice only". A rate arrives as decimal text (or the minor units the
  * preview echoed), billed hours as decimal hours (or minutes); the server converts them.
@@ -63,7 +65,11 @@ const overridesSchema = z
           .object({
             workerId: idSchema,
             // per_diem / allowance (and overtime) with billed 0: left out of this invoice.
-            category: z.enum(['regular', 'overtime', 'double_time', 'per_diem', 'allowance']).nullable().optional(),
+            // travel (R3): billed travel hours, a key of its own.
+            category: z
+              .enum(['regular', 'overtime', 'double_time', 'travel', 'per_diem', 'allowance'])
+              .nullable()
+              .optional(),
             rate: decimal.optional(),
             rateMinor: z.string().regex(/^\d{1,12}$/u).nullable().optional(),
             billedHours: decimal.optional(),
@@ -81,6 +87,21 @@ const overridesSchema = z
       .nullable()
       .optional(),
     purchaseNo: z.string().trim().max(200).nullable().optional(),
+    /** R3: per diem / allowance days added to or removed from this invoice, reason required. */
+    extras: z
+      .array(
+        z
+          .object({
+            workerId: idSchema,
+            itemKind: z.enum(['per_diem', 'allowance', 'safety']),
+            addDays: z.array(extraUnit).max(62).default([]),
+            removeDays: z.array(extraUnit).max(62).default([]),
+            reason: z.string().trim().max(2000).optional(),
+          })
+          .strict(),
+      )
+      .max(200)
+      .optional(),
   })
   .strict();
 type OverridesInput = z.infer<typeof overridesSchema>;
@@ -100,6 +121,17 @@ function engineOverrides(value: OverridesInput | undefined | null) {
     })),
     tax: value.tax ?? null,
     purchaseNo: value.purchaseNo ?? null,
+    ...(value.extras?.length
+      ? {
+          extras: value.extras.map((item) => ({
+            workerId: item.workerId,
+            itemKind: item.itemKind,
+            addUnits: item.addDays,
+            removeUnits: item.removeDays,
+            reason: item.reason ?? null,
+          })),
+        }
+      : {}),
   };
 }
 

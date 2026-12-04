@@ -14,6 +14,7 @@ import {
   ExpenseInvoiceSettingsRepository,
   ValidationError,
   assertLiveSession,
+  billedHoursKey,
   clientExtraCharges,
   currentCurrencyConversion,
   expenseArrangementStart,
@@ -108,6 +109,8 @@ export type QuickInvoiceGroup = {
   extraKind?: 'per_diem' | 'allowance';
   extraBasis?: 'day' | 'month';
   units?: number;
+  /** The days (YYYY-MM-DD) or months (YYYY-MM) the extras line charges, for "Days on this invoice". */
+  unitList?: string[];
   /**
    * Extras of days the project already invoiced (the extras were added later, finance review
    * 2026-11-29): listed as "Extras not billed yet".
@@ -134,6 +137,14 @@ export type QuickInvoiceOverrides = {
   people: Array<{ workerId: string; category: string | null; rateMinor: string | null; billedMinutes: number | null }>;
   tax: { mode: 'profile'; taxProfileId: string } | { mode: 'exempt' } | null;
   purchaseNo: string | null;
+  /** Per diem / allowance days added or removed on this invoice (R3); absent when none. */
+  extras?: Array<{
+    workerId: string;
+    itemKind: 'per_diem' | 'allowance';
+    addDays: string[];
+    removeDays: string[];
+    reason: string;
+  }>;
 };
 
 export type QuickInvoicePreview = {
@@ -837,7 +848,11 @@ function groupLines(
     let group: Omit<QuickInvoiceGroup, 'amountMinor'> & { amount: bigint };
     if (line.sourceType === 'time') {
       const worker = String(snapshot.worker_id ?? '');
-      const category = String(snapshot.commercialCategory ?? snapshot.category ?? 'regular');
+      // Travel is its own row and its own "billed hours" key (R3).
+      const category = billedHoursKey(
+        String(snapshot.category ?? ''),
+        String(snapshot.commercialCategory ?? snapshot.category ?? 'regular'),
+      );
       const unit = String(snapshot.customerBillingUnit ?? 'hourly');
       key = `labor:${worker}:${category}:${unit}:${line.unitPriceMinor}`;
       group = {
@@ -888,6 +903,7 @@ function groupLines(
         extraKind,
         extraBasis: snapshot.extraBasis === 'month' ? 'month' : 'day',
         units: 0,
+        unitList: [],
         ...(notBilledYet ? { notBilledYet } : {}),
       };
     } else {
@@ -915,7 +931,11 @@ function groupLines(
     }
     if (line.sourceType === 'billing_adjustment')
       current.minutes += Number(snapshot.topUpMinutes ?? 0);
-    if (current.extraKind) current.units = (current.units ?? 0) + Number(line.quantityNumerator);
+    if (current.extraKind) {
+      current.units = (current.units ?? 0) + Number(line.quantityNumerator);
+      const units = Array.isArray(snapshot.extraUnits) ? snapshot.extraUnits.map(String) : [];
+      current.unitList = [...new Set([...(current.unitList ?? []), ...units])].sort();
+    }
     groups.set(key, current);
   }
   const order = { labor: 0, fee: 1, expense: 2 } as const;
@@ -999,7 +1019,10 @@ function leftOutSource(input: QuickInvoiceInput) {
 
 function hasOverrides(input: QuickInvoiceInput): boolean {
   const value = input.overrides;
-  return Boolean(value && ((value.people?.length ?? 0) > 0 || value.tax || value.purchaseNo?.trim()));
+  return Boolean(
+    value &&
+      ((value.people?.length ?? 0) > 0 || value.tax || value.purchaseNo?.trim() || (value.extras?.length ?? 0) > 0),
+  );
 }
 
 function normalizedOverrides(input: QuickInvoiceInput): QuickInvoiceOverrides | null {
@@ -1016,6 +1039,17 @@ function normalizedOverrides(input: QuickInvoiceInput): QuickInvoiceOverrides | 
       })),
     tax: value.tax ?? null,
     purchaseNo: value.purchaseNo?.trim() || null,
+    ...(value.extras?.length
+      ? {
+          extras: value.extras.map((item) => ({
+            workerId: item.workerId,
+            itemKind: item.itemKind === 'per_diem' ? ('per_diem' as const) : ('allowance' as const),
+            addDays: [...(item.addUnits ?? [])],
+            removeDays: [...(item.removeUnits ?? [])],
+            reason: item.reason?.trim() ?? '',
+          })),
+        }
+      : {}),
   };
 }
 

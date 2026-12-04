@@ -439,10 +439,17 @@ export function clientExtraCharges(
     projectId: string;
     invoiceId: string;
     workedDays: ReadonlyArray<Readonly<{ workerId: string; date: string }>>;
+    /** Days added to / removed from this invoice (plan 04 section 14, R3). */
+    adjustments?: ReadonlyArray<ExtraUnitsAdjustment>;
   }>,
 ): ExtraCharge[] {
   const resolver = new AssignmentExtrasResolver(sqlite, input.projectId);
-  if (resolver.none) return [];
+  const adjustments = input.adjustments ?? [];
+  if (resolver.none) {
+    if (adjustments.some((item) => item.addUnits.length))
+      throw new ExtraAdjustmentError('Nobody on this project has per diem or an allowance to add days to');
+    return [];
+  }
   const buckets = new Map<string, Bucket>();
   const days = [...input.workedDays].sort(
     (x, y) => x.date.localeCompare(y.date) || x.workerId.localeCompare(y.workerId),
@@ -462,23 +469,77 @@ export function clientExtraCharges(
         extras.allowanceBasis === 'month' ? day.date.slice(0, 7) : day.date,
       );
   }
+  // Added days are charged like counted days, at the terms in force on that day.
+  for (const item of adjustments)
+    for (const unit of item.addUnits) addAdjustedUnit(buckets, resolver, item, unit);
   const cache = new Map<string, Set<string>>();
-  return finishCharges(buckets, (bucket) => {
-    const key = [bucket.workerId, bucket.kind, bucket.basis].join('\u0000');
+  const billed = (workerId: string, kind: ExtraKind, basis: ExtraBasis) => {
+    const key = [workerId, kind, basis].join('\u0000');
     let done = cache.get(key);
     if (!done) {
-      done = billedUnits(
-        sqlite,
-        input.projectId,
-        input.invoiceId,
-        bucket.workerId,
-        bucket.kind,
-        bucket.basis,
-      );
+      done = billedUnits(sqlite, input.projectId, input.invoiceId, workerId, kind, basis);
       cache.set(key, done);
     }
     return done;
+  };
+  // An added day another live invoice already charged is refused, never billed twice.
+  for (const item of adjustments)
+    for (const unit of item.addUnits)
+      if (billed(item.workerId, item.kind, unit.length === 7 ? 'month' : 'day').has(unit))
+        throw new ExtraAdjustmentError(`${unit} is already billed on another invoice`);
+  return finishCharges(buckets, (bucket) => {
+    const done = billed(bucket.workerId, bucket.kind, bucket.basis);
+    // Removed days are not charged here and stay open for a later invoice.
+    const removed = adjustments.find(
+      (item) => item.workerId === bucket.workerId && item.kind === bucket.kind,
+    )?.removeUnits;
+    return removed?.length ? new Set([...done, ...removed]) : done;
   });
+}
+
+/** Per diem / allowance units added to or removed from one invoice. */
+export type ExtraUnitsAdjustment = Readonly<{
+  workerId: string;
+  kind: ExtraKind;
+  addUnits: readonly string[];
+  removeUnits: readonly string[];
+}>;
+
+/** A days adjustment that cannot be applied (no such extra on that day, already billed...). */
+export class ExtraAdjustmentError extends Error {}
+
+function addAdjustedUnit(
+  buckets: Map<string, Bucket>,
+  resolver: AssignmentExtrasResolver,
+  item: ExtraUnitsAdjustment,
+  unit: string,
+) {
+  if (unit.length === 7) {
+    // A month of a monthly allowance: the terms of its first day that carries one.
+    if (item.kind !== 'allowance')
+      throw new ExtraAdjustmentError('Per diem is added by day, not by month');
+    const [year, month] = unit.split('-').map(Number) as [number, number];
+    const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    for (let day = 1; day <= days; day += 1) {
+      const date = `${unit}-${String(day).padStart(2, '0')}`;
+      const extras = resolver.on(item.workerId, date);
+      if (extras?.allowanceBasis === 'month' && extras.allowanceClientMinor !== null && BigInt(extras.allowanceClientMinor) > 0n) {
+        addUnit(buckets, 'allowance', 'month', item.workerId, extras, extras.allowanceClientMinor, unit);
+        return;
+      }
+    }
+    throw new ExtraAdjustmentError(`This person has no monthly allowance in ${unit}`);
+  }
+  const extras = resolver.on(item.workerId, unit);
+  const rate =
+    item.kind === 'per_diem'
+      ? extras?.perDiemClientMinor
+      : extras?.allowanceBasis === 'day'
+        ? extras.allowanceClientMinor
+        : null;
+  if (!extras || rate === null || rate === undefined || BigInt(rate) <= 0n)
+    throw new ExtraAdjustmentError(`This person has no daily ${item.kind === 'per_diem' ? 'per diem' : 'allowance'} on ${unit}`);
+  addUnit(buckets, item.kind, 'day', item.workerId, extras, rate, unit);
 }
 
 /**

@@ -13,6 +13,7 @@ import {
   projectCalendarDate,
   projectWeekFor,
 } from '@ja/database';
+import { buildMissingList, missingPeopleCount } from './missing-list';
 import { personDisplayName } from '$lib/portal/display-name';
 import type { openPortalRepository } from './portal-repository';
 import { invoiceOpenBalance, netOutstandingByInvoice } from './invoice-balance';
@@ -119,6 +120,7 @@ export type ProjectHubData = {
      */
     totals?: ProjectExpenseTotals | null;
   };
+  missingPeople?: number;
   pending: { timeCount: number; timeMinutes: number; expenseCount: number; reportCount: number };
   /**
    * The part of `pending` this viewer may approve: everything for the owner;
@@ -452,6 +454,9 @@ export function projectHubData(
       people: expensePeople,
       totals: expenseTotals,
     },
+    ...(principal.role === 'owner_admin' || principal.backOffice
+      ? { missingPeople: missingPeopleCount(buildMissingList(sqlite, principal, { projectId, visibleProjectIds: [projectId], today })) }
+      : {}),
     pending,
     reviewable,
     assignments,

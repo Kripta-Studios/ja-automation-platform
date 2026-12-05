@@ -152,8 +152,9 @@
               <span class="ml-asked">{t('asked', { date: shortDate(row.askedOn) })}</span>
             {/if}
           </div>
-          {#if list.canMessage || (list.canAddHours && row.hoursDays.length)}
-            <div class="ml-actions">
+          <div class="ml-actions">
+              <a class="ml-secondary" href={base + '/app/projects/' + encodeURIComponent(row.projectId) + '?tab=settings&group=schedule&lang=' + locale}>{t('reviewSchedule')}</a>
+              <a class="ml-secondary" href={base + '/app/projects/' + encodeURIComponent(row.projectId) + '?tab=team&worker=' + encodeURIComponent(row.workerId) + '&day=' + (row.hoursDays[0] ?? row.reportDays[0]) + '&lang=' + locale + '#missing-assignment'}>{t('reviewAssignment')}</a>
               {#if list.canMessage}
                 <button type="button" class="ml-secondary" onclick={() => openFor([row])}
                   >{t('send')}</button
@@ -166,8 +167,7 @@
                   href={addHoursHref(row)}>{t('addHours')}</a
                 >
               {/if}
-            </div>
-          {/if}
+          </div>
         </li>
       {/each}
     </ul>

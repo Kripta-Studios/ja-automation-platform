@@ -1694,6 +1694,7 @@
     {locale}
     hoursCount={hub.reviewable.timeCount || hub.pending.timeCount}
     expensesCount={hub.reviewable.expenseCount || hub.pending.expenseCount}
+    missingCount={hub.missingPeople ?? 0}
     people={hub.assignments
       .filter((row, index, all) => all.findIndex((other) => other.workerId === row.workerId) === index)
       .map((row) => ({ id: row.workerId, name: row.name }))}

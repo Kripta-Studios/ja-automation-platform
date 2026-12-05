@@ -8,6 +8,7 @@
    * re-checks authorization on the server.
    */
   import { base } from '$app/paths';
+  import { page } from '$app/state';
   import { deserialize } from '$app/forms';
   import { invalidateAll } from '$app/navigation';
   import { hubText, type ProjectHubCopyKey } from '$lib/portal/project-hub-copy';
@@ -248,6 +249,12 @@
       ...endedAssignments,
     ].sort((x, y) => String(y.endsOn ?? '').localeCompare(String(x.endsOn ?? ''))),
   );
+  const missingAssignment = $derived.by(() => {
+    const worker = page.url.searchParams.get('worker');
+    const day = page.url.searchParams.get('day');
+    if (!worker || !day) return undefined;
+    return [...currentAssignments, ...pastAssignments].find(row => row.workerId === worker && row.startsOn <= day && (!row.endsOn || row.endsOn >= day))?.id;
+  });
   const teamCount = $derived(new Set(currentAssignments.map((row) => row.workerId)).size);
 
   const rateFor = (workerId: string) => ratePeople?.find((person) => person.id === workerId);
@@ -1126,7 +1133,7 @@
     <ul class="hub-team-list">
       {#each currentAssignments as row (row.id)}
         {@const rate = rateFor(row.workerId)}
-        <li class="hub-team-row" data-hub-member={row.workerId}>
+        <li id={missingAssignment === row.id ? 'missing-assignment' : undefined} class="hub-team-row" data-hub-member={row.workerId}>
           <div class="hub-team-main">
             {#if removable.length > 1 && canChange(row)}
               <label class="hub-check hub-pick-row"
@@ -1585,11 +1592,11 @@
   {/if}
 
   {#if pastAssignments.length}
-    <details class="hub-past-team" data-hub-past-team>
+    <details class="hub-past-team" open={pastAssignments.some(row => row.id === missingAssignment)} data-hub-past-team>
       <summary>{h('pastTeam', { count: pastAssignments.length })}</summary>
       <ul class="hub-team-list">
         {#each pastAssignments as row (row.id)}
-          <li class="hub-team-row hub-team-row-past" data-hub-past-member={row.workerId}>
+          <li id={missingAssignment === row.id ? 'missing-assignment' : undefined} class="hub-team-row hub-team-row-past" data-hub-past-member={row.workerId}>
             <div class="hub-team-main">
               <strong>{row.name}</strong>
               <small

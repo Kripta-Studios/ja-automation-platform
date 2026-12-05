@@ -17,24 +17,24 @@ const copy = {
   titleOwner: ['Owner controls', 'Controles del propietario', 'Controles do proprietário'],
   titleFinance: ['Billing controls', 'Controles de facturación', 'Controles de faturamento'],
   returnTitle: [
-    'Record returned reimbursement',
-    'Registrar devolución del reembolso',
-    'Registrar devolução do reembolso',
+    'Record returned expense payment',
+    'Registrar un pago de gastos devuelto',
+    'Registrar um pagamento de despesas devolvido',
   ],
   returnHelp: [
     'Only confirm once the full payment of {amount} has been returned. The original transfer and the return stay in the cash history. You can then correct the expense.',
-    'Confirma solo cuando se haya devuelto el pago completo de {amount}. La transferencia y la devolución quedan en caja. Después podrás corregir el gasto.',
-    'Confirme somente após a devolução integral do pagamento de {amount}. A transferência e a devolução ficam no histórico de caixa. Em seguida você poderá corrigir a despesa.',
+    'Confirma solo cuando se haya devuelto el pago completo de {amount}. Ambos movimientos quedan en el historial de caja. Después podrás corregir el gasto.',
+    'Confirme apenas quando o pagamento de {amount} tiver sido devolvido por inteiro. Ambos os movimentos ficam no histórico de caixa. Em seguida você poderá corrigir a despesa.',
   ],
   returnReference: [
     'Bank reference for the return',
-    'Referencia bancaria de la devolución',
-    'Referência bancária da devolução',
+    'Referencia bancaria del dinero devuelto',
+    'Referência bancária do valor devolvido',
   ],
   returnDate: [
     'Date money was returned',
-    'Fecha de devolución del dinero',
-    'Data da devolução do dinheiro',
+    'Fecha en que se devolvió el dinero',
+    'Data em que o dinheiro foi devolvido',
   ],
   actOutside: ['Invoiced outside', 'Facturado fuera', 'Faturado fora'],
   helpOutside: [

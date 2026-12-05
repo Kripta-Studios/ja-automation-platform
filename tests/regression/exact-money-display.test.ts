@@ -34,15 +34,15 @@ describe('exact minor-unit display', () => {
 
     const formatters = {
       'apps/portal/src/routes/app/expenses/[id]/+page.svelte':
-        "import { money as formatMoney } from '$lib/portal/portal-format';",
+        /import\s*\{[^}]*\bmoney\s+as\s+formatMoney\b[^}]*\}\s*from\s*'\$lib\/portal\/portal-format'/u,
       'apps/portal/src/routes/app/billing/invoices/[id]/+page.svelte':
-        "import { paymentMoney } from '$lib/portal/payment-money';",
+        /import\s*\{[^}]*\bpaymentMoney\b[^}]*\}\s*from\s*'\$lib\/portal\/payment-money'/u,
       'apps/portal/src/routes/app/reports/period/[id]/+page.svelte':
-        "import { money as formatMoney } from '$lib/portal/portal-format';",
+        /import\s*\{[^}]*\bmoney\s+as\s+formatMoney\b[^}]*\}\s*from\s*'\$lib\/portal\/portal-format'/u,
     };
     for (const [path, formatter] of Object.entries(formatters)) {
       const source = read(path);
-      expect(source, `${path} must use the shared exact-money formatter`).toContain(formatter);
+      expect(source, `${path} must use the shared exact-money formatter`).toMatch(formatter);
       expect(source).not.toMatch(/(?:formatMoney|paymentMoney)\(\s*Number\(/u);
       expect(source, `${path} must not convert minor units through Number`).not.toContain(
         'format(Number(minor',

@@ -2932,7 +2932,7 @@
       if (!entries.length || entries.length > 1000) return;
       const refs = entries.map(entry => /^([a-zA-Z0-9_-]{1,200}):([1-9]\d{0,8})$/u.exec(entry));
       if (refs.some(ref => !ref)) return;
-      startInvoiceWizard(false, undefined, refs.map(ref => ({ id: ref![1]!, version: Number(ref![2]) })));
+      startInvoiceWizard(false, undefined, refs.map(ref => ({ id: ref![1]!, version: Number.parseInt(ref![2]!, 10) })));
     } else if (quickInvoicePrefill) openQuickInvoice();
   });
   /** Advanced: the record-by-record composer, pre-set to the quick screen's scope. */

@@ -54,7 +54,7 @@
                   >{#if href}<a {href}>{sourceLabel(row.type)}</a>{:else}{sourceLabel(
                       row.type,
                     )}{/if}{#if row.description}
-                    · {row.description}{/if}</td
+                    {' '}· {row.description}{/if}</td
                 ><td>{row.worker}</td><td>{fmt(row.amount, data.currency)}</td></tr
               >
             {/each}</tbody

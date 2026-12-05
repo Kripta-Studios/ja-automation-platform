@@ -221,7 +221,9 @@ export const actions: Actions = {
         };
         const rate = changed('rate');
         const quantity = changed('quantity') ?? changed('hours');
-        const currency = context.sqlite.prepare('SELECT currency FROM invoice WHERE id=?').get(params.id)?.currency;
+        const currency = rate
+          ? context.sqlite.prepare('SELECT currency FROM invoice WHERE id=?').get(params.id)?.currency
+          : undefined;
         const rateMinor = invoiceLineMinor(rate, currency);
         if (rate && rateMinor === undefined)
           return actionFail(400, 'action.error.validation', {}, 'Enter a valid unit price.', {
@@ -311,7 +313,9 @@ export const actions: Actions = {
     const amount = field === 'line' ? changed('amount') : undefined;
     const context = openPortalRepository(locals);
     try {
-      const currency = context.sqlite.prepare('SELECT currency FROM invoice WHERE id=?').get(params.id)?.currency;
+      const currency = rate || amount
+        ? context.sqlite.prepare('SELECT currency FROM invoice WHERE id=?').get(params.id)?.currency
+        : undefined;
       const rateMinor = invoiceLineMinor(rate, currency);
       const amountMinor = invoiceLineMinor(amount, currency);
       if ((rate && rateMinor === undefined) || (amount && amountMinor === undefined))

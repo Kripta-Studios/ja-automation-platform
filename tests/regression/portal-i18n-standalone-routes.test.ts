@@ -95,7 +95,7 @@ describe('standalone portal route locale boundary', () => {
     }
 
     const invoice = read(standaloneRoutes[8]);
-    expect(invoice).toContain("import { paymentMoney } from '$lib/portal/payment-money'");
+    expect(invoice).toMatch(/import\s*\{[^}]*\bpaymentMoney\b[^}]*\}\s*from\s*'\$lib\/portal\/payment-money'/u);
     expect(invoice).toContain('paymentMoney(minor, currency, documentLanguage(locale))');
     expect(invoice).not.toMatch(/\.format\(Number\([^)]*\)\s*\/\s*100\)/);
   });

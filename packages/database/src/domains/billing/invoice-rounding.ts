@@ -24,3 +24,8 @@ export function invoiceRoundingFrom(sqlite: DatabaseSync, projectId: string): st
   ).get(projectId, projectId, ALL_WORK_DATES, projectId) as { starts: string | null };
   return row.starts;
 }
+
+/** The commercial invoice row shared by the draft and the uninvoiced income projection. */
+export function invoiceRoundingRow(workerId: string, hourType: string, purchaseOrder: string | null, rate: string): string {
+  return JSON.stringify([workerId, hourType, purchaseOrder, rate]);
+}

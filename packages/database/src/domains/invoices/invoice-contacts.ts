@@ -8,6 +8,7 @@ import { activeClientContactSql, clientContactArchiveSupported } from './client-
 import {
   invoiceEmailRecipient,
   normalizeInvoiceEmailRecipients,
+  previewInvoiceEmail,
   queueConfirmedInvoiceEmailRecipients,
 } from './invoice-email.ts';
 import { draftBillToChoice, resolveInvoiceBillTo } from '../clients/client-offices.ts';
@@ -408,5 +409,47 @@ export function queueInvoiceEmailToRecipients(
       firstName: contacts.find((contact) => contact.email === first)?.name ?? first,
       more: deliveries.length - 1,
     };
+  });
+}
+
+
+/** Hours and expense invoices issued together: show each message with that invoice's saved recipients. */
+export function previewInvoiceEmailPair(sqlite: DatabaseSync, principal: Principal, ids: readonly string[]) {
+  authorizeBilling(sqlite, principal);
+  if (ids.length !== 2 || ids[0] === ids[1]) throw new ValidationError('Choose two different invoices.');
+  const rows = sqlite.prepare(
+    'SELECT project_id,stream_type,period_start,period_end FROM invoice WHERE id IN (?,?)',
+  ).all(ids[0]!, ids[1]!) as Array<{ project_id: string; stream_type: string; period_start: string; period_end: string }>;
+  const [a, b] = rows;
+  if (!a || !b || a.project_id !== b.project_id || a.period_end < b.period_start || b.period_end < a.period_start ||
+      !rows.some(row => row.stream_type === 'labor') || !rows.some(row => row.stream_type === 'expense'))
+    throw new ValidationError('Choose the hours and expense invoices for the same project and period.');
+  return ids.map(invoiceId => {
+    const form = invoiceSendForm(sqlite, principal, invoiceId);
+    return previewInvoiceEmail(sqlite, principal, {
+      invoiceId, to: form.to.map(item => item.email), cc: form.cc.map(item => item.email),
+    });
+  });
+}
+
+/** Re-read both messages under the same write lock. A stale message rolls back both delivery requests. */
+export function queueInvoiceEmailPair(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  input: { emailConfirmed: boolean; invoices: ReadonlyArray<{ invoiceId: string; fingerprint: string }> },
+) {
+  authorizeBilling(sqlite, principal);
+  if (input.emailConfirmed !== true) throw new ValidationError('Email confirmation required');
+  return runImmediateTransaction(sqlite, 'invoice-email-pair', () => {
+    const previews = previewInvoiceEmailPair(sqlite, principal, input.invoices.map(item => item.invoiceId));
+    return previews.map((preview, index) => {
+      const queued = queueInvoiceEmailToRecipients(sqlite, principal, {
+        invoiceId: preview.invoiceId, to: preview.to, cc: preview.cc, emailConfirmed: true,
+        emailFingerprint: input.invoices[index]!.fingerprint,
+      });
+      if (queued.deliveries.some(item => item.status === 'uncertain' || item.status === 'failed'))
+        throw new ConflictError('Check the delivery history of both invoices before sending again.');
+      return { invoiceId: preview.invoiceId, deliveries: queued.deliveries };
+    });
   });
 }

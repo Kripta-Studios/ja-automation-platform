@@ -23,6 +23,7 @@
   import { invoiceActionsText } from '$lib/portal/invoice-actions-copy';
   import type { PortalData } from '$lib/portal/portal-data';
   import { invoiceExtraDaysText, type InvoiceExtraDaysCopyKey } from '$lib/portal/invoice-extra-days-copy';
+  import QuickInvoiceEmailPair from './QuickInvoiceEmailPair.svelte';
   import QuickInvoiceBillTo, {
     type BillToOptions,
     type OfficeChoice,
@@ -2152,6 +2153,11 @@
                     </li>
                   {/each}
                 </ul>
+                {#if doneKind === 'pairIssued' && doneInvoices.length === 2}
+                  {#key doneInvoices.map(invoice => invoice.invoiceId).join('|')}
+                    <QuickInvoiceEmailPair ids={doneInvoices.map(invoice => invoice.invoiceId)} {locale} {translate} />
+                  {/key}
+                {/if}
               </div>
             {/if}
 

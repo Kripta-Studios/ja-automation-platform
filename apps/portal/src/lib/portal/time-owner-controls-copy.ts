@@ -164,6 +164,11 @@ const copy = {
     'Só o proprietário pode fazer isto.',
   ],
   draftOpen: ['Open draft', 'Abrir borrador', 'Abrir rascunho'],
+  releaseForChange: [
+    'Remove these hours from draft {number} when I edit, reopen or delete them.',
+    'Quitar estas horas del borrador {number} cuando las edite, reabra o elimine.',
+    'Retirar estas horas do rascunho {number} quando as editar, reabrir ou eliminar.',
+  ],
   blockSharedReceipt: [
     'Linked to a shared receipt. The date cannot change here.',
     'Vinculado a un recibo compartido. Aquí no se puede cambiar la fecha.',

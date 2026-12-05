@@ -198,6 +198,7 @@ test('Owner sees the bulk hours controls in Spanish', async ({ page }, testInfo)
 
 test('Owner reopens a settled period from the hours row and corrects it through the owner API', async ({
   page,
+  browser,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop');
   const { projectId, ids } = seedApprovedHours(testInfo, 2);
@@ -216,7 +217,11 @@ test('Owner reopens a settled period from the hours row and corrects it through 
       .get(id)!;
     const workerId = String(time.worker_id);
     const date = String(time.work_date);
-    repo.financeApproveTime(owner, id, true);
+    // The owner approval in seedApprovedHours completes the finance stage.
+    expect(
+      db.sqlite.prepare('SELECT finance_approved_at FROM time_entry WHERE id=?').get(id)
+        ?.finance_approved_at,
+    ).toBeTruthy();
     v3.createCompensationRule(owner, {
       projectId,
       workerId,
@@ -266,7 +271,13 @@ test('Owner reopens a settled period from the hours row and corrects it through 
     },
   });
   expect(edit.ok()).toBe(true);
-  await signIn(page, 'worker');
-  const forbidden = await page.goto(portal(`/finance/settlements/${settlementId}?lang=es`));
-  expect(forbidden?.status()).toBe(403);
+  const workerContext = await browser.newContext({ locale: 'en-US' });
+  try {
+    const workerPage = await workerContext.newPage();
+    await signIn(workerPage, 'worker');
+    const forbidden = await workerPage.goto(portal(`/finance/settlements/${settlementId}?lang=es`));
+    expect(forbidden?.status()).toBe(403);
+  } finally {
+    await workerContext.close();
+  }
 });

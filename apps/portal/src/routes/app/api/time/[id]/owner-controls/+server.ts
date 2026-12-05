@@ -39,6 +39,7 @@ const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,199}$/u);
 const reason = z.string().trim().min(3).max(2000);
 const version = z.number().int().min(1);
 const releaseDraft = z.boolean().optional();
+const draftInvoiceId = id.optional();
 /** Plan 06 §11: extend (or create) the assignment when the new day is outside it. */
 const ensureAssignment = z.boolean().optional();
 const clock = z
@@ -58,8 +59,8 @@ const bodySchema = z.discriminatedUnion('operation', [
     .strict(),
   z.object({ operation: z.literal('revert_external'), version, reason }).strict(),
   z.object({ operation: z.literal('external_income'), ...externalIncomeEdit }).strict(),
-  z.object({ operation: z.literal('delete'), version, reason, releaseDraft }).strict(),
-  z.object({ operation: z.literal('reopen'), version, reason, releaseDraft }).strict(),
+  z.object({ operation: z.literal('delete'), version, reason, releaseDraft, draftInvoiceId }).strict(),
+  z.object({ operation: z.literal('reopen'), version, reason, releaseDraft, draftInvoiceId }).strict(),
   z
     .object({
       operation: z.literal('edit'),
@@ -73,6 +74,7 @@ const bodySchema = z.discriminatedUnion('operation', [
       breakMinutes: z.number().int().min(0).max(1439).nullable(),
       summary: z.string().trim().max(5000),
       releaseDraft,
+      draftInvoiceId,
       ensureAssignment,
     })
     .strict(),
@@ -224,6 +226,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         breakMinutes: input.breakMinutes,
         summary: input.summary,
         releaseDraft: input.releaseDraft === true,
+        draftInvoiceId: input.draftInvoiceId,
         ensureAssignment: input.ensureAssignment === true,
       });
     else
@@ -233,6 +236,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         operation: input.operation,
         reason: input.reason,
         releaseDraft: input.releaseDraft === true,
+        draftInvoiceId: input.draftInvoiceId,
       });
     return json({ success: true, operation: input.operation, result }, { headers });
   } catch (caught) {

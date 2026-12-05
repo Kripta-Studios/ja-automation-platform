@@ -55,6 +55,7 @@
     ownerEditBlock: string | null;
     canOwnerManage: boolean;
     ownerManageBlock: string | null;
+    draftInvoice?: { invoiceId: string; label: string; releasable: boolean } | null;
     blocks?: Partial<Record<'edit' | 'delete' | 'reopen', OwnerBlockInput | null>>;
     /** R5: the viewer is the back office (edit only; proposal while the owner switch is on). */
     backOffice?: boolean;
@@ -120,6 +121,12 @@
         : (operation as FormKey);
 
   let busy = $state<string | null>(null);
+  let consentFor = $state('');
+  const consentKey = $derived(status.draftInvoice?.releasable && isOwner ? `${id}:${version}:${status.draftInvoice.invoiceId}` : '');
+  const releasesDraft = $derived(Boolean(consentKey && consentFor === consentKey));
+  const canEdit = $derived(status.canOwnerEdit || (releasesDraft && status.blocks?.edit?.code === 'on_draft_invoice'));
+  const canManage = $derived(status.canOwnerManage || (releasesDraft && ['delete', 'reopen'].some((verb) => status.blocks?.[verb as 'delete' | 'reopen']?.code === 'on_draft_invoice')));
+  const canManageVerb = (verb: 'delete' | 'reopen') => !status.blocks?.[verb] || (releasesDraft && status.blocks[verb]?.code === 'on_draft_invoice');
   let message = $state('');
   let failed = $state(false);
   let activeForm = $state<FormKey | null>(null);
@@ -241,7 +248,9 @@
         {
           method: 'POST',
           headers: { 'content-type': 'application/json', accept: 'application/json' },
-          body: JSON.stringify({ operation, version, reason: reason.trim(), ...payload }),
+          body: JSON.stringify({ operation, version, reason: reason.trim(),
+            ...(releasesDraft && ['edit','delete','reopen'].includes(operation) ? { releaseDraft: true, draftInvoiceId: status.draftInvoice?.invoiceId } : {}),
+            ...payload }),
         },
       );
       const body = (await response.json().catch(() => ({}))) as {
@@ -459,7 +468,7 @@
     !status.externalInvoice &&
       !status.canMarkExternal &&
       !status.canRevertExternal &&
-      !(isOwner && (status.canOwnerEdit || status.canOwnerManage)) &&
+      !(isOwner && (canEdit || canManage)) &&
       !(status.backOffice && status.canOwnerEdit),
   );
   const nothingReason = $derived(
@@ -511,6 +520,12 @@
           {/if}
         {/if}
       {/each}
+    {/if}
+    {#if consentKey && status.draftInvoice}
+      <label data-owner-time-draft-consent>
+        <input type="checkbox" checked={releasesDraft} onchange={(event) => consentFor = event.currentTarget.checked ? consentKey : ''} />
+        {c('releaseForChange', { number: status.draftInvoice.label })}
+      </label>
     {/if}
     {#if nothingPossible}
       <p class="otc-help otc-unavailable" data-owner-time-unavailable>
@@ -666,7 +681,7 @@
           <summary>{waiting ? c('actEditApprove') : c('editTitle')}</summary>
           <div class="otc-body">
             <p class="otc-help">{waiting ? c('helpEditApprove') : c('editIntro')}</p>
-            {#if status.canOwnerEdit}
+            {#if canEdit}
               <form
                 class="otc-form"
                 novalidate
@@ -834,7 +849,7 @@
           <summary>{c('manageTitle')}</summary>
           <div class="otc-body">
             <p class="otc-help">{c('manageIntro')}</p>
-            {#if status.canOwnerManage}
+            {#if canManage}
               <div class="otc-form">
                 <label>
                   <span>{c('reasonLabel')}</span>
@@ -864,14 +879,14 @@
                   <button
                     type="button"
                     class="secondary-button"
-                    disabled={busy !== null}
+                    disabled={busy !== null || !canManageVerb('reopen')}
                     onclick={() => submitManage('reopen')}
                     data-owner-time-reopen>{c('reopenSubmit')}</button
                   >
                   <button
                     type="button"
                     class="secondary-button otc-danger"
-                    disabled={busy !== null}
+                    disabled={busy !== null || !canManageVerb('delete')}
                     onclick={() => submitManage('delete')}
                     data-owner-time-delete>{c('deleteSubmit')}</button
                   >

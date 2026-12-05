@@ -255,13 +255,16 @@ describe('Owner correction of hours on a draft invoice', () => {
     const { f, controls, approved, selectedDraft, sourcesOf, invoice, version } = setup();
     const ids = [approved('2026-08-03'), approved('2026-08-04'), approved('2026-08-05')];
     const draft = selectedDraft(ids);
-    const result = controls.manageApprovedTime(f.owner, {
+    const input = {
       timeEntryId: ids[1]!,
       version: version(ids[1]!),
-      operation: 'delete',
+      operation: 'delete' as const,
       reason: 'Duplicate',
       releaseDraft: true,
-    });
+    };
+    expect(() => controls.manageApprovedTime(f.owner, { ...input, draftInvoiceId: 'old-draft' })).toThrow();
+    expect(sourcesOf(draft.id)).toEqual([...ids].sort());
+    const result = controls.manageApprovedTime(f.owner, { ...input, draftInvoiceId: draft.id });
     expect(result.releasedDrafts).toEqual([
       expect.objectContaining({ invoiceId: draft.id, emptied: false }),
     ]);

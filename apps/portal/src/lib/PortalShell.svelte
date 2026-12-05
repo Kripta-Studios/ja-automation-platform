@@ -4354,6 +4354,36 @@
           <ProblemNotice problem={documentProblem} remedyLinks={globalRemedyLinks} />
         {/if}
         <section id="document-list" class="record-list full">
+          {#if data.user.role === 'owner_admin' && $page.url.searchParams.has('correct')}
+            {@const correction = data.documentCorrection}
+            <div class="detail-card">
+              {#if correction}
+                <h3>{projectCopy(locale, 'correctDocument')} · {correction.filename}</h3>
+                <p>{projectCopy(locale, 'documentCorrectionHelp')}</p>
+                {#if correction.candidates.length}
+                  <form method="POST" action="?/replaceProjectDocument" class="document-delete-form" use:formValidation>
+                    <input type="hidden" name="documentId" value={correction.id} />
+                    <input type="hidden" name="version" value={correction.version} />
+                    <label>{projectCopy(locale, 'correctedDocument')}
+                      <select name="replacementId" required>
+                        <option value="">{projectCopy(locale, 'chooseCorrection')}</option>
+                        {#each correction.candidates as candidate}
+                          <option value={candidate.id}>{candidate.filename}</option>
+                        {/each}
+                      </select>
+                    </label>
+                    <label>{projectCopy(locale, 'correctionReason')}
+                      <input name="reason" minlength="3" maxlength="500" required />
+                    </label>
+                    <button class="secondary-button">{projectCopy(locale, 'correctDocument')}</button>
+                  </form>
+                {/if}
+              {:else}
+                <p>{projectCopy(locale, 'correctionUnavailable')}</p>
+              {/if}
+              <a href={documentListHref({ correct: '' })}>{translate('Back')}</a>
+            </div>
+          {/if}
           <div class="panel-title">
             <div>
               <h2>{translate('Private project documents')}</h2>
@@ -4493,6 +4523,12 @@
                       void transferPrivateDocument(event, document, 'download');
                   }}>{translate('Download')}</a
                 >
+                {#if data.user.role === 'owner_admin' && document.supersedes_id}
+                  <a class="preview-link" href={base + '/app/api/documents/' + encodeURIComponent(String(document.supersedes_id))}>{projectCopy(locale, 'previousFile')}</a>
+                {/if}
+                {#if data.user.role === 'owner_admin' && document.can_replace}
+                  <a class="preview-link" href={documentListHref({ correct: String(document.id), project: String(document.project_id) })}>{projectCopy(locale, 'correctDocument')}</a>
+                {/if}
                 {#if data.user.role === 'owner_admin' || (data.user.role !== 'auditor_read_only' && (data.user.id === document.owner_id || document.can_archive === true))}
                   <details
                     class="document-archive-control"
@@ -4611,6 +4647,9 @@
                         )}</small
                       >
                     </div>
+                    {#if document.replacement_id}
+                      <a class="preview-link" href={base + '/app/api/documents/' + encodeURIComponent(String(document.replacement_id))}>{projectCopy(locale, 'correctedDocument')}</a>
+                    {/if}
                     <details class="document-archive-control">
                       <summary>{translate('Restore')}</summary>
                       <form method="POST" action="?/restoreDocument" class="document-delete-form">

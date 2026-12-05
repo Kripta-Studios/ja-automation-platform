@@ -13,6 +13,7 @@ import {
 } from '$lib/server/private-artifact-access';
 import {
   assertRegularPrivateFile,
+  safeDocumentRoot,
   validateReportAttachmentFile,
 } from '$lib/server/report-attachment-route';
 import { actionFail, actionFailure, actionSuccess } from './action-message';
@@ -387,6 +388,28 @@ export const documentActions = {
       return actionSuccess('action.documents.archived', {}, 'Document archived');
     } catch (error) {
       return documentActionFailure(error, 'archiveDocument', values);
+    } finally {
+      context.sqlite.close();
+    }
+  },
+  replaceProjectDocument: async ({ locals, request, params }: PortalActionEvent) => {
+    if (params.section !== 'documents')
+      return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');
+    const object = await formObject(request);
+    const context = openPortalRepository(locals);
+    try {
+      const sourceId = String(object.documentId ?? '');
+      const replacementId = String(object.replacementId ?? '');
+      const original = context.v3.projectDocumentCorrections(context.principal, sourceId);
+      if (!original?.candidates.some((candidate) => candidate.id === replacementId))
+        throw new V3ConflictError('Document changed or the correction is not available');
+      const file = context.v3.authorizeDocument(context.principal, replacementId);
+      await assertRegularPrivateFile(safeDocumentRoot(), file.storageKey, file.sha256, file.byteLength, file.mediaType);
+      context.v3.replaceProjectDocument(context.principal, sourceId,
+        replacementId, Number(object.version), String(object.reason ?? ''));
+      return actionSuccess('action.documents.replaced', {}, 'Corrected version registered.');
+    } catch (error) {
+      return documentActionFailure(error, 'replaceProjectDocument', documentValues(object));
     } finally {
       context.sqlite.close();
     }

@@ -124,6 +124,7 @@ export type PortalData = {
   projects?: PortalRow[];
   selectedDocumentProject?: PortalRow | null;
   archivedDocuments?: PortalRow[];
+  documentCorrection?: { id: string; filename: string; version: number; candidates: Array<{ id: string; filename: string; version: number }> } | null;
   calendarEntries?: ClientCalendarEntry[];
   calendarMonth?: string;
   canViewWorkCalendar?: boolean;

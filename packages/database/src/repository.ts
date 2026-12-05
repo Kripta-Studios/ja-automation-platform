@@ -1,3 +1,4 @@
+import { CORRECTABLE_PROJECT_DOCUMENT_SQL } from './domains/documents/project-document-corrections.ts';
 import {
   projectSiteSettings,
   type ProjectSiteInput,
@@ -6172,7 +6173,8 @@ export class PortalRepository {
         ? 'd.id,d.project_id,d.owner_id,d.safe_filename,d.byte_length,d.artifact_type,d.sensitivity,d.created_at,p.project_number'
         : `d.id,d.project_id,d.owner_id,d.original_filename,d.safe_filename,d.media_type,
            d.byte_length,d.artifact_type,d.software_version,d.sensitivity,d.scan_status,
-           d.created_at,p.project_number,u.name owner_name`;
+           d.created_at,p.project_number,u.name owner_name
+           ${principal.role === 'owner_admin' ? `,d.supersedes_id,(${CORRECTABLE_PROJECT_DOCUMENT_SQL}) can_replace` : ''}`;
     const rows = this.sqlite
       .prepare(
         `SELECT ${documentColumns}
@@ -6202,7 +6204,8 @@ export class PortalRepository {
       .prepare(
         `SELECT d.id,d.project_id,d.owner_id,d.original_filename,d.safe_filename,d.media_type,
            d.byte_length,d.artifact_type,d.sensitivity,d.created_at,d.archived_at,
-           p.project_number,u.name owner_name,a.name archived_by_name
+           p.project_number,u.name owner_name,a.name archived_by_name,
+           (SELECT child.id FROM document child WHERE child.supersedes_id=d.id LIMIT 1) replacement_id
          FROM document d LEFT JOIN project p ON p.id=d.project_id JOIN user u ON u.id=d.owner_id
          LEFT JOIN user a ON a.id=d.archived_by
          WHERE ${conditions.join(' AND ')} ORDER BY d.archived_at DESC LIMIT 500`,

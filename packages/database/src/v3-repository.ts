@@ -1,3 +1,4 @@
+import { CORRECTABLE_PROJECT_DOCUMENT_SQL } from './domains/documents/project-document-corrections.ts';
 import { assertNotBackOffice } from './core/back-office-read.ts';
 import {
   currentInvoiceColumnSql,
@@ -12919,6 +12920,10 @@ export class V3Repository {
   }
 
   archiveDocument(principal: Principal, documentId: string, reason: string): void {
+    this.archiveCurrentDocument(principal, documentId, reason);
+  }
+
+  private archiveCurrentDocument(principal: Principal, documentId: string, reason: string, replacementId?: string): void {
     this.assertActive(principal);
     this.assertLiveSession(principal);
     if (principal.role === 'auditor_read_only')
@@ -12952,9 +12957,57 @@ export class V3Repository {
       this.audit(principal, 'document.delete', 'document', documentId, {
         projectId: document.project_id,
         reason: cleanReason,
-        disposition: 'archived',
+        disposition: replacementId ? 'replaced' : 'archived',
+        ...(replacementId ? { replacementId } : {}),
         bytesRetained: true,
       });
+    });
+  }
+
+  /** Replace only ordinary project uploads. Linked receipts, report attachments and signed
+   * evidence have their own correction workflows. Both files keep their original bytes. */
+  projectDocumentCorrections(principal: Principal, documentId: string) {
+    this.assertActive(principal);
+    this.assertLiveSession(principal);
+    if (principal.role !== 'owner_admin') throw new V3AccessDeniedError('Owner role required');
+
+    const original = this.sqlite.prepare(
+      `SELECT d.id,d.project_id,d.artifact_type,d.artifact_classification,d.sensitivity,d.owner_id,
+              d.safe_filename,d.original_filename,d.version,d.created_at,d.scan_status
+       FROM document d WHERE d.id=? AND ${CORRECTABLE_PROJECT_DOCUMENT_SQL}`,
+    ).get(documentId) as { id: string; project_id: string; artifact_type: string; artifact_classification: string;
+      sensitivity: string; owner_id: string; safe_filename: string; original_filename: string; version: number; created_at: string; scan_status: string } | undefined;
+    const scannerRequired = malwareScannerRequired();
+    if (!original || !scannerStatusAllowsPrivateDownload(original.scan_status, scannerRequired)) return null;
+    this.authorizeDocument(principal, documentId);
+    const candidates = this.sqlite.prepare(
+      `SELECT d.id,COALESCE(d.safe_filename,d.original_filename,d.id) filename,d.version,d.scan_status
+       FROM document d WHERE d.project_id=? AND d.id<>? AND d.artifact_type IS ?
+         AND d.artifact_classification=? AND d.sensitivity IS ? AND d.owner_id IN (?,?)
+         AND d.supersedes_id IS NULL AND d.created_at>=? AND ${CORRECTABLE_PROJECT_DOCUMENT_SQL}
+       ORDER BY d.created_at DESC,d.id`,
+    ).all(original.project_id,documentId,original.artifact_type,original.artifact_classification,
+      original.sensitivity,original.owner_id,principal.userId,original.created_at) as Array<{
+      id: string; filename: string; version: number; scan_status: string;
+    }>;
+    return {
+      id: original.id, filename: original.safe_filename ?? original.original_filename, version: original.version,
+      candidates: candidates.filter((row) => scannerStatusAllowsPrivateDownload(row.scan_status, scannerRequired))
+        .map(({ id, filename, version }) => ({ id, filename, version })),
+    };
+  }
+
+  replaceProjectDocument(principal: Principal, documentId: string, replacementId: string, expectedVersion: number, reason: string): void {
+    this.transaction(() => {
+      const current = this.projectDocumentCorrections(principal, documentId);
+      if (!current || current.version !== expectedVersion || !current.candidates.some((row) => row.id === replacementId))
+        throw new V3ConflictError('Document changed or the correction is not available');
+      this.authorizeDocument(principal, replacementId);
+      this.archiveCurrentDocument(principal, documentId, reason, replacementId);
+      const changed = this.sqlite.prepare(
+        'UPDATE document SET supersedes_id=?,updated_at=?,version=version+1 WHERE id=? AND supersedes_id IS NULL AND archived_at IS NULL',
+      ).run(documentId,timestamp(),replacementId);
+      if (changed.changes !== 1) throw new V3ConflictError('Document changed before correction');
     });
   }
 

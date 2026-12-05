@@ -37,6 +37,7 @@
   import { expenseCategories, primaryExpenseCategories } from '../expense-categories';
   import { expenseReceiptState } from '../expense-evidence';
   import ExpenseOverview from './ExpenseOverview.svelte';
+  import ExpenseUndoList from '../ExpenseUndoList.svelte';
   import { readReceipt } from './expense-receipt-reader';
   import { expenseStatusLabel, expenseStatusOf, expenseStatusVariant } from './expense-status';
   import { standaloneActionMessage } from '../../../routes/app/standalone-locale';
@@ -1120,6 +1121,8 @@
     {/if}
   </svg>
 {/snippet}
+
+{#if isOwner && data.undoableExpenses}<ExpenseUndoList items={data.undoableExpenses} {locale}/>{/if}
 
 {#if canReview && !readOnlyViewer}
   <div class="xp-tabs" role="tablist" aria-label={c('title')}>

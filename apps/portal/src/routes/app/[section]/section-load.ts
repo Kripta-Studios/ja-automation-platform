@@ -1,4 +1,5 @@
 import { personDisplayName } from '$lib/portal/display-name';
+import { ownerExpenseControls } from '$lib/server/owner-expense-controls';
 import { ownExpenseUnitPrices } from '$lib/server/own-expense-unit-prices';
 import {
   ownPayPeriodStatus,
@@ -738,6 +739,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
         };
       }
       case 'expenses': {
+        const undoableExpenses = context.principal.role === 'owner_admin' ? ownerExpenseControls(context).undoableExpenses(context.principal) : undefined;
         const authorizedRecords = context.repository.listExpensesForScope(context.principal);
         const weekStart = mondayOf(url.searchParams.get('week'));
         const weekEndDate = new Date(`${weekStart}T00:00:00Z`);
@@ -833,6 +835,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             ...common,
             projects: scope.projects,
             expenseView,
+            undoableExpenses,
             records: [],
             expenseOverview: buildExpenseOverview(
               visibleRecords as Array<Record<string, unknown>>,
@@ -921,6 +924,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           ...common,
           projects: captureProjects,
           expenseView,
+          undoableExpenses,
           records: capturedRecords,
           // D4: a supplier's technician sees plainly who pays his expenses on each project.
           supplierExpenseRules: readSupplierExpenseRules(() =>

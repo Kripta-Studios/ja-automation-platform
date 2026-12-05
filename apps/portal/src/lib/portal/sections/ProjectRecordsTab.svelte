@@ -19,6 +19,7 @@
   import { projectRecordsText, type ProjectRecordsCopyKey } from '$lib/portal/project-records-copy';
   import { timeBulkBlockText } from '$lib/portal/time-bulk-copy';
   import {
+    expenseOwnerControlsText,
     expenseOwnerBlockText,
     expenseOwnerFixLabel,
   } from '$lib/portal/expense-owner-controls-copy';
@@ -119,7 +120,11 @@
     `${base}/app/${kind === 'hours' ? 'time' : 'expenses'}/${encodeURIComponent(row.id)}?lang=${encodeURIComponent(locale)}`;
 
   const bulkOps: OverviewBulkOp[] = ['mark_external', 'revert_external', 'reopen', 'delete', 'edit'];
-  const allowed = (row: Row, list: readonly string[]) => list.filter((op) => row.ops[op] === null);
+  const canStart = (row: Row, operation: string) => {
+    const block = row.ops[operation];
+    return block === null || (kind === 'expenses' && records.canOwner && block?.fix?.action === 'release_draft' && operation !== 'revert_external');
+  };
+  const allowed = (row: Row, list: readonly string[]) => list.filter((op) => canStart(row, op));
   /** The most telling reason a row cannot be changed (shown greyed before any click). */
   const reasonOf = (row: Row): Block => {
     const order = ['edit', 'delete', 'reopen', 'mark_external'];
@@ -136,15 +141,17 @@
   // In-place edit: the row's Owner panel in a sheet.
   let editing = $state<{ id: string; workerName: string; date: string } | null>(null);
   let savedNotice = $state(false);
+  let canUndo = $state(false);
   const opensSheet = (row: Row) =>
-    (records.canOwner && row.ops.edit === null) ||
+    (records.canOwner && canStart(row, 'edit')) ||
     row.ops.mark_external === null ||
     row.ops.revert_external === null;
   function openEdit(row: Row) {
     savedNotice = false;
     editing = { id: row.id, workerName: row.workerName, date: row.date };
   }
-  async function afterChange() {
+  async function afterChange(operation: string) {
+    canUndo = kind === 'expenses' && operation === 'voided';
     await invalidateAll();
     savedNotice = true;
   }
@@ -271,7 +278,9 @@
     {#if visible}
       {#if kind === 'hours'}<TimeOverviewBulk part="banner" {locale} {selection} />{/if}
       {#if savedNotice}
-        <p class="prt-saved" role="status" data-project-record-saved>{rc('editSheetSaved')}</p>
+        <p class="prt-saved" role="status" data-project-record-saved>{rc('editSheetSaved')}
+          {#if canUndo}<a href={`${base}/app/expenses?view=overview#expense-undo-list`}>{expenseOwnerControlsText(locale,'undoDelete')}</a>{/if}
+        </p>
       {/if}
       {#if records.totals.length}
         <p class="prt-totals" aria-label={rc('totalsLabel')} data-project-record-totals>
@@ -357,7 +366,7 @@
                         class="secondary-button"
                         onclick={() => openEdit(row)}
                         data-project-record-edit
-                        >{records.canOwner && row.ops.edit === null
+                        >{records.canOwner && canStart(row, 'edit')
                           ? rc('actEdit')
                           : rc('actOpen')}</button
                       >

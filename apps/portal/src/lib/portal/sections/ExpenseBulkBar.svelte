@@ -96,6 +96,7 @@
   let saving = $state(false);
   let failure = $state('');
   let done = $state('');
+  let canUndo = $state(false);
   let blocked = $state<Blocked[] | null>(null);
   let blockedTotal = $state(0);
   let drafts = $state<Array<{ id: string; label: string }> | null>(null);
@@ -156,10 +157,12 @@
         code?: string;
         message?: string;
         count?: number;
+        applied?: Array<{version:number|null}>;
         blocked?: Blocked[];
         drafts?: Array<{ id: string; label: string }>;
       };
       if (response.ok && body.success) {
+        canUndo = op === 'delete' && Boolean(body.applied?.some(row => row.version !== null));
         done = c('bulkDone', { count: body.count ?? selected.length });
         op = null;
         reason = '';
@@ -204,7 +207,9 @@
 </script>
 
 {#if done}
-  <p class="ebb-done" role="status" data-expense-bulk-done>{done}</p>
+  <p class="ebb-done" role="status" data-expense-bulk-done>{done}
+    {#if canUndo}<a href={`${base}/app/expenses?view=overview#expense-undo-list`}>{c('undoDelete')}</a>{/if}
+  </p>
 {/if}
 {#if selected.length}
   <section class="ebb" aria-label={c('bulkWhat')} data-expense-bulk-bar>

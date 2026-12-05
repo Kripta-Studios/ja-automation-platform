@@ -124,7 +124,7 @@ export function updateIssuerDocumentSettings(
   input: unknown,
   errors: IssuerSettingsErrors,
   excludeInvoiceId = '',
-) {
+): { success: boolean; settings: ReturnType<typeof readIssuerDocumentSettings>; affectedDrafts: number; changedFields: string[] } {
   assertActiveAccount(sqlite, principal, errors.access);
   assertLiveSession(sqlite, principal, errors.access);
   if (!canManageBilling(principal)) throw new errors.access('Finance role required');
@@ -140,6 +140,28 @@ export function updateIssuerDocumentSettings(
     const role = sqlite.prepare('SELECT role FROM user WHERE id=?').get(principal.userId)?.role;
     if (role !== 'owner_admin' && role !== 'finance_admin')
       throw new errors.access('Finance role required');
+    if (data.propagateTo?.length) {
+      if (principal.role !== 'owner_admin' || role !== 'owner_admin')
+        throw new errors.access('Only an owner can apply issuer changes to other currencies.');
+      const { propagateTo, ...source } = data;
+      const result = updateIssuerDocumentSettings(sqlite, principal, source, errors, excludeInvoiceId);
+      const changedValues = Object.fromEntries(result.changedFields.map((field) => [
+        field, result.settings[field as keyof typeof fields],
+      ]));
+      const seen = new Set([source.legalEntityId]);
+      for (const target of propagateTo) {
+        const member = sqlite.prepare(
+          "SELECT 1 FROM legal_entity s JOIN legal_entity t ON t.issuer_group_id=s.issuer_group_id " +
+          "WHERE s.id=? AND t.id=? AND t.currency=? AND t.status='active' AND t.currency<>s.currency",
+        ).get(source.legalEntityId, target.legalEntityId, target.currency);
+        if (!member || seen.has(target.legalEntityId))
+          throw new errors.validation('Select each active currency of this issuer only once.');
+        seen.add(target.legalEntityId);
+        const saved = updateIssuerDocumentSettings(sqlite, principal, { ...target, ...changedValues }, errors);
+        result.affectedDrafts += saved.affectedDrafts;
+      }
+      return result;
+    }
     const issuer = sqlite
       .prepare("SELECT id,currency FROM legal_entity WHERE id=? AND status='active'")
       .get(data.legalEntityId);
@@ -240,7 +262,7 @@ export function updateIssuerDocumentSettings(
           )
           .run(newId(), owner.id, ISSUER_PAYEE_CHANGED_NOTIFICATION, subjectId, timestamp);
     }
-    return { success: true, settings: after, affectedDrafts, changedFields: changed as string[] };
+    return { success: true, settings: after, affectedDrafts: Number(affectedDrafts), changedFields: changed as string[] };
   });
 }
 

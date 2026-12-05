@@ -10,7 +10,8 @@ import {
   normalizeInvoiceEmailRecipients,
   queueConfirmedInvoiceEmailRecipients,
 } from './invoice-email.ts';
-import { INVOICE_RECIPIENTS_MAX, invoiceRecipientsOf } from './invoice-snapshot-presentation.ts';
+import { draftBillToChoice, resolveInvoiceBillTo } from '../clients/client-offices.ts';
+import { INVOICE_RECIPIENTS_MAX } from './invoice-snapshot-presentation.ts';
 
 /**
  * R2 contacts and send form (plan 04, section 9):
@@ -208,7 +209,7 @@ export function listClientContactsByArchive(
 export type SendFormRecipient = Readonly<{
   email: string;
   name: string | null;
-  source: 'invoice' | 'billing_contact' | 'billing_rule' | 'client';
+  source: 'invoice' | 'billing_contact' | 'billing_rule' | 'office' | 'client';
 }>;
 
 export type InvoiceSendForm = Readonly<{
@@ -297,21 +298,26 @@ export function invoiceSendForm(sqlite: DatabaseSync, principal: Principal, invo
     if (list.length >= INVOICE_RECIPIENTS_MAX) return;
     list.push({ email, name: name ?? nameOf(email), source });
   };
-  const own = invoiceRecipientsOf(invoice.snapshot_json);
+  const own = draftBillToChoice(invoice.snapshot_json).recipients;
   if (own) {
     for (const email of own.to) add(to, safeAddress(email), 'invoice');
     for (const email of own.cc) add(cc, safeAddress(email), 'invoice');
+  } else if (invoice.state === 'draft' || invoice.state === 'approved') {
+    const billTo = resolveInvoiceBillTo(sqlite, invoiceId);
+    for (const email of billTo.recipients.to) {
+      const source = billTo.recipientsSource === 'project'
+        ? contacts.some((entry) => entry.id === invoice.billing_contact_id && entry.email === email)
+          ? 'billing_contact' : 'billing_rule'
+        : billTo.recipientsSource === 'none' ? 'client' : billTo.recipientsSource;
+      add(to, safeAddress(email), source);
+    }
+  } else {
+    // Older issued invoices without frozen recipients retain their existing defaults.
+    const contact = contacts.find((entry) => entry.id === invoice.billing_contact_id);
+    if (contact) add(to, contact.email, 'billing_contact', contact.name);
+    if (!to.length) add(to, safeAddress(invoice.recipient_email), 'billing_rule');
+    if (!to.length) add(to, safeAddress(invoice.billing_email), 'client');
   }
-  if (!to.length && invoice.billing_contact_id) {
-    // An archived billing contact is never a default recipient.
-    const contact = sqlite
-      .prepare(`SELECT name,email FROM client_contact WHERE id=? AND client_id=?${activeClientContactSql(sqlite)}`)
-      .get(String(invoice.billing_contact_id), clientId) as { name: string; email: string | null } | undefined;
-    if (contact) add(to, safeAddress(contact.email), 'billing_contact', contact.name);
-  }
-  if (!to.length) add(to, safeAddress(invoice.recipient_email), 'billing_rule');
-  // R3 inserts the office default contact here.
-  if (!to.length) add(to, safeAddress(invoice.billing_email), 'client');
   const user = sqlite.prepare('SELECT email FROM user WHERE id=?').get(principal.userId) as { email?: string } | undefined;
   const alreadySentTo = [
     ...new Set(

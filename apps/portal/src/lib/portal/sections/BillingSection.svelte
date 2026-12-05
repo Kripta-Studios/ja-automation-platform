@@ -621,6 +621,8 @@
       const control = formElement.elements.namedItem(name);
       if (control instanceof HTMLInputElement) control.value = issuerSetting(entity, name);
     }
+    for (const target of formElement.querySelectorAll<HTMLInputElement>('input[name="propagateTo"]'))
+      target.checked = false;
     const version = formElement.elements.namedItem('expectedVersion');
     if (version instanceof HTMLInputElement)
       version.value = issuerSetting(entity, 'version') || '0';
@@ -2231,6 +2233,10 @@
   const canVoidInvoice = $derived(['owner_admin', 'finance_admin'].includes(String(data.user.role)));
   // Plan 04 1.4: one card per company (explicit issuer group), a chip per currency.
   const issuerCards = $derived(groupIssuersForList(data.legalEntities ?? []));
+  function relatedIssuerCurrencies(entity: Row) {
+    const group = issuerCards.find((card) => card.members.some((member) => member.id === entity.id));
+    return group?.members.filter((member) => member.id !== entity.id) ?? [];
+  }
   let issuerCardChoice = $state<Record<string, string>>({});
   function issuerCardMember(card: (typeof issuerCards)[number]): Row {
     const wanted =
@@ -6226,6 +6232,20 @@
                             /></label
                           >
                         {/each}
+                        {#if canEditIssuerPayee && relatedIssuerCurrencies(entity).length}
+                          <fieldset data-issuer-propagate-currencies>
+                            <legend>{billingFixText(locale, 'applyIssuerCurrencies')}</legend>
+                            {#each relatedIssuerCurrencies(entity) as sibling (sibling.id)}
+                              <label class="billing-section__checkbox">
+                                <input type="checkbox" name="propagateTo" value={JSON.stringify({
+                                  legalEntityId: rowValue(sibling, 'id'), currency: rowValue(sibling, 'currency'),
+                                  expectedVersion: Number(issuerSetting(sibling, 'version') || 0),
+                                })} />
+                                <span>{rowValue(sibling, 'legal_name', 'legalName')} · {rowValue(sibling, 'currency')}</span>
+                              </label>
+                            {/each}
+                          </fieldset>
+                        {/if}
                         <button type="submit" disabled={Boolean(issuerSettingsSavingId)}
                           >{translate(
                             issuerSettingsSavingId === rowValue(entity, 'id')

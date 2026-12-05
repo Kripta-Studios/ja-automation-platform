@@ -814,6 +814,11 @@ export const issuerDocumentSettingsInputSchema = z
     legalEntityId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/u),
     currency: currencySchema,
     expectedVersion: z.coerce.number().int().nonnegative(),
+    propagateTo: z.array(z.object({
+      legalEntityId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/u),
+      currency: currencySchema,
+      expectedVersion: z.number().int().nonnegative(),
+    }).strict()).max(50).optional(),
     bankSwiftNumber: z.string().trim().max(160).optional(),
     bankAccountNumber: z.string().trim().max(160).optional(),
     bankName: z.string().trim().max(300).optional(),

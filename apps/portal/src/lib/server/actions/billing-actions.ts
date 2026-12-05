@@ -1545,13 +1545,13 @@ export const billingActions = {
       'companyEmail',
       'companyWebsite',
     ];
-    const parsed = issuerDocumentSettingsInputSchema.safeParse(
-      Object.fromEntries(
-        fields
-          .filter((name) => formData.has(name))
-          .map((name) => [name, formData.get(name)?.toString()]),
-      ),
-    );
+    const propagateTo = formData.getAll('propagateTo').map((value) => {
+      try { return JSON.parse(String(value)); } catch { return null; }
+    });
+    const parsed = issuerDocumentSettingsInputSchema.safeParse({
+      ...Object.fromEntries(fields.filter((name) => formData.has(name)).map((name) => [name, formData.get(name)?.toString()])),
+      ...(propagateTo.length ? { propagateTo } : {}),
+    });
     if (!parsed.success)
       return actionFail(
         400,

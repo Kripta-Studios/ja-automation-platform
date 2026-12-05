@@ -10,9 +10,11 @@ import {
   ValidationError,
   createDatabase,
 } from '@ja/database';
+import { archiveClientContact, invoiceSendForm } from '../../packages/database/src/domains/invoices/invoice-contacts.ts';
 import type { Principal } from '@ja/domain';
 import { invoiceDocumentHtml } from '@ja/reporting';
 import { invoiceDocumentSnapshot } from '../../apps/portal/src/lib/server/invoice-draft-preview.ts';
+import { stepUpB5Principal } from '../fixtures/b5-lifecycle-security-fixture.ts';
 import { installB5TestDeploymentIdentity } from '../fixtures/b5-test-environment.js';
 
 /**
@@ -329,6 +331,7 @@ describe('client offices', () => {
     // 3. Office level: the project points to Middle East.
     const me = f.project({ clientOfficeId: middleEast.id });
     const meDraft = f.draft(me.ruleId);
+    expect(invoiceSendForm(f.sqlite, f.finance, meDraft).to).toMatchObject([{ email: 'clarissa@khs.example', source: 'office' }]);
     let preview = f.repository.invoicePreview(f.finance, meDraft).invoice as Record<string, unknown>;
     expect(preview.client_billing_address).toBe('KHS Middle East, Dubai');
     expect(preview.client_tax_id).toBe('AE-TRN-1');
@@ -379,6 +382,7 @@ describe('client offices', () => {
     });
     billTo = f.repository.setInvoiceDraftBillTo(f.finance, meDraft, { recipients: { to: [] } }).billTo;
     expect(billTo).toMatchObject({ recipients: { to: [], cc: [] }, recipientsSource: 'invoice' });
+    expect(invoiceSendForm(f.sqlite, f.finance, meDraft).to).toEqual([]);
     billTo = f.repository.setInvoiceDraftBillTo(f.finance, meDraft, {
       office: { officeId: null },
       recipients: 'default',
@@ -386,6 +390,8 @@ describe('client offices', () => {
     expect(billTo).toMatchObject({ officeId: null, recipients: { to: ['ap@khs.example'] } });
     billTo = f.repository.setInvoiceDraftBillTo(f.finance, meDraft, { office: 'default' }).billTo;
     expect(billTo).toMatchObject({ officeId: middleEast.id, officeSource: 'project' });
+    archiveClientContact(f.sqlite, stepUpB5Principal(f.sqlite, f.owner, 'office-contact-archive'), clarissa.id);
+    expect(invoiceSendForm(f.sqlite, f.finance, meDraft).to).toMatchObject([{ email: 'ap@khs.example', source: 'client' }]);
 
     expect(() =>
       f.repository.setInvoiceDraftBillTo(f.finance, meDraft, { recipients: { to: ['not-an-email'] } }),
@@ -489,6 +495,7 @@ describe('client offices', () => {
     f.repository.updateClient(f.owner, f.client.id, { billingAddress: 'Moved HQ' }, 1);
     expect(row()).toEqual(before);
     expect(html()).toBe(htmlBefore);
+    expect(invoiceSendForm(f.sqlite, f.finance, issuedId).cc).toMatchObject([{ email: 'controller@khs.example', source: 'invoice' }]);
     expect(() => f.repository.setInvoiceDraftBillTo(f.finance, issuedId, { office: 'default' })).toThrow(
       ConflictError,
     );

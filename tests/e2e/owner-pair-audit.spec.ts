@@ -28,7 +28,7 @@ test('Owner reviews and sends both linked invoice emails with different recipien
     setAddress.run(expenseAddress, arrangement.expenseRuleId);
     const expense = repo.createExpense(workers[0], {
       projectId: project.id,
-      spentOn: day,
+      spentOn: '2026-07-01',
       vendor: 'Pair vendor',
       category: 'hotel',
       description: 'Linked email example',
@@ -45,7 +45,7 @@ test('Owner reviews and sends both linked invoice emails with different recipien
       {
         projectId: project.id,
         source: { type: 'expense', id: expense.id, version: version() },
-        treatment: 'reimbursable',
+        treatment: 'non_billable',
         markupBps: 0,
         requestKey: 'qa-pair-' + expense.id,
       },
@@ -71,6 +71,15 @@ test('Owner reviews and sends both linked invoice emails with different recipien
       ),
     );
     await expect(page.locator('[data-quick-invoice-expenses-separate]')).toBeChecked();
+    const picker = page.locator('[data-picker-expense="' + expense.id + '"]');
+    const included = picker.getByRole('checkbox');
+    await expect(included).not.toBeChecked();
+    await expect(picker).toContainText(/outside/i);
+    await included.click();
+    await expect(included).toBeChecked();
+    expect(
+      db.sqlite.prepare('SELECT billing_treatment FROM expense WHERE id=?').get(expense.id),
+    ).toMatchObject({ billing_treatment: 'reimbursable_at_cost' });
     await page.locator('[data-quick-invoice-issue]').click();
     await page.locator('[data-quick-invoice-issue-confirm]').click();
     const pane = page.locator('[data-quick-invoice-email-pair]');
@@ -83,6 +92,13 @@ test('Owner reviews and sends both linked invoice emails with different recipien
             .get(project.id).n,
       )
       .toBe(2);
+    expect(
+      db.sqlite
+        .prepare(
+          "SELECT count(*) n FROM invoice_source JOIN invoice ON invoice.id=invoice_source.invoice_id WHERE source_type='expense' AND source_id=? AND invoice.state='issued'",
+        )
+        .get(expense.id)?.n,
+    ).toBe(1);
     runArtifactJobs({
       documentRoot: readE2EFixturePointer().documentRoot,
       repository: { createInvoiceDraftFromJob: () => undefined },

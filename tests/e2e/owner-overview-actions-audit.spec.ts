@@ -5,7 +5,9 @@ import { signIn, portal, e2eCredentials, e2eLifecycleFixturesFor } from './auth.
 import { readE2EFixturePointer } from './environment.js';
 import { liveSessionPrincipal } from './support/live-session.js';
 
-test('Owner selects approvals in the general expense overview', async ({ page }, testInfo) => {
+test('Owner bulk classifies approved records in the general expense overview', async ({
+  page,
+}, testInfo) => {
   await signIn(page, 'owner');
   const db = createDatabase(readE2EFixturePointer().databasePath);
   const vendor = `Owner CRUD ${randomUUID()}`;
@@ -25,20 +27,22 @@ test('Owner selects approvals in the general expense overview', async ({ page },
       startsOn: '2026-01-01',
     });
     const workerPrincipal = liveSessionPrincipal(db.sqlite, repo, String(worker.id));
-    const entry = repo.createExpense(workerPrincipal, {
-      projectId,
-      spentOn: '2026-08-10',
-      category: 'hotel',
-      currency: 'EUR',
-      amountMinor: 12000n,
-      vendor,
-      description: 'Owner browser regression',
-      whoPaid: 'worker',
-      receiptRequired: false,
-    });
-    const id = entry.id;
-    repo.submitExpense(workerPrincipal, id, 1);
-    repo.operationalApproveExpense(owner, id, 'approved');
+    for (const spentOn of ['2026-08-10', '2026-08-11']) {
+      const entry = repo.createExpense(workerPrincipal, {
+        projectId,
+        spentOn,
+        category: 'hotel',
+        currency: 'EUR',
+        amountMinor: 12000n,
+        vendor,
+        description: 'Owner browser regression',
+        whoPaid: 'worker',
+        receiptRequired: false,
+      });
+      const id = entry.id;
+      repo.submitExpense(workerPrincipal, id, 1);
+      repo.operationalApproveExpense(owner, id, 'approved');
+    }
   } finally {
     db.sqlite.close();
   }
@@ -51,12 +55,39 @@ test('Owner selects approvals in the general expense overview', async ({ page },
     ),
   );
   await page.locator('[data-expense-overview-group] > a').first().click();
-  const item = page.locator('.ov-items li').filter({ hasText: vendor });
-  await item.locator('input[type=checkbox]').check();
+  const checkboxes = page.locator('.ov-items li').filter({ hasText: vendor }).getByRole('checkbox');
+  await expect(checkboxes).toHaveCount(2);
+  for (const checkbox of await checkboxes.all()) await checkbox.check();
   const bar = page.locator('[data-expense-bulk-bar]');
   await expect(bar).toBeVisible();
   await bar.locator('[data-expense-bulk-op=edit]').click();
   await expect(bar.locator('input[value=category]')).toBeChecked();
   await bar.locator('[data-expense-bulk-op=delete]').click();
   await expect(bar.locator('input[required]')).toBeVisible();
+  await bar.locator('[data-expense-bulk-op=classify]').click();
+  const apply = bar.locator('[data-expense-bulk-apply]');
+  await expect(apply).toBeDisabled();
+  await bar.getByLabel('Charge the client').selectOption('yes');
+  await bar.getByLabel('Reimburse the worker').selectOption('no');
+  await bar.locator('input[required]').fill('Synthetic client charge without worker reimbursement');
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/expenses/owner-controls/batch') &&
+      response.request().method() === 'POST',
+  );
+  await apply.click();
+  const response = await saved;
+  expect(response.ok(), await response.text()).toBe(true);
+  const verification = createDatabase(readE2EFixturePointer().databasePath);
+  try {
+    expect(
+      verification.sqlite
+        .prepare('SELECT billing_treatment,reimbursement_override FROM expense WHERE vendor=?')
+        .all(vendor),
+    ).toEqual(
+      Array(2).fill({ billing_treatment: 'reimbursable_at_cost', reimbursement_override: 0 }),
+    );
+  } finally {
+    verification.sqlite.close();
+  }
 });

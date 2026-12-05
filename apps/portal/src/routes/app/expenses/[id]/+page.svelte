@@ -1273,8 +1273,8 @@
                     'No verified conversion is recorded. This expense keeps its original currency. A conversion cannot currently be entered here.',
                   )}
                 </p>
-                <a href={financeClassificationHref}
-                  >{t('Review expense classification')} <DirectionIcon /></a
+                <a href={`${base}/app/finance/conversions?expense=${encodeURIComponent(String(record.id))}&lang=${locale}#convert`}
+                  >{t('Currency conversions')} <DirectionIcon /></a
                 >
               {:else}
                 {money(

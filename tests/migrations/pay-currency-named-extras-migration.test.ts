@@ -208,7 +208,7 @@ describe('pay currency and named extras migration102', { timeout: 180_000 }, () 
     const s = f.sqlite;
     // 0103 (owner R2 fixes), 0105 (finance engine), 0106 (back office) and 0107 (amount invoiced outside) run after 0102 on a full upgrade.
     expect(s.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
-      version: 108,
+      version: 109,
     });
     expect(
       s

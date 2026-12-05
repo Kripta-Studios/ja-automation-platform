@@ -1073,7 +1073,7 @@
 
 
   function expenseAmount(row: Row): string {
-    return money(row.amount_minor, String(row.currency ?? project.currency ?? 'USD'));
+    return typeof row.currency === 'string' && row.currency ? money(row.amount_minor, row.currency) : '—';
   }
 
   function status(value: unknown): string {

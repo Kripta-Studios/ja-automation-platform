@@ -123,7 +123,7 @@
   const bulkOps: OverviewBulkOp[] = ['mark_external', 'revert_external', 'reopen', 'delete', 'edit'];
   const canStart = (row: Row, operation: string) => {
     const block = row.ops[operation];
-    return block === null || (block?.fix?.action === 'release_draft' && operation !== 'revert_external' && (records.canOwner || operation === 'mark_external'));
+    return block === null || (block?.fix?.action === 'release_draft' && operation !== 'revert_external' && (operation !== 'classify' && (records.canOwner || operation === 'mark_external')));
   };
   const allowed = (row: Row, list: readonly string[]) => list.filter((op) => canStart(row, op));
   /** The most telling reason a row cannot be changed (shown greyed before any click). */
@@ -184,6 +184,7 @@
     date: row.date,
     workerName: row.workerName,
     ops: allowed(row, [
+      'classify',
       'mark_external',
       'revert_external',
       'reopen',
@@ -206,7 +207,7 @@
     records.rows.filter((row) =>
       kind === 'hours'
         ? allowed(row, bulkOps).length > 0
-        : allowed(row, ['mark_external', 'revert_external', 'reopen', 'delete', 'edit']).length > 0,
+        : allowed(row, ['classify', 'mark_external', 'revert_external', 'reopen', 'delete', 'edit']).length > 0,
     ),
   );
   const pageSelected = $derived(
@@ -232,7 +233,7 @@
   </form>
   {#if visible && typeof $page.form?.projectRecordSent === 'boolean'}
     {#if $page.form.projectRecordSent}
-      <p role="status" data-project-record-sent>{rc('recordSent')}</p>
+      <p class="visually-hidden" role="status" data-project-record-sent>{rc('recordSent')}</p>
     {:else}
       <p role="alert">{rc('sendFailed')}</p>
     {/if}
@@ -279,7 +280,8 @@
     {#if visible}
       {#if kind === 'hours'}<TimeOverviewBulk part="banner" {locale} {selection} />{/if}
       {#if savedNotice}
-        <p class="prt-saved" role="status" data-project-record-saved>{rc('editSheetSaved')}
+        <p class={canUndo ? 'prt-saved' : 'visually-hidden'} role="status" data-project-record-saved>
+          <span class="visually-hidden">{rc('editSheetSaved')}</span>
           {#if canUndo}<a href={`${base}/app/expenses?view=overview#expense-undo-list`}>{expenseOwnerControlsText(locale,'undoDelete')}</a>{/if}
         </p>
       {/if}

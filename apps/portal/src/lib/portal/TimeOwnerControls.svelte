@@ -493,7 +493,7 @@
 {/snippet}
 
 {#if !approved && reopenedFromUrl}
-  <p class="otc-done otc-reopened" role="status" data-owner-time-status>{c('reopenedDone')}</p>
+  <p class="visually-hidden" role="status" data-owner-time-status>{c('reopenedDone')}</p>
 {/if}
 {#if approved || status.backOffice || isOwner}
   <section
@@ -506,7 +506,7 @@
     </h2>
 
     {#if done}
-      <p class="otc-done" role="status" data-owner-time-status>{c(done)}</p>
+      <p class="visually-hidden" role="status" data-owner-time-status>{c(done)}</p>
     {/if}
 
     {#if isOwner && status.blocks}
@@ -952,20 +952,6 @@
   }
   .otc-unavailable {
     margin: 0;
-  }
-  .otc-done {
-    margin: 0;
-    padding: 0.45rem 0.7rem;
-    border-radius: 0.4rem;
-    background: #e8f5ec;
-    font-weight: 600;
-  }
-  /* Shown alone after "Reopen as draft": spaced from the block above, inset like the panels. */
-  .otc-done.otc-reopened {
-    margin-top: 1rem;
-    padding: 0.75rem 1.25rem;
-    border-radius: 0.75rem;
-    border: 1px solid #c4e3cf;
   }
   .otc-form {
     display: grid;

@@ -7,6 +7,7 @@
  * it) and translates owner-language inputs into those commands. Money arrives as decimal
  * text and is converted to integer minor units by the rates core; nothing here sums money.
  */
+import { ownerExpenseControls } from './owner-expense-controls';
 import { exactMoney, impliedRate, type Currency } from '@ja/billing-engine';
 import {
   AccessDeniedError,
@@ -129,6 +130,7 @@ function confirmedExpenseConversion(
   input: {
     expenseId: string;
     sourceCurrency: string;
+    spentOn: string;
     sourceAmountMinor: number;
     targetCurrency: string;
     entry: ExpenseConversionEntry | null;
@@ -136,7 +138,8 @@ function confirmedExpenseConversion(
   },
 ) {
   const current = currentCurrencyConversion(context.sqlite, 'expense', input.expenseId, input.targetCurrency);
-  const usable = current && current.sourceAmountMinor === String(input.sourceAmountMinor) ? current : null;
+  const usable = current?.sourceCurrency === input.sourceCurrency &&
+    current.sourceAmountMinor === String(input.sourceAmountMinor) && current.documentDate === input.spentOn ? current : null;
   const typed =
     input.entry && (input.entry.rate?.trim() || input.entry.convertedAmount?.trim())
       ? exactExpenseConversion(input.sourceAmountMinor, input.sourceCurrency, input.targetCurrency, input.entry)
@@ -153,9 +156,7 @@ function confirmedExpenseConversion(
   const rate =
     typed.rate ??
     impliedRate(exactMoney(source, BigInt(input.sourceAmountMinor)), exactMoney(target, BigInt(typed.projectCurrencyAmountMinor)));
-  const spentOn = (context.sqlite.prepare('SELECT spent_on FROM expense WHERE id=?').get(input.expenseId) as { spent_on: string })
-    .spent_on;
-  const proposal = proposeExchangeRate(context.sqlite, source, target, spentOn);
+  const proposal = proposeExchangeRate(context.sqlite, source, target, input.spentOn);
   try {
     const record = recordCurrencyConversion(context.sqlite, context.principal, {
       sourceKind: 'expense',
@@ -186,6 +187,8 @@ export function quickInvoiceSetExpenseTreatment(
     projectId: string;
     source: InvoiceCompositionSourceRef;
     treatment: 'reimbursable' | 'all_in' | 'non_billable';
+    receiptOnly?: boolean;
+    reimburseWorker?: boolean;
     markupBps: number;
     requestKey: string;
     /** Foreign-currency expense: the exact rate or converted amount the owner entered. */
@@ -219,7 +222,7 @@ function setExpenseTreatmentLocked(
   if (input.source.type !== 'expense') throw new ValidationError('Expense required');
   const row = context.sqlite
     .prepare(
-      `SELECT project_id,worker_id,approval_state,currency,amount_minor,client_treatment,billing_treatment,markup_bps,tax_amount_minor,version,
+      `SELECT project_id,worker_id,spent_on,approval_state,currency,amount_minor,client_treatment,billing_treatment,markup_bps,tax_amount_minor,version,
         (SELECT r.tax_bps FROM expense_classification_series s JOIN expense_classification_authority_event a ON a.id=s.current_authority_event_id
            JOIN expense_classification_revision r ON r.id=a.revision_id WHERE s.expense_id=expense.id) tax_bps
          FROM expense WHERE id=?`,
@@ -237,10 +240,13 @@ function setExpenseTreatmentLocked(
     throw new ValidationError('This expense was not sent by the worker yet; it is not on this invoice.');
   if (row.tax_bps == null && Number(row.tax_amount_minor ?? 0) !== 0)
     throw new ValidationError('Review the existing expense tax classification in Finance first.');
+  if (input.receiptOnly && Number(row.version) !== input.source.version)
+    throw new ConflictError('Expense changed. Refresh and retry.');
   const foreign = String(row.currency) !== String(project.currency);
   const conversion = foreign
     ? confirmedExpenseConversion(context, {
         expenseId: input.source.id,
+        spentOn: String(row.spent_on),
         sourceCurrency: String(row.currency),
         sourceAmountMinor: Number(row.amount_minor),
         targetCurrency: String(project.currency),
@@ -248,6 +254,17 @@ function setExpenseTreatmentLocked(
         requestKey: input.requestKey,
       })
     : null;
+  if (input.receiptOnly) {
+    if (input.treatment !== 'reimbursable' || input.markupBps !== 0)
+      throw new ValidationError('The invoice picker can only select an expense to charge');
+    const version = Number(context.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(input.source.id)?.version);
+    return ownerExpenseControls(context).applyBatch(context.principal, {
+      operation: 'classify',
+      classification: { chargeClient: true, ...(input.reimburseWorker !== undefined ? { reimburseWorker: input.reimburseWorker } : {}) },
+      items: [{ id: input.source.id, version }],
+      reason: 'Selected to charge the client on the project invoice',
+    });
+  }
   const markupBps =
     input.treatment === 'reimbursable' ? Math.max(0, Math.min(10_000, Math.trunc(input.markupBps))) : 0;
   const key = input.treatment === 'reimbursable' && markupBps > 0 ? 'markup' : input.treatment;

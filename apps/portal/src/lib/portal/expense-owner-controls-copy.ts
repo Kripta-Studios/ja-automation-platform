@@ -10,6 +10,14 @@ import { externalIncomeServerText } from './external-income-copy';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  classifySelected: ['Set billing and reimbursement', 'Configurar cobro y reembolso', 'Definir cobrança e reembolso'],
+  chargeCustomer: ['Charge the client', 'Cobrar al cliente', 'Cobrar do cliente'],
+  refundWorker: ['Reimburse the worker', 'Reembolsar al trabajador', 'Reembolsar ao trabalhador'],
+  chooseRefund: ['Choose reimbursement for expenses that have no decision yet.', 'Elige el reembolso de los gastos que aún no tienen una decisión.', 'Escolha o reembolso das despesas que ainda não têm uma decisão.'],
+  keepDecision: ['Keep current choice', 'Mantener la decisión actual', 'Manter a decisão atual'],
+  decisionYes: ['Yes', 'Sí', 'Sim'],
+  decisionNo: ['No', 'No', 'Não'],
+
   bulkSizeLimitOne: [
     'Select up to {count} expense for this action.',
     'Selecciona hasta {count} gasto para esta acción.',
@@ -201,6 +209,8 @@ const copy = {
     '{count} de {total} não podem ser alterados',
   ],
   bulkUntick: ['Untick these', 'Desmarcar estos', 'Desmarcar estes'],
+  skipped: ['{changed} changed, {skipped} already set.', '{changed} modificados, {skipped} ya configurados.', '{changed} alteradas, {skipped} já configuradas.'],
+  convert: ['Enter verified conversion', 'Introducir conversión verificada', 'Inserir conversão verificada'],
   bulkDone: ['Done: {count} changed.', 'Hecho: {count} cambiados.', 'Feito: {count} alterados.'],
   bulkDrafts: [
     '{count} are on draft invoices {labels}. They come off the drafts.',

@@ -219,6 +219,36 @@ describe('assignment extras', () => {
     ).toBeTruthy();
   });
 
+  it('counts two entries on one project day once across pay, day review and separate selected invoices', () => {
+    const f = setup();
+    const date = '2026-08-03';
+    f.extras.set(f.owner, {
+      projectMemberId: f.member, expectedVersion: 0,
+      perDiemClientMinor: '5000', perDiemWorkerMinor: '3000',
+    });
+    const ids = [f.time(date, 30), f.time(date, 90)];
+    const check = assignmentExtrasCheck(f.sqlite, f.member);
+    expect(check.totals).toMatchObject({ approvedDays: 1, clientMinor: '5000', workerMinor: '3000' });
+    expect(f.v3.workerPay(f.worker, date, date).extras).toEqual([
+      expect.objectContaining({ kind: 'per_diem', units: 1, amountMinor: '3000' }),
+    ]);
+
+    const invoices = ids.map((id) => {
+      const version = Number(f.sqlite.prepare('SELECT version FROM time_entry WHERE id=?').get(id)!.version);
+      return f.repository.createSelectedInvoiceDraft(f.finance, {
+        projectId: f.project.id, billingRuleId: f.rule.id, periodStart: date, periodEnd: date,
+        sources: [{ type: 'time', id, version }], requestKey: `one-day-${id}`,
+      }).id;
+    });
+    expect(new Set(invoices).size).toBe(2);
+    expect(f.sqlite.prepare(`
+      SELECT invoice_id,quantity_numerator,subtotal_minor FROM invoice_line
+      WHERE json_extract(snapshot_json,'$.extraKind')='per_diem' AND invoice_id IN (?,?)
+    `).all(...invoices)).toEqual([
+      { invoice_id: invoices[0], quantity_numerator: 1, subtotal_minor: 5000 },
+    ]);
+  });
+
   it('bills per diem per worked day once, and a monthly allowance once per month', () => {
     const f = setup();
     f.extras.set(f.owner, {

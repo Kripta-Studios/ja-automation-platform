@@ -53,6 +53,7 @@ export const expenses = sqliteTable(
     billingAmountMinor: integer('billing_amount_minor'),
     billingLockId: text('billing_lock_id'),
     reimbursementAmountMinor: integer('reimbursement_amount_minor'),
+    reimbursementOverride: integer('reimbursement_override', { mode: 'boolean' }),
     reimbursedAt: text('reimbursed_at'),
     reimbursementReference: text('reimbursement_reference'),
     expectedReimbursementOn: text('expected_reimbursement_on'),

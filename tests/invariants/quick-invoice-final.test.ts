@@ -251,6 +251,34 @@ describe('F4 one audited conversion', () => {
     ).toEqual({ b: 9000, w: 10000 });
   });
 
+  it('requires a new conversion when a receipt date changes with the same amount', () => {
+    const { f, owner, sent, context, version } = setup();
+    const receipt = sent('2026-08-10', 'USD', 7500n);
+    recordCurrencyConversion(f.sqlite, owner, {
+      sourceKind: 'expense',
+      sourceId: receipt.id,
+      targetCurrency: 'EUR',
+      rate: '0.8',
+      rateSource: 'manual',
+      idempotencyKey: 'receipt-before-date-edit',
+      expectedCurrentId: null,
+    });
+    f.sqlite.prepare('UPDATE expense SET spent_on=?,version=version+1 WHERE id=?')
+      .run('2026-08-11', receipt.id);
+    const input = {
+      projectId: f.project.id,
+      source: { type: 'expense' as const, id: receipt.id, version: version(receipt.id) },
+      treatment: 'reimbursable' as const,
+      markupBps: 0,
+      requestKey: 'receipt-after-date-edit',
+    };
+    expect(() => quickInvoiceSetExpenseTreatment(context(owner), input))
+      .toThrow('Enter the EUR amount or the exchange rate');
+    quickInvoiceSetExpenseTreatment(context(owner), { ...input, conversion: { convertedAmount: '67.50' } });
+    expect(f.sqlite.prepare('SELECT currency,amount_minor,billing_amount_minor FROM expense WHERE id=?')
+      .get(receipt.id)).toMatchObject({ currency: 'USD', amount_minor: 7500, billing_amount_minor: 6750 });
+  });
+
   it('uses an already confirmed conversion without retyping (prefilled on New invoice)', () => {
     const env = setup();
     const { f, owner, sent, context, version } = env;

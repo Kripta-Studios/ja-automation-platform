@@ -5,7 +5,7 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ExpenseInvoiceSettingsRepository, previewInvoiceEmailPair, queueInvoiceEmailPair, queueInvoiceEmailToRecipients, setInvoiceDraftPresentation } from '@ja/database';
-import { invoicePdf, runArtifactJobs, type InvoiceTemplateSnapshot } from '@ja/reporting';
+import { invoicePdf, renderInvoiceDocument, runArtifactJobs, type InvoiceTemplateSnapshot } from '@ja/reporting';
 import {
   createB5LifecycleSecurityFixture,
   closeB5LifecycleSecurityFixture,
@@ -151,6 +151,7 @@ function setup() {
     amountMinor: bigint,
     category: string,
     receiptDocumentId: string | null,
+    treatment: 'reimbursable' | 'non_billable' = 'reimbursable',
   ) => {
     const row = f.repository.createExpense(worker, {
       projectId: f.project.id,
@@ -171,7 +172,7 @@ function setup() {
     quickInvoiceSetExpenseTreatment(context(owner), {
       projectId: f.project.id,
       source: { type: 'expense', id: row.id, version: version(row.id) },
-      treatment: 'reimbursable',
+      treatment,
       markupBps: 0,
       requestKey: `rcpt-classify-${row.id}`,
     });
@@ -273,9 +274,11 @@ describe('issued expenses invoice with the receipts appendix', () => {
     const privateOne = expense('2026-08-08', 900n, 'other', privateReceipt);
     // An approved expense of the same project that is not on the invoice: never appended.
     const unbilledReceipt = receipt(await image('#999999', 'jpeg'), 'image/jpeg');
+    const internalExpense = expense('2026-08-09', 3700n, 'parking', unbilledReceipt, 'non_billable');
 
     const input = { projectId: f.project.id, ...period, expenseInvoice: 'setting' as const };
     const preview = quickInvoicePreview(context(owner), input);
+    expect(preview.expenseChoice?.openCount).toBe(5);
     const created = quickInvoiceCreate(context(owner), {
       ...input,
       expectedTotalMinor: preview.totalMinor,
@@ -300,6 +303,11 @@ describe('issued expenses invoice with the receipts appendix', () => {
       ) as Record<string, unknown>;
     const hoursSnapshot = snapshotOf(hoursId);
     const expensesSnapshot = snapshotOf(expensesId);
+    const customerInvoice = renderInvoiceDocument(expensesSnapshot as InvoiceTemplateSnapshot).bodyHtml;
+    for (const id of [taxi, meal, hotel, parking, privateOne]) {
+      expect(customerInvoice).toContain(`data-invoice-source-id="${id}"`);
+    }
+    expect(customerInvoice).not.toContain(`data-invoice-source-id="${internalExpense}"`);
     expect(hoursSnapshot).not.toHaveProperty('receiptsAppendix');
     const appendix = expensesSnapshot.receiptsAppendix as {
       included: boolean;

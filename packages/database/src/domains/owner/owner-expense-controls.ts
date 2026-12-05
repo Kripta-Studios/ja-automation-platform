@@ -36,7 +36,8 @@ import {
   type ExternalIncome,
   type ExternalIncomeInput,
 } from './external-invoice-income.ts';
-import { QUANTITY_FORM_MAX, normalizeExpenseQuantity } from '../expenses/expense-quantity.ts';
+import { policyClassificationPlan } from '../expenses/policy-auto-classification.ts';
+import { QUANTITY_FORM_MAX, normalizeExpenseQuantity, claimCoverFor, claimCoverChoice, readExpenseQuantityFacts, clientUnitPricingFor } from '../expenses/expense-quantity.ts';
 import {
   draftHolders,
   releaseFromDraftInvoices,
@@ -153,6 +154,7 @@ export class OwnerExpenseBlockedError extends ConflictError {
 }
 
 export type OwnerExpenseBatchOperation =
+  | 'classify'
   | 'mark_external'
   | 'revert_external'
   | 'delete'
@@ -206,6 +208,7 @@ export type OwnerExpenseOperation = OwnerExpenseBatchOperation | 'edit_and_appro
 export type OwnerExpenseControlStatus = Readonly<{
   version: number;
   approvalState: string;
+  classificationState?: string;
   amountMinor: number;
   currency: string;
   externalInvoice: OwnerExpenseExternalMark | null;
@@ -265,6 +268,7 @@ export type OwnerExpenseEditInput = Readonly<{
   /** The person's named Extras item this expense is billed by; null removes the link. */
   assignmentExtraItemId?: string | null;
   clientTreatment?: 'reimbursable' | 'non_billable';
+  reimburseWorker?: boolean;
   releaseDraft?: boolean;
   draftInvoiceId?: string;
   /** Extend (or create) the assignment when the expense lands on a day it does not cover. */
@@ -276,6 +280,7 @@ export type OwnerExpenseBatchResult = {
   operation: OwnerExpenseBatchOperation;
   applied: Array<{ id: string; version: number | null }>;
   count: number;
+  skipped: number;
   /** Per original currency, never summed across currencies. */
   totals: Array<{ currency: string; amountMinor: number }>;
   releasedDrafts: DraftReleaseResult[];
@@ -360,6 +365,7 @@ const MESSAGES = {
 
 const LIVE_INVOICE_EXCLUDED = new Set(['void', 'cancelled', 'superseded']);
 const BATCH_OPERATIONS: ReadonlyArray<OwnerExpenseBatchOperation> = [
+  'classify',
   'mark_external',
   'revert_external',
   'delete',
@@ -367,6 +373,7 @@ const BATCH_OPERATIONS: ReadonlyArray<OwnerExpenseBatchOperation> = [
   'edit',
 ];
 const BATCH_LIMITS: Readonly<Record<OwnerExpenseBatchOperation, number>> = {
+  classify: 50,
   mark_external: 200,
   revert_external: 200,
   delete: 50,
@@ -928,6 +935,12 @@ export class OwnerExpenseControls {
   ): OwnerExpenseBlock | null {
     if (operation === 'mark_external') return this.markBlock(row, facts, releaseDraft);
     if (operation === 'revert_external') return this.revertBlock(row, facts);
+    if (operation === 'classify') {
+      if (row.approval_state !== 'approved') return block('not_approved', MESSAGES.notApproved);
+      if (this.externalMark(row, facts)) return block('already_external', MESSAGES.alreadyExternal);
+      const blocked = this.editBlock(row, facts, false);
+      return blocked?.code === 'reimbursed' ? null : blocked;
+    }
     if (!isOwner) return block('owner_only', MESSAGES.ownerOnly);
     if (operation === 'edit') return this.editBlock(row, facts, releaseDraft);
     if (operation === 'edit_and_approve')
@@ -966,6 +979,7 @@ export class OwnerExpenseControls {
       .get(row.project_id) as { currency: string } | undefined;
     return {
       version: row.version,
+      classificationState: row.commercial_classification_state,
       approvalState: row.approval_state,
       amountMinor: Number(row.amount_minor),
       currency: row.currency,
@@ -1085,19 +1099,65 @@ export class OwnerExpenseControls {
     return { row: fresh, facts: this.factsOf(fresh), released };
   }
 
+  private applyClassification(
+    principal: Principal,
+    row: ExpenseRow,
+    decision: { chargeClient?: boolean; reimburseWorker?: boolean },
+    reason: string,
+  ) {
+    const facts = readExpenseQuantityFacts(this.sqlite, row.id);
+    if (!facts) throw new ConflictError(MESSAGES.notFound);
+    const cover = claimCoverFor(this.sqlite, facts);
+    if (decision.chargeClient && (row.who_paid === 'client' || cover.client))
+      throw new ConflictError('The client already covers this expense');
+    if (decision.reimburseWorker && cover.worker && claimCoverChoice(this.sqlite, row.id) !== 'claim')
+      throw new ConflictError('Choose the claim or the per diem for this worker before reimbursing the expense');
+    const plan = !CLASSIFIED.includes(row.commercial_classification_state)
+      ? policyClassificationPlan(this.sqlite, row.id).plan
+      : null;
+    const previousClient = (plan?.clientTreatment ?? row.client_treatment) as ExpenseCommercialClassificationInput['clientTreatment'];
+    const previousBilling = (plan?.billingTreatment ?? row.billing_treatment) as ExpenseCommercialClassificationInput['billingTreatment'];
+    const clientTreatment = decision.chargeClient === undefined ? previousClient
+      : decision.chargeClient ? 'reimbursable' : 'non_billable';
+    const pricing = clientTreatment === 'reimbursable' ? clientUnitPricingFor(this.sqlite, facts) : null;
+    const priorConversion = facts.project_currency !== row.currency && row.project_currency_amount_minor != null
+      ? { projectCurrencyAmountMinor: Number(row.project_currency_amount_minor), rate: null, rateBps: row.fx_rate_bps == null ? null : Number(row.fx_rate_bps) }
+      : null;
+    const billingTreatment = decision.chargeClient === undefined ? previousBilling
+      : !decision.chargeClient ? 'internal_non_billable' : pricing ? 'allowance_per_diem'
+      : previousBilling === 'reimbursable_plus_markup' ? previousBilling : 'reimbursable_at_cost';
+    return this.classify(principal, {
+      expenseId: row.id,
+      expectedVersion: row.version,
+      clientTreatment,
+      billingTreatment,
+      markupBps: billingTreatment === 'reimbursable_plus_markup' ? (plan?.markupBps ?? Number(row.markup_bps)) : 0,
+      taxBps: this.currentTaxBps(row.id, Number(row.tax_amount_minor ?? 0)),
+      reason,
+      idempotencyKey: `expense-decisions:${row.id}:${row.version}`,
+      overrideExpensePolicy: true,
+      receiptDecision: true,
+      keepClientAmounts: decision.chargeClient === undefined && CLASSIFIED.includes(row.commercial_classification_state),
+      reimburseWorker: decision.reimburseWorker,
+      conversion: priorConversion,
+      ...(pricing ? { clientUnitPricing: { assignmentExtraItemId: pricing.assignmentExtraItemId, quantity: pricing.quantity, unitMinor: Number(pricing.unitMinor) } } : {}),
+    });
+  }
+
   private classify(principal: Principal, input: ExpenseCommercialClassificationInput) {
     if (!this.deps.classify) throw new ConflictError(MESSAGES.classifyMissing);
     return this.deps.classify(principal, input);
   }
 
   /** The tax rate of the current classification revision (0 for legacy classifications). */
-  private currentTaxBps(expenseId: string): number {
+  private currentTaxBps(expenseId: string, existingTaxMinor = 0): number {
     const row = this.sqlite
       .prepare(
         `SELECT r.tax_bps FROM expense_classification_series s
            JOIN expense_classification_revision r ON r.id=s.tail_revision_id WHERE s.expense_id=?`,
       )
       .get(expenseId) as { tax_bps: number } | undefined;
+    if (!row && existingTaxMinor !== 0) throw new ValidationError('Review the existing expense tax classification in Finance first.');
     return Number(row?.tax_bps ?? 0);
   }
 
@@ -1581,6 +1641,7 @@ export class OwnerExpenseControls {
       unitAmountMinor?: number | null;
       assignmentExtraItemId?: string | null;
       clientTreatment?: 'reimbursable' | 'non_billable';
+  reimburseWorker?: boolean;
     },
     reason: string,
     extra: ApplyExtra | undefined,
@@ -1630,6 +1691,11 @@ export class OwnerExpenseControls {
     const changedFields = (Object.keys(after) as Array<keyof typeof after>).filter(
       (key) => after[key] !== before[key],
     );
+    if (values.reimburseWorker !== undefined && (row.approval_state !== 'approved' || principal.role !== 'owner_admin'))
+      throw new ValidationError('Only the owner can change worker reimbursement on an approved expense here');
+    const explicitClassification = row.approval_state === 'approved' && principal.role === 'owner_admin' &&
+      (values.reimburseWorker !== undefined || (values.clientTreatment !== undefined && !CLASSIFIED.includes(row.commercial_classification_state)));
+    if (explicitClassification && !changedFields.includes('client_treatment')) changedFields.push('client_treatment');
     if (!changedFields.length && !allowNoChange) throw new ValidationError(MESSAGES.nothingChanged);
     if (!changedFields.length) {
       recordAuditEvent(this.sqlite, principal, auditAction, 'expense', row.id, {
@@ -1689,6 +1755,8 @@ export class OwnerExpenseControls {
             client_treatment=CASE WHEN ?=1 THEN ? ELSE client_treatment END,
             reimbursement_amount_minor=CASE
               WHEN ?=0 THEN reimbursement_amount_minor
+              WHEN reimbursement_override=1 THEN ?
+              WHEN reimbursement_override=0 THEN 0
               WHEN expense_policy_required=1 THEN reimbursement_amount_minor
               WHEN who_paid='worker'
                 AND currency=(SELECT currency FROM project WHERE id=expense.project_id)
@@ -1719,6 +1787,7 @@ export class OwnerExpenseControls {
         after.client_treatment,
         after.amount_minor !== before.amount_minor ? 1 : 0,
         after.amount_minor,
+        after.amount_minor,
         resetClassification ? 1 : 0,
         resetClassification ? 1 : 0,
         resetClassification ? 1 : 0,
@@ -1733,7 +1802,9 @@ export class OwnerExpenseControls {
     if (result.changes !== 1) throw this.staleError();
     let version = row.version + 1;
     // On a classified expense "charge to client" is a classification: a new revision.
-    if (treatmentChanged && classified && !resetClassification) {
+    if (explicitClassification) {
+      version = this.applyClassification(principal, this.row(row.id), { chargeClient: values.clientTreatment === undefined ? undefined : values.clientTreatment === 'reimbursable', reimburseWorker: values.reimburseWorker }, reason).version;
+    } else if (treatmentChanged && classified && !resetClassification) {
       const charged = after.client_treatment === 'reimbursable';
       this.classify(principal, {
         expenseId: row.id,
@@ -1975,6 +2046,8 @@ export class OwnerExpenseControls {
       reason: string;
       reference?: string | null;
       change?: unknown;
+      classification?: { chargeClient?: boolean; reimburseWorker?: boolean };
+      fillMissingRefundOnly?: boolean;
       releaseDraft?: boolean;
       items: ReadonlyArray<{ id: string; version: number; draftInvoiceId?: string | null }>;
     },
@@ -2009,17 +2082,26 @@ export class OwnerExpenseControls {
     if (operation !== 'edit' && input.change !== undefined && input.change !== null)
       throw new ValidationError('A change is only used to edit expenses');
     const change = operation === 'edit' ? cleanChange(input.change) : null;
-    const releaseDraft = input.releaseDraft === true && operation !== 'revert_external';
+    const classification = input.classification;
+    if (operation === 'classify' ? !classification ||
+      ![classification.chargeClient, classification.reimburseWorker].some(value => typeof value === 'boolean') ||
+      Object.values(classification).some(value => value !== undefined && typeof value !== 'boolean') : classification !== undefined)
+      throw new ValidationError('Choose the client charge and the worker reimbursement');
+    if (input.fillMissingRefundOnly && (classification?.chargeClient === undefined || classification.reimburseWorker === undefined))
+      throw new ValidationError('Choose both the client charge and the missing worker decision');
+    const releaseDraft = input.releaseDraft === true && operation !== 'revert_external' && operation !== 'classify';
 
     return runImmediateTransaction(this.sqlite, 'owner-expense-batch', () => {
       this.assertOwnerOrFinance(principal);
-      if (operation === 'mark_external' || operation === 'revert_external')
+      if (operation === 'mark_external' || operation === 'revert_external' || operation === 'classify')
         assertNotBackOffice(this.sqlite, principal, AccessDeniedError);
       if (operation === 'delete' || operation === 'reopen' || operation === 'edit')
         this.records.assertOwner(principal);
       const isOwner = principal.role === 'owner_admin';
       const rows = this.rows(items.map((item) => item.id));
       const facts = this.facts([...rows.values()]);
+      const skipped = new Set<string>();
+      const decisions = new Map<string, NonNullable<typeof classification>>();
       const blocked: OwnerExpenseBatchBlockedItem[] = [];
       const push = (
         id: string,
@@ -2045,11 +2127,32 @@ export class OwnerExpenseControls {
           : row.version !== item.version || (releaseDraft && (rowFacts?.holder?.invoiceId ?? null) !== (item.draftInvoiceId ?? null))
             ? block('stale', MESSAGES.stale)
             : this.operationBlock(operation, row, rowFacts!, isOwner, releaseDraft);
+        let decision = classification;
+        if (!found && row && classification && input.fillMissingRefundOnly) {
+          const needsRefund = row.who_paid === 'worker' && row.reimbursement_amount_minor == null &&
+            !CLASSIFIED.includes(row.commercial_classification_state) && !policyClassificationPlan(this.sqlite, row.id).plan;
+          if (!needsRefund) decision = { chargeClient: classification.chargeClient };
+        }
+        if (decision) decisions.set(item.id, decision);
+        if (!found && row && decision && CLASSIFIED.includes(row.commercial_classification_state)) {
+          const sameCharge = decision.chargeClient === undefined ||
+            (decision.chargeClient === billable(row) &&
+              row.client_treatment === (decision.chargeClient ? 'reimbursable' : 'non_billable'));
+          const sameRefund = decision.reimburseWorker === undefined ||
+            row.reimbursement_override === Number(decision.reimburseWorker);
+          if (sameCharge && sameRefund) skipped.add(row.id);
+        }
+        if (!found && !skipped.has(item.id) && decision?.reimburseWorker !== undefined && (rowFacts?.returnedPayment || rowFacts?.reimbursed))
+          found = block('reimbursed', MESSAGES.reimbursed);
         if (!found && row && change) {
+          if ('clientTreatment' in change && !CLASSIFIED.includes(row.commercial_classification_state) &&
+              row.approval_state !== 'approved' && change.clientTreatment === row.client_treatment)
+            found = block('not_approved', MESSAGES.notApproved);
           if ('category' in change && change.category === row.category)
             found = block('no_change', MESSAGES.nothingChanged);
-          if ('clientTreatment' in change && change.clientTreatment === row.client_treatment)
-            found = block('no_change', MESSAGES.nothingChanged);
+          if ('clientTreatment' in change && CLASSIFIED.includes(row.commercial_classification_state) &&
+              (change.clientTreatment === 'reimbursable') === billable(row) && change.clientTreatment === row.client_treatment)
+            skipped.add(row.id);
         }
         if (found) push(item.id, this.finish(found, row, rowFacts, isOwner)!, row);
       }
@@ -2058,7 +2161,7 @@ export class OwnerExpenseControls {
       const batchId = newId();
       const size = items.length;
       const releasable = releaseDraft
-        ? items.filter((item) => facts.get(item.id)!.holder?.releasable).map((item) => item.id)
+        ? items.filter((item) => !skipped.has(item.id) && facts.get(item.id)!.holder?.releasable).map((item) => item.id)
         : [];
       const releasedDrafts = releasable.length
         ? releaseFromDraftInvoices(this.sqlite, principal, {
@@ -2075,13 +2178,17 @@ export class OwnerExpenseControls {
       const applied: Array<{ id: string; version: number | null }> = [];
       const totals = new Map<string, number>();
       items.forEach((item, index) => {
+        if (skipped.has(item.id)) return;
         const row = rows.get(item.id)!;
         const extra: ApplyExtra = {
           batch: { batchId, index, size },
           releasedFrom: releasedFromOf.get(item.id),
         };
         totals.set(row.currency, (totals.get(row.currency) ?? 0) + Number(row.amount_minor));
-        if (operation === 'mark_external')
+        if (operation === 'classify' && classification) {
+          const result = this.applyClassification(principal, row, decisions.get(item.id)!, reason);
+          applied.push({id: row.id, version: result.version});
+        } else if (operation === 'mark_external')
           applied.push(
             this.markInvoicedExternally(
               principal,
@@ -2116,7 +2223,7 @@ export class OwnerExpenseControls {
             extra,
           );
           applied.push({ id: result.id, version: result.version });
-        } else {
+        } else if (operation === 'reopen' || operation === 'delete') {
           const result = this.manageExpense(
             principal,
             { expenseId: item.id, version: item.version, operation, reason },
@@ -2130,6 +2237,7 @@ export class OwnerExpenseControls {
         operation,
         applied,
         count: applied.length,
+        skipped: skipped.size,
         totals: [...totals]
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([currency, amountMinor]) => ({ currency, amountMinor })),

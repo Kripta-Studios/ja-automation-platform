@@ -21,6 +21,7 @@ import {
   type CurrencyConversionRecord,
 } from '../fx/currency-conversion.ts';
 import { proposeExchangeRate } from '../fx/exchange-rates.ts';
+import { hasReimbursementOverrideColumn, receiptReimbursementSql } from './own-reimbursement.ts';
 import { settledChoiceConflict } from './claim-cover-pay.ts';
 import { convertExact, formatMinorPlain, isCurrency, money } from '@ja/money';
 import {
@@ -488,7 +489,7 @@ export function applyClaimCoverChoice(
   if (!facts) throw new ValidationError('Expense not found');
   const row = sqlite
     .prepare(
-      `SELECT approval_state,commercial_classification_state,expense_policy_required,
+      `SELECT approval_state,commercial_classification_state,${receiptReimbursementSql(sqlite, 'expense')} receipt_reimbursement,
               CAST(reimbursement_amount_minor AS TEXT) reimbursement_amount_minor,
               reimbursement_state,reimbursed_at,invoice_id,version
          FROM expense WHERE id=?`,
@@ -496,7 +497,7 @@ export function applyClaimCoverChoice(
     .get(expenseId) as {
     approval_state: string;
     commercial_classification_state: string;
-    expense_policy_required: number;
+    receipt_reimbursement: number;
     reimbursement_amount_minor: string | null;
     reimbursement_state: string | null;
     reimbursed_at: string | null;
@@ -522,20 +523,26 @@ export function applyClaimCoverChoice(
   });
   if (settled) throw new ConflictError(settled);
   const classified =
-    row.expense_policy_required === 1 && row.commercial_classification_state === 'classified';
+    row.receipt_reimbursement === 1 && row.commercial_classification_state === 'classified';
   const refund =
     choice === 'per_diem'
       ? { amount: '0', state: 'not_applicable' }
       : { amount: facts.amount_minor, state: 'pending' };
   if (classified) {
+    const supportsOverride = hasReimbursementOverrideColumn(sqlite);
     const changed = sqlite
       .prepare(
         `UPDATE expense SET reimbursement_amount_minor=?,reimbursement_state=?,
+                ${supportsOverride ? "reimbursement_override=CASE WHEN reimbursement_override IS NULL THEN NULL ELSE ? END," : ''}
                 version=version+1,updated_at=?
           WHERE id=? AND version=? AND invoice_id IS NULL
             AND COALESCE(reimbursement_state,'pending')<>'reimbursed' AND reimbursed_at IS NULL`,
       )
-      .run(BigInt(refund.amount), refund.state, new Date().toISOString(), expenseId, row.version);
+      .run(
+        BigInt(refund.amount), refund.state,
+        ...(supportsOverride ? [choice === 'claim' ? 1 : 0] : []),
+        new Date().toISOString(), expenseId, row.version,
+      );
     if (changed.changes !== 1) throw new ConflictError('Expense changed before the choice');
   }
   recordAuditEvent(sqlite, principal, 'expense.claim_cover_choice', 'expense', expenseId, {

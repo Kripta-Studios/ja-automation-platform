@@ -1,3 +1,4 @@
+import { projectRefundMinor, receiptReimbursementSql } from '../expenses/own-reimbursement.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { overtimeRate, type OvertimeMethod } from '@ja/billing-engine';
 import { ACCOUNTING_PACK_COST_FX_SCHEMA, canManageBilling, type Principal } from '@ja/domain';
@@ -2702,7 +2703,7 @@ function validateAuthoritativeSourceItems(
           const row = rowFor(
             `SELECT e.project_id,CAST(e.project_currency_amount_minor AS TEXT) project_currency_amount_minor,
                     CAST(e.amount_minor AS TEXT) amount_minor,e.currency,e.spent_on,
-                    e.who_paid,e.expense_policy_required,
+                    e.who_paid,${receiptReimbursementSql(sqlite)} receipt_reimbursement,
                     CAST(e.reimbursement_amount_minor AS TEXT) reimbursement_amount_minor,
                     COALESCE(e.billing_treatment,e.client_treatment) treatment,
                     e.approval_state,p.currency project_currency
@@ -2734,9 +2735,11 @@ function validateAuthoritativeSourceItems(
             rowValue<string>(row, 'who_paid') === 'client' ||
             rowValue<string>(row, 'treatment') === 'client_direct'
               ? '0'
-              : rowValue<number>(row, 'expense_policy_required') === 1 &&
+              : rowValue<number>(row, 'receipt_reimbursement') === 1 &&
                   rowValue<string>(row, 'who_paid') === 'worker'
-                ? (rowValue<string>(row, 'reimbursement_amount_minor') ?? '0')
+                ? (projectRefundMinor(rowValue<string>(row, 'reimbursement_amount_minor') ?? null,
+                    rowValue<string>(row, 'amount_minor')!, originalCurrency!, projectCurrency!,
+                    projectAmount ?? null) ?? undefined)
                 : projectAmount;
           expectedCurrency = projectCurrency;
           sourceDate = rowValue<string>(row, 'spent_on');

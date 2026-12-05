@@ -34,6 +34,8 @@ export const clientContacts = sqliteTable('client_contact', {
   contactType: text('contact_type').notNull().default('general'),
   isBillingContact: integer('is_billing_contact', { mode: 'boolean' }),
   isPrimary: integer('is_primary', { mode: 'boolean' }),
+  // Migration 0103: NULL = active; archive never deletes the contact.
+  archivedAt: text('archived_at'),
   version: integer('version').notNull().default(1),
   ...lifecycle,
 });

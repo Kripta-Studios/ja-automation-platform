@@ -10,6 +10,7 @@ import {
 import type { ProblemData } from '$lib/problem/contract';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { isRealIsoDate } from '$lib/server/iso-date';
+import { hidesWorkerPay, ledgerFor } from '$lib/server/back-office-visibility';
 import { ledgerReadableCsv } from '$lib/server/ledger-readable-csv';
 import { normalizePortalLocale } from '$lib/portal-i18n';
 import { sensitiveExportResponse } from '$lib/server/sensitive-export-response';
@@ -226,9 +227,15 @@ export const GET: RequestHandler = ({ locals, params, url }) => {
 
     // No ledger query, rendering, or audit runs for invalid filters.
     const period = hasPeriod ? { periodStart, periodEnd } : null;
-    const authorizedLedger = context.v3.masterLedger(
+    // R5: a back office with "sees worker pay" off still exports the ledger, without the
+    // invoice cost and what derives from it (profit, margin, cost basis / freeze).
+    const includeCost = !hidesWorkerPay(context.principal);
+    const authorizedLedger = ledgerFor(
       context.principal,
-      period ? { start: period.periodStart, end: period.periodEnd } : {},
+      context.v3.masterLedger(
+        context.principal,
+        period ? { start: period.periodStart, end: period.periodEnd } : {},
+      ),
     ) as unknown as readonly InvoiceCollectionLedgerRow[];
     const project = raw.project!.trim();
     const client = raw.client!.trim();
@@ -244,9 +251,9 @@ export const GET: RequestHandler = ({ locals, params, url }) => {
     const bytes = report
       ? collectionsWorkbenchCsv(ledger, asOf, report as CollectionReport)
       : format === 'xlsx'
-        ? invoiceCollectionLedgerXlsx(ledger)
+        ? invoiceCollectionLedgerXlsx(ledger, { includeCost })
         : url.searchParams.get('layout') === 'raw'
-          ? invoiceCollectionLedgerCsv(ledger)
+          ? invoiceCollectionLedgerCsv(ledger, { includeCost })
           : // T49: people open this in a spreadsheet: readable headers in their language,
             // currency units and a BOM. `layout=raw` keeps the exact machine layout.
             ledgerReadableCsv(

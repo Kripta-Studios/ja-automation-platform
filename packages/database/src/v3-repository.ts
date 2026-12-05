@@ -22,6 +22,8 @@ import {
   PERIOD_REPORT_TEMPLATE_VERSION,
   accountingPackExportTemplateVersion,
   canManageBilling,
+  canSeeProfit,
+  isBackOffice,
   newId,
   type Principal,
 } from '@ja/domain';
@@ -634,6 +636,11 @@ function isPendingApproval(value: string): boolean {
 /** Sent by the worker and not decided yet (My Pay "waiting for approval", audit T13). */
 function isAwaitingApproval(value: string): boolean {
   return value === 'submitted';
+}
+
+/** R5: a back office with "sees worker pay" off may not read cost / profit (internal reports). */
+function hidesInternalReport(principal: Principal): boolean {
+  return isBackOffice(principal) && !canSeeProfit(principal);
 }
 
 export class V3Repository {
@@ -9478,7 +9485,13 @@ export class V3Repository {
       clauses.push(`r.project_id IN (${projectIds.map(() => '?').join(',')})`);
       values.push(...projectIds);
     }
-    if (principal.role === 'worker' || principal.role === 'project_manager')
+    // R5: an internal report carries labor cost, worker pay and contribution margin; a back
+    // office with "sees worker pay" off lists and opens customer reports only.
+    if (
+      principal.role === 'worker' ||
+      principal.role === 'project_manager' ||
+      hidesInternalReport(principal)
+    )
       clauses.push("r.audience='customer'");
     const rows = this.sqlite
       .prepare(
@@ -9552,8 +9565,8 @@ export class V3Repository {
     this.assertProjectAccess(principal, report.project_id, true);
     if (
       report.audience === 'internal' &&
-      !canManageBilling(principal) &&
-      principal.role !== 'auditor_read_only'
+      ((!canManageBilling(principal) && principal.role !== 'auditor_read_only') ||
+        hidesInternalReport(principal))
     )
       throw new V3AccessDeniedError('Internal report access required');
     if (report.audience === 'customer') {
@@ -9791,7 +9804,7 @@ export class V3Repository {
     if (!row?.pdf_storage_key || !row.pdf_sha256 || row.pdf_byte_length === null)
       throw new V3ValidationError('Period report PDF is not ready');
     this.assertProjectAccess(principal, row.project_id, true);
-    if (row.audience === 'internal' && !canManageBilling(principal))
+    if (row.audience === 'internal' && (!canManageBilling(principal) || hidesInternalReport(principal)))
       throw new V3AccessDeniedError('Internal report access required');
     if (row.audience === 'customer') {
       try {

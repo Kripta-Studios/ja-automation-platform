@@ -125,6 +125,48 @@ export function cashMovementsView<T extends { kind: string }>(movements: readonl
     });
 }
 
+/**
+ * Invoice ledger rows (masterLedger: Billing invoice lists, the Master ledger and its CSV /
+ * XLSX export). The direct cost of an invoice is worker pay plus extras, so cost, contribution
+ * (profit), margin, the R4 cost basis / freeze and the cost-missing sources are pay-derived.
+ * The rest of the row (amounts invoiced, payments, balances, aging) stays: the back office
+ * still runs collections without them.
+ */
+export const LEDGER_COST_KEYS = [
+  'directLaborCostMinor',
+  'travelCostMinor',
+  'otherDirectCostMinor',
+  'directCostMinor',
+  'directCostKnownMinor',
+  'directCostComplete',
+  'directCostMissingSourceIds',
+  'costBasis',
+  'costRevision',
+  'costFrozenAt',
+  'extrasCostMinor',
+  'contributionMinor',
+  'contributionMarginBps',
+] as const;
+
+/** Any other key that names a cost, profit, margin or contribution (a field added later). */
+const LEDGER_COST_PATTERN = /cost|contribution|margin|profit/iu;
+
+export function ledgerRowView<T extends object>(row: T): T {
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row))
+    if (!(LEDGER_COST_KEYS as readonly string[]).includes(key) && !LEDGER_COST_PATTERN.test(key))
+      copy[key] = value;
+  return copy as T;
+}
+
+/** The ledger as this principal may see it: without cost for a back office with pay off. */
+export function ledgerFor<T extends object>(
+  principal: CapabilityPrincipal | null | undefined,
+  rows: readonly T[],
+): T[] {
+  return hidesWorkerPay(principal) ? rows.map((row) => ledgerRowView(row)) : [...rows];
+}
+
 /** Project page "financial" block: income, invoiced, ready to invoice, unpaid, budget. */
 export const PROJECT_FINANCE_KEYS = [
   'currency',
@@ -230,6 +272,8 @@ const PAY_ACTIONS = new Set([
   'setAssignmentPayCurrency',
   'setProjectExtraDefaults',
   'setPersonPayInterval',
+  // Rates "Worker gets" (also writes the internal cost with "same as cost").
+  'saveWorkerPay',
   'setCompensationSettlementExpectedPaymentOn',
   'createCompensationRule',
   'supersedeCompensationRule',

@@ -2577,7 +2577,35 @@ const ledgerText = (row: InvoiceCollectionLedgerRow, ...keys: string[]): string 
   return '';
 };
 
-const invoiceCollectionRows = (rows: readonly InvoiceCollectionLedgerRow[]): readonly Row[] =>
+/** Export options of the invoice collection ledger. */
+export type InvoiceCollectionLedgerOptions = Readonly<{
+  /**
+   * False for a reader who may not see worker pay (R5 back office with pay off): every cost,
+   * contribution (profit), margin and cost-freeze column is left out of the file, not blanked.
+   */
+  includeCost?: boolean;
+}>;
+
+/** Columns that carry the invoice cost or what is derived from it (profit, margin, freeze). */
+const LEDGER_COST_COLUMN = /cost|contribution|margin|profit|^estimate$/iu;
+
+const withoutCostColumns = <T extends Row>(rows: readonly T[]): T[] =>
+  rows.map(
+    (row) =>
+      Object.fromEntries(
+        Object.entries(row).filter(([key]) => !LEDGER_COST_COLUMN.test(key)),
+      ) as T,
+  );
+
+const invoiceCollectionRows = (
+  rows: readonly InvoiceCollectionLedgerRow[],
+  options: InvoiceCollectionLedgerOptions = {},
+): readonly Row[] => {
+  const result = invoiceCollectionRowsWithCost(rows);
+  return options.includeCost === false ? withoutCostColumns(result) : result;
+};
+
+const invoiceCollectionRowsWithCost = (rows: readonly InvoiceCollectionLedgerRow[]): readonly Row[] =>
   rows.map((row) => {
     const currency = ledgerText(row, 'currency') || String(row.currency ?? '');
     const totalMinor = ledgerText(row, 'totalMinor', 'total_minor') || row.totalMinor;
@@ -2654,9 +2682,10 @@ const invoiceCollectionRows = (rows: readonly InvoiceCollectionLedgerRow[]): rea
 
 export function invoiceCollectionLedgerCsv(
   rows: readonly InvoiceCollectionLedgerRow[],
+  options: InvoiceCollectionLedgerOptions = {},
 ): Uint8Array {
   return new TextEncoder().encode(
-    toCsv(invoiceCollectionRows(rows), undefined, {
+    toCsv(invoiceCollectionRows(rows, options), undefined, {
       numericColumns: [
         'subtotalMinor',
         'taxMinor',
@@ -2679,8 +2708,9 @@ export function invoiceCollectionLedgerCsv(
 
 export function invoiceCollectionLedgerXlsx(
   rows: readonly InvoiceCollectionLedgerRow[],
+  options: InvoiceCollectionLedgerOptions = {},
 ): Uint8Array {
-  const ledgerRows = withAccountingAmounts(
+  const allLedgerRows = withAccountingAmounts(
     invoiceCollectionRows(rows).map((row) => ({
       ...row,
       issueDate: String(row.issueDate ?? '').slice(0, 10),
@@ -2703,6 +2733,8 @@ export function invoiceCollectionLedgerXlsx(
       { amount: 'contribution', minor: 'contributionMinor' },
     ],
   );
+  const ledgerRows =
+    options.includeCost === false ? withoutCostColumns(allLedgerRows) : allLedgerRows;
   const payments = withAccountingAmounts(
     exportRows(
       rows.flatMap((row) =>

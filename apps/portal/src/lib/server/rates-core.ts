@@ -3,6 +3,7 @@ import { payCurrencyForWorker, recordAuditEvent, type V3Repository } from '@ja/d
 import type { Principal } from '@ja/domain';
 import { currencyMinorDigits, isCurrency } from '@ja/billing-engine';
 import { withAssignmentFinanceTransaction } from './actions/assignment-finance';
+import { hidesWorkerPay } from './back-office-visibility';
 
 /**
  * "Rates" screen commands. Each save is one transaction built only from the
@@ -430,6 +431,8 @@ export function saveWorkerPay(
   principal: Principal,
   object: Record<string, unknown>,
 ) {
+  // R5: worker pay and internal cost are pay; a back office with pay off may not write them.
+  if (hidesWorkerPay(principal)) throw new RateSaveError('forbidden');
   const projectId = String(object.projectId ?? '');
   const workerId = String(object.workerId ?? '');
   if (!idPattern.test(projectId)) throw new RateSaveError('invalid_project');
@@ -598,6 +601,8 @@ export function saveWorkerCost(
   principal: Principal,
   object: Record<string, unknown>,
 ) {
+  // R5: worker pay and internal cost are pay; a back office with pay off may not write them.
+  if (hidesWorkerPay(principal)) throw new RateSaveError('forbidden');
   const projectId = String(object.projectId ?? '');
   const workerId = String(object.workerId ?? '');
   if (!idPattern.test(projectId)) throw new RateSaveError('invalid_project');

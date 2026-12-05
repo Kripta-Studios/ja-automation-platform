@@ -107,6 +107,7 @@ export {
   type AccountingPackArtifactBuildResult,
   type AccountingPackArtifactBuilder,
   type AccountingPackSourceSnapshot,
+  type InvoiceCollectionLedgerOptions,
   type InvoiceCollectionLedgerRow,
   type ProjectFinanceEconomics,
   type ReportLocale,

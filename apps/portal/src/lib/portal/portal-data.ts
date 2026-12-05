@@ -271,6 +271,8 @@ export type PortalData = {
   }>;
   reimbursements?: PortalRow[];
   ledger?: Array<Record<string, unknown>>;
+  /** R5: a back office with "sees worker pay" off: the ledger carries no cost / profit / margin. */
+  ledgerCostHidden?: boolean;
   /** R4: estimated Cost · Profit · Margin of draft / approved invoices (owner / finance). */
   draftProfit?: Record<
     string,

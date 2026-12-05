@@ -2329,6 +2329,8 @@
 
   // R4 (plan 08 10.2): Cost · Profit · Margin of issued invoices, from the ledger row.
   const financeWord = (key: 'costTile' | 'profit' | 'marginPct') => moneyText(locale, key);
+  // R5: a back office with "sees worker pay" off gets no cost from the server; no columns either.
+  const showInvoiceFinance = $derived(!data.ledgerCostHidden);
   let invoiceCalculationOpen = $state('');
   // Drafts are not in the ledger: their estimate comes from data.draftProfit (tag "estimate").
   function invoiceFinance(invoiceId: unknown) {
@@ -2633,7 +2635,7 @@
             label: translate('Total'),
             value: invoiceTotal(invoice),
           },
-          ...(invoiceFinance(id).kind === 'none'
+          ...(!showInvoiceFinance || invoiceFinance(id).kind === 'none'
             ? []
             : [
                 {
@@ -7237,9 +7239,11 @@
                   <th scope="col">{translate('Client')} / {translate('Project')}</th>
                   <th scope="col">{journeyText(locale, 'servicePeriod')}</th>
                   <th scope="col" class="billing-section__num">{translate('Total')}</th>
-                  <th scope="col" class="billing-section__num">{financeWord('costTile')}</th>
-                  <th scope="col" class="billing-section__num">{financeWord('profit')}</th>
-                  <th scope="col" class="billing-section__num">{financeWord('marginPct')}</th>
+                  {#if showInvoiceFinance}
+                    <th scope="col" class="billing-section__num">{financeWord('costTile')}</th>
+                    <th scope="col" class="billing-section__num">{financeWord('profit')}</th>
+                    <th scope="col" class="billing-section__num">{financeWord('marginPct')}</th>
+                  {/if}
                   <th scope="col">{translate('Status')}</th>
                   <th scope="col">{quickInvoiceText(locale, 'due')}</th>
                   <th scope="col"><span class="sr-only">{translate('Actions')}</span></th>
@@ -7275,6 +7279,7 @@
                     </td>
                     <td>{invoiceServicePeriod(invoice)}</td>
                     <td class="billing-section__num">{invoiceTotal(invoice)}</td>
+                    {#if showInvoiceFinance}
                     <td class="billing-section__num" data-invoice-cost={finance.kind}>
                       {#if finance.kind === 'known'}{formatMoney(finance.costMinor, financeCurrency)}
                       {:else if finance.kind === 'incomplete'}<small class="billing-section__finance-warn"
@@ -7303,6 +7308,7 @@
                     <td class="billing-section__num">
                       {finance.kind === 'known' ? financePercent(locale, finance.marginBps) : '—'}
                     </td>
+                    {/if}
                     <td>
                       <StatusBadge
                         variant={statusVariant(invoiceStateValue)}
@@ -7448,7 +7454,7 @@
                     aria-label={invoiceStatus(invoice)}
                   />
                 </div>
-                {#if drawerFinance.kind !== 'none'}
+                {#if showInvoiceFinance && drawerFinance.kind !== 'none'}
                   <section
                     class="billing-section__invoice-profit"
                     id="invoice-profit"

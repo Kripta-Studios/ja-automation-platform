@@ -1,3 +1,4 @@
+import { inflateRawSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BackOfficeAccess, type Principal } from '@ja/database';
 import {
@@ -30,6 +31,30 @@ const { load: cashLoad } = await import(
 const { backOfficeRouteBlocked } = await import(
   '../../apps/portal/src/lib/server/back-office-visibility.ts'
 );
+
+const { GET: ledgerExport } = await import(
+  '../../apps/portal/src/routes/app/api/invoice-collection-ledger/[format]/+server.ts'
+);
+const financeEngineFixtureModule = await import('../fixtures/finance-engine-fixture.ts');
+
+function unzip(bytes: Uint8Array): Map<string, Buffer> {
+  const files = new Map<string, Buffer>();
+  const buffer = Buffer.from(bytes);
+  let offset = 0;
+  while (buffer.readUInt32LE(offset) === 0x04034b50) {
+    const method = buffer.readUInt16LE(offset + 8);
+    const compressedLength = buffer.readUInt32LE(offset + 18);
+    const nameLength = buffer.readUInt16LE(offset + 26);
+    const extraLength = buffer.readUInt16LE(offset + 28);
+    const nameStart = offset + 30;
+    const dataStart = nameStart + nameLength + extraLength;
+    const name = buffer.subarray(nameStart, nameStart + nameLength).toString('utf8');
+    const compressed = buffer.subarray(dataStart, dataStart + compressedLength);
+    files.set(name, method === 8 ? inflateRawSync(compressed) : Buffer.from(compressed));
+    offset = dataStart + compressedLength;
+  }
+  return files;
+}
 
 const fixtures: B5LifecycleSecurityFixture[] = [];
 afterEach(() => {
@@ -219,6 +244,8 @@ describe('pay routes and pay-writing actions (B11)', () => {
       'setPersonPayInterval',
       'createCompensationRule',
       'createInternalCostRule',
+      // Rates "Worker gets" (R5 follow-up: was missing from the list).
+      'saveWorkerPay',
     ])
       expect({ action, blocked: blocked(`/projects/p1?/${action}`, 'POST') }).toEqual({
         action,
@@ -235,5 +262,242 @@ describe('pay routes and pay-writing actions (B11)', () => {
     expect(
       backOfficeRouteBlocked('/projects/p1/calculation', new URLSearchParams(), null, 'GET'),
     ).toBe(false);
+  });
+});
+
+/**
+ * R5 follow-up (R5 merge report): the invoice ledger. Billing's invoice lists and the Master
+ * ledger read masterLedger, whose rows carry R4's frozen invoice cost (worker pay + extras),
+ * contribution (profit) and margin, and the ledger CSV / XLSX export appends the cost basis,
+ * freeze time and extras cost. A back office with pay off keeps the ledger (collections need
+ * it) without any of those fields or columns; owner, finance and a back office with pay on
+ * keep them.
+ */
+describe('invoice ledger with "sees worker pay" off (R5 follow-up)', () => {
+  const { createFinanceEngineFixture, closeFinanceEngineFixture } = financeEngineFixtureModule;
+  const engineFixtures: Array<ReturnType<typeof createFinanceEngineFixture>> = [];
+  afterEach(() => engineFixtures.splice(0).forEach(closeFinanceEngineFixture));
+
+  /** 16 h paid at 30.00 = cost 480.00; invoiced 1,200.00 (Saturday at 2x): profit 720.00, 60%. */
+  const COST_SECRETS = ['48000', '72000', '480.00', '720.00', '6000'];
+  const LEDGER_COST_KEY = /cost|contribution|margin|profit/iu;
+
+  function issued() {
+    const f = createFinanceEngineFixture();
+    engineFixtures.push(f);
+    f.setup({});
+    f.time('2026-11-27', 480);
+    f.time('2026-11-28', 480);
+    const invoiceId = f.issue('2026-11-27', '2026-11-30');
+    const access = new BackOfficeAccess(f.sqlite);
+    const grant = (seesWorkerPay: boolean) =>
+      access.set(f.owner, {
+        userId: f.finance.userId,
+        enabled: true,
+        approvedEditsNeedOwner: true,
+        seesWorkerPay,
+        expectedVersion: access.get(f.owner, f.finance.userId).version,
+      });
+    const backOffice = (): Principal =>
+      f.repository.principalFor(f.finance.userId, f.finance.sessionId);
+    const context = (who: Principal) => ({
+      sqlite: new Proxy(f.sqlite, {
+        get(target, key) {
+          if (key === 'close') return vi.fn();
+          const member = Reflect.get(target, key, target) as unknown;
+          return typeof member === 'function' ? member.bind(target) : member;
+        },
+      }),
+      principal: who,
+      repository: f.repository,
+      v3: f.v3,
+    });
+    const locals = (who: Principal) => ({
+      user: {
+        id: who.userId,
+        role: who.role,
+        status: 'active',
+        name: 'Finance',
+        ...(who.backOffice ? { backOffice: who.backOffice } : {}),
+      },
+      session: { id: f.finance.sessionId },
+      correlationId: 'ledger-pay-hidden',
+    });
+    const at = (path: string) => new URL(`http://localhost/j-aautomation/app${path}`);
+    const ledgers = async (who: Principal) => {
+      openPortalRepository.mockImplementation(() => context(who));
+      const section = (name: string) =>
+        sectionLoad({ locals: locals(who), params: { section: name }, url: at(`/${name}`) } as never);
+      const billing = (await section('billing')) as {
+        ledger: Array<Record<string, unknown>>;
+        ledgerCostHidden?: boolean;
+        draftProfit: Record<string, unknown>;
+      };
+      const ledger = (await section('ledger')) as {
+        ledger: Array<Record<string, unknown>>;
+        ledgerCostHidden?: boolean;
+      };
+      return { billing, ledger };
+    };
+    const exported = async (who: Principal, format: 'csv' | 'xlsx', query = '') => {
+      openPortalRepository.mockImplementation(() => context(who));
+      const response = await ledgerExport({
+        locals: locals(who),
+        params: { format },
+        url: at(`/api/invoice-collection-ledger/${format}${query}`),
+      } as never);
+      expect(response.status).toBe(200);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (format === 'csv') return new TextDecoder().decode(bytes);
+      return [...unzip(bytes).entries()]
+        .filter(([name]) => name.startsWith('xl/'))
+        .map(([, data]) => data.toString('utf8'))
+        .join('\n');
+    };
+    return { f, invoiceId, grant, backOffice, ledgers, exported };
+  }
+
+  it('Billing and Master ledger rows carry no cost, profit or margin; pay on and finance keep them', async () => {
+    const { f, invoiceId, grant, backOffice, ledgers } = issued();
+    // Finance (no back office) and owner: the R4 cost columns are there.
+    for (const who of [f.finance, f.owner]) {
+      const shown = await ledgers(f.repository.principalFor(who.userId, who.sessionId));
+      for (const rows of [shown.billing.ledger, shown.ledger.ledger]) {
+        const row = rows.find((candidate) => candidate.invoiceId === invoiceId)!;
+        expect(row).toMatchObject({ directCostMinor: '48000', contributionMinor: '72000', costBasis: 'pay' });
+        expect(row).toHaveProperty('contributionMarginBps', '6000');
+      }
+      expect(shown.billing.ledgerCostHidden).toBe(false);
+    }
+
+    grant(false);
+    const hidden = await ledgers(backOffice());
+    expect(hidden.billing.ledgerCostHidden).toBe(true);
+    expect(hidden.ledger.ledgerCostHidden).toBe(true);
+    expect(hidden.billing.draftProfit).toEqual({});
+    for (const rows of [hidden.billing.ledger, hidden.ledger.ledger]) {
+      const row = rows.find((candidate) => candidate.invoiceId === invoiceId)!;
+      // Still the collections ledger: amounts, balances and status are there.
+      expect(row).toMatchObject({ subtotalMinor: '120000', currency: 'EUR' });
+      expect(row).toHaveProperty('outstandingMinor');
+      expect(row).toHaveProperty('paymentStatus');
+      expect(Object.keys(row).filter((key) => LEDGER_COST_KEY.test(key))).toEqual([]);
+      expect(payKeys(JSON.parse(JSON.stringify(rows)))).toEqual([]);
+      for (const secret of ['48000', '72000'])
+        expect({ secret, found: JSON.stringify(rows).includes(secret) }).toEqual({ secret, found: false });
+    }
+
+    grant(true);
+    const visible = await ledgers(backOffice());
+    expect(visible.billing.ledgerCostHidden).toBe(false);
+    for (const rows of [visible.billing.ledger, visible.ledger.ledger])
+      expect(rows.find((candidate) => candidate.invoiceId === invoiceId)).toMatchObject({
+        directCostMinor: '48000',
+        contributionMinor: '72000',
+        contributionMarginBps: '6000',
+      });
+  });
+
+  it('the ledger export leaves out every cost column for a back office with pay off only', async () => {
+    const { f, grant, backOffice, exported } = issued();
+    const costHeaders = /costBasis|costFrozenAt|extrasCostMinor|directCost|contribution|direct cost|Contribution|Cost basis|Cost frozen|extras cost|Cost is an estimate/u;
+    const financePrincipal = f.repository.principalFor(f.finance.userId, f.finance.sessionId);
+    const raw = await exported(financePrincipal, 'csv', '?layout=raw');
+    expect(raw).toMatch(/costBasis/u);
+    expect(raw).toMatch(/contributionMinor/u);
+    expect(raw).toContain('48000');
+    const xlsx = await exported(financePrincipal, 'xlsx');
+    expect(xlsx).toMatch(/Total direct cost/u);
+    expect(xlsx).toMatch(/Cost basis/u);
+
+    grant(false);
+    const who = backOffice();
+    const hiddenRaw = await exported(who, 'csv', '?layout=raw');
+    const hiddenReadable = await exported(who, 'csv');
+    const hiddenXlsx = await exported(who, 'xlsx');
+    for (const [name, text] of Object.entries({ hiddenRaw, hiddenReadable, hiddenXlsx })) {
+      expect({ name, costHeader: costHeaders.test(text) }).toEqual({ name, costHeader: false });
+      for (const secret of COST_SECRETS)
+        expect({ name, secret, found: text.includes(secret) }).toEqual({ name, secret, found: false });
+    }
+    // The ledger itself is still exported: invoiced amount and outstanding balance.
+    expect(hiddenRaw).toMatch(/subtotalMinor/u);
+    expect(hiddenRaw).toContain('120000');
+    expect(hiddenRaw).toMatch(/outstandingMinor/u);
+    expect(hiddenXlsx).toMatch(/Outstanding client balance/u);
+
+    grant(true);
+    const shownRaw = await exported(backOffice(), 'csv', '?layout=raw');
+    expect(shownRaw).toMatch(/costBasis/u);
+    expect(shownRaw).toContain('48000');
+  });
+
+  it('internal period reports (labor cost, pay, contribution) are closed to a back office with pay off', () => {
+    const { f, grant, backOffice } = issued();
+    const now = new Date().toISOString();
+    const insert = (id: string, audience: 'internal' | 'customer') =>
+      f.sqlite
+        .prepare(
+          `INSERT INTO period_report(
+             id,project_id,period_start,period_end,audience,report_type,state,snapshot_json,
+             created_by,created_at,updated_at
+           ) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+        )
+        .run(
+          id,
+          f.project.id,
+          '2026-11-01',
+          '2026-11-30',
+          audience,
+          'period_summary',
+          'review',
+          JSON.stringify({ finance: { workerCompensationMinor: '48000', approvedCostMinor: '48000' } }),
+          f.owner.userId,
+          now,
+          now,
+        );
+    insert('pay-hidden-internal-report', 'internal');
+    const financePrincipal = f.repository.principalFor(f.finance.userId, f.finance.sessionId);
+    expect(f.v3.periodReportSnapshot(financePrincipal, 'pay-hidden-internal-report')).toHaveProperty('finance');
+    expect(f.v3.listPeriodReports(financePrincipal).map((row) => row.id)).toContain('pay-hidden-internal-report');
+
+    grant(false);
+    const hidden = backOffice();
+    expect(() => f.v3.periodReportSnapshot(hidden, 'pay-hidden-internal-report')).toThrow(
+      /Internal report access required/u,
+    );
+    expect(f.v3.listPeriodReports(hidden).map((row) => row.id)).not.toContain('pay-hidden-internal-report');
+
+    grant(true);
+    expect(f.v3.periodReportSnapshot(backOffice(), 'pay-hidden-internal-report')).toHaveProperty('finance');
+  });
+
+  it('the Rates / New invoice pay and internal cost save refuses a back office with pay off', async () => {
+    const { f, grant, backOffice } = issued();
+    const { saveWorkerPay, saveWorkerCost, RateSaveError } = await import(
+      '../../apps/portal/src/lib/server/rates-core.ts'
+    );
+    grant(false);
+    const input = {
+      projectId: f.project.id,
+      workerId: f.worker.userId,
+      amount: '99.00',
+      basis: 'hourly',
+      effectiveFrom: '2026-12-01',
+    };
+    for (const save of [saveWorkerPay, saveWorkerCost]) {
+      let caught: unknown;
+      try {
+        save(f.sqlite, f.v3, backOffice(), input);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(RateSaveError);
+      expect((caught as { code: string }).code).toBe('forbidden');
+    }
+    const rules = f.sqlite
+      .prepare('SELECT COUNT(*) n FROM compensation_rule WHERE rate_minor=9900')
+      .get() as { n: number };
+    expect(rules.n).toBe(0);
   });
 });

@@ -93,7 +93,7 @@ import {
 } from '$lib/portal/sections/report-window';
 import { browseRecords } from '$lib/portal/ui/record-browser';
 import { buildMissingList, canSeeMissingList, type MissingList } from '$lib/server/missing-list';
-import { hidesWorkerPay, moneyOverviewFor } from '$lib/server/back-office-visibility';
+import { hidesWorkerPay, ledgerFor, moneyOverviewFor } from '$lib/server/back-office-visibility';
 import { isSystemAccount } from '$lib/portal/system-accounts';
 
 /** Own recent hours and last daily report, used to prefill a new daily report. */
@@ -1820,7 +1820,12 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
               : listInvoiceEmailDeliveries(context.sqlite, context.principal),
           invoices: billingInvoices,
           // Payments: open balances net of credit notes (T12), as on Money and Clients.
-          ledger: withNetOutstanding(context.v3.masterLedger(context.principal)),
+          // R5: a back office with pay off gets the ledger without cost / profit / margin.
+          ledger: ledgerFor(
+            context.principal,
+            withNetOutstanding(context.v3.masterLedger(context.principal)),
+          ),
+          ledgerCostHidden: hidesWorkerPay(context.principal),
           // R4 (plan 08 10.2): estimated Cost · Profit · Margin of drafts (owner / finance).
           draftProfit: draftInvoiceProfits(
             context,
@@ -2205,7 +2210,8 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
       case 'ledger':
         return {
           ...common,
-          ledger: context.v3.masterLedger(context.principal),
+          ledger: ledgerFor(context.principal, context.v3.masterLedger(context.principal)),
+          ledgerCostHidden: hidesWorkerPay(context.principal),
           financeToday: new Date().toISOString().slice(0, 10),
         };
       case 'accounting': {

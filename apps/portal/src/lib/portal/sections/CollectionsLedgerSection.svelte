@@ -435,6 +435,8 @@
   }
 
   const oldCostRule = (row: Row) => value(row, 'costBasis') === 'old_rule';
+  // R5: a back office with "sees worker pay" off gets the ledger without cost; no columns.
+  const showCost = $derived(!data.ledgerCostHidden);
   let calculationOpen = $state('');
 
   function paymentRows(row: Row): Row[] {
@@ -635,9 +637,13 @@
             label: translate('Outstanding'),
             value: moneyValue(row, 'outstandingMinor', 'outstanding_minor'),
           },
-          { label: moneyText(locale, 'costTile'), value: directCostValue(row) },
-          // Below 768 Profit and Margin are one line: "Profit 1,545.00 EUR · 42.0%".
-          { label: moneyText(locale, 'profit'), value: profitShort(row) },
+          ...(showCost
+            ? [
+                { label: moneyText(locale, 'costTile'), value: directCostValue(row) },
+                // Below 768 Profit and Margin are one line: "Profit 1,545.00 EUR · 42.0%".
+                { label: moneyText(locale, 'profit'), value: profitShort(row) },
+              ]
+            : []),
           { label: translate('Sources'), value: sourceSummary(row) },
           { label: translate('Status'), value: statusLabel(status) },
           { label: translate('Timeline'), value: timelineSummary(row) },
@@ -1307,9 +1313,11 @@
             <th scope="col">{translate('Reversals')}</th>
             <th scope="col">{translate('Net collected')}</th>
             <th scope="col">{translate('Outstanding')}</th>
-            <th scope="col">{moneyText(locale, 'costTile')}</th>
-            <th scope="col">{moneyText(locale, 'profit')}</th>
-            <th scope="col">{moneyText(locale, 'marginPct')}</th>
+            {#if showCost}
+              <th scope="col">{moneyText(locale, 'costTile')}</th>
+              <th scope="col">{moneyText(locale, 'profit')}</th>
+              <th scope="col">{moneyText(locale, 'marginPct')}</th>
+            {/if}
             <th scope="col">{translate('Sources')}</th>
             <th scope="col">{translate('Status')}</th>
             <th scope="col">{translate('Timeline')}</th>
@@ -1411,6 +1419,7 @@
                 >{moneyValue(row, 'netCollectedMinor', 'collectedMinor', 'net_collected_minor')}</td
               >
               <td>{moneyValue(row, 'outstandingMinor', 'outstanding_minor')}</td>
+              {#if showCost}
               <td data-ledger-cost>
                 {directCostValue(row)}
                 {#if oldCostRule(row)}<small class="collections-ledger__tag" title={moneyText(locale, 'costOldHelp')}
@@ -1435,6 +1444,7 @@
                 {/if}
               </td>
               <td>{marginValue(row)}</td>
+              {/if}
               <td>
                 {sourceCount(row)}
                 {#if missingSourceCount(row) !== '0'}
@@ -1486,7 +1496,7 @@
             {@const calcQuery = calculationOpen === value(row, 'invoiceId') ? invoiceCalculationQuery(row) : null}
             {#if calcQuery}
               <tr class="collections-ledger__calc-row" data-ledger-calculation={value(row, 'invoiceId')}>
-                <td colspan="15">
+                <td colspan={showCost ? 15 : 12}>
                   <FinanceCalculation
                     query={calcQuery}
                     {locale}

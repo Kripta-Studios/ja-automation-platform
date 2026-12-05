@@ -109,6 +109,8 @@ export {
   type AccountingPackSourceSnapshot,
   type InvoiceCollectionLedgerOptions,
   type InvoiceCollectionLedgerRow,
+  type InvoicedOutsideLedgerRow,
+  type AccountingPackInvoicedOutside,
   type ProjectFinanceEconomics,
   type ReportLocale,
   type WorkerStatementSnapshot,
@@ -150,3 +152,4 @@ export { hoursRegisterExport, type HoursRegisterInput } from './hours-register.t
 export { renderInvoiceDocument, invoiceDocumentHtml, invoiceDocumentCss } from './invoice-document.ts';
 
 export { reportPreviewSnapshot } from './report-preview-snapshots.ts';
+export { invoicedOutsideCopy, type InvoicedOutsideCopy } from './invoiced-outside-copy.ts';

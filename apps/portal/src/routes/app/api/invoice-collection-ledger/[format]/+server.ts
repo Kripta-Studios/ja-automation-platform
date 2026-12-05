@@ -15,6 +15,7 @@ import { ledgerReadableCsv } from '$lib/server/ledger-readable-csv';
 import { normalizePortalLocale } from '$lib/portal-i18n';
 import { sensitiveExportResponse } from '$lib/server/sensitive-export-response';
 import { agingBuckets, collectionAging, collectionMatches } from '$lib/portal/collections-analysis';
+import { outsideMatches } from '$lib/portal/invoiced-outside-ledger';
 import {
   collectionReports,
   collectionsWorkbenchCsv,
@@ -248,17 +249,30 @@ export const GET: RequestHandler = ({ locals, params, url }) => {
         collectionMatches(row, { project, client, status, query, currency, aging }, asOf),
       )
       .map((row) => ({ ...row, ...collectionAging(row, asOf) }));
+    // Open point 26: what was invoiced outside the system (same period, same project /
+    // client / currency / search filters). Not receivables: an aging or status filter leaves
+    // them out, and the workbench reports never include them.
+    const invoicedOutside = report
+      ? []
+      : outsideMatches(
+          context.v3.invoicedOutsideLedger(
+            context.principal,
+            period ? { start: period.periodStart, end: period.periodEnd } : {},
+          ),
+          { project, client, status, query, currency, aging },
+        );
     const bytes = report
       ? collectionsWorkbenchCsv(ledger, asOf, report as CollectionReport)
       : format === 'xlsx'
-        ? invoiceCollectionLedgerXlsx(ledger, { includeCost })
+        ? invoiceCollectionLedgerXlsx(ledger, { includeCost, invoicedOutside })
         : url.searchParams.get('layout') === 'raw'
-          ? invoiceCollectionLedgerCsv(ledger, { includeCost })
+          ? invoiceCollectionLedgerCsv(ledger, { includeCost, invoicedOutside })
           : // T49: people open this in a spreadsheet: readable headers in their language,
             // currency units and a BOM. `layout=raw` keeps the exact machine layout.
             ledgerReadableCsv(
               ledger as unknown as readonly Record<string, unknown>[],
               normalizePortalLocale(url.searchParams.get('lang') ?? 'en'),
+              invoicedOutside,
             );
     const filename = period
       ? `ja-invoice-collection-ledger-${period.periodStart}-${period.periodEnd}.${format}`

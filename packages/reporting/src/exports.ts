@@ -31,6 +31,7 @@ import {
   workerStatementCopy,
   type ReportLocale,
 } from './report-i18n.ts';
+import { invoicedOutsideCopy } from './invoiced-outside-copy.ts';
 
 export { REPORT_LOCALES } from './report-i18n.ts';
 export type { ReportLocale } from './report-i18n.ts';
@@ -832,6 +833,7 @@ export function accountingPackXlsx(
     collections: readonly Row[];
     workerCosts: readonly Row[];
     expenseRegister: readonly Row[];
+    invoicedOutsideSystem?: AccountingPackInvoicedOutside;
   }>,
 ): Uint8Array {
   const invoiceRegister = withAccountingAmounts(snapshot.invoiceRegister, [
@@ -1022,6 +1024,11 @@ export function accountingPackXlsx(
         'billingAmount',
       ],
     },
+    // Open point 26: only packs built with the section (version marker) get this sheet, so
+    // an older pack renders byte for byte as before.
+    ...(snapshot.invoicedOutsideSystem
+      ? [invoicedOutsideSheet(invoicedOutsidePackRows(snapshot.invoicedOutsideSystem))]
+      : []),
   ]);
 }
 
@@ -2607,6 +2614,30 @@ export type InvoiceCollectionLedgerOptions = Readonly<{
    * contribution (profit), margin and cost-freeze column is left out of the file, not blanked.
    */
   includeCost?: boolean;
+  /**
+   * Open point 26: what was invoiced outside the system. Never receivables: in the CSV they
+   * are extra rows at the end (column `source`=outside, no due date, payments or balance);
+   * in the XLSX their own sheet with a subtotal per currency. Absent or empty: the file is
+   * exactly as before (no `source` column, no extra sheet).
+   */
+  invoicedOutside?: readonly InvoicedOutsideLedgerRow[];
+}>;
+
+/** One outside invoice (grouped amounts typed on hours / expenses invoiced outside). */
+export type InvoicedOutsideLedgerRow = Readonly<{
+  rowId: string;
+  reference: string | null;
+  invoiceDate: string;
+  projectId?: string;
+  projectNumber: string;
+  projectName: string;
+  clientId?: string;
+  clientNumber: string;
+  clientName: string;
+  currency: string;
+  amountMinor: string;
+  timeEntryCount?: number;
+  expenseCount?: number;
 }>;
 
 /** Columns that carry the invoice cost or what is derived from it (profit, margin, freeze). */
@@ -2703,12 +2734,151 @@ const invoiceCollectionRowsWithCost = (rows: readonly InvoiceCollectionLedgerRow
     };
   });
 
+/**
+ * Outside invoices in the ledger CSV layout: same columns (built by the same mapper), the
+ * amount in totalMinor, status `outside`, nothing about due date, payments, balance or cost.
+ */
+function invoicedOutsideCollectionRows(
+  outside: readonly InvoicedOutsideLedgerRow[],
+  options: InvoicedOutsideLedgerOptions,
+): readonly Row[] {
+  const mapped = invoiceCollectionRows(
+    outside.map((row) => ({
+      invoiceId: '',
+      invoiceNumber: row.reference ?? '',
+      projectId: row.projectId ?? '',
+      clientId: row.clientId ?? '',
+      clientNumber: row.clientNumber,
+      clientName: row.clientName,
+      projectNumber: row.projectNumber,
+      projectName: row.projectName,
+      issueDate: row.invoiceDate,
+      dueDate: '',
+      currency: row.currency,
+      subtotalMinor: '',
+      taxMinor: '',
+      totalMinor: row.amountMinor,
+      grossPaymentsMinor: '',
+      paymentReversalsMinor: '',
+      netCollectedMinor: '',
+      collectedMinor: '',
+      outstandingMinor: '',
+      directCostKnownMinor: '',
+      directCostComplete: '' as unknown as boolean,
+      directCostMissingSourceIds: [],
+      paymentStatus: 'outside',
+      billingStatus: 'invoiced_outside',
+      payments: [],
+      paymentReversals: [],
+    })),
+    options,
+  );
+  return mapped.map((row) => ({
+    ...row,
+    payments: '',
+    paymentReversals: '',
+    collectedDisplay: '',
+    outstandingDisplay: '',
+    ...(options.includeCost === false ? {} : { estimate: '' }),
+    source: 'outside',
+  }));
+}
+
+type InvoicedOutsideLedgerOptions = InvoiceCollectionLedgerOptions;
+
+/** The XLSX sheet of outside invoices: one row each, then one subtotal line per currency. */
+function invoicedOutsideSheet(
+  outside: readonly InvoicedOutsideLedgerRow[],
+  locale: ReportLocale = 'en',
+): XlsxSheet {
+  const copy = invoicedOutsideCopy[locale];
+  const totals = new Map<string, bigint>();
+  for (const row of outside)
+    totals.set(row.currency, (totals.get(row.currency) ?? 0n) + BigInt(row.amountMinor));
+  const columns = [
+    'source',
+    'type',
+    'reference',
+    'invoiceDate',
+    'clientNumber',
+    'clientName',
+    'projectNumber',
+    'projectName',
+    'currency',
+    'amount',
+    'amountMinor',
+    'records',
+  ];
+  const rows: Row[] = [
+    ...outside.map((row) => ({
+      source: 'outside',
+      type: copy.label,
+      reference: row.reference ?? '',
+      invoiceDate: row.invoiceDate,
+      clientNumber: row.clientNumber,
+      clientName: row.clientName,
+      projectNumber: row.projectNumber,
+      projectName: row.projectName,
+      currency: row.currency,
+      amount: majorAmountCell(row.currency, row.amountMinor, 'en'),
+      amountMinor: row.amountMinor,
+      records: (row.timeEntryCount ?? 0) + (row.expenseCount ?? 0),
+    })),
+    ...[...totals.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([currency, amount]) => ({
+        source: 'outside',
+        type: copy.subtotal,
+        reference: '',
+        invoiceDate: '',
+        clientNumber: '',
+        clientName: '',
+        projectNumber: '',
+        projectName: '',
+        currency,
+        amount: majorAmountCell(currency, amount.toString(), 'en'),
+        amountMinor: amount.toString(),
+        records: '',
+      })),
+  ];
+  return {
+    name: copy.label,
+    rows,
+    columns,
+    headerLabels: {
+      source: copy.source,
+      type: copy.label,
+      reference: copy.reference,
+      invoiceDate: copy.invoiceDate,
+      clientNumber: `${copy.client} (#)`,
+      clientName: copy.client,
+      projectNumber: `${copy.project} (#)`,
+      projectName: copy.project,
+      currency: copy.currency,
+      amount: copy.amount,
+      amountMinor: copy.amountMinor,
+      records: copy.records,
+    },
+    numericColumns: ['amount', 'records'],
+    moneyColumns: ['amount'],
+    dateColumns: ['invoiceDate'],
+  };
+}
+
 export function invoiceCollectionLedgerCsv(
   rows: readonly InvoiceCollectionLedgerRow[],
   options: InvoiceCollectionLedgerOptions = {},
 ): Uint8Array {
+  const outside = options.invoicedOutside ?? [];
+  const systemRows = invoiceCollectionRows(rows, options);
+  const allRows = outside.length
+    ? [
+        ...systemRows.map((row) => ({ ...row, source: 'system' })),
+        ...invoicedOutsideCollectionRows(outside, options),
+      ]
+    : systemRows;
   return new TextEncoder().encode(
-    toCsv(invoiceCollectionRows(rows, options), undefined, {
+    toCsv(allRows, undefined, {
       numericColumns: [
         'subtotalMinor',
         'taxMinor',
@@ -2909,6 +3079,8 @@ export function invoiceCollectionLedgerXlsx(
       moneyColumns: ['amount'],
       dateColumns: ['paymentDate'],
     },
+    // Open point 26: its own sheet, never mixed with the invoices above.
+    ...(options.invoicedOutside?.length ? [invoicedOutsideSheet(options.invoicedOutside)] : []),
   ]);
 }
 
@@ -2925,7 +3097,39 @@ export type AccountingPackSourceSnapshot = Readonly<{
   expenseRegister: readonly Record<string, unknown>[];
   totals: Record<string, unknown>;
   totalsByCurrency?: readonly Record<string, unknown>[];
+  /** Open point 26: present only in packs built after the change (versioned). */
+  invoicedOutsideSystem?: AccountingPackInvoicedOutside;
 }>;
+
+/** Accounting pack section "Invoiced outside the system" (snapshot shape, version 1). */
+export type AccountingPackInvoicedOutside = Readonly<{
+  version: number;
+  source?: string;
+  rows: readonly Readonly<Record<string, unknown>>[];
+  totalsByCurrency?: readonly Readonly<Record<string, unknown>>[];
+}>;
+
+function invoicedOutsidePackRows(
+  section: AccountingPackInvoicedOutside,
+): InvoicedOutsideLedgerRow[] {
+  const text = (row: Readonly<Record<string, unknown>>, key: string): string => {
+    const value = row[key];
+    return value === null || value === undefined || typeof value === 'object' ? '' : String(value);
+  };
+  return (Array.isArray(section.rows) ? section.rows : []).map((row) => ({
+    rowId: text(row, 'rowId'),
+    reference: text(row, 'reference') || null,
+    invoiceDate: text(row, 'invoiceDate'),
+    projectNumber: text(row, 'projectNumber'),
+    projectName: text(row, 'projectName'),
+    clientNumber: text(row, 'clientNumber'),
+    clientName: text(row, 'clientName'),
+    currency: text(row, 'currency'),
+    amountMinor: /^-?\d+$/u.test(text(row, 'amountMinor')) ? text(row, 'amountMinor') : '0',
+    timeEntryCount: Number(row.timeEntryCount ?? 0) || 0,
+    expenseCount: Number(row.expenseCount ?? 0) || 0,
+  }));
+}
 
 export type AccountingPackArtifactBuilder = Readonly<{
   type: AccountingPackExportType;
@@ -3118,6 +3322,7 @@ export function accountingPackHtml(
     collections?: readonly Record<string, unknown>[];
     workerCosts?: readonly Record<string, unknown>[];
     expenseRegister?: readonly Record<string, unknown>[];
+    invoicedOutsideSystem?: AccountingPackInvoicedOutside;
   }>,
 ): string {
   const locale = normalizeReportLocale(snapshot.locale);
@@ -3434,11 +3639,56 @@ export function accountingPackHtml(
             : undefined,
         },
       ),
+      snapshot.invoicedOutsideSystem
+        ? invoicedOutsidePackHtml(snapshot.invoicedOutsideSystem, locale)
+        : '',
     ].join(''),
     locale,
     accountingPackCss,
     ACCOUNTING_PACK_PDF_TEMPLATE_VERSION,
   );
+}
+
+/** Open point 26: the pack section "Invoiced outside the system" (new packs only). */
+function invoicedOutsidePackHtml(
+  section: AccountingPackInvoicedOutside,
+  locale: ReportLocale,
+): string {
+  const copy = invoicedOutsideCopy[locale];
+  const rows = invoicedOutsidePackRows(section);
+  const totals = new Map<string, bigint>();
+  for (const row of rows)
+    totals.set(row.currency, (totals.get(row.currency) ?? 0n) + BigInt(row.amountMinor));
+  return [
+    `<section data-section="invoiced-outside-system"><h2>${htmlEscape(copy.label)}</h2>`,
+    `<p class="muted">${htmlEscape(copy.note)}</p>`,
+    htmlTable(
+      [copy.reference, copy.invoiceDate, copy.client, copy.project, copy.amount],
+      rows.map((row) => [
+        row.reference ?? '—',
+        row.invoiceDate ? formatReportDate(row.invoiceDate, locale) : '—',
+        [row.clientNumber, row.clientName].filter(Boolean).join(' · '),
+        [row.projectNumber, row.projectName].filter(Boolean).join(' · '),
+        exactMoneyText(row.currency, row.amountMinor, locale),
+      ]),
+      copy.none,
+      { amountIndexes: [4], columnWidths: [20, 14, 22, 24, 20] },
+    ),
+    totals.size
+      ? htmlTable(
+          [copy.subtotal, copy.amount],
+          [...totals.entries()]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([currency, amount]) => [
+              `${copy.subtotal} · ${currency}`,
+              exactMoneyText(currency, amount.toString(), locale),
+            ]),
+          copy.none,
+          { amountIndexes: [1] },
+        )
+      : '',
+    '</section>',
+  ].join('');
 }
 
 export function accountingPackPdf(snapshot: Parameters<typeof accountingPackHtml>[0]): Uint8Array {

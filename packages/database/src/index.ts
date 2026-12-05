@@ -1386,6 +1386,14 @@ export {
   type ExternalIncomeSource,
 } from './domains/owner/external-invoice-income.ts';
 export {
+  INVOICED_OUTSIDE_PACK_VERSION,
+  INVOICED_OUTSIDE_SOURCE,
+  INVOICED_OUTSIDE_TYPE,
+  invoicedOutsideTotals,
+  type InvoicedOutsideRow,
+  type InvoicedOutsideTotal,
+} from './domains/owner/invoiced-outside-register.ts';
+export {
   OWNER_EXPENSE_BLOCK_CODES,
   OwnerExpenseBatchBlockedError,
   OwnerExpenseBlockedError,

@@ -134,6 +134,13 @@ import type {
 import { releaseVoidInvoiceSources } from './domains/billing/invoice-void-release.ts';
 import { resolveAccountingPackProjectLegalEntity } from './domains/finance/accounting-pack-revision-service.ts';
 import {
+  INVOICED_OUTSIDE_PACK_VERSION,
+  invoicedOutsideRegister,
+  invoicedOutsideTotals,
+  latestInvoicedOutsideChange,
+  type InvoicedOutsideFilters,
+} from './domains/owner/invoiced-outside-register.ts';
+import {
   deriveTimeCommercialSlices,
   type TimeCommercialSlice,
 } from './domains/commercial/time-commercial-slices.ts';
@@ -143,6 +150,7 @@ import { validateEffectiveTimeEntry } from './domains/time/time-entry-repository
 import { ProjectCompensationAllocator } from './domains/compensation/project-compensation-allocator.ts';
 import { hasR4CostSnapshotSchema } from './domains/finance/finance-engine-schema.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from './domains/owner/owner-time-external-mark.ts';
+import { hasExternalIncomeSchema } from './domains/owner/external-income-sql.ts';
 
 export class V3AccessDeniedError extends Error {}
 export class V3ConflictError extends Error {}
@@ -6617,6 +6625,24 @@ export class V3Repository {
     };
   }
 
+  /**
+   * Open point 26: what was invoiced outside the system (typed on hours / expenses marked
+   * "invoiced outside"), one row per outside invoice, invoice date in the period. Same readers
+   * and project scope as masterLedger. Not receivables: no due date, aging or payments.
+   */
+  invoicedOutsideLedger(
+    principal: Principal,
+    filters: Readonly<Pick<InvoicedOutsideFilters, 'start' | 'end'>> = {},
+  ) {
+    this.assertFinanceReadable(principal);
+    if (filters.start) requireDate(filters.start, 'Start date');
+    if (filters.end) requireDate(filters.end, 'End date');
+    return invoicedOutsideRegister(this.sqlite, {
+      ...filters,
+      projectIds: principal.role === 'project_manager' ? principal.projectIds : null,
+    });
+  }
+
   masterLedger(
     principal: Principal,
     filters: Readonly<{
@@ -10129,6 +10155,9 @@ export class V3Repository {
         periodStart,
         periodEnd,
       ) as { changed_at: string | null };
+    // Open point 26: a later change to an amount invoiced outside (new packs list them).
+    const outsideChangedAt = latestInvoicedOutsideChange(this.sqlite);
+    if (outsideChangedAt && outsideChangedAt > createdAt) return true;
     return Boolean(row.changed_at && row.changed_at > createdAt);
   }
 
@@ -11647,6 +11676,22 @@ export class V3Repository {
           legalEntityId: projectLegalEntityAt(row.project_id, row.period_end),
           payload: row,
         });
+      const invoicedOutsideSection = hasExternalIncomeSchema(this.sqlite)
+        ? (() => {
+            const rows = invoicedOutsideRegister(this.sqlite, {
+              start: periodStart,
+              end: periodEnd,
+            });
+            return {
+              invoicedOutsideSystem: {
+                version: INVOICED_OUTSIDE_PACK_VERSION,
+                source: 'outside',
+                rows,
+                totalsByCurrency: invoicedOutsideTotals(rows),
+              },
+            };
+          })()
+        : {};
       const snapshot = {
         periodStart,
         periodEnd,
@@ -11662,6 +11707,11 @@ export class V3Repository {
         commercialSourceManifest,
         totals,
         totalsByCurrency: totalsByAccountingScope,
+        // Open point 26: packs built after the database update carry their own section of
+        // amounts invoiced outside the system (versioned). They are not in the invoice
+        // register, collections, receivables or reconciliation. Older packs keep their
+        // snapshot as issued (no key, so their files render byte for byte as before).
+        ...invoicedOutsideSection,
         sourceReconciliation: {
           invoiceSourceCount,
           commercialManifestCount,

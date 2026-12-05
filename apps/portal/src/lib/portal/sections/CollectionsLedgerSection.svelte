@@ -2,6 +2,12 @@
   import { round2Text } from '../ux-round2-copy';
   import { useViewPreferences } from '../ui/view-preferences.svelte';
   import CollectionsWorkbench from './CollectionsWorkbench.svelte';
+  import InvoicedOutsideLedger from './InvoicedOutsideLedger.svelte';
+  import {
+    OUTSIDE_STATUS,
+    invoicedOutsideText,
+    outsideMatches,
+  } from '../invoiced-outside-ledger';
   import PaymentsPanel from './PaymentsPanel.svelte';
   import { moneyText } from '../money-copy';
   import { financePercent } from '../finance-line-text';
@@ -509,6 +515,28 @@
       collectionMatches(row, { status: statusFilter, aging: agingFilter }, asOf),
     ),
   );
+  // Open point 26: invoiced outside the system. Own rows below the invoices; never in the
+  // receivable, aging or collection totals (summaries read visibleRows only).
+  const outsideRows = $derived(data.invoicedOutside ?? []);
+  const visibleOutside = $derived(
+    outsideMatches(outsideRows, {
+      project: projectFilter,
+      client: clientFilter,
+      currency: currencyFilter,
+      query: search,
+      status: statusFilter,
+      aging: agingFilter,
+    }),
+  );
+  const outsideHiddenByFilter = $derived(
+    Boolean(agingFilter || (statusFilter && statusFilter !== OUTSIDE_STATUS)) &&
+      outsideMatches(outsideRows, {
+        project: projectFilter,
+        client: clientFilter,
+        currency: currencyFilter,
+        query: search,
+      }).length > 0,
+  );
   const hasAdvancedFilters = $derived(
     Boolean(
       clientFilter ||
@@ -528,7 +556,10 @@
       entries.push({
         key: 'status',
         label: translate('Collection status'),
-        value: statusLabel(statusFilter),
+        value:
+          statusFilter === OUTSIDE_STATUS
+            ? invoicedOutsideText(locale, 'title')
+            : statusLabel(statusFilter),
       });
     if (clientFilter)
       entries.push({
@@ -669,6 +700,8 @@
           value(row, 'issueDate', 'issue_date', 'issuedAt', 'issued_at', 'createdAt', 'created_at'),
         ),
       )
+      // Open point 26: the export also carries the visible rows invoiced outside.
+      .concat(visibleOutside.map((row) => isoCalendarDate(row.invoiceDate)))
       .filter(Boolean)
       .sort();
     if (dates.length === 0) return null;
@@ -1017,6 +1050,9 @@
         <option value="paid">{translate('Paid')}</option>
         <option value="overdue">{translate('Overdue')}</option>
         <option value="void">{translate('Void')}</option>
+        {#if outsideRows.length > 0 || statusFilter === OUTSIDE_STATUS}
+          <option value={OUTSIDE_STATUS}>{invoicedOutsideText(locale, 'title')}</option>
+        {/if}
       </select>
       {#if exportFieldError('status')}<small
           id="collections-ledger-error-status"
@@ -1512,6 +1548,15 @@
       </table>
     </TableRegion>
   </SectionCard>
+
+  {#if outsideRows.length > 0}
+    <InvoicedOutsideLedger
+      rows={visibleOutside}
+      hiddenByFilter={outsideHiddenByFilter}
+      {locale}
+      money={(minor, currency) => paymentMoney(minor, currency, documentLanguage(locale))}
+    />
+  {/if}
 </div>
 </details>
 

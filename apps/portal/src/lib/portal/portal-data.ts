@@ -273,6 +273,8 @@ export type PortalData = {
   ledger?: Array<Record<string, unknown>>;
   /** R5: a back office with "sees worker pay" off: the ledger carries no cost / profit / margin. */
   ledgerCostHidden?: boolean;
+  /** Open point 26: amounts invoiced outside the system (collection ledger, own rows). */
+  invoicedOutside?: ReadonlyArray<import('./invoiced-outside-ledger').InvoicedOutsideLedgerRow>;
   /** R4: estimated Cost · Profit · Margin of draft / approved invoices (owner / finance). */
   draftProfit?: Record<
     string,

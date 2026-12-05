@@ -2212,6 +2212,8 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           ...common,
           ledger: ledgerFor(context.principal, context.v3.masterLedger(context.principal)),
           ledgerCostHidden: hidesWorkerPay(context.principal),
+          // Open point 26: income, not pay, so a back office with pay hidden sees it too.
+          invoicedOutside: context.v3.invoicedOutsideLedger(context.principal),
           financeToday: new Date().toISOString().slice(0, 10),
         };
       case 'accounting': {

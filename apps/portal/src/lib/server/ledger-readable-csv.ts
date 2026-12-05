@@ -2,6 +2,10 @@ import { formatMinorPlain, isCurrency } from '@ja/billing-engine';
 import { translate, type PortalLocale } from '$lib/i18n/catalog';
 import { translateControlledValue } from '$lib/i18n/controlled-values';
 import { agingLabels, type AgingBucket } from '$lib/portal/collections-analysis';
+import {
+  invoicedOutsideText,
+  type InvoicedOutsideLedgerRow,
+} from '$lib/portal/invoiced-outside-ledger';
 
 /**
  * T49 (audit 2026-11-22): the invoice collection ledger CSV people open in a spreadsheet.
@@ -128,8 +132,23 @@ function cell(value: string, numeric = false): string {
   return /[",\r\n;]/u.test(out) ? `"${out.replace(/"/gu, '""')}"` : out;
 }
 
-export function ledgerReadableCsv(rows: readonly LedgerRow[], locale: PortalLocale): Uint8Array {
-  const header = headers[locale] ?? headers.en;
+/**
+ * `invoicedOutside` (open point 26): rows invoiced outside the system, appended after the
+ * invoices with status "Invoiced outside the system" and only the amount (no due date,
+ * payments, balance or aging). When there are any, a last column "Source" tells them apart;
+ * without them the file is exactly as before.
+ */
+export function ledgerReadableCsv(
+  rows: readonly LedgerRow[],
+  locale: PortalLocale,
+  invoicedOutside: readonly InvoicedOutsideLedgerRow[] = [],
+): Uint8Array {
+  const withSource = invoicedOutside.length > 0;
+  const outsideLabel = invoicedOutsideText(locale, 'title');
+  const header = [
+    ...(headers[locale] ?? headers.en),
+    ...(withSource ? [invoicedOutsideText(locale, 'source')] : []),
+  ];
   const numericColumns = new Set([9, 10, 11, 12, 13, 14, 16]);
   const lines = rows.map((row) => {
     const currency = text(row, 'currency');
@@ -155,8 +174,34 @@ export function ledgerReadableCsv(rows: readonly LedgerRow[], locale: PortalLoca
       agingText(locale, text(row, 'agingBucket')),
       text(row, 'poNumber'),
     ];
+    if (withSource) values.push(invoicedOutsideText(locale, 'inSystem'));
     return values.map((value, index) => cell(value, numericColumns.has(index))).join(',');
   });
+  for (const row of invoicedOutside) {
+    const values = [
+      row.reference ?? '',
+      [row.clientNumber, row.clientName].filter(Boolean).join(' · '),
+      [row.projectNumber, row.projectName].filter(Boolean).join(' · '),
+      '',
+      '',
+      row.invoiceDate.slice(0, 10),
+      '',
+      '',
+      row.currency,
+      '',
+      '',
+      ledgerCurrencyUnits(row.amountMinor, row.currency),
+      '',
+      '',
+      '',
+      outsideLabel,
+      '',
+      '',
+      '',
+      outsideLabel,
+    ];
+    lines.push(values.map((value, index) => cell(value, numericColumns.has(index))).join(','));
+  }
   return new TextEncoder().encode(
     `\uFEFF${[header.map((value) => cell(value)).join(','), ...lines].join('\r\n')}\r\n`,
   );

@@ -34,6 +34,8 @@ vi.mock('$lib/server/portal-repository', () => ({
           if (state.failLedger) throw new Error('private database detail');
           return [];
         },
+        // Open point 26: rows invoiced outside the system (none here).
+        invoicedOutsideLedger: () => [],
       },
     };
   },

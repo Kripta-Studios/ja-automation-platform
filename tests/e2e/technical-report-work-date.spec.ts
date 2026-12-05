@@ -29,7 +29,7 @@ test('technical report detail displays the recorded work date after reload', asy
     'Change performed',
   ])
     await form.getByLabel(label, { exact: true }).fill('Synthetic browser audit only.');
-  const validation = form.locator('details').filter({ has: form.locator('[name=validationResult]') });
+  const validation = form.locator('details').filter({ has: page.locator('[name=validationResult]') });
   await validation.locator(':scope > summary').click();
   await form.getByLabel('Validation result', { exact: true }).fill('Validated during the synthetic audit.');
   await form.getByRole('button', { name: 'Save draft', exact: true }).click();
@@ -40,7 +40,8 @@ test('technical report detail displays the recorded work date after reload', asy
   await page.getByLabel('Search register', { exact: true }).fill(systemName);
   const record = page.locator('.report-register-link').filter({ hasText: systemName });
   await expect(record).toHaveCount(1);
-  await expect(record).toContainText(workDate);
+  const displayedDate = await page.evaluate((day) => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(day + 'T00:00:00Z')), workDate);
+  await expect(record).toContainText(displayedDate);
   await record.click();
   await expect(page.locator('.record-detail-header')).toContainText(workDate);
   await page.reload({ waitUntil: 'networkidle' });

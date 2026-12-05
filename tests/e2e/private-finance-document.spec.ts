@@ -10,6 +10,7 @@ test('Owner uploads financial evidence through the form and operational roles ca
 }) => {
   await signIn(page, 'owner');
   await page.goto(portal('/documents?lang=en'));
+  await page.getByText('Register a private artifact', { exact: true }).click();
   const project = page.getByRole('combobox', { name: 'Project', exact: true });
   const { sqlite } = createDatabase(e2eDatabasePath);
   let projectId: string | undefined;
@@ -52,6 +53,7 @@ test('Owner uploads financial evidence through the form and operational roles ca
       const operational = await context.newPage();
       await signIn(operational, role);
       await operational.goto(portal('/documents?lang=en'));
+      await operational.getByText('Register a private artifact', { exact: true }).click();
       await expect(operational.locator(`#doc-project option[value="${projectId}"]`)).toHaveCount(1);
       await expect(operational.getByLabel('Document access', { exact: true })).toHaveCount(0);
       await expect(operational.getByText(filename, { exact: true })).toHaveCount(0);

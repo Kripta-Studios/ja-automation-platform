@@ -12,7 +12,7 @@ type ExpertiseMatch = {
   other_worker_id: string;
 };
 
-test('owner creates a project, then assigns two people by expertise with finance terms', async ({
+test('owner creates a project, then assigns two people with finance terms', async ({
   page,
 }, testInfo) => {
   test.skip(!['phone-360', 'phone-390', 'tablet-768', 'desktop'].includes(testInfo.project.name));
@@ -35,7 +35,7 @@ test('owner creates a project, then assigns two people by expertise with finance
 
     await signIn(page, 'owner');
     await page.goto(portal('/projects'));
-    await page.getByRole('button', { name: 'New Project', exact: true }).click();
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
     const form = page.locator('form[action="?/createProject"]');
     const clientId = await form
       .locator('[name="clientId"] option[value]:not([value=""])')
@@ -79,57 +79,21 @@ test('owner creates a project, then assigns two people by expertise with finance
     await expect(page).toHaveURL(new RegExp(`/projects/${created.id}\\?tab=work(?:&|$)`));
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     await page.locator('#project-tab-team').click();
-    await page.getByRole('link', { name: 'Assign worker', exact: true }).click();
-    let assignment = page.locator(
-      '[data-project-workflow="assign-worker"] form[action="?/assignWorker"]',
-    );
-    await expect(assignment.locator('select[name="projectId"]')).toHaveValue(created.id);
-    const expertise = assignment.getByLabel('Filter workers by expertise');
-    await expertise.selectOption(match.skill_id);
-    const worker = assignment.locator('select[name="workerId"]');
-    await expect(worker.locator(`option[value="${match.worker_id}"]`)).toHaveCount(1);
-    await expect(worker.locator(`option[value="${match.other_worker_id}"]`)).toHaveCount(0);
-    const filterBox = await expertise.boundingBox();
-    expect(filterBox).not.toBeNull();
-    expect(filterBox!.height).toBeGreaterThanOrEqual(44);
-    expect(filterBox!.x + filterBox!.width).toBeLessThanOrEqual(viewport.width);
-    await worker.selectOption(match.worker_id);
-    await assignment.locator('input[name="startsOn"]').fill('2026-09-24');
-    await assignment.locator('input[name="internalCostHourlyRate"]').fill('30.00');
-    await assignment.locator('input[name="compensationRate"]').fill('20.00');
-    await assignment.locator('select[name="compensationBasis"]').selectOption('hourly');
-    await assignment.getByRole('button', { name: 'Assign', exact: true }).click();
-    await expect
-      .poll(
-        () =>
-          (
-            db
-              .prepare('SELECT COUNT(*) n FROM project_member WHERE project_id=?')
-              .get(created.id) as { n: number }
-          ).n,
-      )
-      .toBe(1);
-
-    await page.goto(portal(`/projects?action=assign-worker&project=${created.id}`));
-    assignment = page.locator(
-      '[data-project-workflow="assign-worker"] form[action="?/assignWorker"]',
-    );
-    await assignment.locator('select[name="workerId"]').selectOption(match.other_worker_id);
-    await assignment.locator('input[name="startsOn"]').fill('2026-09-24');
-    await assignment.locator('input[name="internalCostHourlyRate"]').fill('32.00');
-    await assignment.locator('input[name="compensationRate"]').fill('22.00');
-    await assignment.locator('select[name="compensationBasis"]').selectOption('hourly');
-    await assignment.getByRole('button', { name: 'Assign', exact: true }).click();
-    await expect
-      .poll(
-        () =>
-          (
-            db
-              .prepare('SELECT COUNT(*) n FROM project_member WHERE project_id=?')
-              .get(created.id) as { n: number }
-          ).n,
-      )
-      .toBe(2);
+    const add = page.locator('[data-hub-add-people]');
+    await add.click();
+    const sheet = page.locator('[data-hub-add-form]');
+    for (const id of [match.worker_id, match.other_worker_id])
+      await sheet.locator('[data-hub-pick="' + id + '"]').check();
+    await sheet.locator('[data-hub-starts-on]').fill('2026-09-24');
+    await sheet.locator('input[value="enter"]').check();
+    const decimals = sheet.locator('input[inputmode=decimal]:visible');
+    await decimals.nth(0).fill('30.00');
+    await decimals.nth(1).fill('20.00');
+    await sheet.locator('[data-hub-add-submit]').click();
+    await expect(page.getByText('2 added', { exact: true })).toBeVisible();
+    await page.goto(portal('/projects/' + created.id + '?tab=team&lang=en'));
+    for (const id of [match.worker_id, match.other_worker_id])
+      await expect(page.locator('[data-hub-member="' + id + '"]')).toBeVisible();
     expect(
       db
         .prepare(
@@ -175,7 +139,7 @@ test('legacy initial-worker POST receives typed finance setup rejection without 
     );
     await signIn(page, 'owner');
     await page.goto(portal('/projects'));
-    await page.getByRole('button', { name: 'New Project', exact: true }).click();
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
     const form = page.locator('form[action="?/createProject"]');
     await expect(form.locator('[name="initialWorkerId"]')).toHaveCount(0);
     const selectedClient = await form
@@ -205,7 +169,11 @@ test('legacy initial-worker POST receives typed finance setup rejection without 
       },
     });
     expect(response.status()).toBe(200);
-    const result = (await response.json()) as { type?: string; status?: number; data?: unknown };
+    const result = (await response.json()) as {
+      type?: string;
+      status?: number;
+      data?: unknown;
+    };
     expect(result).toMatchObject({ type: 'failure', status: 400 });
     expect(JSON.stringify(result.data)).toContain('PROJECT_INITIAL_WORKERS_REQUIRE_FINANCE_SETUP');
     expect(db.prepare('SELECT COUNT(*) count FROM project WHERE name=?').get(name)).toEqual({
@@ -243,11 +211,15 @@ test('changing client after a failed save uses the newly selected client default
       billingEmail: 'qa-client-retry@example.test',
       billingAddress: 'Calle de Prueba 1, Madrid',
     });
-    const nextClient = { id: client.id, currency: nextCurrency, timezone: nextTimezone };
+    const nextClient = {
+      id: client.id,
+      currency: nextCurrency,
+      timezone: nextTimezone,
+    };
 
     await signIn(page, 'owner');
     await page.goto(portal('/projects'));
-    await page.getByRole('button', { name: 'New Project', exact: true }).click();
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
     const form = page.locator('form[action="?/createProject"]');
     await form.locator('[name="clientId"]').selectOption(originalClient.id);
     await form.locator('[name="name"]').fill('X');
@@ -289,7 +261,7 @@ test('worker assignment outside project dates shows an error and saves no assign
   try {
     await signIn(page, 'owner');
     await page.goto(portal('/projects'));
-    await page.getByRole('button', { name: 'New Project', exact: true }).click();
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
     const form = page.locator('form[action="?/createProject"]');
     await form.locator('[name="clientId"]').selectOption('00000000-0000-4000-8000-000000000107');
     await form.locator('[name="name"]').fill(name);

@@ -119,8 +119,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     if (!originalId) throw new Error('New crew time ID was not visible');
     await returnedRow.getByRole('link', { name: 'Edit draft' }).click();
     await chiefPage.getByRole('button', { name: 'Submit for approval now' }).click();
-    await chiefPage.getByRole('link', { name: 'Back to crew hours' }).click();
-    await expect(returnedRow).toContainText('Submitted');
+    await expect(chiefPage.getByRole('definition').filter({ hasText: /^Submitted$/ })).toBeVisible();
     const reviewDb = createDatabase(readE2EFixturePointer().databasePath);
     try {
       const repository = new PortalRepository(reviewDb.sqlite);
@@ -129,6 +128,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
           .prepare('SELECT id FROM user WHERE email=?')
           .get(e2eCredentials.owner.email) as { id: string }
       ).id;
+      await expect.poll(() => reviewDb.sqlite.prepare('select approval_state from time_entry where id=?').get(originalId)?.approval_state).toBe('submitted');
       repository.operationalApproveTime(
         liveSessionPrincipal(reviewDb.sqlite, repository, ownerId),
         originalId,
@@ -138,7 +138,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     } finally {
       reviewDb.sqlite.close();
     }
-    await chiefPage.reload();
+    await chiefPage.goto(portal(`/crew?project=${projectId}&date=${today}`));
     const returned = chiefPage.locator('.entry-list li').filter({ hasText: returnedSummary });
     await expect(returned.getByRole('link', { name: 'Review outcome' })).toBeVisible();
     await expect(returned.getByRole('link', { name: /Add expense for/ })).toHaveCount(0);
@@ -232,7 +232,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
       .fill('Receipt confirms installation parking');
     await expenseCorrectionForm.getByRole('button', { name: 'Create corrected draft' }).click();
     await expect(chiefPage.locator('.record-detail-header .state-tag')).toContainText('Draft');
-    const correctedExpenseId = chiefPage.url().split('/').at(-1)!;
+    const correctedExpenseId = new URL(chiefPage.url()).pathname.split('/').at(-1)!;
     await chiefPage
       .locator('form[action^="?/submitExpense"]')
       .getByRole('button', { name: 'Submit' })

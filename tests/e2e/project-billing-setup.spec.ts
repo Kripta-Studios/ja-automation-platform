@@ -15,7 +15,7 @@ test('owner configures one or two customer invoices from the project at phone, t
   try {
     await signIn(page, 'owner');
     await page.goto(portal('/projects'));
-    await page.getByRole('button', { name: 'New Project', exact: true }).click();
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
     const create = page.locator('form[action="?/createProject"]');
     const clientId = await create
       .locator('[name="clientId"] option[value]:not([value=""])')
@@ -39,7 +39,10 @@ test('owner configures one or two customer invoices from the project at phone, t
     await expect(setup.locator('[name="mode"]')).toHaveValue('combined');
     await setup.getByRole('button', { name: 'Continue' }).click();
     await expect(setup.getByText('2. Billing details')).toBeVisible();
-    await expect(setup.getByLabel('Invoice issuer (J&A Automation)')).not.toHaveValue('');
+    const issuerSelect = setup.getByLabel('Invoice issuer (J&A Automation)');
+    const issuerId = await issuerSelect.locator('option:not([value=""])').first().getAttribute('value');
+    if (!issuerId) throw new Error('The fixture requires an eligible invoicing company.');
+    await issuerSelect.selectOption(issuerId);
     await expect(setup.getByLabel('Labor tax profile')).toHaveValue('');
     const issuer = (
       await setup

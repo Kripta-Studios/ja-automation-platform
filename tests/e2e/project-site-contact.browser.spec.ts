@@ -65,13 +65,15 @@ test('project contact shows its details and links to its exact client record and
     });
     let phone = '+1 614 555 0123';
     for (const role of ['owner', 'finance', 'manager', 'auditor'] as const) {
-      const context = await browser.newContext({ viewport: info.project.use.viewport });
+      const context = await browser.newContext({
+        viewport: info.project.use.viewport,
+      });
       const page = await context.newPage();
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       try {
         await signIn(page, role);
-        await page.goto(portal(`/projects/${project.id}?tab=overview&lang=en`));
+        await page.goto(portal(`/projects/${project.id}?tab=settings&lang=en`));
         const details = page.locator('[data-project-site-contact]');
         for (const value of [
           'Plant supervisor',
@@ -90,7 +92,10 @@ test('project contact shows its details and links to its exact client record and
         await expect(
           details.getByRole('link', { name: 'mayer.onsite@example.test' }),
         ).toHaveAttribute('href', 'mailto:mayer.onsite@example.test');
-        const link = details.getByRole('link', { name: `Mayer ${info.project.name}`, exact: true });
+        const link = details.getByRole('link', {
+          name: `Mayer ${info.project.name}`,
+          exact: true,
+        });
         await expect(link).toHaveAttribute(
           'href',
           `/j-aautomation/app/projects?view=clients&client=${clientId}&lang=en#client-contact-${contact.id}`,
@@ -106,7 +111,9 @@ test('project contact shows its details and links to its exact client record and
           expect(box!.x).toBeGreaterThanOrEqual(0);
           expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
         }
-        await page.screenshot({ path: info.outputPath(`site-contact-${role}.png`) });
+        await page.screenshot({
+          path: info.outputPath(`site-contact-${role}.png`),
+        });
         await link.click();
         const card = page.locator(`#client-contact-${contact.id}`);
         await centered(card);
@@ -116,7 +123,7 @@ test('project contact shows its details and links to its exact client record and
         await expect(card.getByRole('button', { name: 'Edit contact', exact: true })).toHaveCount(
           canEdit ? 1 : 0,
         );
-        await page.goto(portal(`/projects/${project.id}?tab=overview&lang=en`));
+        await page.goto(portal(`/projects/${project.id}?tab=settings&lang=en`));
         const editLink = page
           .locator('[data-project-site-contact]')
           .getByRole('link', { name: 'Edit contact', exact: true });
@@ -131,8 +138,13 @@ test('project contact shows its details and links to its exact client record and
             phone = '+1 614 555 0456';
             await editor.locator('[name="phone"]').fill(phone);
             await editor.getByRole('button', { name: 'Update contact', exact: true }).click();
-            await expect(editor.locator('[name="phone"]')).toHaveValue(phone);
-            await page.goto(portal(`/projects/${project.id}?tab=overview&lang=en`));
+            await expect
+              .poll(
+                () =>
+                  db.prepare('select phone from client_contact where id=?').get(contact.id).phone,
+              )
+              .toBe(phone);
+            await page.goto(portal(`/projects/${project.id}?tab=settings&lang=en`));
             await expect(page.locator('[data-project-site-contact]')).toContainText(phone);
           }
         }
@@ -141,15 +153,17 @@ test('project contact shows its details and links to its exact client record and
         await context.close();
       }
     }
-    const context = await browser.newContext({ viewport: info.project.use.viewport });
+    const context = await browser.newContext({
+      viewport: info.project.use.viewport,
+    });
     try {
       const page = await context.newPage();
       await signIn(page, 'worker');
-      const response = await page.goto(portal(`/projects/${project.id}?tab=overview&lang=en`));
+      const response = await page.goto(portal(`/projects/${project.id}?tab=settings&lang=en`));
       const payload = await response!.text();
       expect(payload).not.toContain('mayer.onsite@example.test');
       expect(payload).not.toContain('Meet at the reception desk.');
-      await expect(page.locator('[data-project-site-contact]')).toContainText('Not configured');
+      await expect(page.locator('[data-project-site-contact]')).toHaveCount(0);
       await expect(page.locator('[data-project-site-contact] a')).toHaveCount(0);
     } finally {
       await context.close();

@@ -194,6 +194,26 @@ export type TimeOwnerControlsCopyKey = keyof typeof copy;
  * the owner-controls API) shown in the viewer's language. Keys are the exact English messages.
  */
 export const timeOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
+  'Settlement not found': [
+    'Settlement not found',
+    'No se encontró la liquidación',
+    'Liquidação não encontrada',
+  ],
+  'Confirmation required': [
+    'Confirmation required',
+    'Confirma la operación para continuar',
+    'Confirme a operação para continuar',
+  ],
+  'Settlement changed or cannot be reopened': [
+    'Settlement changed or cannot be reopened',
+    'La liquidación ha cambiado o ya no se puede reabrir. Recarga la página.',
+    'A liquidação mudou ou já não pode ser reaberta. Recarregue a página.',
+  ],
+  'Settlement changed': [
+    'Settlement changed',
+    'La liquidación ha cambiado. Recarga la página.',
+    'A liquidação mudou. Recarregue a página.',
+  ],
   // OwnerTimeControls blocks and conflicts
   // R2: bulk edit, draft release and fix buttons
   'Only waiting hours can be edited and approved here.': [

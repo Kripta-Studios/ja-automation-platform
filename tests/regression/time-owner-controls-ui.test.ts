@@ -179,7 +179,7 @@ describe('Owner time controls: panel', () => {
     expect(component).toContain('/app/time?lang=${encodeURIComponent(locale)}&deleted=1');
     expect(component).toContain("next.searchParams.set('status', 'reopened')");
     expect(component).toContain("done = 'revertedDone'");
-    expect(component).toMatch(/\{#if !approved && !status.backOffice\}\s*\{#if reopenedFromUrl\}/u);
+    expect(component).toMatch(/\{#if !approved && reopenedFromUrl\}\s*<p[^>]*role="status"[^>]*>\{c\('reopenedDone'\)\}/u);
     expect(entryPage).toContain("$page.url.searchParams.get('status') === 'reopened'");
     expect(entryPage).toContain("approved={record.approval_state === 'approved'}");
     expect(timeSection).toMatch(

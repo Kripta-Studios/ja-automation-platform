@@ -501,3 +501,62 @@ describe('invoice ledger with "sees worker pay" off (R5 follow-up)', () => {
     expect(rules.n).toBe(0);
   });
 });
+
+describe('period reports started by a back office with pay off', () => {
+  it('the create response and the refresh result carry no internal figures', async () => {
+    const { base, grant, principal } = seeded();
+    grant(false);
+    const hidden = principal();
+    const input = {
+      projectId: base.project.id,
+      periodStart: '2026-08-01',
+      periodEnd: '2026-08-31',
+      reportLocale: 'en' as const,
+      contentMode: 'hours_activity_all_technical' as const,
+      technicalReportIds: [],
+    };
+    // Repository: both reports are created (the customer report needs the refresh), the
+    // internal one comes back with no snapshot at all.
+    const result = base.v3.refreshAndQueuePeriodReports(hidden, input);
+    expect(result.reports.map((report) => report.audience).sort()).toEqual(['customer', 'internal']);
+    const internal = result.reports.find((report) => report.audience === 'internal')!;
+    expect(internal.snapshot).toEqual({});
+    for (const secret of SECRETS) expect(JSON.stringify(result)).not.toContain(secret);
+    expect(payKeys(JSON.parse(JSON.stringify(result)))).toEqual([]);
+    const refreshed = base.v3.refreshPeriodReports(hidden, input);
+    expect(refreshed.find((report) => report.audience === 'internal')!.snapshot).toEqual({});
+    expect(JSON.stringify(refreshed)).not.toMatch(/financialSummary|timeEconomics/u);
+    // The stored internal snapshot is complete: with pay on the same person gets it.
+    grant(true);
+    const stored = base.v3
+      .refreshPeriodReports(principal(), input)
+      .find((report) => report.audience === 'internal')!;
+    expect(stored.snapshot).toHaveProperty('financialSummary');
+
+    // Portal form action (Reports > period): counts and the job only.
+    grant(false);
+    const { reportActions } = await import(
+      '../../apps/portal/src/lib/server/actions/operations-actions.ts'
+    );
+    openPortalRepository.mockImplementation(() => ({
+      sqlite: { prepare: base.sqlite.prepare.bind(base.sqlite), close: vi.fn() },
+      principal: principal(),
+      repository: base.repository,
+      v3: base.v3,
+    }));
+    const form = new FormData();
+    for (const [key, value] of Object.entries(input))
+      if (typeof value === 'string') form.set(key, value);
+    const response = await reportActions.generatePeriodReports({
+      locals: { user: { id: base.finance.userId, role: 'finance_admin', status: 'active' } },
+      params: { section: 'reports' },
+      request: new Request('http://localhost/j-aautomation/app/reports?/generatePeriodReports', {
+        method: 'POST',
+        body: form,
+      }),
+    } as never);
+    const json = JSON.stringify(response);
+    expect(json).not.toMatch(/snapshot|financialSummary|timeEconomics/u);
+    for (const secret of SECRETS) expect(json).not.toContain(secret);
+  });
+});

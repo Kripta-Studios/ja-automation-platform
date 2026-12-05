@@ -643,6 +643,16 @@ function hidesInternalReport(principal: Principal): boolean {
   return isBackOffice(principal) && !canSeeProfit(principal);
 }
 
+/** R5: the internal report of a refresh keeps its id and version but carries no snapshot. */
+function redactInternalPeriodReports<
+  T extends { audience: 'customer' | 'internal'; snapshot: Readonly<Record<string, unknown>> },
+>(principal: Principal, reports: T[]): T[] {
+  if (!hidesInternalReport(principal)) return reports;
+  return reports.map((report) =>
+    report.audience === 'internal' ? { ...report, snapshot: {} } : report,
+  );
+}
+
 export class V3Repository {
   private readonly sqlite: DatabaseSync;
   private readonly technicalChanges: TechnicalChangeRepository;
@@ -8579,6 +8589,18 @@ export class V3Repository {
     snapshotVersion: number;
     snapshot: Readonly<Record<string, unknown>>;
   }> {
+    return redactInternalPeriodReports(principal, this.refreshPeriodReportsChecked(principal, input));
+  }
+
+  private refreshPeriodReportsChecked(
+    principal: Principal,
+    input: PeriodReportRefreshInput,
+  ): Array<{
+    id: string;
+    audience: 'customer' | 'internal';
+    snapshotVersion: number;
+    snapshot: Readonly<Record<string, unknown>>;
+  }> {
     this.assertFinance(principal);
     this.assertLiveSession(principal);
     requireDate(input.periodStart, 'Period start');
@@ -8589,8 +8611,20 @@ export class V3Repository {
     return this.refreshPeriodReportsCore(input, principal);
   }
 
-  /** Refresh and request rendering atomically, retaining terminal attempts as history. */
+  /**
+   * Refresh and request rendering atomically, retaining terminal attempts as history. A back
+   * office with "sees worker pay" off may start the refresh (the customer report needs it), but
+   * the internal report's snapshot (labor cost, pay, margin) never comes back to him.
+   */
   refreshAndQueuePeriodReports(principal: Principal, input: PeriodReportRefreshInput) {
+    const result = this.refreshAndQueuePeriodReportsChecked(principal, input);
+    return { ...result, reports: redactInternalPeriodReports(principal, result.reports) };
+  }
+
+  private refreshAndQueuePeriodReportsChecked(
+    principal: Principal,
+    input: PeriodReportRefreshInput,
+  ) {
     return this.transaction(() => {
       this.assertFinance(principal);
       this.assertLiveSession(principal);
@@ -8658,7 +8692,7 @@ export class V3Repository {
               );
         }
       }
-      const reports = this.refreshPeriodReports(principal, normalizedInput);
+      const reports = this.refreshPeriodReportsChecked(principal, normalizedInput);
       if (reports.length === 0)
         throw new V3ValidationError('No period reports exist for this period');
       const reportSnapshots = reports

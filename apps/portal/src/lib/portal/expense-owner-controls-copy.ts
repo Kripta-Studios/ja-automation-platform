@@ -10,6 +10,12 @@ import { externalIncomeServerText } from './external-income-copy';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  bulkSizeLimit: ['Select up to {count} expenses for this action.', 'Selecciona hasta {count} gastos para esta acción.', 'Selecione até {count} despesas para esta ação.'],
+  bulkSelectExpense: [
+    'Select expense for {worker}, {date}, {amount}',
+    'Seleccionar gasto de {worker}, {date}, {amount}',
+    'Selecionar despesa de {worker}, {date}, {amount}',
+  ],
   undoTitle: ['Expenses deleted in this session', 'Gastos eliminados en esta sesión', 'Despesas excluídas nesta sessão'],
   undoDelete: ['Undo deletion', 'Deshacer eliminación', 'Desfazer exclusão'],
   undoDone: ['Expense restored. A previously released invoice draft can now be refreshed.', 'Gasto restaurado. Si se liberó de una factura en borrador, ya puedes actualizarla.', 'Despesa restaurada. Se foi retirada de uma fatura em rascunho, você já pode atualizá-la.'],

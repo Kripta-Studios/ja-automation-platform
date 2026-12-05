@@ -95,6 +95,25 @@ describe('expenses at scale', () => {
     expect(data.open?.items.length).toBe(5);
   });
 
+  it('offers bulk selection only for the open filtered group, bounded at 200 rows', () => {
+    const many = Array.from({ length: 205 }, (_, i) => expenseRow(i, 1));
+    const query = new URLSearchParams('open=w1&opage=2');
+    const seen: string[][] = [];
+    const select = (items: Record<string, unknown>[], fullGroup: boolean) => {
+      seen.push(items.map(row => String(row.id)));
+      return { owner: true, rows: [], fullGroup };
+    };
+    expect(buildExpenseOverview(many, query, '2026-11-17').open?.bulk).toBeUndefined();
+    const large = buildExpenseOverview(many, query, '2026-11-17', select);
+    expect(large.open?.bulk?.fullGroup).toBe(false);
+    expect(seen[0]).toEqual(large.open?.items.map(row => row.id));
+    expect(seen[0]).toHaveLength(25);
+    query.set('category', 'meals');
+    const small = buildExpenseOverview(many, query, '2026-11-17', select);
+    expect(small.open?.bulk?.fullGroup).toBe(true);
+    expect(new Set(seen[1])).toEqual(new Set(many.filter(row => row.category === 'meals').map(row => row.id)));
+  });
+
   it('search matches vendor without accents and amounts', () => {
     expect(buildExpenseOverview(rows, new URLSearchParams('find=cafe nandu'), '2026-11-17').count).toBe(1);
     expect(buildExpenseOverview(rows, new URLSearchParams('find=10.07'), '2026-11-17').count).toBe(1);

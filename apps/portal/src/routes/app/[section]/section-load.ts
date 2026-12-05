@@ -55,6 +55,7 @@ import {
   type TimeOverviewData,
 } from '$lib/server/time-overview';
 import type { OverviewEntry } from '$lib/portal/time-overview-types';
+import type { ExpenseBulkOp } from '$lib/portal/expense-overview-types';
 import { buildExpenseOverview, captureExpenses } from '$lib/server/expense-overview';
 import { buildAuditPage } from '$lib/server/audit-page';
 import { buildClientDirectory } from '$lib/server/client-directory';
@@ -843,6 +844,27 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             expenseOverview: buildExpenseOverview(
               visibleRecords as Array<Record<string, unknown>>,
               url.searchParams,
+              undefined,
+              (context.principal.role === 'owner_admin' || (context.principal.role === 'finance_admin' && !context.principal.backOffice))
+                ? (rows, fullGroup) => {
+                    const owner = context.principal.role === 'owner_admin';
+                    const states = ownerExpenseControls(context).statusMany(context.principal, rows.map(row => String(row.id)));
+                    return {
+                      owner,
+                      fullGroup,
+                      rows: rows.flatMap(row => {
+                        const state = states.get(String(row.id));
+                        if (!state) return [];
+                        const ops = (Object.keys(state.ops) as ExpenseBulkOp[]).filter(op => {
+                          const block = state.ops[op];
+                          return block === null || (owner && block.fix?.action === 'release_draft' && op !== 'revert_external');
+                        });
+                        return [{ id: state.id, version: state.version, amountMinor: state.amountMinor,
+                          currency: state.currency, date: state.spentOn, workerName: String(row.worker_name ?? ''), ops }];
+                      }),
+                    };
+                  }
+                : undefined,
             ),
             weekStart,
             weekEnd,

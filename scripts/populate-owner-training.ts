@@ -451,9 +451,16 @@ export function populateOwnerTraining(
           track('reimbursements', id);
         }
       const lastMonthEnd = day(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)));
+      // Records younger than 6 days stay submitted (age > 5 above), and a pending source makes
+      // the billing period not ready. In the first days of a month last month's tail is still
+      // pending, so the invoiced window ends at the last fully approved day.
+      const approvedThrough = day(new Date(now.getTime() - 6 * 86400000));
       const periods = [
         [startsOn, startsOn.slice(0, 8) + '07'],
-        [startsOn.slice(0, 8) + '20', lastMonthEnd],
+        [
+          startsOn.slice(0, 8) + '20',
+          lastMonthEnd < approvedThrough ? lastMonthEnd : approvedThrough,
+        ],
       ];
       let issuedIndex = 0;
       for (const project of plan.projects) {

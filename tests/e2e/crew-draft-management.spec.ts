@@ -155,15 +155,15 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
       chiefPage.getByText('This correction draft is linked to the reviewed record.'),
     ).toBeVisible();
     await chiefPage.getByRole('button', { name: 'Submit for approval now' }).click();
-    await expect(chiefPage.locator('dl')).toContainText('Submitted');
+    await expect(chiefPage.getByRole('definition').filter({ hasText: /^Submitted$/ })).toBeVisible();
     await chiefPage.reload();
-    await expect(chiefPage.locator('dl')).toContainText('Submitted');
+    await expect(chiefPage.getByRole('definition').filter({ hasText: /^Submitted$/ })).toBeVisible();
     await chiefPage.goto(portal(`/crew?project=${projectId}&date=${today}`));
     const afterCorrection = chiefPage
       .locator('.entry-list li')
       .filter({ hasText: returnedSummary });
-    await expect(afterCorrection.getByRole('link', { name: 'Review outcome' })).toBeVisible();
-    await afterCorrection.getByRole('link', { name: 'Review outcome' }).click();
+    await expect(afterCorrection).toContainText('Replaced by the correction (not counted)');
+    await afterCorrection.getByRole('link', { name: 'View time' }).click();
     await expect(chiefPage.getByRole('link', { name: 'Open existing correction' })).toBeVisible();
 
     // A crew chief can revise the expense they recorded for a colleague, and

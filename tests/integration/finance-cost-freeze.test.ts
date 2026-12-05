@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { FINANCE_COST_SNAPSHOT_KINDS, totalsJson, totalsOf } from '@ja/database';
+import { ExpenseInvoiceSettingsRepository, FINANCE_COST_SNAPSHOT_KINDS, totalsJson, totalsOf } from '@ja/database';
+import { quickInvoiceCreate, quickInvoicePreview } from '../../apps/portal/src/lib/server/billing-quick-invoice.ts';
 import {
   AL_JOMAIH_ENTRIES,
   closeFinanceEngineFixture,
@@ -100,6 +101,42 @@ describe('freeze per invoice', () => {
     )!;
     expect(ledger).toMatchObject({ costBasis: 'pay', costRevision: 1, directCostMinor: '210977', extrasCostMinor: '21977' });
     expect(String(ledger!.costFrozenAt)).toMatch(/^\d{4}-\d{2}-\d{2}T/u);
+  });
+
+  it('reconciles an expenses invoice containing only per diem with the hours invoice that holds worker costs', () => {
+    const f = createFinanceEngineFixture({ weeklyRules: false });
+    fixtures.push(f);
+    f.billing();
+    new ExpenseInvoiceSettingsRepository(f.sqlite, f.repository).setProjectMode(f.owner, {
+      projectId: f.project.id, mode: 'separate',
+    });
+    f.perDiemPaidIn('USD', '5000', '4000');
+    f.time('2026-11-27', 480);
+    const context = { sqlite: f.sqlite, repository: f.repository, v3: f.v3, principal: f.owner } as unknown as
+      Parameters<typeof quickInvoicePreview>[0];
+    const input = { projectId: f.project.id, periodStart: '2026-11-27', periodEnd: '2026-11-27' };
+    const view = quickInvoicePreview(context, input);
+    expect(view.profit).toMatchObject({ incomeMinor: '40000', costMinor: '27651', profitMinor: '12349' });
+    expect(view.companion?.profit).toMatchObject({
+      incomeMinor: '5000', costMinor: '0', profitMinor: '5000', workerExtrasWithHours: true,
+    });
+    expect(view.combinedProfit).toMatchObject({ profitMinor: '17349' });
+    const issued = quickInvoiceCreate(context, {
+      ...input, expectedTotalMinor: view.totalMinor, expectedCompanionTotalMinor: view.companion!.totalMinor,
+      requestKey: 'finance-frozen-extras-only',
+    });
+    if (!issued.ok || !issued.companion) throw new Error('Expected two invoice drafts');
+    for (const id of [issued.invoiceId, issued.companion.invoiceId]) {
+      f.repository.approveInvoiceDraft(f.finance, id);
+      f.repository.issueInvoice(f.finance, id, 'en');
+    }
+    const hoursRows = rows(f, issued.invoiceId);
+    expect(hoursRows.find((row) => row.source_kind === 'extra_worker')).toMatchObject({
+      original_currency: 'USD', original_amount_minor: '4000', amount_minor: '3651', fx_rate_date: '2026-11-27',
+    });
+    const directCost = (items: Row[]) => items.reduce((sum, row) => sum + BigInt(String(row.amount_minor)), 0n).toString();
+    expect(directCost(hoursRows)).toBe(view.profit!.costMinor);
+    expect(directCost(rows(f, issued.companion.invoiceId))).toBe(view.companion!.profit!.costMinor);
   });
 
   it('frozen rows stay append-only', () => {

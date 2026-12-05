@@ -2758,6 +2758,7 @@ function previewProfit(context: Context, computed: Computed): QuickInvoiceProfit
   return quickInvoiceProfit(context, {
     projectId: view.projectId, periodStart: view.periodStart, periodEnd: view.periodEnd,
     subtotalMinor: view.subtotalMinor, lines: computed.lines,
+    workerExtrasWithHours: view.stream?.streamType === 'expense' && view.groups.some((group) => Boolean(group.extraKind)),
   });
 }
 

@@ -737,6 +737,11 @@ const copy = {
     'Las dos facturas juntas: {amount} ({percent})',
     'As duas faturas juntas: {amount} ({percent})',
   ],
+  invoiceWorkerExtrasWithHours: [
+    'Worker per diem and allowance costs are counted with the hours worked.',
+    'El coste de las dietas y los complementos del trabajador se cuenta con las horas trabajadas.',
+    'O custo das diárias e dos adicionais do trabalhador é contabilizado com as horas trabalhadas.',
+  ],
   invoiceProfitNote: [
     'Only you see this. It is not on the invoice.',
     'Solo lo ves tú. No aparece en la factura.',

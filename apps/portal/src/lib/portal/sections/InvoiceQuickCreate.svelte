@@ -252,6 +252,7 @@
       profitMinor: string;
       marginBps: string | null;
       estimate: boolean;
+      workerExtrasWithHours?: boolean;
       noPay: string[];
       unconverted: Array<{ currency: string; amountMinor: string }>;
       groups: Array<{
@@ -2076,6 +2077,7 @@
                       >
                     </p>
                   {/if}
+                  {#if profit.workerExtrasWithHours}<p>{t('invoiceWorkerExtrasWithHours')}</p>{/if}
                   <small>{t('invoiceProfitNote')}</small>
                   {#if profitOpen === row.id && !profit.noPay.length && !profit.unconverted.length}
                     <dl class="quick-invoice__profit-calc" data-quick-invoice-profit-calc>

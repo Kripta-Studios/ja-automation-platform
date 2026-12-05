@@ -23,6 +23,7 @@ export type QuickInvoiceProfit = {
   profitMinor: string;
   marginBps: string | null;
   estimate: boolean;
+  workerExtrasWithHours?: boolean;
   /** People with hours on the invoice and no pay set: profit is not known for them. */
   noPay: string[];
   /** Amounts in another currency with no ECB rate (left out). */
@@ -51,13 +52,16 @@ export function quickInvoiceProfit(
     periodEnd: string;
     subtotalMinor: string;
     lines: ReadonlyArray<{ sourceType: string; sourceId: string }>;
+    workerExtrasWithHours: boolean;
   }>,
 ): QuickInvoiceProfit | undefined {
   if (!['owner_admin', 'finance_admin'].includes(context.principal.role)) return undefined;
   if (hidesWorkerPay(context.principal)) return undefined;
   const times = new Set(input.lines.filter((line) => line.sourceType === 'time').map((line) => line.sourceId));
   const expenses = new Set(input.lines.filter((line) => line.sourceType === 'expense').map((line) => line.sourceId));
-  if (times.size === 0 && expenses.size === 0) return undefined;
+  // A separate expenses invoice can contain only the client side of worker extras.
+  // Its direct cost is zero: those costs accrue to the worker-days on the hours invoice.
+  if (times.size === 0 && expenses.size === 0 && !input.workerExtrasWithHours) return undefined;
   try {
     const range = context.sqlite
       .prepare(
@@ -101,6 +105,7 @@ export function quickInvoiceProfit(
       noPay: [...noPay].filter(Boolean).sort(),
       unconverted: [...unconverted].map(([currency, amount]) => ({ currency, amountMinor: amount.toString() })),
       groups: groupLines(cost),
+      ...(input.workerExtrasWithHours ? { workerExtrasWithHours: true } : {}),
     };
   } catch (error) {
     console.error('invoice profit unavailable', error instanceof Error ? error.message : error);

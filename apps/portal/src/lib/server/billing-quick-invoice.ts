@@ -40,7 +40,7 @@ import { personDisplayName } from '../portal/display-name';
 import { InvoiceLineLabels, NOT_BILLED_TIME_ENTRY_SQL, nextInvoicePeriod } from '@ja/database';
 import { clientBillingIssues } from '../portal/client-billing-issues';
 
-import { quickInvoiceProfit, type QuickInvoiceProfit } from './invoice-profit';
+import { combinedInvoiceProfit, quickInvoiceProfit, type QuickInvoiceProfit } from './invoice-profit';
 type Context = ReturnType<typeof openPortalRepository>;
 type Row = Record<string, unknown>;
 
@@ -235,6 +235,7 @@ export type QuickInvoicePreview = {
   companion?: QuickInvoiceCompanion | null;
   /** R4 "Profit on this invoice" (owner / finance only; absent otherwise). */
   profit?: QuickInvoiceProfit;
+  combinedProfit?: ReturnType<typeof combinedInvoiceProfit>;
   /**
    * With a separate expense invoice and per diem / allowances on the project: which of the two
    * invoices carries them (owner answer 14), for "Put them on the hours invoice" and back.
@@ -270,6 +271,7 @@ export type QuickInvoiceExpenseChoice = {
 };
 
 export type QuickInvoiceCompanion = {
+  profit?: QuickInvoiceProfit;
   state: QuickInvoicePreview['state'];
   /** null while the expense stream would only be created together with the invoices. */
   billingRuleId: string | null;
@@ -2750,14 +2752,26 @@ function companionInput(input: QuickInvoiceInput, main: QuickInvoicePreview, bil
   };
 }
 
+function previewProfit(context: Context, computed: Computed): QuickInvoiceProfit | undefined {
+  const view = computed.preview;
+  if (view.state !== 'ready') return undefined;
+  return quickInvoiceProfit(context, {
+    projectId: view.projectId, periodStart: view.periodStart, periodEnd: view.periodEnd,
+    subtotalMinor: view.subtotalMinor, lines: computed.lines,
+  });
+}
+
 function companionPreview(context: Context, input: QuickInvoiceInput, main: QuickInvoicePreview, simulated: boolean) {
   if (main.stream?.streamType !== 'labor') return null;
   const stream = companionStream(context, input.projectId, main.periodStart, main.periodEnd);
   if (!stream) return null;
   const scoped = companionInput(input, main, stream.id);
   // The full preview: its approvals and expense decisions are offered on this screen too.
-  const preview = context.repository.withInvoiceOverrides(scoped.overrides, () => compute(context, scoped).preview);
+  const computed = context.repository.withInvoiceOverrides(scoped.overrides, () => compute(context, scoped));
+  const preview = computed.preview;
+  const profit = previewProfit(context, computed);
   const companion: QuickInvoiceCompanion = {
+    ...(profit ? { profit } : {}),
     state: preview.state,
     billingRuleId: simulated ? null : stream.id,
     periodStart: preview.periodStart,
@@ -2902,16 +2916,7 @@ function previewWithPlacement(context: Context, input: QuickInvoiceInput): Quick
       const computed = compute(context, scoped);
       const priced = publicPreview(computed.preview);
       // R4: profit of exactly these records (owner / finance only; never on the invoice).
-      const profit =
-        priced.state === 'ready' || priced.state === 'existing'
-          ? quickInvoiceProfit(context, {
-              projectId: priced.projectId,
-              periodStart: priced.periodStart,
-              periodEnd: priced.periodEnd,
-              subtotalMinor: priced.subtotalMinor,
-              lines: computed.lines,
-            })
-          : undefined;
+      const profit = previewProfit(context, computed);
       return profit ? { ...priced, profit } : priced;
     });
     const pair = plan.separate ? companionPreview(context, scoped, preview, simulated) : null;
@@ -2937,6 +2942,8 @@ function previewWithPlacement(context: Context, input: QuickInvoiceInput): Quick
         : {}),
       ...(pair ? { components: mergeCompanionComponents(preview.components, pair.preview.components) } : {}),
       expenseChoice: plan.choice,
+      ...(preview.profit && companion?.profit && preview.currency === companion.currency
+        ? { combinedProfit: combinedInvoiceProfit(preview.profit, companion.profit) } : {}),
       companion,
       extrasChoice: pair ? extrasChoice(context, input) : null,
     };

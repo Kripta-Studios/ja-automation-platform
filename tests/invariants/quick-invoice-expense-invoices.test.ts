@@ -252,6 +252,10 @@ describe('New invoice: expenses on a separate invoice', () => {
     const env = setup();
     const { f, owner, time, expense, context, settings, clientId } = env;
     settings.setClientMode(owner, { clientId, mode: 'separate', expectedVersion: 0 });
+    f.v3.createCompensationRule(owner, {
+      projectId: f.project.id, workerId: f.worker.userId, currency: 'EUR', ruleType: 'Hourly',
+      rateMinor: 5000n, overtimeMethod: 'NONE', travelMethod: 'BASE', effectiveFrom: '2026-08-01',
+    });
     time('2026-08-03', 480);
     const hotel = expense('2026-08-04', 12000n);
     const taxi = expense('2026-08-05', 3000n, 'Taxi');
@@ -269,7 +273,11 @@ describe('New invoice: expenses on a separate invoice', () => {
     expect(f.sqlite.prepare("SELECT COUNT(*) n FROM billing_rule WHERE stream_type='expense'").get()).toEqual({ n: 0 });
     expect(preview.state).toBe('ready');
     expect(preview.groups.some((group) => group.kind === 'expense')).toBe(false);
-    expect(preview.companion).toMatchObject({ state: 'ready', billingRuleId: null, sourceCount: 2 });
+    expect(preview.profit).toMatchObject({ incomeMinor: '80000', costMinor: '40000', profitMinor: '40000' });
+    expect(preview.companion).toMatchObject({ state: 'ready', billingRuleId: null, sourceCount: 2,
+      profit: { incomeMinor: '15000', costMinor: '15000', profitMinor: '0' },
+    });
+    expect(preview.combinedProfit).toMatchObject({ profitMinor: '40000', marginBps: '4211' });
     const created = quickInvoiceCreate(context(owner), {
       ...input,
       expectedTotalMinor: preview.totalMinor,

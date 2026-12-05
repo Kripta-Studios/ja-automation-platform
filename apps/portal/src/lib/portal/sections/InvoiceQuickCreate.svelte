@@ -119,6 +119,7 @@
     on: 'setting' | 'hours' | 'expenses';
   };
   type Companion = {
+    profit?: Preview['profit'];
     state: 'ready' | 'blocked' | 'empty' | 'existing';
     billingRuleId: string | null;
     periodStart: string;
@@ -292,6 +293,7 @@
     split?: Split | null;
     expenseChoice?: ExpenseChoice | null;
     companion?: Companion | null;
+    combinedProfit?: { profitMinor: string; marginBps: string | null; estimate: boolean };
     extrasChoice?: ExtrasChoice | null;
   };
   type PeriodChoice = { id: string; label: string; start: string; end: string };
@@ -1561,7 +1563,7 @@
 
   const money = (minor: string | null | undefined) =>
     minor === null || minor === undefined ? '—' : journeyMoney(minor, preview?.currency ?? '', locale);
-  let profitOpen = $state(false);
+  let profitOpen = $state<string | null>(null);
   const profitPercent = (bps: string | null) =>
     bps === null
       ? '—'
@@ -2029,18 +2031,23 @@
                   >
                 {/if}
               </div>
-              {#if preview.profit && shown !== preview.projected}
-                {@const profit = preview.profit}
+              {#if shown !== preview.projected}
+                {#each [{ id: 'main', profit: preview.profit, currency: preview.currency }, { id: 'expense', profit: preview.companion?.profit, currency: preview.companion?.currency ?? preview.currency }] as row (row.id)}
+                {#if row.profit}
+                {@const profit = row.profit}
                 <div class="quick-invoice__profit" data-quick-invoice-profit={profit.profitMinor}>
+                  {#if preview.companion?.profit}<strong>{row.id === 'expense' ? t('stream_expense') : t('stream_labor')}</strong>{/if}
                   {#if profit.noPay.length > 0}
                     <p class="quick-invoice__profit-warn" data-quick-invoice-no-pay>
                       {quickInvoiceFormat(locale, 'invoiceNoPay', { name: profit.noPay.join(', ') })}
                     </p>
+                  {:else if profit.unconverted.length}
+                    <p class="quick-invoice__profit-warn">{quickInvoiceFormat(locale, 'invoiceNoExchangeRate', { currencies: profit.unconverted.map((item) => item.currency).join(', ') })}</p>
                   {:else}
                     <p>
                       <strong
                         >{quickInvoiceFormat(locale, 'invoiceProfit', {
-                          amount: money(profit.profitMinor),
+                          amount: journeyMoney(profit.profitMinor, row.currency, locale),
                           percent: profitPercent(profit.marginBps),
                         })}</strong
                       >
@@ -2051,22 +2058,22 @@
                       <button
                         type="button"
                         class="quick-invoice__profit-toggle"
-                        aria-expanded={profitOpen}
-                        onclick={() => (profitOpen = !profitOpen)}
+                        aria-expanded={profitOpen === row.id}
+                        onclick={() => (profitOpen = profitOpen === row.id ? null : row.id)}
                         data-quick-invoice-profit-toggle
-                        >{profitOpen ? moneyText(locale, 'hideCalc') : moneyText(locale, 'seeCalc')}</button
+                        >{profitOpen === row.id ? moneyText(locale, 'hideCalc') : moneyText(locale, 'seeCalc')}</button
                       >
                     </p>
                   {/if}
                   <small>{t('invoiceProfitNote')}</small>
-                  {#if profitOpen}
+                  {#if profitOpen === row.id && !profit.noPay.length && !profit.unconverted.length}
                     <dl class="quick-invoice__profit-calc" data-quick-invoice-profit-calc>
                       <dt>{moneyText(locale, 'income')}</dt>
-                      <dd>{money(profit.incomeMinor)}</dd>
+                      <dd>{journeyMoney(profit.incomeMinor, row.currency, locale)}</dd>
                       <dt>{moneyText(locale, 'costTile')}</dt>
-                      <dd>{money(profit.costMinor)}</dd>
+                      <dd>{journeyMoney(profit.costMinor, row.currency, locale)}</dd>
                       <dt>{moneyText(locale, 'profit')}</dt>
-                      <dd>{money(profit.profitMinor)}</dd>
+                      <dd>{journeyMoney(profit.profitMinor, row.currency, locale)}</dd>
                     </dl>
                     <ul class="quick-invoice__profit-lines">
                       {#each profit.groups as group (group.key)}
@@ -2080,6 +2087,14 @@
                     </ul>
                   {/if}
                 </div>
+                {/if}
+                {/each}
+                {#if preview.combinedProfit}
+                  <p data-quick-invoice-combined-profit={preview.combinedProfit.profitMinor}>
+                    <strong>{quickInvoiceFormat(locale, 'invoiceProfitBoth', { amount: money(preview.combinedProfit.profitMinor), percent: profitPercent(preview.combinedProfit.marginBps) })}</strong>
+                    {#if preview.combinedProfit.estimate}<small>{moneyText(locale, 'estimate')}</small>{/if}
+                  </p>
+                {/if}
               {/if}
             {/if}
 

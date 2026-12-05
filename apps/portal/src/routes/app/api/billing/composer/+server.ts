@@ -10,6 +10,7 @@ import {
   invoiceIssuerCoverageIssue,
 } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
+import { BillingPreviewBusy, runBillingPreview } from '$lib/server/billing-preview-transaction';
 import { applyProjectExpenseConditions } from '$lib/server/expense-conditions';
 import { billingActionFailure } from '$lib/server/actions/billing-actions';
 
@@ -99,6 +100,9 @@ function invoiceState(
   };
 }
 function failure(caught: unknown, operation: string, correlationId: string) {
+  if (caught instanceof BillingPreviewBusy)
+    return json({ success: false, code: 'INVOICE_COMPOSER_UNAVAILABLE', correlationId },
+      { status: 503, headers: { ...headers, 'retry-after': '1' } });
   try {
     const mapped = billingActionFailure(caught, operation);
     return response({ ...mapped.data, success: false, correlationId }, mapped.status);
@@ -250,7 +254,8 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
     if (command.operation === 'preview')
       return response({
         success: true,
-        ...context.repository.invoiceCompositionPreview(context.principal, command),
+        ...await runBillingPreview(context, (current) =>
+          current.repository.invoiceCompositionPreview(current.principal, command)),
       });
     if (command.operation === 'create') {
       const draft = context.repository.createSelectedInvoiceDraft(context.principal, command);

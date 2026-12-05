@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
+import { BillingPreviewBusy, runBillingPreview } from '../../apps/portal/src/lib/server/billing-preview-transaction.ts';
 import { ConflictError } from '@ja/database';
 import {
   createB5LifecycleSecurityFixture,
@@ -96,6 +99,41 @@ function setup() {
 const period = { periodStart: '2026-08-01', periodEnd: '2026-08-31' };
 
 describe('one-screen invoice creation', () => {
+  it('lets a concurrent writer finish before pricing, and never persists a preview', async () => {
+    const { f, finance, time, context } = setup();
+    time('2026-08-20', 90);
+    const scoped = context(finance);
+    const input = { projectId: f.project.id, ...period };
+    const baseline = quickInvoicePreview(scoped, input);
+    const counts = () => f.sqlite.prepare(
+      'SELECT (SELECT count(*) FROM invoice) invoices, (SELECT count(*) FROM audit_event) audits',
+    ).get();
+    const before = counts();
+    const writer = new DatabaseSync(join(f.directory, 'app.db'));
+    try {
+      writer.exec('BEGIN IMMEDIATE');
+      const release = setTimeout(() => writer.exec('COMMIT'), 30);
+      try {
+        const preview = await runBillingPreview(scoped, (current) => quickInvoicePreview(current, input));
+        expect(preview.totalMinor).toEqual(baseline.totalMinor);
+        expect(preview.state).toBe('ready');
+      } finally {
+        clearTimeout(release);
+      }
+      expect(counts()).toEqual(before);
+      expect(f.sqlite.isTransaction).toBe(false);
+
+      writer.exec('BEGIN IMMEDIATE');
+      f.sqlite.exec('PRAGMA busy_timeout = 20');
+      let calls = 0;
+      await expect(runBillingPreview(scoped, () => ++calls)).rejects.toBeInstanceOf(BillingPreviewBusy);
+      expect(calls).toBe(0);
+      expect(f.sqlite.prepare('PRAGMA busy_timeout').get()!.timeout).toBe(20);
+      expect(f.sqlite.isTransaction).toBe(false);
+    } finally {
+      writer.close();
+    }
+  });
   it('shows the exact draft amount without writing anything, and creates exactly that amount', () => {
     const { f, finance, time, context } = setup();
     time('2026-08-20', 90);

@@ -11,6 +11,7 @@ import {
   ValidationError,
 } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
+import { BillingPreviewBusy, runBillingPreview } from '$lib/server/billing-preview-transaction';
 import { quickInvoiceBillTo } from '$lib/server/quick-invoice-bill-to';
 import { billingActionFailure } from '$lib/server/actions/billing-actions';
 import { RateSaveError, amountMinor } from '$lib/server/rates-core';
@@ -379,6 +380,9 @@ function denied(status: number, code: string, correlationId: string) {
 }
 
 function failure(caught: unknown, operation: string, correlationId: string) {
+  if (caught instanceof BillingPreviewBusy)
+    return json({ success: false, code: 'QUICK_INVOICE_UNAVAILABLE', correlationId },
+      { status: 503, headers: { ...headers, 'retry-after': '1' } });
   if (caught instanceof AccessDeniedError || caught instanceof V3AccessDeniedError)
     return denied(403, 'QUICK_INVOICE_ACCESS_REQUIRED', correlationId);
   // Inline fixes show the domain's own explanation (validation/conflict text only).
@@ -405,7 +409,7 @@ function failure(caught: unknown, operation: string, correlationId: string) {
   }
 }
 
-export const GET: RequestHandler = ({ locals, url }) => {
+export const GET: RequestHandler = async ({ locals, url }) => {
   const correlationId = locals.correlationId || randomUUID();
   if (!locals.user || !locals.session) return denied(401, 'QUICK_INVOICE_SIGN_IN', correlationId);
   let context: ReturnType<typeof openPortalRepository> | undefined;
@@ -458,26 +462,18 @@ export const GET: RequestHandler = ({ locals, url }) => {
       if (!worker || !Number.isSafeInteger(offset) || offset < 0)
         return denied(400, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
       return json(
-        { success: true, ...quickInvoiceWorkerEntries(context, { ...parsed.data, workerId: worker[1]!, offset }) },
+        { success: true, ...await runBillingPreview(context, (current) =>
+          quickInvoiceWorkerEntries(current, { ...parsed.data, workerId: worker[1]!, offset })) },
         { headers },
       );
     }
-    const preview = quickInvoicePreview(context, {
-      ...parsed.data,
-      overrides,
-      excludedExpenseIds: excluded,
-      leaveOut,
+    const preview = await runBillingPreview(context, (current) => {
+      const quote = quickInvoicePreview(current, {
+        ...parsed.data, overrides, excludedExpenseIds: excluded, leaveOut,
+      });
+      return { ...quote, billTo: quickInvoiceBillTo(current, parsed.data.projectId, quote.stream?.id ?? null) };
     });
-    return json(
-      {
-        success: true,
-        preview: {
-          ...preview,
-          billTo: quickInvoiceBillTo(context, parsed.data.projectId, preview.stream?.id ?? null),
-        },
-      },
-      { headers },
-    );
+    return json({ success: true, preview }, { headers });
   } catch (caught) {
     return failure(caught, 'quickInvoicePreview', correlationId);
   } finally {

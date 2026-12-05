@@ -715,10 +715,12 @@
       });
       const body = (await response.json()) as { success?: boolean; preview?: Preview; detail?: string };
       if (controller !== current) return;
-      if (!response.ok && sent && lastGoodOverrides) {
+      if ([400, 409, 422].includes(response.status) && sent && lastGoodOverrides) {
         // An invoice-only change the engine refused (e.g. more than 1.5 × the hours worked):
         // keep the previous changes and say why.
-        overrides = lastGoodOverrides;
+        const previous = lastGoodOverrides;
+        lastGoodOverrides = null;
+        overrides = previous;
         overrideError = body.detail ?? t('hoursInvalid');
         controller = null;
         previewLoading = false;

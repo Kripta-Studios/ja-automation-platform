@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HistoricalBillingCoverage from './HistoricalBillingCoverage.svelte';
   import { base } from '$app/paths';
   import { intervalCopy, intervalLabel, periodRange, type IntervalCopyKey } from '../interval-copy';
   import { expenseInvoiceSummary, expenseInvoiceText, type ExpenseInvoiceCopyKey } from '../expense-invoice-copy';
@@ -1018,6 +1019,10 @@
     </div>
     {#if canEdit && showSetup}<span>{t('Step')} {step} / 4</span>{/if}
   </div>
+
+  {#if canAddIssuerCurrency && version > 0}
+    <HistoricalBillingCoverage {form} {locale} {projectId} {t} />
+  {/if}
 
   {#if roundingPromptFrom}
     <form method="POST" action="?/decideInvoiceRounding&tab=billing" data-invoice-rounding-prompt>

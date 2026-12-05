@@ -1,3 +1,4 @@
+import { historicalCoveragePreview, insertHistoricalRules } from './historical-billing-coverage.ts';
 import { invoiceRoundingFrom } from './invoice-rounding.ts';
 import { notBilledTimeSql } from '../commercial/bill-to-client.ts';
 import { isStrictIsoCalendarDate } from '@ja/billing-engine';
@@ -409,6 +410,48 @@ export class ProjectBillingSetupRepository {
       )
       .get(projectId) as { roundPaidHoursUp: number | null } | undefined;
     return row?.roundPaidHoursUp === 1;
+  }
+
+  private assertHistoricalCoverageOwner(principal: Principal): void {
+    this.assertWritable(principal);
+    const account = this.sqlite.prepare('SELECT role FROM user WHERE id=?').get(principal.userId);
+    if (principal.role !== 'owner_admin' || account?.role !== 'owner_admin')
+      throw new AccessDeniedError('Owner role required');
+  }
+
+  previewHistoricalCoverage(principal: Principal, projectId: string, from: string) {
+    this.assertHistoricalCoverageOwner(principal);
+    return historicalCoveragePreview(
+      this.sqlite,
+      projectId,
+      from,
+      this.currentVersion(principal, projectId),
+    );
+  }
+
+  applyHistoricalCoverage(
+    principal: Principal,
+    projectId: string,
+    from: string,
+    version: number,
+    token: string,
+  ) {
+    this.assertHistoricalCoverageOwner(principal);
+    return runImmediateTransaction(this.sqlite, 'historical-billing-coverage', () => {
+      const completed = this.sqlite
+        .prepare(
+          `SELECT 1 FROM audit_event WHERE entity_type='project'
+        AND entity_id=? AND action='project.update' AND json_extract(details_json,'$.field')='historicalBillingCoverage'
+        AND json_extract(details_json,'$.historicalCoverageFingerprint')=? AND json_extract(details_json,'$.effectiveFrom')=?
+        AND json_extract(details_json,'$.billingSetupVersion')=? LIMIT 1`,
+        )
+        .get(projectId, token, from, version);
+      if (completed) return;
+      const preview = this.previewHistoricalCoverage(principal, projectId, from);
+      if (preview.version !== version || preview.token !== token)
+        throw new ConflictError('Billing settings changed. Preview the date range again.');
+      insertHistoricalRules(this.sqlite, principal, preview);
+    });
   }
 
   rulesFingerprint(principal: Principal, projectId: string): string {

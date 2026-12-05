@@ -938,6 +938,31 @@ describe('Owner time batch R2: all-or-nothing, every state, edit', () => {
       }),
     );
     expect(manage.blocked[0]).toMatchObject({ code: 'settled_pay' });
+    const movable = approvedTime('2026-11-09', 60);
+    let dateConflict: unknown;
+    try {
+      controls.editApprovedTime(f.owner, {
+        timeEntryId: movable,
+        version: item(movable).version,
+        reason: 'Correct work date',
+        workDate: '2026-11-06',
+        category: 'regular',
+        minutes: 60,
+        startTime: null,
+        endTime: null,
+        breakMinutes: null,
+        summary: 'Updated work day',
+      });
+    } catch (caught) {
+      dateConflict = caught;
+    }
+    expect(dateConflict).toMatchObject({
+      block: {
+        code: 'settled_pay',
+        fix: { action: 'open_payment', href: '/app/finance/settlements/cs-batch' },
+      },
+    });
+
     const finance = controls.statusMany(f.finance, [settledId]).get(settledId)!;
     expect(finance.ops.delete).toMatchObject({ code: 'owner_only', fix: null });
     expect(controls.status(f.finance, settledId).blocks.edit).toMatchObject({

@@ -829,7 +829,10 @@ export class OwnerTimeControls {
     isOwner: boolean,
   ): OwnerTimeBlock | null {
     if (!found) return null;
-    return { ...found, fix: this.fixFor(found, row, facts, isOwner) };
+    return {
+      ...found,
+      fix: (isOwner ? found.fix : null) ?? this.fixFor(found, row, facts, isOwner),
+    };
   }
 
   private blockedError(
@@ -961,24 +964,34 @@ export class OwnerTimeControls {
 
   /** Hours moved to another day must not land in a closed report or a settled pay period. */
   private newDateBlockInfo(row: TimeRow, workDate: string): OwnerTimeBlock | null {
-    if (
-      this.sqlite
-        .prepare(
-          `SELECT 1 FROM period_report WHERE project_id=? AND state='final'
-            AND period_start<=? AND period_end>=? LIMIT 1`,
-        )
-        .get(row.project_id, workDate, workDate)
-    )
-      return block('final_report', MESSAGES.finalReport);
-    if (
-      this.sqlite
-        .prepare(
-          `SELECT 1 FROM compensation_settlement WHERE worker_id=? AND project_id=?
-            AND period_start<=? AND period_end>=? AND state IN ('settled','paid') LIMIT 1`,
-        )
-        .get(row.worker_id, row.project_id, workDate, workDate)
-    )
-      return block('settled_pay', MESSAGES.settledPay);
+    const report = this.sqlite
+      .prepare(
+        `
+      SELECT id FROM period_report WHERE project_id=? AND state='final'
+        AND period_start<=? AND period_end>=? ORDER BY period_end DESC,id LIMIT 1`,
+      )
+      .get(row.project_id, workDate, workDate);
+    if (report)
+      return {
+        ...block('final_report', MESSAGES.finalReport),
+        fix: { action: 'open_report', href: `/app/reports/period/${enc(String(report.id))}` },
+      };
+    const settlement = this.sqlite
+      .prepare(
+        `
+      SELECT id FROM compensation_settlement WHERE worker_id=? AND project_id=?
+        AND period_start<=? AND period_end>=? AND state IN ('settled','paid')
+        ORDER BY period_start,id LIMIT 1`,
+      )
+      .get(row.worker_id, row.project_id, workDate, workDate);
+    if (settlement)
+      return {
+        ...block('settled_pay', MESSAGES.settledPay),
+        fix: {
+          action: 'open_payment',
+          href: `/app/finance/settlements/${enc(String(settlement.id))}`,
+        },
+      };
     return null;
   }
 
@@ -1102,6 +1115,7 @@ export class OwnerTimeControls {
       paid: string;
       currency: string;
       event_count: number;
+      state: string;
     }>;
     const finalizedRevision =
       Boolean(
@@ -1128,9 +1142,9 @@ export class OwnerTimeControls {
             .get(row.id),
         ),
       );
-    const paid = rows.some((row) => BigInt(row.paid) !== 0n);
+    const paid = rows.some((row) => row.state === 'paid' || BigInt(row.paid) !== 0n);
     const blocked =
-      target.state !== 'settled'
+      !['settled', 'paid'].includes(target.state)
         ? 'inactive'
         : finalizedRevision
           ? 'finalized'
@@ -1917,7 +1931,15 @@ export class OwnerTimeControls {
       if (!isStrictIsoCalendarDate(input.workDate)) throw new ValidationError('Enter a valid date');
       // The Owner may move hours outside the worker's assignment window, as in the regular
       // Owner time edit (updateTimeEntry: assertEffectiveMembership with the Owner bypass).
-      const release = this.releaseIfConsented(principal, row, facts, releaseDraft, 'edit', reason, input.draftInvoiceId);
+      const release = this.releaseIfConsented(
+        principal,
+        row,
+        facts,
+        releaseDraft,
+        'edit',
+        reason,
+        input.draftInvoiceId,
+      );
       ({ row, facts } = release);
       const result = this.applyEdit(
         principal,

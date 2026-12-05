@@ -25,6 +25,7 @@ import {
 } from '../../apps/portal/src/lib/i18n/controlled-values';
 import { extrasText } from '../../apps/portal/src/lib/portal/assignment-extras-copy';
 import { termsText } from '../../apps/portal/src/lib/portal/client-worker-terms-copy';
+import { historicalOvertimeText } from '../../apps/portal/src/lib/portal/historical-overtime-copy';
 import { hoursTaxCopyKeys, hoursTaxText } from '../../apps/portal/src/lib/portal/hours-tax-copy';
 import { quickInvoiceText } from '../../apps/portal/src/lib/portal/billing-quick-invoice-copy';
 import { contactsText } from '../../apps/portal/src/lib/portal/client-contacts-copy';
@@ -68,6 +69,7 @@ const featureTranslators: Readonly<Record<string, FeatureTranslator>> = {
   conversionText,
   costRecalcText,
   extrasText,
+  historicalOvertimeText,
   hoursTaxText,
   hubText,
   invoiceActionsText,

@@ -10,6 +10,11 @@ import { externalIncomeServerText } from './external-income-copy';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  bulkSizeLimitOne: [
+    'Select up to {count} expense for this action.',
+    'Selecciona hasta {count} gasto para esta acción.',
+    'Selecione até {count} despesa para esta ação.',
+  ],
   bulkSizeLimit: ['Select up to {count} expenses for this action.', 'Selecciona hasta {count} gastos para esta acción.', 'Selecione até {count} despesas para esta ação.'],
   bulkSelectExpense: [
     'Select expense for {worker}, {date}, {amount}',
@@ -454,7 +459,8 @@ export function expenseOwnerControlsText(
   key: ExpenseOwnerControlsCopyKey,
   params: Readonly<Record<string, string | number>> = {},
 ): string {
-  return fill(copy[key][index(locale)], params);
+  const effectiveKey = key === 'bulkSizeLimit' && Number(params.count) === 1 ? 'bulkSizeLimitOne' : key;
+  return fill(copy[effectiveKey][index(locale)], params);
 }
 
 /** The sentence for a block code; unknown codes fall back to the generic one. */

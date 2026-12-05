@@ -330,6 +330,12 @@ describe('shared copy contracts in English, Spanish and Portuguese', () => {
           expect(keys, id).toContain(`${key}One`);
       }
     }
+    expect(expenseOwnerControlsText('es', 'bulkSizeLimit', { count: 1 })).toBe(
+      'Selecciona hasta 1 gasto para esta acción.',
+    );
+    expect(expenseOwnerControlsText('pt', 'bulkSizeLimit', { count: 50 })).toBe(
+      'Selecione até 50 despesas para esta ação.',
+    );
     expect(timeBulkText('en', 'projectsCount', { n: 1 })).toBe('1 project');
     expect(timeBulkText('pt', 'projectsCount', { n: 0 })).toBe('0 projetos');
   });

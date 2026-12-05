@@ -1274,6 +1274,7 @@ export * from './domains/accounting-pack/index.ts';
 export * from './domains/expenses/assignment-expense-policy-repository.ts';
 export * from './domains/expenses/policy-auto-classification.ts';
 export * from './domains/expenses/expense-quantity.ts';
+export * from './domains/expenses/claim-cover-pay.ts';
 export * from './domains/expenses/supplier-expense-carrier.ts';
 export * from './domains/expenses/own-reimbursement.ts';
 export * from './domains/expenses/supplier-recovery-invoice.ts';

@@ -21,6 +21,7 @@ import {
   type CurrencyConversionRecord,
 } from '../fx/currency-conversion.ts';
 import { proposeExchangeRate } from '../fx/exchange-rates.ts';
+import { settledChoiceConflict } from './claim-cover-pay.ts';
 import { convertExact, formatMinorPlain, isCurrency, money } from '@ja/money';
 import {
   AssignmentExpensePolicyRepository,
@@ -510,6 +511,16 @@ export function applyClaimCoverChoice(
     throw new ConflictError('This claim is already reimbursed');
   const cover = claimCoverFor(sqlite, facts).worker;
   if (!cover) throw new ValidationError('No per diem with a worker amount covers this claim day');
+  // A settled period keeps what it paid: the choice cannot add the claim or drop the claim.
+  const settled = settledChoiceConflict(sqlite, {
+    projectId: facts.project_id,
+    workerId: facts.worker_id,
+    expenseId,
+    date: facts.spent_on,
+    itemKind: cover.itemKind,
+    choice,
+  });
+  if (settled) throw new ConflictError(settled);
   const classified =
     row.expense_policy_required === 1 && row.commercial_classification_state === 'classified';
   const refund =

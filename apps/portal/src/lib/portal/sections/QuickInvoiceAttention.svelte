@@ -85,6 +85,7 @@
     excluded?: boolean;
     outsidePeriod?: boolean;
     selected?: boolean;
+    containingInvoice?: {id:string; number:string|null; state:string} | null;
     /** Recovered from the supplier: locked, never added to the client invoice. */
     rechargedToSupplier?: { invoiceNumber: string | null; deducted: boolean } | null;
   };
@@ -114,6 +115,7 @@
    * preview after every fix; this component never computes money.
    */
   import { tick } from 'svelte';
+  import { base } from '$app/paths';
   import type { PortalLocale } from '../../portal-i18n';
   import { journeyMoney } from '../project-invoice-journey';
   import { minorToInputText } from '../payment-money';
@@ -136,6 +138,8 @@
     currency,
     attention,
     expenseRows = [],
+    pickerOnly = false,
+    onOpenReceipt,
     client = null,
     disabled = false,
     purchaseNo = $bindable(''),
@@ -154,6 +158,8 @@
     currency: string;
     attention: AttentionItem[];
     expenseRows?: ExpenseRow[];
+    pickerOnly?: boolean;
+    onOpenReceipt?: () => void;
     client?: AttentionClient | null;
     disabled?: boolean;
     purchaseNo?: string;
@@ -522,7 +528,8 @@
   {#if errors[key]}<span class="qa__error" role="alert" id={`qa-error-${key.replace(/[^a-z0-9]/giu, '-')}`}>{errors[key]}</span>{/if}
 {/snippet}
 
-<div class="qa" bind:this={root} data-quick-invoice-attention={count}>
+<div class="qa" bind:this={root} data-quick-invoice-attention={pickerOnly ? undefined : count}>
+  {#if !pickerOnly}
   <h3 class="qa__title">
     {#if blockingCount}{f('attentionToFix', { count: blockingCount })}{:else if nothingToBill}<span data-attention-nothing
         >{billingFixText(locale, 'nothingToBill')}</span
@@ -1024,16 +1031,18 @@
       </ul>
     </section>
   {/if}
-  {#if expenseRows.length}
-    <details class="qa__expenses" open data-attention-expense-list>
-      <summary>{t('expenseList')} ({expenseRows.length})</summary>
+  {:else if expenseRows.length}
+    <section class="qa__expenses" data-attention-expense-list>
+      <h4>{t('expenseList')} ({expenseRows.length})</h4>
       <p>{f('expenseInvoiceCurrency', { currency })}</p>
       <ul class="qa__people">
         {#each expenseRows as row (row.ref.id)}
           {@render expenseRow(row, true)}
         {/each}
       </ul>
-    </details>
+    </section>
+  {:else}
+    <p>{t('noProjectReceipts')}</p>
   {/if}
 </div>
 
@@ -1050,15 +1059,17 @@
         </select>
       </label>
     {/if}
-    {#if picker && onExclude && !row.locked}
+    {#if picker && onExclude}
       <label class="qa__check">
-        <input type="checkbox" checked={Boolean(row.selected)} disabled={disabled || Boolean(busy) || row.approvalState !== 'approved'}
+        <input type="checkbox" checked={Boolean(row.selected)} disabled={disabled || row.locked || Boolean(busy) || row.approvalState !== 'approved'}
           onchange={(event) => pickExpense(row, event.currentTarget)} />
         {t(needsCharge(row) ? 'expenseClassifyAndInclude' : 'selectExpense')}<span class="sr-only">{' '}· {rowTitle(row)} · {dateText(row.date)}</span>
       </label>
     {/if}
     <div class="qa__person-main">
       <strong>{rowTitle(row)}</strong>
+      {#if picker}<a class="qa__link" href={`${base}/app/expenses/${encodeURIComponent(row.ref.id)}?lang=${locale}`}
+        target="_blank" rel="noopener" onclick={() => onOpenReceipt?.()}>{t(row.locked ? 'openReceipt' : 'editReceipt')}</a>{/if}
       {#if picker && row.outsidePeriod}<small>{t('expenseOutside')}</small>{/if}
       {#if picker && row.approvalState === 'submitted'}<small>{t('expensePending')}</small>{/if}
       {#if picker && needsCharge(row)}<small>{t(row.classificationState === 'unclassified' ? 'expenseUndecided' : 'expenseNotCharged')}</small>{/if}
@@ -1074,7 +1085,11 @@
             : t('rechargedToSupplierDraft')}</small
       >
     {:else if row.locked}
-      <small class="qa__muted">{t('expenseLocked')}</small>
+      {#if row.containingInvoice}
+        <a href={`${base}/app/billing/invoices/${encodeURIComponent(row.containingInvoice.id)}?lang=${locale}`} target="_blank" rel="noopener">
+          {['draft','approved'].includes(row.containingInvoice.state) ? t('expenseLocked') : f('alreadyInvoiced', { number: row.containingInvoice.number ?? '—' })}
+        </a>
+      {:else}<small class="qa__muted">{f('alreadyInvoiced', { number: '—' })}</small>{/if}
     {:else}
       {#if row.foreign && row.conversion && !changingConversion[row.ref.id]}
         <div class="qa__convert" data-attention-convert-confirmed={row.ref.id}>

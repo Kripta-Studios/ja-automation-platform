@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { base } from '$app/paths';
   import type { PortalLocale } from '$lib/portal-i18n';
@@ -42,6 +43,9 @@
     invoiceExtraDaysText(locale, key, params);
   let people = $state<InvoiceProjectExtras | null>(null);
   let loading = $state(false);
+  let applying = $state(false);
+  let directError = $state('');
+  onMount(() => { void load(); });
   let loadError = $state(false);
   let memberId = $state('');
   let termIndex = $state(0);
@@ -77,6 +81,44 @@
     }
     return [...result.values()];
   });
+  type Member = InvoiceProjectExtras[number];
+  type Unit = Member['units'][number];
+  const directRows = $derived.by(() => {
+    return (people ?? []).flatMap(member => {
+      const byUnit = new SvelteMap(member.units.map(unit => [unit.key + ':' + unit.unit, unit]));
+      // Explicit manual additions have no time entry. Keep them available to deselect after applying.
+      for (const item of member.terms) {
+        for (const unit of includedUnits(member.workerId,item.key)) {
+          const key = item.key + ':' + unit;
+          if (!byUnit.has(key) && item.counted === (unit.length === 7 ? 'month' : 'day')
+              && unit >= member.from.slice(0,unit.length) && (!member.to || unit <= member.to.slice(0,unit.length)))
+            byUnit.set(key,{...item, unit, status:'manual',clientMinor:null,invoice:null,invoiceId:null});
+        }
+      }
+      return [...byUnit.values()].map(unit => ({member, unit}));
+    }).sort((a,b) => a.unit.unit.localeCompare(b.unit.unit) || a.member.name.localeCompare(b.member.name) || a.unit.key.localeCompare(b.unit.key));
+  });
+  async function pickUnit(member: Member, unit: Unit, checked: boolean) {
+    if (busy || applying || unit.invoice) return;
+    applying = true;
+    directError = '';
+    try {
+      const previous = adjustment(member.workerId,unit.key);
+      const add = new SvelteSet(previous?.addDays ?? []);
+      const remove = new SvelteSet(previous?.removeDays ?? []);
+      if (checked) {
+        remove.delete(unit.unit);
+        add.add(unit.unit);
+      } else {
+        add.delete(unit.unit);
+        remove.add(unit.unit);
+      }
+      directError = await applyDays(member.workerId,{itemKind:unit.kind,itemName:unit.name ?? undefined},{
+        add:[...add],remove:[...remove], reason: extraCopy('pickReason',{unit:unit.unit}),
+      });
+    } catch { directError = extraCopy('saveChoiceError'); }
+    finally { applying = false; }
+  }
   async function load(force = false) {
     if ((!force && people) || loading) return;
     loading = true;
@@ -139,6 +181,47 @@
     if (!error) clear();
   }
 </script>
+
+<section aria-label={extraCopy('listHeading')} data-project-allowances>
+  <h4>{extraCopy('listHeading')}</h4>
+  {#if loading && !people}<p role="status">{extraCopy('loadingItems')}</p>{/if}
+  {#if loadError}<p role="alert">{extraCopy('loadError')}</p><button type="button" onclick={() => load(true)}>{extraCopy('load')}</button>{/if}
+  {#if directError}<p role="alert">{directError}</p>{/if}
+  {#each directRows as {member,unit} (member.id + ':' + unit.key + ':' + unit.unit)}
+    {@const included = !unit.invoice && includedUnits(member.workerId,unit.key).includes(unit.unit)}
+    {@const reason = unit.invoice ? extraCopy('held',{invoice:unit.invoice})
+      : !member.billable ? extraCopy('noCharge') : unit.status === 'manual' ? extraCopy('additional')
+      : unit.status === 'draft' ? extraCopy('draftHours') : unit.status === 'sent_back' ? extraCopy('returnedHours')
+      : unit.status !== 'approved' ? extraCopy('unapproved') : !unit.clientMinor || unit.clientMinor === '0' ? extraCopy('noRate') : ''}
+    <div data-project-allowance-unit data-worker-id={member.workerId} data-unit={unit.unit} data-item-key={unit.key}>
+      <label><input type="checkbox" checked={included} disabled={busy || applying || Boolean(unit.invoice)
+          || !member.billable || (!included && (unit.status !== 'approved' || !unit.clientMinor || unit.clientMinor === '0'))}
+        onchange={e => void pickUnit(member,unit,e.currentTarget.checked)} />
+        {member.name} · {extraItemDisplayName(locale,unit.kind,unit.name)} · {unit.unit}
+        {#if unit.clientMinor} · {journeyMoney(unit.clientMinor,member.currency,locale)}{/if}
+      </label>
+      {#if unit.invoiceId}<a href={base + '/app/billing/invoices/' + encodeURIComponent(unit.invoiceId) + '?lang=' + locale}>{reason}</a>
+      {:else if reason}<small>{reason}</small>{/if}
+    </div>
+  {/each}
+  {#each people ?? [] as member (member.id)}
+    {#each member.nights as night (night.id)}
+      {@const choice = receipt(night.id)}
+      {@const item = member.terms.find(row => row.key === night.key)}
+      <div data-project-hotel-unit={night.id} data-worker-id={member.workerId}>
+        <label><input type="checkbox" checked={Boolean(!night.invoiced && choice?.selected)}
+          disabled={busy || applying || Boolean(night.invoiced) || !choice?.eligible}
+          onchange={e => chooseReceipt(night.id,!e.currentTarget.checked)} />
+          {member.name} · {extraItemDisplayName(locale,item?.kind ?? 'hotel',item?.name ?? null)} · {night.date} · {night.quantity} ×
+          {night.unitMinor ? journeyMoney(night.unitMinor,member.currency,locale) : extraCopy('noRate')}
+        </label>
+        {#if night.invoiced}<small>{extraCopy('held',{invoice:night.invoiced})}</small>
+        {:else if !choice?.eligible}<small>{extraCopy('hotelDecision')}</small>{/if}
+      </div>
+    {/each}
+  {/each}
+  {#if people && !directRows.length && !people.some(row => row.nights.length)}<p>{extraCopy('emptyProjectUnits')}</p>{/if}
+</section>
 
 <details
   data-project-extra-picker

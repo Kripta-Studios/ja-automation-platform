@@ -7,6 +7,15 @@ import type { PortalLocale } from '$lib/portal-i18n';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  listHeading: ['Per diem, allowances and hotel nights', 'Dietas, complementos y noches de hotel', 'Ajudas de custo, subsídios e noites de hotel'],
+  pickReason: ['Selected invoice allowance units for {unit}', 'Selección de unidades facturables del complemento para {unit}', 'Seleção de unidades do subsídio para faturação em {unit}'],
+  saveChoiceError: ['Could not update the invoice selection.', 'No se pudo actualizar la selección de la factura.', 'Não foi possível atualizar a seleção da fatura.'],
+  loadingItems: ['Loading project allowances…', 'Cargando los complementos del proyecto…', 'A carregar os subsídios do projeto…'],
+  additional: ['Additional unit on this invoice', 'Unidad adicional en esta factura', 'Unidade adicional nesta fatura'],
+  draftHours: ['Time entry is a draft', 'Registro de horas en borrador', 'Registo de horas em rascunho'],
+  returnedHours: ['Time entry was returned for correction', 'Registro de horas devuelto para corrección', 'Registo de horas devolvido para correção'],
+  emptyProjectUnits: ['No recorded allowance days or hotel nights on this project. Check the assignment terms or add a unit below.', 'Este proyecto no tiene dietas ni noches de hotel registradas. Revisa las condiciones de la asignación o añade una unidad abajo.', 'Este projeto não tem dias de subsídios nem noites de hotel registados. Reveja as condições da afetação ou acrescente uma unidade abaixo.'],
+
   noEditableAssignments: [
     'This project has no active assignment to edit.',
     'Este proyecto no tiene asignaciones activas que editar.',

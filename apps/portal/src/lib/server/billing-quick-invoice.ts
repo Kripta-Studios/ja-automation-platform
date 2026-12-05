@@ -363,6 +363,7 @@ export type QuickInvoiceExpenseRow = {
   markupBps: number;
   /** Treatment cannot change: the expense sits on an unissued draft or live invoice. */
   locked: boolean;
+  containingInvoice?: Pick<NonNullable<InvoiceCompositionSource['containingInvoice']>, 'id' | 'number' | 'state'> | null;
   policyAvailable: boolean;
   /** Recorded in another currency than the invoice: an exact conversion is entered with the choice. */
   foreign: boolean;
@@ -588,7 +589,7 @@ export function quickInvoiceProjectExtras(context: Context, projectId: string) {
        ORDER BY u.name,m.starts_on,m.id`,
   ).all(projectId) as { id: string; workerId: string; billable: number; name: string }[];
   return members.map((member) => {
-    const check = assignmentExtrasCheck(context.sqlite, member.id);
+    const check = assignmentExtrasCheck(context.sqlite, member.id, true);
     const terms = new Map<string, { key: string; kind: string; name: string | null; counted: string }>();
     for (const version of assignmentExtrasVersions(context.sqlite, member.id))
       for (const item of version.items) {
@@ -597,10 +598,28 @@ export function quickInvoiceProjectExtras(context: Context, projectId: string) {
           key, kind: item.kind, name: item.name, counted: item.counted,
         });
       }
+    type Unit = { key: string; kind: string; name: string | null; counted: string; unit: string; clientMinor: string | null;
+      status: string; invoice: string | null; invoiceId: string | null };
+    const units = new Map<string, Unit>();
+    for (const day of check.days) {
+      for (const term of terms.values()) {
+        if (term.counted === 'quantity') continue;
+        const unit = term.counted === 'month' ? day.date.slice(0,7) : day.date;
+        const id = term.key + ':' + unit;
+        const match = day.items.find(item => item.key === term.key && item.counted === term.counted);
+        if (!match && units.has(id)) continue;
+        units.set(id, {...term, unit, clientMinor: match?.clientMinor ?? null, status: day.status,
+          invoice: match?.invoiced ?? null, invoiceId: null});
+      }
+    }
+    for (const held of check.heldUnits ?? []) {
+      const id = held.key + ':' + held.unit;
+      units.set(id, {...held, clientMinor: held.clientMinor ?? units.get(id)?.clientMinor ?? null, status:'approved'});
+    }
     return {
       id: member.id, workerId: member.workerId, name: member.name, billable: Boolean(member.billable),
       from: check.startsOn, to: check.endsOn, currency: String(project.currency),
-      terms: [...terms.values()],
+      terms: [...terms.values()], units: [...units.values()].sort((a,b) => a.unit.localeCompare(b.unit) || a.key.localeCompare(b.key)),
       days: check.days.map((day) => ({
         date: day.date, status: day.status, items: day.items.map((item) => ({
           key: item.key, counted: item.counted, clientMinor: item.clientMinor, invoiced: item.invoiced,
@@ -2222,7 +2241,8 @@ function buildAttention(
         clientTreatment: String(row.client_treatment ?? ''),
         billingTreatment: String(row.billing_treatment ?? ''),
         markupBps: Number(row.markup_bps ?? 0),
-        locked: source.containingInvoice !== null || Boolean(source.rechargedToSupplier),
+        locked: source.containingInvoice !== null || Boolean(source.rechargedToSupplier) || source.approvalState === 'locked',
+        containingInvoice: source.containingInvoice,
         policyAvailable,
         foreign,
         conversion: confirmed
@@ -2440,7 +2460,7 @@ function compute(context: Context, input: QuickInvoiceInput): Computed {
         includeAllProjectExpenses: true,
       }).sources,
     ];
-    projectExpenses = allSources.filter(source => source.type === 'expense' && ['submitted', 'approved'].includes(source.approvalState));
+    projectExpenses = allSources.filter(source => source.type === 'expense' && ['submitted', 'approved', 'locked'].includes(source.approvalState));
     const picked = new Set(input.includedExpenseIds ?? []);
     inventory = preview.state === 'existing' ? [] : allSources.filter(source =>
       source.type !== 'expense' || (source.date >= preview.periodStart && source.date <= preview.periodEnd) || picked.has(source.id));

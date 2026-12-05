@@ -835,6 +835,18 @@
     autoFallback = null;
   }
 
+  let expenseWindowProject = '';
+  function watchExpenseWindow() {
+    expenseWindowProject = projectId;
+  }
+  function refreshReturnedExpense() {
+    if (!expenseWindowProject) return;
+    const openedProject = expenseWindowProject;
+    expenseWindowProject = '';
+    if (openedProject !== projectId || creating || issuing) return;
+    termsRevision++;
+    schedulePreview(0);
+  }
   async function refreshAssignmentPreview() {
     termsRevision++;
     await loadPreview();
@@ -1874,6 +1886,68 @@
   });
 </script>
 
+<svelte:window onfocus={refreshReturnedExpense} />
+
+{#snippet receiptAttention(pickerOnly: boolean)}
+  {#if preview}
+              <QuickInvoiceAttention
+                {locale} {pickerOnly} onOpenReceipt={watchExpenseWindow}
+                nothingToBill={preview.state === 'empty'}
+                role={preview.capabilities.role || role}
+                currency={preview.currency}
+                attention={pickerOnly ? [] : preview.state === 'existing' ? existingExpenseSetup : preview.attention}
+                expenseRows={preview.expenseRows}
+                client={preview.client}
+                disabled={previewLoading || issuing || creating || termsSaving || (pickerOnly && preview.state === 'existing')}
+                bind:purchaseNo
+                {run}
+                {newKey}
+                fixHref={(fix) => fixHref({ code: '', severity: 'info', count: 0, minutes: 0, fix: fix ?? null })}
+                onInvoiceRate={invoiceRate}
+                onExclude={setExcluded}
+                otherText={attentionText}
+                recordHref={(workerId) =>
+                  `${base}/app${billingReadinessReviewPath(['pending_time_submission'], projectId, { start: preview!.periodStart, end: preview!.periodEnd })}&worker=${encodeURIComponent(workerId)}&lang=${locale}`}
+              />
+  {/if}
+{/snippet}
+
+{#snippet projectCharges()}
+  {#if preview && preview.state !== 'existing' && preview.stream && preview.stream.streamType !== 'milestone'}
+    <section class="quick-invoice__project-charges" data-quick-invoice-project-charges aria-label={t('expenses')}>
+      <p>{t('receiptProjectScope')}</p>
+      <a class="quick-invoice__link" href={`${base}/app/expenses?action=record-expense&project=${encodeURIComponent(projectId)}&lang=${locale}`}
+        target="_blank" rel="noopener" onclick={watchExpenseWindow}>{t('addReceipt')}</a>
+      {@render receiptAttention(true)}
+      {#key projectId}
+            <InvoiceAssignmentExtrasEditor {projectId} {locale} {periodStart} disabled={previewLoading || creating || issuing || termsSaving}
+              onSaving={value => termsSaving = value} onSaved={refreshAssignmentPreview} />
+            <ProjectInvoiceExtraPicker {projectId} {locale} {termsRevision} busy={previewLoading || creating || issuing || termsSaving}
+              includedUnits={(workerId, key) => [...(preview?.groups ?? []), ...(preview?.companion?.groups ?? [])]
+                .filter((group) => group.workerId === workerId && groupItemKey(group) === key)
+                .flatMap((group) => group.unitList ?? [])}
+              adjustment={extraAdjustment}
+              applyDays={async (workerId, item, change) => {
+                await setExtraDays(workerId, item, change);
+                return extraEdit.error;
+              }}
+              receipt={(id) => {
+                const row = preview?.expenseRows.find((candidate) => candidate.ref.id === id);
+                return row ? { selected: Boolean(row.selected), containingInvoice: row.containingInvoice ?? null, eligible: !row.locked && !row.rechargedToSupplier &&
+                  (row.billingTreatment.startsWith('reimbursable') || row.billingTreatment === 'allowance_per_diem') } : null;
+              }}
+              applyNights={async (workerId, change, reason) => {
+                await setNights(workerId, change, reason);
+                return nightsEdit.error;
+              }}
+              chooseReceipt={setExcluded} applyLabel={t('apply')}
+            />
+
+      {/key}
+    </section>
+  {/if}
+{/snippet}
+
 {#snippet streamSettingsLink()}
   {#if onStreamSettings && preview?.stream}
     <button
@@ -2030,28 +2104,6 @@
           {#key projectId}
             <InvoiceWorkerRates {projectId} {locale} workers={preview.rateSources ?? []}
               disabled={previewLoading || creating || issuing || termsSaving} onSaving={value => termsSaving = value} onSaved={refreshAssignmentPreview} />
-            <InvoiceAssignmentExtrasEditor {projectId} {locale} {periodStart} disabled={previewLoading || creating || issuing || termsSaving}
-              onSaving={value => termsSaving = value} onSaved={refreshAssignmentPreview} />
-            <ProjectInvoiceExtraPicker {projectId} {locale} {termsRevision} busy={previewLoading || creating || issuing}
-              includedUnits={(workerId, key) => [...(shown?.groups ?? []), ...(preview?.companion?.groups ?? [])]
-                .filter((group) => group.workerId === workerId && groupItemKey(group) === key)
-                .flatMap((group) => group.unitList ?? [])}
-              adjustment={extraAdjustment}
-              applyDays={async (workerId, item, change) => {
-                await setExtraDays(workerId, item, change);
-                return extraEdit.error;
-              }}
-              receipt={(id) => {
-                const row = preview?.expenseRows.find((candidate) => candidate.ref.id === id);
-                return row ? { selected: Boolean(row.selected), eligible: !row.locked && !row.rechargedToSupplier &&
-                  (row.billingTreatment.startsWith('reimbursable') || row.billingTreatment === 'allowance_per_diem') } : null;
-              }}
-              applyNights={async (workerId, change, reason) => {
-                await setNights(workerId, change, reason);
-                return nightsEdit.error;
-              }}
-              chooseReceipt={setExcluded} applyLabel={t('apply')}
-            />
           {/key}
         {/if}
         <section class="quick-invoice__step quick-invoice__step--advanced" aria-label={t('advanced')}>
@@ -2267,26 +2319,10 @@
 
 
             {#if (preview.state !== 'existing' && (preview.attention.length || shown)) || preview.expenseRows.length || existingExpenseSetup.length}
-              <QuickInvoiceAttention
-                {locale}
-                nothingToBill={preview.state === 'empty'}
-                role={preview.capabilities.role || role}
-                currency={preview.currency}
-                attention={preview.state === 'existing' ? existingExpenseSetup : preview.attention}
-                expenseRows={preview.expenseRows}
-                client={preview.client}
-                disabled={previewLoading || issuing}
-                bind:purchaseNo
-                {run}
-                {newKey}
-                fixHref={(fix) => fixHref({ code: '', severity: 'info', count: 0, minutes: 0, fix: fix ?? null })}
-                onInvoiceRate={invoiceRate}
-                onExclude={setExcluded}
-                otherText={attentionText}
-                recordHref={(workerId) =>
-                  `${base}/app${billingReadinessReviewPath(['pending_time_submission'], projectId, { start: preview!.periodStart, end: preview!.periodEnd })}&worker=${encodeURIComponent(workerId)}&lang=${locale}`}
-              />
+              {@render receiptAttention(false)}
             {/if}
+
+            {#if !shown}{@render projectCharges()}{/if}
 
             {#if preview.components?.length && preview.state !== 'existing'}
               <fieldset class="quick-invoice__parts" data-quick-invoice-parts disabled={previewLoading || fixing}>
@@ -2685,8 +2721,9 @@
                       </tr>
                     {/each}
                   {/if}
-                  {#if expenses.length}
+                  {#if expenses.length || (preview.stream && preview.stream.streamType !== 'milestone')}
                     <tr class="quick-invoice__group-row"><th colspan="2">{t('expenses')}</th></tr>
+                    <tr><td colspan="2">{@render projectCharges()}</td></tr>
                     {#each expenses as group, index (index)}
                       <tr>
                         <td><span class="quick-invoice__line-label">{group.label}</span></td>
@@ -3212,6 +3249,9 @@
 </div>
 
 <style>
+  .quick-invoice__project-charges { text-align: start; font-weight: normal; white-space: normal; }
+  .quick-invoice__project-charges > p { margin-block: .3rem; }
+
   .quick-invoice__change,
   .quick-invoice__linkbtn {
     min-height: 44px;

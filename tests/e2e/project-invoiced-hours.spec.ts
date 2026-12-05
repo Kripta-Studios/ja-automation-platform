@@ -179,6 +179,39 @@ test('individual record picker can draft only hours outside the invoice dates', 
   }
 });
 
+test('person rates corrects an invalid assignment date and keeps the entered pay and basis', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'desktop');
+  const { db, project, day, workers } = seedInvoiceProject(info, 'PERSONRATES', 6);
+  try {
+    await signIn(page, 'owner');
+    await page.goto(portal('/finance?view=commercial&lang=en'));
+    const section = page.locator('[data-rates-by-person]');
+    await section.locator('[name=ratePerson]').selectOption(workers[0].userId);
+    await section.locator('[name=rateDate]').fill(day);
+    await section.getByRole('button', { name: 'Show rates' }).click();
+    const heading = section.getByRole('heading', { name: /Acpt PERSONRATES/ });
+    const controls = heading.locator('xpath=following-sibling::div[1]');
+    await controls.getByRole('button', { name: /pay/i }).click();
+    const form = section
+      .locator('[data-rate-form]')
+      .filter({ has: page.locator('input[name=projectId][value="' + project.id + '"]') });
+    await form.locator('[name=amount]').fill('90');
+    await form.locator('[name=basis]').selectOption('daily');
+    await form.locator('[name=effectiveFrom]').fill('2025-12-31');
+    await form.locator('[data-rate-save]').click();
+    const help = form.locator('[data-rate-assignment-help]');
+    await expect(help.getByRole('alert')).toBeVisible();
+    await help.getByRole('button').click();
+    await expect(form.locator('[name=effectiveFrom]')).toHaveValue('2026-01-01');
+    await expect(form.locator('[name=amount]')).toHaveValue('90');
+    await expect(form.locator('[name=basis]')).toHaveValue('daily');
+  } finally {
+    db.sqlite.close();
+  }
+});
+
 test('quick invoice can include an approved allowance day outside its dates', async ({
   page,
 }, info) => {
@@ -207,7 +240,6 @@ test('quick invoice can include an approved allowance day outside its dates', as
       lang: 'en',
     });
     await page.goto(portal('/billing?' + scope));
-    const picker = page.locator('[data-project-extra-picker]');
     const terms = page.locator('[data-invoice-assignment-extras]:visible');
     await terms.locator('summary').click();
     await terms.locator('select').first().selectOption(String(member.id));
@@ -244,19 +276,18 @@ test('quick invoice can include an approved allowance day outside its dates', as
         }),
       ]),
     });
-    const inventory = page.waitForResponse(
-      (response) => new URL(response.url()).searchParams.get('inventory') === 'extras',
+    const dates = page.locator('[data-project-allowances]');
+    const unit = (date: string) => dates.locator(
+      '[data-worker-id="' + workers[0].userId + '"][data-item-key="per_diem"][data-unit="' + date + '"] input'
     );
-    await picker.locator('summary').click();
-    expect((await inventory).ok()).toBe(true);
-    await picker.locator('select').first().selectOption(String(member.id));
-    const extraDay = picker.getByRole('checkbox', { name: new RegExp(travelDay) });
+    const extraDay = unit(travelDay);
     await expect(extraDay).not.toBeChecked();
     await extraDay.check();
-    const reason = picker.getByRole('textbox', { name: 'Why? (not printed)' });
-    await reason.fill('Include agreed travel allowance');
-    await picker.getByRole('button', { name: 'Apply', exact: true }).click();
-    await expect(reason).toHaveValue('');
+    await expect(extraDay).toBeChecked();
+    await expect(unit(day)).toBeChecked();
+    await unit(day).uncheck();
+    await expect(unit(day)).not.toBeChecked();
+    await expect(extraDay).toBeChecked();
     const total = page.locator('[data-quick-invoice-total]:visible');
     await total.getByRole('button', { name: 'How is this total calculated?' }).click();
     const explanation = total.getByRole('note');
@@ -278,8 +309,8 @@ test('quick invoice can include an approved allowance day outside its dates', as
     expect(adjustments).toContainEqual(
       expect.objectContaining({
         extraKind: 'per_diem',
-        extraUnits: [day, travelDay],
-        amountMinor: 12000,
+        extraUnits: [travelDay],
+        amountMinor: 6000,
       }),
     );
   } finally {

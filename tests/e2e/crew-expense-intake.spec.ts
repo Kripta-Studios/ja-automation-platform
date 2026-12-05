@@ -55,7 +55,7 @@ test('chief records a worker expense from crew hours without seeing that worker 
 
   await signIn(page, 'owner');
   await page.goto(portal(`/crew?project=${projectId}&date=${date}`));
-  const grant = page.locator('form[action^="?/grant"]');
+  const grant = page.locator('form[action="?/grant"]');
   await grant.getByLabel('Chief').selectOption(chiefId);
   await grant.locator(`input[name=\"workerUserIds\"][value=\"${workerId}\"]`).check();
   await grant.getByLabel('Effective from').fill(date);
@@ -69,7 +69,7 @@ test('chief records a worker expense from crew hours without seeing that worker 
     const chiefPage = await chiefContext.newPage();
     await signIn(chiefPage, 'worker');
     await chiefPage.goto(portal(`/crew?project=${projectId}&date=${date}`));
-    const entry = chiefPage.locator('form[action^="?/createBatch"]');
+    const entry = chiefPage.locator('form[action="?/createBatch"]');
     // Everyone starts selected; tick only the workers this case needs.
     for (const box of await entry.locator('input[name=workerIds]').all()) await box.uncheck();
     await entry.locator(`input[name=workerIds][value="${workerId}"]`).check();
@@ -93,7 +93,7 @@ test('chief records a worker expense from crew hours without seeing that worker 
     await form.locator('[name="vendor"]').fill('Test parking');
     await form.locator('[name="amount"]').fill('12.50');
     await form.locator('[name="description"]').fill(description);
-    await form.getByRole('button', { name: 'Save expense', exact: true }).click();
+    await form.getByRole('button', { name: 'Save draft' }).click();
     await expect(
       chiefPage.locator('[data-expense-record]').filter({ hasText: 'Test parking' }),
     ).toBeVisible();

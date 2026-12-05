@@ -62,7 +62,7 @@ test('owner grants project crew; chief logs shared and individual actual hours',
   await signIn(page, 'owner');
   await page.goto(portal(`/crew?project=${projectId}&date=${today}`));
   await expect(page.getByRole('heading', { name: 'Assign a crew chief' })).toBeVisible();
-  const grant = page.locator('form[action^="?/grant"]');
+  const grant = page.locator('form[action="?/grant"]');
   for (const workerId of [firstId, secondId]) {
     await grant.getByLabel('Chief').selectOption(chiefId);
     await grant.locator(`input[name=\"workerUserIds\"][value=\"${workerId}\"]`).check();
@@ -83,7 +83,7 @@ test('owner grants project crew; chief logs shared and individual actual hours',
     await signIn(chiefPage, 'worker');
     await chiefPage.goto(portal(`/crew?project=${projectId}&date=${today}`));
     await expect(chiefPage.getByRole('heading', { name: 'Log team hours' })).toBeVisible();
-    const entry = chiefPage.locator('form[action^="?/createBatch"]');
+    const entry = chiefPage.locator('form[action="?/createBatch"]');
     const viewport = chiefPage.viewportSize();
     if (!viewport) throw new Error('Expected a configured browser viewport');
     const buttonBox = await entry.getByRole('button', { name: /^Save/ }).boundingBox();

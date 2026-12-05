@@ -3668,6 +3668,11 @@
                       text={statusLabel(settlement.paymentState)}
                     />
                   </div>
+                  {#if data.user.role === 'owner_admin' && value(settlement, 'state', 'status') === 'settled'}
+                    <a href={`${base}/app/finance/settlements/${encodeURIComponent(String(settlementId))}?lang=${locale}`}>
+                      {locale === 'es' ? 'Reabrir liquidación' : locale === 'pt' ? 'Reabrir acerto' : 'Reopen settlement'}
+                    </a>
+                  {/if}
                   {#if value(settlement, 'state', 'status') === 'settled' && BigInt(remainingMinor || '0') > 0n}
                     <form
                       method="POST"

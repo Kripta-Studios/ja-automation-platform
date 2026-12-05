@@ -3913,7 +3913,7 @@ export class V3Repository {
     periodEnd?: string,
     projectId?: string,
   ) {
-    const conditions: string[] = [];
+    const conditions: string[] = ["cs.state<>'cancelled'"];
     const values: DbValue[] = [];
     if (workerId !== null) {
       conditions.push('cs.worker_id=?');

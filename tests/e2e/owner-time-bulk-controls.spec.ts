@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { createDatabase, PortalRepository } from '@ja/database';
+import { createDatabase, PortalRepository, V3Repository } from '@ja/database';
 import { e2eCredentials, e2eLifecycleFixturesFor, portal, signIn } from './auth.js';
 import { readE2EFixturePointer } from './environment.js';
 import { liveSessionPrincipal } from './support/live-session.js';
@@ -188,4 +188,79 @@ test('Owner sees the bulk hours controls in Spanish', async ({ page }, testInfo)
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await visibleEnglishLeftovers(page, 'es')).toEqual([]);
+});
+
+test('Owner reopens a settled period from the hours row and corrects it through the owner API', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop');
+  const { projectId, ids } = seedApprovedHours(testInfo, 2);
+  const id = ids[0]!;
+  const db = createDatabase(readE2EFixturePointer().databasePath);
+  let settlementId: string;
+  try {
+    const repo = new PortalRepository(db.sqlite);
+    const v3 = new V3Repository(db.sqlite);
+    const user = db.sqlite
+      .prepare('SELECT id FROM user WHERE email=?')
+      .get(e2eCredentials.owner.email)!;
+    const owner = liveSessionPrincipal(db.sqlite, repo, String(user.id));
+    const time = db.sqlite
+      .prepare('SELECT worker_id,work_date FROM time_entry WHERE id=?')
+      .get(id)!;
+    const workerId = String(time.worker_id);
+    const date = String(time.work_date);
+    repo.financeApproveTime(owner, id, true);
+    v3.createCompensationRule(owner, {
+      projectId,
+      workerId,
+      ruleType: 'Hourly',
+      rateMinor: 6000n,
+      rateBasis: 'hourly',
+      currency: 'USD',
+      effectiveFrom: '2026-01-01',
+    });
+    settlementId = v3.settleCompensation(owner, {
+      projectId,
+      workerId,
+      periodStart: date,
+      periodEnd: date,
+    })[0]!.id;
+  } finally {
+    db.sqlite.close();
+  }
+  await signIn(page, 'owner');
+  await page.goto(portal(`/time/${id}?lang=es`));
+  await page.locator('[data-owner-time-dependency] a').filter({ hasText: /pago/i }).first().click();
+  const panel = page.locator('[data-owner-settlement]');
+  await expect(panel).toContainText('Reabrir liquidación');
+  await panel.getByLabel('Motivo de la reapertura').fill('Corregir duración registrada');
+  await panel.getByRole('checkbox').check();
+  await panel.getByRole('button', { name: 'Reabrir liquidación' }).click();
+  await expect(panel.getByRole('status')).toContainText('Liquidación reabierta');
+  await panel.getByRole('link', { name: 'Volver al registro de horas' }).click();
+  const endpoint = portal(`/api/time/${id}/owner-controls`);
+  const result = await page.request.get(endpoint);
+  expect(result.ok()).toBe(true);
+  const { status, record } = await result.json();
+  expect(status.canOwnerEdit).toBe(true);
+  const edit = await page.request.post(endpoint, {
+    headers: { origin: new URL(page.url()).origin },
+    data: {
+      operation: 'edit',
+      version: status.version,
+      reason: 'Correct recorded duration',
+      workDate: record.work_date,
+      category: 'regular',
+      minutes: 450,
+      startTime: null,
+      endTime: null,
+      breakMinutes: null,
+      summary: 'Duration corrected',
+    },
+  });
+  expect(edit.ok()).toBe(true);
+  await signIn(page, 'worker');
+  const forbidden = await page.goto(portal(`/finance/settlements/${settlementId}?lang=es`));
+  expect(forbidden?.status()).toBe(403);
 });

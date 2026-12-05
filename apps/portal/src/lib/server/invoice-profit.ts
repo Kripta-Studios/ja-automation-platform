@@ -13,6 +13,7 @@ import {
   type EconomicLineGroup,
 } from '@ja/database';
 import type { openPortalRepository } from './portal-repository';
+import { hidesWorkerPay } from './back-office-visibility';
 
 type Context = ReturnType<typeof openPortalRepository>;
 
@@ -40,6 +41,7 @@ export function quickInvoiceProfit(
   }>,
 ): QuickInvoiceProfit | undefined {
   if (!['owner_admin', 'finance_admin'].includes(context.principal.role)) return undefined;
+  if (hidesWorkerPay(context.principal)) return undefined;
   const times = new Set(input.lines.filter((line) => line.sourceType === 'time').map((line) => line.sourceId));
   const expenses = new Set(input.lines.filter((line) => line.sourceType === 'expense').map((line) => line.sourceId));
   if (times.size === 0 && expenses.size === 0) return undefined;
@@ -119,6 +121,7 @@ export function draftInvoiceProfits(
   invoiceIds: readonly string[],
 ): Record<string, DraftInvoiceProfit> {
   if (!['owner_admin', 'finance_admin'].includes(context.principal.role)) return {};
+  if (hidesWorkerPay(context.principal)) return {};
   if (invoiceIds.length === 0) return {};
   const drafts = context.sqlite
     .prepare(

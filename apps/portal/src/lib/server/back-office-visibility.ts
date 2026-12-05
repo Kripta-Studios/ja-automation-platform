@@ -111,7 +111,18 @@ export function homeCashSummaryView<
 
 /** Cash calendar rows: worker pay (compensation) is dropped; receipts and refunds stay. */
 export function cashMovementsView<T extends { kind: string }>(movements: readonly T[]): T[] {
-  return movements.filter((movement) => movement.kind !== 'worker_compensation');
+  return movements
+    .filter((movement) => movement.kind !== 'worker_compensation')
+    .map((movement) => {
+      // R4: the invoice cost and profit under a customer receipt are pay-derived.
+      const {
+        invoiceCostMinor: _cost,
+        invoiceProfitMinor: _profit,
+        invoiceCostState: _state,
+        ...rest
+      } = movement as T & Record<string, unknown>;
+      return rest as unknown as T;
+    });
 }
 
 /** Project page "financial" block: income, invoiced, ready to invoice, unpaid, budget. */
@@ -200,6 +211,9 @@ const PAY_BLOCKED = [
   // Worked examples with worker pay and cost, and the project cost calculation.
   /^\/finance\/preview(?:\/|$)/u,
   /^\/projects\/[^/]+\/calculation(?:\/|$)/u,
+  // R4 finance engine: Income / Cost / Profit lines and breakdowns, and the overhead switch.
+  /^\/api\/finance(?:\/|$)/u,
+  /^\/api\/projects\/[^/]+\/overhead(?:\/|$)/u,
 ];
 
 /**

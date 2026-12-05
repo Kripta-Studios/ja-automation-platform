@@ -26,6 +26,7 @@ import {
 } from '@ja/database';
 import { openPortalRepository } from './portal-repository';
 import { databaseKey, projectFingerprints } from './home-project-finance';
+import { hidesWorkerPay } from './back-office-visibility';
 
 export const financeApiHeaders = {
   'cache-control': 'private, no-store',
@@ -37,6 +38,14 @@ export const FINANCE_READ_ROLES: ReadonlySet<string> = new Set([
   'finance_admin',
   'auditor_read_only',
 ]);
+
+/**
+ * Who may read the finance engine (cost, profit, margin): the finance roles, minus a back
+ * office whose "sees worker pay" switch is off (R5, plan 10 4.3).
+ */
+export function canReadFinanceEngine(principal: Parameters<typeof hidesWorkerPay>[0]): boolean {
+  return Boolean(principal && FINANCE_READ_ROLES.has(principal.role) && !hidesWorkerPay(principal));
+}
 
 export function financeApiError(status: number, code: string, message: string) {
   return json({ ok: false, code, message }, { status, headers: financeApiHeaders });
@@ -60,7 +69,7 @@ export function openFinanceEngineContext(
     context.sqlite.close();
     return { error: financeApiError(401, 'SIGN_IN', 'Live authenticated session required') };
   }
-  if (!FINANCE_READ_ROLES.has(context.principal.role)) {
+  if (!canReadFinanceEngine(context.principal)) {
     context.sqlite.close();
     return { error: financeApiError(403, 'FINANCE_ONLY', 'Owner or finance access required') };
   }
@@ -192,7 +201,7 @@ export function moneyFinanceSummary(
   periodKey: string | null,
   today = new Date().toISOString().slice(0, 10),
 ): FinanceSummary | null {
-  if (!FINANCE_READ_ROLES.has(context.principal.role)) return null;
+  if (!canReadFinanceEngine(context.principal)) return null;
   try {
     const engine = new FinanceEngine(context.sqlite);
     const period = financePeriod(

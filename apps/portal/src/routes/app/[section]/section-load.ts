@@ -32,7 +32,7 @@ import { listSignedWeekSheets, signedSheetWeekSent } from '$lib/server/signed-we
 import { workerPayOutstanding } from '$lib/server/worker-pay-outstanding';
 import { listProjectSettlementWorkers } from '$lib/server/finance-settlement-workers';
 import { buildMoneyOverview, slimFinancePortfolio } from '$lib/server/money-overview';
-import { FINANCE_READ_ROLES, moneyFinanceSummary } from '$lib/server/finance-engine-api';
+import { canReadFinanceEngine, moneyFinanceSummary } from '$lib/server/finance-engine-api';
 import { withNetOutstanding } from '$lib/server/invoice-balance';
 import { draftInvoiceProfits } from '$lib/server/invoice-profit';
 import { buildRatesOverview } from '$lib/server/rates-overview';
@@ -2161,7 +2161,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             : undefined,
           // Owner "Money" and "Rates" views: exact per-currency sums from the same
           // authorized repository reads; nothing is persisted or combined across currencies.
-          ...(financeView === 'overview' && FINANCE_READ_ROLES.has(context.principal.role)
+          ...(financeView === 'overview' && canReadFinanceEngine(context.principal)
             ? { financeSummary: moneyFinanceSummary(context, url.searchParams.get('period')) }
             : {}),
           ...(financeView === 'overview'

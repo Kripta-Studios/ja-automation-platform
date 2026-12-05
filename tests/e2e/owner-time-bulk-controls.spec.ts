@@ -21,7 +21,11 @@ function seedApprovedHours(testInfo: TestInfo, instance: number) {
   const db = createDatabase(readE2EFixturePointer().databasePath);
   try {
     const userId = (email: string) =>
-      (db.sqlite.prepare('SELECT id FROM user WHERE email=?').get(email) as { id: string }).id;
+      (
+        db.sqlite.prepare('SELECT id FROM user WHERE email=?').get(email) as {
+          id: string;
+        }
+      ).id;
     const repository = new PortalRepository(db.sqlite);
     const owner = liveSessionPrincipal(db.sqlite, repository, userId(e2eCredentials.owner.email));
     const workerId = userId(e2eCredentials.worker.email);
@@ -45,7 +49,11 @@ function seedApprovedHours(testInfo: TestInfo, instance: number) {
         status: 'active',
         reason: 'Open disposable bulk hours project',
       });
-    repository.assignWorker(owner, { projectId, workerId, startsOn: '2026-01-01' });
+    repository.assignWorker(owner, {
+      projectId,
+      workerId,
+      startsOn: '2026-01-01',
+    });
     const worker = liveSessionPrincipal(db.sqlite, repository, workerId);
     // The same worker is seeded by every viewport and both tests: give each its own two days
     // so no day goes over the 24 h limit.
@@ -114,7 +122,8 @@ test('Owner removes hours invoiced outside from billing in one step and undoes i
   const controls = page.locator('[data-owner-time-controls]');
   await expect(controls).toBeVisible();
   const edit = controls.locator('details').filter({ has: page.locator('[data-owner-time-edit]') });
-  if (!(await edit.locator('[data-owner-time-edit]').isVisible())) await edit.locator('summary').first().click();
+  if (!(await edit.locator('[data-owner-time-edit]').isVisible()))
+    await edit.locator('summary').first().click();
   await expect(edit.locator('[data-owner-time-edit-submit]')).toBeVisible();
   await page.goto(portal(listHref(projectId, 'en')));
 
@@ -147,7 +156,9 @@ test('Owner removes hours invoiced outside from billing in one step and undoes i
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole('radio', { name: /Already invoiced outside/u })).toBeChecked();
   await expect(
-    sheet.getByRole('radio', { name: /Invoiced to the client outside the platform/u }),
+    sheet.getByRole('radio', {
+      name: /Invoiced to the client outside the platform/u,
+    }),
   ).toBeChecked();
   await expect(sheet.getByRole('radio', { name: /Delete/u })).not.toBeChecked();
   await sheet.getByLabel('External invoice number (optional)').fill('EXT-BBS-16');
@@ -280,4 +291,74 @@ test('Owner reopens a settled period from the hours row and corrects it through 
   } finally {
     await workerContext.close();
   }
+});
+test('Owner audits approved time edit and delete end to end', async ({ page }, info) => {
+  const { ids } = seedApprovedHours(info, 3);
+  const id = ids[0]!;
+  await signIn(page, 'owner');
+  await page.goto(portal('/time/' + id + '?lang=en'));
+  const details = page
+    .locator('details')
+    .filter({ has: page.locator('[data-owner-time-edit]') })
+    .last();
+  if (!(await details.locator('[name=hours]').isVisible()))
+    await details.locator('summary').first().click();
+  await details.locator('[name=hours]').fill('6:30');
+  await details.locator('[name=reason]').fill('Owner browser test approved correction');
+  const edit = page.waitForResponse(
+    (r) => r.url().includes('/owner-controls') && r.request().method() === 'POST',
+  );
+  await details.locator('[data-owner-time-edit-submit]').click();
+  expect((await edit).ok()).toBe(true);
+  const db = createDatabase(readE2EFixturePointer().databasePath);
+  try {
+    expect(db.sqlite.prepare('select minutes from time_entry where id=?').get(id)?.minutes).toBe(
+      390,
+    );
+  } finally {
+    db.sqlite.close();
+  }
+  await page.reload();
+  const manage = page
+    .locator('details')
+    .filter({ has: page.locator('[data-owner-time-delete]') })
+    .last();
+  if (!(await manage.locator('[data-owner-time-delete]').isVisible()))
+    await manage.locator('summary').first().click();
+  await manage.locator('[name=reason]').fill('Remove synthetic test time');
+  page.once('dialog', (dialog) => dialog.accept());
+  const del = page.waitForResponse(
+    (r) => r.url().includes('/owner-controls') && r.request().method() === 'POST',
+  );
+  await manage.locator('[data-owner-time-delete]').click();
+  expect((await del).ok()).toBe(true);
+  await expect(page).toHaveURL(/deleted=1/);
+});
+test('Owner records external income in the collections ledger', async ({ page }, info) => {
+  const { ids } = seedApprovedHours(info, 4);
+  const reference = 'EX-DEEP-' + Date.now();
+  await signIn(page, 'owner');
+  await page.goto(portal('/time/' + ids[0] + '?lang=en'));
+  const box = page
+    .locator('details')
+    .filter({ has: page.locator('[data-external-invoice-mark]') })
+    .last();
+  await box.locator('summary').first().click();
+  await box.locator('[name=reference]').fill(reference);
+  await box.locator('[name=incomeAmount]').fill('319.90');
+  await box.locator('[name=incomeCurrency]').selectOption('USD');
+  await box.locator('[name=incomeDate]').fill('2026-11-25');
+  await box.locator('[name=reason]').fill('Synthetic external revenue');
+  await box.locator('[data-external-invoice-mark]').click();
+  await expect(page.locator('[data-external-income-amount-shown]')).toContainText('319.90');
+  await page.goto(portal('/ledger?lang=en'));
+  const full = page.locator('[data-full-ledger]');
+  if (!(await full.evaluate((el) => el.hasAttribute('open'))))
+    await full.locator('summary').first().click();
+  const tile = page.locator('#collections-ledger-outside');
+  if (!(await tile.locator('[data-ledger-outside]').isVisible()))
+    await tile.getByRole('heading').click();
+  await expect(
+    tile.locator('[data-ledger-outside-row]').filter({ hasText: reference }),
+  ).toContainText('319.90');
 });

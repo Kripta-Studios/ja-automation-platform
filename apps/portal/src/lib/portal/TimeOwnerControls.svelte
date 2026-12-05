@@ -18,6 +18,7 @@
     ownerBlockFix,
     ownerBlockMessage,
     type OwnerBlockFix,
+    type OwnerBlockInput,
   } from '$lib/portal/owner-block-fix';
   import ExternalIncomeFields from '$lib/portal/ExternalIncomeFields.svelte';
   import ExternalIncomePanel from '$lib/portal/ExternalIncomePanel.svelte';
@@ -54,6 +55,7 @@
     ownerEditBlock: string | null;
     canOwnerManage: boolean;
     ownerManageBlock: string | null;
+    blocks?: Partial<Record<'edit' | 'delete' | 'reopen', OwnerBlockInput | null>>;
     /** R5: the viewer is the back office (edit only; proposal while the owner switch is on). */
     backOffice?: boolean;
     backOfficeProposes?: boolean;
@@ -480,13 +482,10 @@
   {/if}
 {/snippet}
 
-{#if !approved && !status.backOffice}
-  {#if reopenedFromUrl}
-    <p class="otc-done otc-reopened" role="status" data-owner-time-status>
-      {c('reopenedDone')}
-    </p>
-  {/if}
-{:else}
+{#if !approved && reopenedFromUrl}
+  <p class="otc-done otc-reopened" role="status" data-owner-time-status>{c('reopenedDone')}</p>
+{/if}
+{#if approved || status.backOffice || isOwner}
   <section
     class="detail-panel owner-time-controls"
     data-owner-time-controls
@@ -500,6 +499,19 @@
       <p class="otc-done" role="status" data-owner-time-status>{c(done)}</p>
     {/if}
 
+    {#if isOwner && status.blocks}
+      {#each [status.blocks.edit, status.blocks.delete].filter((block, index, blocks) => block && blocks.findIndex((other) => other?.code === block.code) === index) as block}
+        {#if block}
+          {@const next = ownerBlockFix(locale, { ...block, entryId: id }, base)}
+          {#if next}
+            <div class="otc-help" data-owner-time-dependency>
+              <p>{ownerBlockMessage(locale, block)}</p>
+              {@render fixButton(next)}
+            </div>
+          {/if}
+        {/if}
+      {/each}
+    {/if}
     {#if nothingPossible}
       <p class="otc-help otc-unavailable" data-owner-time-unavailable>
         {nothingReason

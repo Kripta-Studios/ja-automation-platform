@@ -222,6 +222,25 @@ describe('Invoiced outside the system', () => {
 });
 
 describe('Owner edit, reopen and delete of approved hours', () => {
+  it('allows the owner to edit a worker draft while retaining its state and audit history', () => {
+    const { f, controls, row, audits } = setup();
+    const draft = f.repository.createTimeEntry(f.worker, {
+      projectId: f.project.id, workDate: '2026-11-07', category: 'regular',
+      minutes: 60, summary: 'Initial hours',
+    });
+    const input = {
+      timeEntryId: draft.id, version: draft.version, reason: 'Correct recorded duration',
+      workDate: '2026-11-07', category: 'regular' as const, minutes: 75,
+      startTime: null, endTime: null, breakMinutes: null, summary: 'Corrected hours',
+    };
+    expect(controls.status(f.owner, draft.id).canOwnerEdit).toBe(true);
+    expect(() => controls.editApprovedTime(f.finance, input)).toThrow(AccessDeniedError);
+    controls.editApprovedTime(f.owner, input);
+    expect(row(draft.id)).toMatchObject({ approval_state: 'draft', minutes: 75 });
+    expect(audits(draft.id, 'time.owner_edit')).toHaveLength(1);
+    expect(() => controls.editApprovedTime(f.owner, input)).toThrow(ConflictError);
+  });
+
   it('edits approved hours in place, keeps approval and records before/after', () => {
     const { f, controls, approvedTime, row, billableMinutes, audits } = setup();
     const id = approvedTime('2026-11-07', 630);

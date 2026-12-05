@@ -146,6 +146,15 @@ describe('Project Hours tab by state (R2 section 10)', () => {
     expect(() => f.repository.submitProjectRecord(finance, input)).toThrow(/owner/i);
     expect(() => f.repository.submitProjectRecord(owner, { ...input, projectId: 'other' })).toThrow();
     expect(() => f.repository.submitProjectRecord(owner, { ...input, linkedDraft: { id: pair.time.id, version: 2 } })).toThrow();
+    // Each side refuses a forged request that omits its unsubmitted companion.
+    expect(() => f.repository.submitProjectRecord(owner, { ...input, linkedDraft: undefined })).toThrow(/linked time/i);
+    expect(() => f.repository.submitProjectRecord(owner, { projectId: f.project.id, kind: 'hours', id: pair.time.id, version: 1 })).toThrow(/submitted together/i);
+    // Failing the second canonical transition rolls back the time state, version and audit.
+    f.sqlite.prepare('UPDATE expense SET receipt_required=1 WHERE id=?').run(pair.expense.id);
+    expect(() => f.repository.submitProjectRecord(owner, input)).toThrow(/receipt required/i);
+    expect(f.sqlite.prepare('SELECT approval_state,version FROM time_entry WHERE id=?').get(pair.time.id)).toEqual({ approval_state: 'draft', version: 1 });
+    expect(f.sqlite.prepare("SELECT count(*) n FROM audit_event WHERE entity_id=? AND action='time.submit'").get(pair.time.id)).toEqual({ n: 0 });
+    f.sqlite.prepare('UPDATE expense SET receipt_required=0 WHERE id=?').run(pair.expense.id);
     f.repository.submitProjectRecord(owner, input);
     expect(() => f.repository.submitProjectRecord(owner, input)).toThrow();
     const waiting = projectRecords(ctx, f.project.id, { ...query, kind: 'expenses', filter: 'submitted' })!;

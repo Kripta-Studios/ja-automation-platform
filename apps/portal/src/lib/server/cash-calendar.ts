@@ -262,6 +262,64 @@ function readCashMovementSnapshot(context: Context): CashMovement[] {
       href: `/app/expenses/${encodeURIComponent(String(item.id))}`,
     });
   }
+  // A full return reopens the current obligation. Keep both bank movements even after the
+  // source is later edited, voided or reimbursed again.
+  const returns = sqlite
+    .prepare(
+      `SELECT a.id,a.entity_id expense_id,a.details_json,p.project_number,p.name project_name,u.name worker_name
+       FROM audit_event a JOIN project p ON p.id=a.project_id
+       LEFT JOIN user u ON u.id=json_extract(a.details_json,'$.workerId')
+       WHERE a.action='expense.owner_edit' AND a.entity_type='expense'
+         AND json_extract(a.details_json,'$.kind')='returned_reimbursement'`,
+    )
+    .all() as Array<{
+    id: string;
+    expense_id: string;
+    details_json: string;
+    project_number: string;
+    project_name: string;
+    worker_name: string | null;
+  }>;
+  for (const archived of returns) {
+    const event = JSON.parse(archived.details_json) as {
+      projectId: string;
+      spentOn: string;
+      currency: string;
+      amountMinor: string;
+      paidOn: string;
+      paidReference: string;
+      returnedOn: string;
+      returnReference: string;
+    };
+    const source = {
+      sourceId: archived.expense_id,
+      projectId: event.projectId,
+      project: `${archived.project_number} — ${archived.project_name}`,
+      party: personDisplayName(archived.worker_name ?? ''),
+      ...entityOn(event.projectId, event.spentOn),
+      currency: event.currency,
+      kind: 'worker_reimbursement' as const,
+      basis: 'actual' as const,
+      dueDate: null,
+      href: `/app/expenses/${encodeURIComponent(archived.expense_id)}`,
+    };
+    movements.push(
+      {
+        ...source,
+        id: `reimbursement:${archived.id}:paid`,
+        date: event.paidOn,
+        amountMinor: (-BigInt(event.amountMinor)).toString(),
+        reference: event.paidReference,
+      },
+      {
+        ...source,
+        id: `reimbursement:${archived.id}:returned`,
+        date: event.returnedOn,
+        amountMinor: event.amountMinor,
+        reference: event.returnReference,
+      },
+    );
+  }
   return movements.sort(
     (a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.id.localeCompare(b.id),
   );

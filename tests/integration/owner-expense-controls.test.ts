@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { readCashMovements } from '../../apps/portal/src/lib/server/cash-calendar.ts';
 import type { Principal } from '@ja/domain';
 import { AssignmentExpensePolicyRepository } from '../../packages/database/src/domains/expenses/assignment-expense-policy-repository.ts';
 import {
@@ -216,6 +217,73 @@ describe('Owner expense controls (R2, plan 06 section 3.2)', () => {
       }),
     ).toThrow(OwnerExpenseBlockedError);
     expect(f.controls.status(f.owner, id).blocks.mark_external?.code).toBe('not_classified');
+  });
+
+  it('lets the owner edit and remove an unclassified approved expense and checks the version', () => {
+    const f = setup();
+    const id = f.approved();
+    const status = f.controls.status(f.owner, id);
+    expect([status.blocks.edit, status.blocks.delete]).toEqual([null, null]);
+    f.controls.editExpense(f.owner, editOf(f, id, { amountMinor: 4_567 }));
+    expect(f.row(id)).toMatchObject({ amount_minor: 4567, approval_state: 'approved' });
+    const remove = {
+      expenseId: id,
+      operation: 'delete' as const,
+      reason: 'Duplicate unclassified receipt',
+    };
+    expect(() =>
+      f.controls.manageExpense(f.owner, { ...remove, version: status.version }),
+    ).toThrow();
+    expect(() =>
+      f.controls.manageExpense(f.finance, { ...remove, version: f.version(id) }),
+    ).toThrow(AccessDeniedError);
+    f.controls.manageExpense(f.owner, { ...remove, version: f.version(id) });
+    expect(f.row(id)).toBeUndefined();
+  });
+
+  it('records a full bank return, permits correction and preserves both historical cash movements', () => {
+    const f = setup();
+    const id = f.classified();
+    f.v3.recordReimbursement(f.finance, { expenseId: id, reference: 'BANK-PAID' });
+    const status = f.controls.status(f.owner, id);
+    expect(status.blocks.edit?.code).toBe('reimbursed');
+    expect(status.returnableReimbursement?.amountMinor).toBe('12345');
+    const input = {
+      expenseId: id,
+      version: status.version,
+      reference: 'BANK-RETURNED',
+      returnedOn: status.returnableReimbursement!.paidOn,
+      reason: 'Worker returned duplicate transfer',
+    };
+    expect(() => f.controls.recordReturnedReimbursement(f.finance, input)).toThrow(
+      AccessDeniedError,
+    );
+    expect(() =>
+      f.controls.recordReturnedReimbursement(f.owner, { ...input, returnedOn: '1999-01-01' }),
+    ).toThrow();
+    f.controls.recordReturnedReimbursement(f.owner, input);
+    expect(() => f.controls.recordReturnedReimbursement(f.owner, input)).toThrow();
+    expect(f.row(id)).toMatchObject({
+      reimbursement_state: 'pending',
+      reimbursement_reference: null,
+    });
+    expect(() =>
+      f.v3.recordReimbursement(f.finance, { expenseId: id, reference: 'BANK-PAID' }),
+    ).toThrow(/returned/);
+    expect(f.controls.status(f.owner, id).blocks.edit).toBeNull();
+    f.controls.manageExpense(f.owner, {
+      expenseId: id,
+      version: f.version(id),
+      operation: 'delete',
+      reason: 'Remove duplicate receipt',
+    });
+    const history = readCashMovements({ ...f, principal: f.owner }).filter(
+      (row) => row.sourceId === id,
+    );
+    expect(history.map((row) => [row.reference, row.amountMinor])).toEqual([
+      ['BANK-PAID', '-12345'],
+      ['BANK-RETURNED', '12345'],
+    ]);
   });
 
   it('reopens and deletes an expense with a classification history (delete voids)', () => {

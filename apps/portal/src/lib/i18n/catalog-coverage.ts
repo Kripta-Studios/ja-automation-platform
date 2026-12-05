@@ -2854,6 +2854,7 @@ export const PORTAL_ACTION_KEYS = [
   'problem.finance.projectIssuingAuthorityRequired',
   'problem.finance.issuingCurrencyMismatch',
   'problem.finance.workerReimbursementRequired',
+  'problem.finance.returnedPaymentReference',
   'problem.finance.reimbursementFinalized',
   'problem.finance.reimbursementUnavailable',
   'problem.finance.expensePayerTreatmentMismatch',

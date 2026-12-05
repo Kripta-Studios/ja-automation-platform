@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { isStrictIsoCalendarDate } from '@ja/billing-engine';
 import { newId, type Principal } from '@ja/domain';
@@ -219,6 +220,7 @@ export type OwnerExpenseControlStatus = Readonly<{
   projectCurrency: string;
   /** Delete voids the expense (it has a classification history) instead of removing it. */
   deleteVoids: boolean;
+  returnableReimbursement?: { amountMinor: string; paidOn: string };
   blocks: Readonly<Record<OwnerExpenseOperation, OwnerExpenseBlock | null>>;
   draftInvoice: OwnerExpenseDraftInvoice | null;
   /**
@@ -313,6 +315,8 @@ type Facts = {
   finalReportId: string | null;
   reimbursed: boolean;
   classificationHistory: boolean;
+  returnedPayment: boolean;
+  returnable: boolean;
   financialHistory: boolean;
   sharedReceipt: boolean;
   linkedRequestTimeId: string | null;
@@ -633,6 +637,12 @@ export class OwnerExpenseControls {
         `SELECT expense_id id FROM expense_classification_series WHERE expense_id IN (${placeholders})`,
       ids,
     );
+    const returns = this.idMap(
+      (placeholders) => `SELECT entity_id id FROM audit_event WHERE entity_type='expense'
+        AND action='expense.owner_edit' AND entity_id IN (${placeholders})
+        AND json_extract(details_json,'$.kind')='returned_reimbursement'`,
+      ids,
+    );
     const principalSeries = this.idMap(
       (placeholders) =>
         `SELECT expense_id id FROM reimbursement_principal_series WHERE expense_id IN (${placeholders})`,
@@ -682,6 +692,12 @@ export class OwnerExpenseControls {
           ['paid', 'reimbursed'].includes(String(row.reimbursement_state)) ||
           principalSeries.has(row.id),
         classificationHistory: classified.has(row.id),
+        returnedPayment: returns.has(row.id),
+        returnable:
+          row.reimbursement_state === 'reimbursed' &&
+          Boolean(row.reimbursed_at && row.reimbursement_reference) &&
+          Number(row.reimbursement_amount_minor) > 0 &&
+          !principalSeries.has(row.id),
         financialHistory: directCost.has(row.id),
         sharedReceipt: shared.has(row.id),
         linkedRequestTimeId: linked.has(row.id)
@@ -731,7 +747,15 @@ export class OwnerExpenseControls {
           ? { action: 'edit_instead', href: `/app/expenses/${enc(row.id)}` }
           : null;
       case 'reimbursed':
-        return row ? { action: 'open_refund', href: `/app/expenses/${enc(row.id)}` } : null;
+        return row
+          ? {
+              action: 'open_refund',
+              href:
+                isOwner && facts?.returnable
+                  ? `/app/expenses/${enc(row.id)}#expense-reimbursement-return`
+                  : `/app/finance/cash?project=${enc(row.project_id)}`,
+            }
+          : null;
       case 'shared_receipt':
         return row ? { action: 'open_receipt', href: `/app/expenses/${enc(row.id)}` } : null;
       case 'linked_request':
@@ -826,10 +850,10 @@ export class OwnerExpenseControls {
 
   private editBlock(row: ExpenseRow, facts: Facts, releaseDraft: boolean) {
     if (row.approval_state === 'void') return block('void_entry', MESSAGES.voidEntry);
-    if (!EDITABLE_STATES.includes(row.approval_state))
-      return block('not_editable', MESSAGES.notEditable);
     const invoice = this.invoiceBlock(row, facts, releaseDraft);
     if (invoice) return invoice;
+    if (!EDITABLE_STATES.includes(row.approval_state))
+      return block('not_editable', MESSAGES.notEditable);
     if (facts.isCorrection) return block('record_blocked', MESSAGES.isCorrection);
     if (facts.openCorrectionId) return block('correction_open', MESSAGES.correctionOpen);
     if (facts.finalReportId) return block('final_report', MESSAGES.finalReport);
@@ -950,7 +974,15 @@ export class OwnerExpenseControls {
       externalIncomeAvailable: incomeAvailable,
       canEditExternalIncome: incomeAvailable && !backOffice && Boolean(externalInvoice),
       projectCurrency: project?.currency ?? row.currency,
-      deleteVoids: facts.classificationHistory,
+      deleteVoids: facts.classificationHistory || facts.returnedPayment,
+      ...(isOwner && facts.returnable
+        ? {
+            returnableReimbursement: {
+              amountMinor: String(row.reimbursement_amount_minor),
+              paidOn: String(row.reimbursed_at).slice(0, 10),
+            },
+          }
+        : {}),
       blocks,
       draftInvoice: this.draftInvoiceOf(facts),
       ...(backOffice
@@ -1260,16 +1292,76 @@ export class OwnerExpenseControls {
       });
       return {
         id: row.id,
-        externalIncome: saveExternalIncome(this.sqlite, principal, 'expense', row.id, value, context),
+        externalIncome: saveExternalIncome(
+          this.sqlite,
+          principal,
+          'expense',
+          row.id,
+          value,
+          context,
+        ),
       };
     });
   }
 
-  /**
-   * Owner delete or reopen in any state money has not moved on. Reopen goes through
-   * OwnerRecordManagement (classification history allowed). Delete removes a never-classified
-   * expense through OwnerRecordManagement and voids one with a classification history.
-   */
+  /** A returned bank transfer reopens the worker's balance. Keep its outgoing and incoming cash facts. */
+  recordReturnedReimbursement(
+    principal: Principal,
+    input: {
+      expenseId: string;
+      version: number;
+      reason: string;
+      reference: string;
+      returnedOn: string;
+    },
+  ) {
+    return runImmediateTransaction(this.sqlite, 'owner-expense-return', () => {
+      this.records.assertOwner(principal);
+      const reason = cleanReason(input.reason);
+      const reference = input.reference.trim();
+      const row = this.row(input.expenseId);
+      if (row.version !== input.version) throw this.staleError();
+      if (!this.factsOf(row).returnable)
+        throw new ConflictError('No confirmed reimbursement available to return');
+      const paidOn = String(row.reimbursed_at).slice(0, 10);
+      const timestamp = new Date().toISOString();
+      if (
+        !reference ||
+        reference.length > 200 ||
+        !isStrictIsoCalendarDate(input.returnedOn) ||
+        input.returnedOn < paidOn ||
+        input.returnedOn > timestamp.slice(0, 10)
+      )
+        throw new ValidationError('Check the return date and bank reference');
+      const changed = this.sqlite
+        .prepare(
+          "UPDATE expense SET reimbursement_state='pending',reimbursed_at=NULL,reimbursement_reference=NULL,updated_at=?,version=version+1 WHERE id=? AND version=? AND reimbursement_state='reimbursed'",
+        )
+        .run(timestamp, row.id, row.version);
+      if (changed.changes !== 1) throw this.staleError();
+      recordAuditEvent(this.sqlite, principal, 'expense.owner_edit', 'expense', row.id, {
+        kind: 'returned_reimbursement',
+        projectId: row.project_id,
+        workerId: row.worker_id,
+        spentOn: row.spent_on,
+        currency: row.currency,
+        amountMinor: String(row.reimbursement_amount_minor),
+        paidOn,
+        paidReference: row.reimbursement_reference,
+        paidReferenceHash: createHash('sha256')
+          .update(String(row.reimbursement_reference))
+          .digest('hex'),
+        returnedOn: input.returnedOn,
+        returnReference: reference,
+        reason,
+        before: { reimbursementState: 'reimbursed', version: row.version },
+        after: { reimbursementState: 'pending', version: row.version + 1 },
+      });
+      return { id: row.id, version: row.version + 1 };
+    });
+  }
+
+  /** Keep classification and returned-payment history when deleting an expense. */
   manageExpense(
     principal: Principal,
     input: {
@@ -1306,7 +1398,7 @@ export class OwnerExpenseControls {
       const audit = this.batchAudit(principal, { ...(extra ?? {}), releasedFrom });
       const withDrafts = <T extends object>(result: T) =>
         release.released.length ? { ...result, releasedDrafts: release.released } : result;
-      if (input.operation === 'delete' && facts.classificationHistory) {
+      if (input.operation === 'delete' && (facts.classificationHistory || facts.returnedPayment)) {
         const timestamp = new Date().toISOString();
         const changed = this.sqlite
           .prepare(

@@ -8017,6 +8017,17 @@ export class V3Repository {
           state: 'reimbursed',
         };
       }
+      // A retry from the original payment form must not reinstate a returned transfer.
+      if (
+        this.sqlite
+          .prepare(
+            "SELECT 1 FROM audit_event WHERE entity_type='expense' AND entity_id=? AND action='expense.owner_edit' AND json_extract(details_json,'$.kind')='returned_reimbursement' AND json_extract(details_json,'$.paidReferenceHash')=? LIMIT 1",
+          )
+          .get(expense.id, createHash('sha256').update(reference).digest('hex'))
+      )
+        throw new V3ConflictError(
+          'This transfer was returned. Use the reference of the new payment.',
+        );
       if (amount !== expenseAmount)
         throw new V3ValidationError(
           'Partial reimbursement is not supported; record the full expense reimbursement',

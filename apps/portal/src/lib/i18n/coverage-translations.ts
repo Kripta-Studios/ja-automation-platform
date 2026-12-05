@@ -6277,6 +6277,10 @@ const exact: Record<string, readonly [string, string]> = {
     'Clasifica el gasto y define el reembolso al trabajador antes de registrar el pago. La recuperación del cliente es una decisión aparte.',
     'Classifique a despesa e defina o reembolso ao trabalhador antes de registrar o pagamento. A recuperação junto ao cliente é uma decisão separada.',
   ],
+  'problem.finance.returnedPaymentReference': [
+    'Esta transferencia fue devuelta. Introduce la referencia del nuevo pago.',
+    'Esta transferência foi devolvida. Informe a referência do novo pagamento.',
+  ],
   'problem.finance.reimbursementFinalized': [
     'Este reembolso al trabajador ya se finalizó con otros datos. Revisa el pago registrado antes de hacer una corrección.',
     'Este reembolso ao trabalhador já foi finalizado com outros dados. Revise o pagamento registrado antes de fazer uma correção.',
@@ -12357,6 +12361,8 @@ const problemEnglish: Record<string, string> = {
     'The project currency and issuing legal entity currency differ. Review the issuing authority before classifying this expense.',
   'problem.finance.workerReimbursementRequired':
     'Classify the expense and set its worker reimbursement before recording payment. Customer recovery is a separate decision.',
+  'problem.finance.returnedPaymentReference':
+    'This transfer was returned. Use the reference of the new payment.',
   'problem.finance.reimbursementFinalized':
     'This worker reimbursement was already finalized with different details. Review the recorded payment before making a correction.',
   'problem.finance.reimbursementUnavailable':

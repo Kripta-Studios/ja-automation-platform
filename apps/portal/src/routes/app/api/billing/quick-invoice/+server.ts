@@ -100,6 +100,9 @@ const overridesSchema = z
             itemName: z.string().trim().min(1).max(60).optional(),
             addDays: z.array(extraUnit).max(62).default([]),
             removeDays: z.array(extraUnit).max(62).default([]),
+            /** Nights (units) of an item counted by quantity, e.g. the hotel allowance. */
+            addNights: z.number().int().min(0).max(99).optional(),
+            removeNights: z.number().int().min(0).max(99).optional(),
             reason: z.string().trim().max(2000).optional(),
           })
           .strict(),
@@ -133,6 +136,8 @@ function engineOverrides(value: OverridesInput | undefined | null) {
             ...(item.itemName ? { itemName: item.itemName } : {}),
             addUnits: item.addDays,
             removeUnits: item.removeDays,
+            addQuantity: item.addNights ?? null,
+            removeQuantity: item.removeNights ?? null,
             reason: item.reason ?? null,
           })),
         }

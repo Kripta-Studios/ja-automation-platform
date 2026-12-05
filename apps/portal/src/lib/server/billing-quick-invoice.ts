@@ -156,6 +156,9 @@ export type QuickInvoiceOverrides = {
     itemName?: string;
     addDays: string[];
     removeDays: string[];
+    /** Nights (units) of an item counted by quantity, e.g. the hotel; absent when none. */
+    addNights?: number;
+    removeNights?: number;
     reason: string;
   }>;
 };
@@ -1100,6 +1103,8 @@ function normalizedOverrides(input: QuickInvoiceInput): QuickInvoiceOverrides | 
             ...(item.itemKind === 'other' && item.itemName?.trim() ? { itemName: item.itemName.trim() } : {}),
             addDays: [...(item.addUnits ?? [])],
             removeDays: [...(item.removeUnits ?? [])],
+            ...(item.addQuantity ? { addNights: item.addQuantity } : {}),
+            ...(item.removeQuantity ? { removeNights: item.removeQuantity } : {}),
             reason: item.reason?.trim() ?? '',
           })),
         }

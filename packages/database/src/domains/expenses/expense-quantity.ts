@@ -24,6 +24,25 @@ export const QUANTITY_DB_MAX = 9999;
 /** Categories the legacy per diem in Extras (no named item) replaces. */
 export const PER_DIEM_COVERED_CATEGORIES: ReadonlySet<string> = new Set(['meals', 'per_diem']);
 
+/**
+ * Hotel / accommodation claims (owner decision 2026-12-05: the hotel allowance is counted by
+ * nights). The person's hotel item counted by quantity takes them even when its "Replaces
+ * worker claims for" list does not name the category, unless another quantity item names it.
+ */
+export const HOTEL_CLAIM_CATEGORIES: ReadonlySet<string> = new Set(['hotel', 'accommodation', 'lodging']);
+
+/** The quantity item that bills a claim of `category` (explicit mapping first, then hotel). */
+export function quantityItemFor<T extends Pick<ExtraItemFacts, 'kind' | 'counted' | 'replaces'>>(
+  items: readonly T[],
+  category: string,
+): T | null {
+  const quantity = items.filter((item) => item.counted === 'quantity');
+  return (
+    quantity.find((item) => item.replaces.includes(category)) ??
+    (HOTEL_CLAIM_CATEGORIES.has(category) ? (quantity.find((item) => item.kind === 'hotel') ?? null) : null)
+  );
+}
+
 export type ExpenseQuantity = Readonly<{ quantity: number; unitAmountMinor: bigint }>;
 
 /**
@@ -136,16 +155,13 @@ export function clientUnitPricingFor(
   sqlite: DatabaseSync,
   expense: ExpenseKey & { project_currency: string },
 ): ClientUnitPricing | null {
-  const item = extraItemsOn(sqlite, {
-    projectId: expense.project_id,
-    workerId: expense.worker_id,
-    date: expense.spent_on,
-  }).find(
-    (entry) =>
-      entry.counted === 'quantity' &&
-      entry.clientUnitMinor !== null &&
-      entry.replaces.includes(expense.category) &&
-      entry.currency === expense.project_currency,
+  const item = quantityItemFor(
+    extraItemsOn(sqlite, {
+      projectId: expense.project_id,
+      workerId: expense.worker_id,
+      date: expense.spent_on,
+    }).filter((entry) => entry.clientUnitMinor !== null && entry.currency === expense.project_currency),
+    expense.category,
   );
   if (!item || item.clientUnitMinor === null) return null;
   const quantity = expense.quantity ?? 1;
@@ -186,10 +202,9 @@ export function claimCoverFor(sqlite: DatabaseSync, expense: ExpenseKey): ClaimC
     workerId: expense.worker_id,
     date: expense.spent_on,
   };
-  const items = extraItemsOn(sqlite, key).filter((item) =>
-    item.replaces.includes(expense.category),
-  );
-  if (items.some((item) => item.counted === 'quantity')) return NO_COVER;
+  const all = extraItemsOn(sqlite, key);
+  if (quantityItemFor(all, expense.category)) return NO_COVER;
+  const items = all.filter((item) => item.replaces.includes(expense.category));
   const perDay = items.filter((item) => item.counted !== 'quantity');
   const clientItem = perDay.find((item) => item.clientUnitMinor !== null);
   const workerItem = perDay.find((item) => item.workerUnitMinor !== null);

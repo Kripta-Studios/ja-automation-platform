@@ -94,7 +94,8 @@ const copy = {
   save: ['Save', 'Guardar', 'Salvar'],
   saving: ['Saving…', 'Guardando…', 'Salvando…'],
   saved: ['Saved.', 'Guardado.', 'Salvo.'],
-  cancel: ['Cancel', 'Cancelar', 'Cancelar'],
+  // Plan 12, 1.3: a dialog that does not cancel an invoice closes with "Back", never "Cancel".
+  back: ['Back', 'Volver', 'Voltar'],
   schemaMissing: [
     'This needs the database update. Ask the administrator.',
     'Esto necesita la actualización de la base de datos. Pídeselo al administrador.',
@@ -108,7 +109,7 @@ const copy = {
   // Pay hidden (plan 10, 4.3; plan 12, 4.3 `colClient`): "sees worker pay" is off.
   payHiddenNote: [
     'Worker pay, cost and profit are not shown to you.',
-    'No se te muestran el pago de los trabajadores, los costes ni el beneficio.',
+    'No se te muestran el pago de los trabajadores, los costes ni la ganancia.',
     'O pagamento dos trabalhadores, os custos e o lucro não são mostrados a você.',
   ],
   clientPays: [

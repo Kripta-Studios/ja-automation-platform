@@ -19,6 +19,7 @@
     termsText,
     typedMinor,
     workerExtraLine,
+    isNightsItem,
     type ClientWorkerTermsCopyKey,
     type ExtraItemKind,
   } from '$lib/portal/client-worker-terms-copy';
@@ -32,6 +33,8 @@
     unitMinor: string | null;
     unit: string;
     total: string;
+    totalMinor: string;
+    currency: string;
   };
   type SheetContext = {
     workerCurrency: string;
@@ -54,6 +57,7 @@
     minDate = '',
     maxDate = '',
     supplierProjectCarrier = null,
+    clientDisabledNote = '',
   }: {
     values: ExtrasValues;
     mode?: 'person' | 'project';
@@ -69,7 +73,13 @@
     minDate?: string;
     maxDate?: string;
     supplierProjectCarrier?: string | null;
+    /**
+     * Item 30 (R3): the person is "Not billed to the client". The client boxes are greyed with
+     * this line; their saved values are kept (switching back uses them again).
+     */
+    clientDisabledNote?: string;
   } = $props();
+  const clientDisabled = $derived(Boolean(clientDisabledNote));
 
   const t = (key: ClientWorkerTermsCopyKey, params: Record<string, string | number> = {}) =>
     termsText(locale, key, params);
@@ -136,12 +146,17 @@
     const unitMinor = typedMinor(item.worker, workerCurrency);
     if (unitMinor === null)
       return typedMinor(item.client, currency) !== null ? { text: t('clientOnly'), clientOnly: true } : null;
-    const unit = minorWithCurrency(unitMinor, workerCurrency);
+    const unit = minorWithCurrency(unitMinor, workerCurrency, locale);
     const saved = sheet?.workerLines[itemKey(item)];
     if (saved && saved.unitMinor === unitMinor.toString() && saved.counted === item.counted)
       return {
         text: t('workerSees', {
-          text: workerExtraLine(locale, { ...item, units: saved.units, unit, total: saved.total }),
+          text: workerExtraLine(locale, {
+            ...item,
+            units: saved.units,
+            unit,
+            total: minorWithCurrency(saved.totalMinor, saved.currency, locale),
+          }),
         }),
         clientOnly: false,
       };
@@ -157,7 +172,7 @@
           ...item,
           units,
           unit,
-          total: minorWithCurrency(unitMinor * BigInt(units), workerCurrency),
+          total: minorWithCurrency(unitMinor * BigInt(units), workerCurrency, locale),
         }),
       }),
       clientOnly: false,
@@ -177,6 +192,7 @@
 
 <div class="cpwg" data-client-worker-sheet={idPrefix} data-sheet-mode={mode}>
   <p class="cpwg-help">{person ? t('help') : t('projectHelp')}</p>
+  {#if clientDisabled}<p class="cpwg-help" data-extras-client-not-billed>{clientDisabledNote}</p>{/if}
 
   {#if showEffectiveFrom}
     <div class="cpwg-card cpwg-from">
@@ -237,6 +253,7 @@
               autocomplete="off"
               placeholder={overtimeMethod === 'multiplier' ? '1.5' : '0.00'}
               bind:value={values.overtimeClient}
+              disabled={clientDisabled}
               data-extras-overtime-client
             /></label
           >
@@ -279,7 +296,9 @@
             >{t('counted')}<select bind:value={item.counted} data-sheet-item-counted>
               <option value="day">{t('countedDay')}</option>
               <option value="month">{t('countedMonth')}</option>
-              <option value="quantity">{t('countedQty')}</option>
+              <option value="quantity"
+                >{t(item.kind === 'hotel' ? 'countedNights' : 'countedQty')}</option
+              >
             </select></label
           >
         </div>
@@ -293,7 +312,9 @@
             /><small>{t('itemNameHelp')}</small></label
           >
         {/if}
-        {#if item.counted === 'quantity'}<small>{t('countedQtyHelp')}</small>{/if}
+        {#if item.counted === 'quantity'}<small
+            >{t(isNightsItem(item) ? 'countedNightsHelp' : 'countedQtyHelp')}</small
+          >{/if}
         <div class="cpwg-pair">
           <label
             >{t('clientUnit', { currency })}<input
@@ -301,6 +322,7 @@
               autocomplete="off"
               placeholder={t('emptyNotUsed')}
               bind:value={item.client}
+              disabled={clientDisabled}
               data-sheet-item-client
             /></label
           >

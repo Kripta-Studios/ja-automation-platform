@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ownPayView, ownSettlementsView } from '$lib/server/worker-pay-visibility';
+import { ownExtraLine } from '$lib/portal/assignment-extras-copy';
 import { randomUUID } from 'node:crypto';
 import { json } from '@sveltejs/kit';
 import {
@@ -548,6 +549,27 @@ export function buildWorkerStatementSnapshot(
       // Missing pay rules are the owner's to fix (Worker pay review), not the worker's.
       missingCompensationRules: 0,
       compensationHidden: true,
+      // Answer 6 of 2026-12-04: his own extras, quantity x worker unit = total in his pay
+      // currency, the same line as My Pay. Rows without their worker unit are left out here.
+      ...(() => {
+        const ownExtras = (pay.extras ?? []).flatMap((row) =>
+          row.unitMinor && row.amountMinor && row.payCurrency
+            ? [
+                {
+                  ...(row.projectId ? { projectId: row.projectId } : {}),
+                  state: row.state === 'pending' ? ('pending' as const) : ('approved' as const),
+                  line: ownExtraLine(normalizeReportLocale(locale), row),
+                  basis: row.basis === 'month' ? ('month' as const) : ('day' as const),
+                  units: row.units,
+                  unitMinor: row.unitMinor,
+                  amountMinor: row.amountMinor,
+                  payCurrency: row.payCurrency,
+                },
+              ]
+            : [],
+        );
+        return ownExtras.length ? { ownExtras } : {};
+      })(),
       activities: activities.map((row) => ({
         id: rowString(row.id),
         projectNumber: rowString(row.project_number),

@@ -15,17 +15,19 @@ test('Finance queues a PDF email only after the confirmation dialog, without mar
       repository: { createInvoiceDraftFromJob: () => undefined },
       v3: new V3Repository(sqlite),
     });
+    // QA-WARN-* invoices are owner-billing-management fixtures whose "ready" PDF is a stub.
     const invoice = sqlite
       .prepare(
-        "SELECT id,state,sent_at FROM invoice WHERE state IN ('issued','sent','partially_paid','paid','overdue') AND pdf_status='ready' ORDER BY created_at DESC LIMIT 1",
+        "SELECT id,state,sent_at FROM invoice WHERE state IN ('issued','sent','partially_paid','paid','overdue') AND pdf_status='ready' AND COALESCE(invoice_number,'') NOT LIKE 'QA-WARN-%' ORDER BY created_at DESC LIMIT 1",
       )
       .get() as { id: string; state: string; sent_at: string | null };
     expect(invoice).toBeTruthy();
     const openInvoice = async () => {
       await page.goto(portal('/billing'));
       const card = page.locator(`[data-row="${invoice.id}"]`);
-      if (await card.isVisible())
-        await card.getByRole('link', { name: 'Manage', exact: true }).click();
+      // Phone cards: the "Open invoice" link goes to the invoice page; tapping the card body
+      // opens the same management sheet as the desktop row's "Manage" button.
+      if (await card.isVisible()) await card.locator('[data-label="Invoice"]').click();
       else
         await page
           .locator(`tr[data-invoice-row="${invoice.id}"]`)

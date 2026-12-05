@@ -111,6 +111,20 @@ describe('expenses at scale', () => {
     expect(result.records.map((row) => row.id)).toEqual(['e1', 'e3']);
     expect(result.olderCount).toBe(1);
   });
+
+  it("keeps the expense a link opens even when someone else recorded it (Owner's Open record)", () => {
+    const rows = [expenseRow(1, 9, '2026-11-16'), expenseRow(2, 8, '2026-08-10', 'approved')];
+    const opened = captureExpenses(rows, {
+      userId: 'w9',
+      createdByMe: null,
+      weeks: 4,
+      today: '2026-11-17',
+      editId: 'e2',
+    });
+    expect(opened.records.map((row) => row.id)).toEqual(['e1', 'e2']);
+    const plain = captureExpenses(rows, { userId: 'w9', createdByMe: null, weeks: 4, today: '2026-11-17' });
+    expect(plain.records.map((row) => row.id)).toEqual(['e1']);
+  });
 });
 
 describe('long pickers', () => {

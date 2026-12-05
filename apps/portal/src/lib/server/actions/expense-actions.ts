@@ -3,6 +3,7 @@ import { translateControlledValue } from '$lib/i18n/controlled-values';
 import { formatPortalDate } from '$lib/i18n/format';
 import { newId } from '@ja/domain';
 import { withOperationalActionNames } from './operational-action-context';
+import { applyExpenseQuantityField } from '../expense-quantity-field';
 import { createHash } from 'node:crypto';
 import { relative, resolve } from 'node:path';
 import {
@@ -283,24 +284,8 @@ const expenseUpdateSchema = versionedRecordSchema
       context.addIssue({ code: 'custom', path: ['quantity'], message: EXPENSE_QUANTITY_MISMATCH });
   });
 
-/**
- * Plan 02 section 11: the form's "Quantity" box next to "Amount each". Empty or 1 keeps a
- * single amount (stored exactly as before). From 2, the typed amount is the unit and the
- * stored amount is exactly quantity x unit; a bad quantity is left for the schema to refuse
- * ("Type a whole number from 1 to 999."). Call after `amountMinor` holds the typed amount.
- */
-export function applyExpenseQuantityField(payload: Record<string, unknown>): void {
-  const raw = typeof payload.quantity === 'string' ? payload.quantity.trim() : '';
-  delete payload.quantity;
-  delete payload.unitAmountMinor;
-  if (raw === '' || raw === '1') return;
-  payload.quantity = raw;
-  if (!/^\d{1,3}$/u.test(raw)) return;
-  const unit = payload.amountMinor;
-  if (typeof unit !== 'string' || !/^\d+$/u.test(unit)) return;
-  payload.unitAmountMinor = unit;
-  payload.amountMinor = (BigInt(unit) * BigInt(raw)).toString();
-}
+// Shared with the capture page and the batch / week forms (plan 02 section 11).
+export { applyExpenseQuantityField };
 
 /**
  * Normalize the browser's decimal controls into the exact minor-unit update contract.
@@ -1302,6 +1287,9 @@ export const expenseActions = withOperationalActionNames({
             description: z.string(),
             category: expenseCategorySchema,
             vendor: z.string().max(200).default(''),
+            // Plan 02 section 11: optional "Quantity" next to the amount (the amount is then
+            // the amount of one unit). Empty or 1 keeps a single amount.
+            quantity: z.union([z.string(), z.number()]).optional(),
           })
           .strict(),
       )
@@ -1356,8 +1344,8 @@ export const expenseActions = withOperationalActionNames({
         'Each daily expense must have a distinct date in the selected week. No drafts were saved.',
         object,
       );
-    const inputs = rows.data.map((row) =>
-      expenseInputSchema.safeParse({
+    const inputs = rows.data.map((row) => {
+      const input: Record<string, unknown> = {
         projectId: object.projectId,
         spentOn: row.spentOn,
         vendor: row.vendor,
@@ -1370,8 +1358,11 @@ export const expenseActions = withOperationalActionNames({
         ),
         whoPaid: object.whoPaid,
         receiptRequired: false,
-      }),
-    );
+        quantity: row.quantity === undefined ? undefined : String(row.quantity),
+      };
+      applyExpenseQuantityField(input);
+      return expenseInputSchema.safeParse(input);
+    });
     const invalidRows = inputs.flatMap((input, index) => {
       if (input.success) return [];
       const failure = expenseSchemaFailure(input.error, object);
@@ -1580,7 +1571,10 @@ export const expenseActions = withOperationalActionNames({
         description: String(object[`note_${index}`] ?? '').trim(),
         whoPaid: 'worker',
         receiptRequired: Boolean(receiptFile),
+        // Plan 02 section 11: "4 meals x 40.00"; empty or 1 keeps a single amount.
+        quantity: object[`quantity_${index}`],
       };
+      applyExpenseQuantityField(input);
       if (!input.description) input.description = defaultExpenseDescription(input, actionLocale(event));
       rows.push({ index, input, receipt: receiptFile });
     }

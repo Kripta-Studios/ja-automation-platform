@@ -124,10 +124,10 @@ describe('SQLite migration concurrency', () => {
       expect(second.prepare('SELECT max(version) AS version FROM schema_migration').get()).toEqual({
         version: 106,
       });
-      // 19..85 and 90..103, 105 and 106 carry reviewed metadata (86-89 and 104 are left free).
+      // 19..85 and 90..106 carry reviewed metadata (86-89 are left free).
       expect(
         second.prepare('SELECT count(*) AS count FROM migration_contract_metadata').get(),
-      ).toEqual({ count: 83 });
+      ).toEqual({ count: 84 });
     } finally {
       second.close();
     }
@@ -143,11 +143,11 @@ describe('SQLite migration concurrency', () => {
       expect(integrityCheck(final)).toBe('ok');
       expect(final.prepare('PRAGMA foreign_key_check').all()).toHaveLength(0);
       expect(final.prepare('SELECT count(*) AS count FROM schema_migration').get()).toEqual({
-        count: 101,
+        count: 102,
       });
       expect(
         final.prepare('SELECT count(*) AS count FROM migration_contract_metadata').get(),
-      ).toEqual({ count: 83 });
+      ).toEqual({ count: 84 });
     } finally {
       final.close();
     }
@@ -177,19 +177,19 @@ describe('SQLite migration concurrency', () => {
       expect(final.prepare('SELECT max(version) AS version FROM schema_migration').get()).toEqual({
         version: 106,
       });
-      // 62..85 and 90..103, 105 and 106 (86-89 and 104 are left free for parallel work packets).
+      // 62..85 and 90..106 (86-89 are left free for parallel work packets).
       expect(
         final
           .prepare('SELECT count(*) AS count FROM schema_migration WHERE version BETWEEN 62 AND 106')
           .get(),
-      ).toEqual({ count: 40 });
+      ).toEqual({ count: 41 });
       expect(
         final
           .prepare(
             'SELECT count(*) AS count FROM migration_contract_metadata WHERE migration_version BETWEEN 62 AND 106',
           )
           .get(),
-      ).toEqual({ count: 40 });
+      ).toEqual({ count: 41 });
     } finally {
       final.close();
     }

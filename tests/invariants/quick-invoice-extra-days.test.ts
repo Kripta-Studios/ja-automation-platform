@@ -1,0 +1,435 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { AssignmentExtrasRepository } from '@ja/database';
+import {
+  createB5LifecycleSecurityFixture,
+  closeB5LifecycleSecurityFixture,
+  stepUpB5Principal,
+  type B5LifecycleSecurityFixture,
+} from '../fixtures/b5-lifecycle-security-fixture.ts';
+import {
+  quickInvoiceCreate,
+  quickInvoicePreview,
+} from '../../apps/portal/src/lib/server/billing-quick-invoice.ts';
+
+/**
+ * Per-invoice overrides, R3 (plan 04 section 14, plan 14 section 9.4): billed hours per hour
+ * type with travel as its own key, and per diem / allowance days added to or removed from one
+ * invoice with a required reason. Added days are written as units on the extras line, so the
+ * duplicate guard sees them; removed days stay open for a later invoice. Draft-only.
+ */
+const fixtures: B5LifecycleSecurityFixture[] = [];
+afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
+const period = { periodStart: '2026-08-01', periodEnd: '2026-08-31' };
+
+function setup() {
+  const f = createB5LifecycleSecurityFixture();
+  fixtures.push(f);
+  const finance = stepUpB5Principal(f.sqlite, f.finance, 'extra-days');
+  const worker = stepUpB5Principal(f.sqlite, f.worker, 'extra-days');
+  const owner = stepUpB5Principal(f.sqlite, f.owner, 'extra-days');
+  f.v3.createClientLaborRate(finance, {
+    projectId: f.project.id,
+    workerId: f.worker.userId,
+    currency: 'EUR',
+    hourlyRateMinor: 10000n,
+    overtimeMethod: 'NONE',
+    effectiveFrom: '2026-08-01',
+  });
+  const entity = f.repository.createLegalEntity(owner, {
+    code: 'XDAY',
+    legalName: 'Extra days issuer',
+    currency: 'EUR',
+    billingAddress: 'Madrid test address',
+    companyIdentifiers: 'EXTRA-DAYS-ISSUER',
+  });
+  f.repository.createBillingRule(finance, {
+    projectId: f.project.id,
+    legalEntityId: entity.id,
+    streamType: 'labor',
+    cadenceType: 'custom',
+    currency: 'EUR',
+    effectiveFrom: '2026-08-01',
+  });
+  const member = (
+    f.sqlite
+      .prepare('SELECT id FROM project_member WHERE project_id=? AND user_id=?')
+      .get(f.project.id, f.worker.userId) as { id: string }
+  ).id;
+  // Per diem 50.00 a day, safety allowance 30.00 a day.
+  new AssignmentExtrasRepository(f.sqlite).set(owner, {
+    projectMemberId: member,
+    expectedVersion: 0,
+    perDiemClientMinor: '5000',
+    allowanceBasis: 'day',
+    allowanceClientMinor: '3000',
+  });
+  const time = (date: string, minutes: number, category = 'regular') => {
+    const row = f.repository.createTimeEntry(worker, {
+      projectId: f.project.id,
+      workDate: date,
+      category,
+      minutes,
+      summary: 'Extra days labor',
+    });
+    f.repository.submitTime(worker, row.id, row.version);
+    f.repository.operationalApproveTime(f.manager, row.id, 'approved');
+    f.repository.financeApproveTime(finance, row.id, true);
+    return row.id;
+  };
+  const context = {
+    sqlite: f.sqlite,
+    repository: f.repository,
+    v3: f.v3,
+    principal: finance,
+  } as unknown as Parameters<typeof quickInvoicePreview>[0];
+  return { f, finance, time, context, workerId: f.worker.userId };
+}
+
+function extraLines(s: ReturnType<typeof setup>, invoiceId: string) {
+  return (
+    s.f.sqlite
+      .prepare("SELECT snapshot_json FROM invoice_line WHERE invoice_id=? AND source_type='billing_adjustment'")
+      .all(invoiceId) as Array<{ snapshot_json: string }>
+  )
+    .map((line) => JSON.parse(line.snapshot_json) as { extraKind?: string; extraUnits?: string[] })
+    .filter((snapshot) => snapshot.extraKind)
+    .map((snapshot) => [snapshot.extraKind, snapshot.extraUnits])
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+}
+
+describe('quick invoice: days of per diem / allowance on this invoice', () => {
+  it('bills an added safety day not backed by hours once and blocks it on the next invoice', () => {
+    const s = setup();
+    s.time('2026-08-03', 480);
+    const reason = 'Agreed with the client';
+    const input = {
+      projectId: s.f.project.id,
+      ...period,
+      overrides: {
+        people: [],
+        extras: [{ workerId: s.workerId, itemKind: 'safety', addUnits: ['2026-08-04'], reason }],
+      },
+    };
+    const preview = quickInvoicePreview(s.context, input);
+    expect(preview.state).toBe('ready');
+    // 8 h × 100.00 + 1 per diem day × 50.00 + 2 safety days × 30.00
+    expect(preview.subtotalMinor).toBe(String(80000 + 5000 + 6000));
+    expect(preview.groups.find((group) => group.extraKind === 'allowance')).toMatchObject({
+      units: 2,
+      unitList: ['2026-08-03', '2026-08-04'],
+    });
+    // Named items (R1): the allowance is the item "Safety allowance".
+    expect(preview.overrides?.extras).toEqual([
+      { workerId: s.workerId, itemKind: 'safety', addDays: ['2026-08-04'], removeDays: [], reason },
+    ]);
+    // Previews write nothing.
+    expect(s.f.sqlite.prepare('SELECT count(*) n FROM invoice_extra_adjustment').get()).toEqual({ n: 0 });
+
+    const created = quickInvoiceCreate(s.context, {
+      ...input,
+      expectedTotalMinor: preview.totalMinor,
+      requestKey: 'extra-days-add-1',
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    // The added day is a unit on the extras line, like a counted day.
+    expect(extraLines(s, created.invoiceId)).toEqual([
+      ['allowance', ['2026-08-03', '2026-08-04']],
+      ['per_diem', ['2026-08-03']],
+    ]);
+    expect(
+      s.f.sqlite
+        .prepare(
+          'SELECT worker_id,item_kind,add_units_json,remove_units_json,reason FROM invoice_extra_adjustment WHERE invoice_id=? AND superseded_at IS NULL',
+        )
+        .all(created.invoiceId),
+    ).toEqual([
+      {
+        worker_id: s.workerId,
+        item_kind: 'safety',
+        add_units_json: '["2026-08-04"]',
+        remove_units_json: '[]',
+        reason,
+      },
+    ]);
+    const audit = s.f.sqlite
+      .prepare("SELECT entity_id,details_json FROM audit_event WHERE action='invoice.extra_days_adjust'")
+      .all() as Array<{ entity_id: string; details_json: string }>;
+    expect(audit).toHaveLength(1);
+    expect(audit[0]!.entity_id).toBe(created.invoiceId);
+    expect(audit[0]!.details_json).toContain(reason);
+    // The reason is printed nowhere: not on the lines, not in the invoice snapshot.
+    const invoice = s.f.sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(created.invoiceId) as {
+      snapshot_json: string;
+    };
+    expect(invoice.snapshot_json).not.toContain(reason);
+    expect(JSON.parse(invoice.snapshot_json).invoiceOverrides.extras).toEqual([
+      { workerId: s.workerId, itemKind: 'safety', addUnits: ['2026-08-04'], removeUnits: [] },
+    ]);
+
+    s.f.repository.approveInvoiceDraft(s.finance, created.invoiceId);
+    // Hours for 8/4 arrive later: the next invoice bills them and the per diem, but the safety
+    // day 8/4 is already on the first invoice.
+    s.time('2026-08-04', 240);
+    const next = quickInvoicePreview(s.context, { projectId: s.f.project.id, ...period });
+    expect(next.state).toBe('ready');
+    expect(next.subtotalMinor).toBe(String(40000 + 5000));
+    expect(next.groups.some((group) => group.extraKind === 'allowance')).toBe(false);
+    // Adding it again is refused.
+    expect(() =>
+      quickInvoicePreview(s.context, {
+        projectId: s.f.project.id,
+        ...period,
+        overrides: { extras: [{ workerId: s.workerId, itemKind: 'allowance', addUnits: ['2026-08-04'], reason }] },
+      }),
+    ).toThrow(/already billed/u);
+  });
+
+  it('a removed day is not billed and stays billable on the next invoice', () => {
+    const s = setup();
+    s.time('2026-08-03', 480);
+    s.time('2026-08-04', 480);
+    const input = {
+      projectId: s.f.project.id,
+      ...period,
+      overrides: {
+        extras: [
+          { workerId: s.workerId, itemKind: 'per_diem', removeUnits: ['2026-08-04'], reason: 'Lunch paid by the client' },
+        ],
+      },
+    };
+    const preview = quickInvoicePreview(s.context, input);
+    expect(preview.subtotalMinor).toBe(String(160000 + 5000 + 6000));
+    const created = quickInvoiceCreate(s.context, {
+      ...input,
+      expectedTotalMinor: preview.totalMinor,
+      requestKey: 'extra-days-remove-1',
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(extraLines(s, created.invoiceId)).toEqual([
+      ['allowance', ['2026-08-03', '2026-08-04']],
+      ['per_diem', ['2026-08-03']],
+    ]);
+    s.f.repository.approveInvoiceDraft(s.finance, created.invoiceId);
+    const next = quickInvoicePreview(s.context, { projectId: s.f.project.id, ...period });
+    expect(next.state).toBe('ready');
+    expect(next.subtotalMinor).toBe('5000');
+    expect(next.groups.filter((group) => group.extraKind)).toEqual([
+      expect.objectContaining({ extraKind: 'per_diem', units: 1, unitList: ['2026-08-04'] }),
+    ]);
+  });
+
+  it('requires a reason, real days of the period, and a per diem on the added day', () => {
+    const s = setup();
+    s.time('2026-08-03', 480);
+    const run = (extra: Record<string, unknown>) => () =>
+      quickInvoicePreview(s.context, {
+        projectId: s.f.project.id,
+        ...period,
+        overrides: { extras: [{ workerId: s.workerId, itemKind: 'per_diem', ...extra }] as never },
+      });
+    expect(run({ addUnits: ['2026-08-05'] })).toThrow(/why/iu);
+    expect(run({ addUnits: ['2026-08-05'], reason: '  ' })).toThrow(/why/iu);
+    expect(run({ addUnits: ['2026-09-05'], reason: 'Agreed' })).toThrow(/period/iu);
+    expect(run({ addUnits: ['2026-08-05'], removeUnits: ['2026-08-05'], reason: 'Agreed' })).toThrow(
+      /added and removed/iu,
+    );
+    expect(run({ addUnits: ['2026-08'], reason: 'Agreed' })).toThrow(/by day/iu);
+    // Nothing in an empty adjustment: no reason needed, nothing changes.
+    expect(run({ addUnits: [] })().subtotalMinor).toBe(String(80000 + 5000 + 3000));
+  });
+
+  it('adjusts one named item (R1) by its own key: an "other" item, a hotel, a monthly item', () => {
+    const s = setup();
+    const member = (
+      s.f.sqlite
+        .prepare('SELECT id FROM project_member WHERE project_id=? AND user_id=?')
+        .get(s.f.project.id, s.workerId) as { id: string }
+    ).id;
+    const owner = stepUpB5Principal(s.f.sqlite, s.f.owner, 'extra-days-named');
+    // Hotel and Parking at the same price stay two items; the safety allowance is monthly.
+    new AssignmentExtrasRepository(s.f.sqlite).set(owner, {
+      projectMemberId: member,
+      expectedVersion: 1,
+      items: [
+        { kind: 'hotel', counted: 'day', clientUnitMinor: '4000' },
+        { kind: 'other', name: 'Parking', counted: 'day', clientUnitMinor: '4000' },
+        { kind: 'safety', counted: 'month', clientUnitMinor: '20000' },
+      ],
+    });
+    s.time('2026-08-03', 480);
+    const reason = 'Agreed with the client';
+    const named = (invoiceId: string) =>
+      (
+        s.f.sqlite
+          .prepare("SELECT snapshot_json FROM invoice_line WHERE invoice_id=? AND source_type='billing_adjustment'")
+          .all(invoiceId) as Array<{ snapshot_json: string }>
+      )
+        .map((line) => JSON.parse(line.snapshot_json) as { extraItemKind?: string; extraItemName?: string | null; extraUnits?: string[] })
+        .filter((snapshot) => snapshot.extraItemKind)
+        .map((snapshot) => [snapshot.extraItemKind, snapshot.extraItemName ?? null, snapshot.extraUnits])
+        .sort((a, b) => `${String(a[0])}${String(a[1])}`.localeCompare(`${String(b[0])}${String(b[1])}`));
+    const input = {
+      projectId: s.f.project.id,
+      ...period,
+      overrides: {
+        people: [],
+        extras: [
+          { workerId: s.workerId, itemKind: 'other', itemName: 'Parking', addUnits: ['2026-08-04'], reason },
+          { workerId: s.workerId, itemKind: 'hotel', removeUnits: ['2026-08-03'], reason: 'Hotel paid by the client' },
+        ],
+      },
+    };
+    const preview = quickInvoicePreview(s.context, input);
+    expect(preview.state).toBe('ready');
+    // 8 h × 100.00 + 2 Parking days × 40.00 + no hotel day + 1 safety month × 200.00
+    expect(preview.subtotalMinor).toBe(String(80000 + 8000 + 20000));
+    expect(preview.overrides?.extras).toEqual([
+      { workerId: s.workerId, itemKind: 'other', itemName: 'Parking', addDays: ['2026-08-04'], removeDays: [], reason },
+      { workerId: s.workerId, itemKind: 'hotel', addDays: [], removeDays: ['2026-08-03'], reason: 'Hotel paid by the client' },
+    ]);
+    const created = quickInvoiceCreate(s.context, {
+      ...input,
+      expectedTotalMinor: preview.totalMinor,
+      requestKey: 'extra-days-named-1',
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(named(created.invoiceId)).toEqual([
+      ['other', 'Parking', ['2026-08-03', '2026-08-04']],
+      ['safety', null, ['2026-08']],
+    ]);
+    expect(
+      s.f.sqlite
+        .prepare(
+          'SELECT item_kind,item_name,add_units_json,remove_units_json FROM invoice_extra_adjustment WHERE invoice_id=? AND superseded_at IS NULL ORDER BY item_kind',
+        )
+        .all(created.invoiceId),
+    ).toEqual([
+      { item_kind: 'hotel', item_name: null, add_units_json: '[]', remove_units_json: '["2026-08-03"]' },
+      { item_kind: 'other', item_name: 'Parking', add_units_json: '["2026-08-04"]', remove_units_json: '[]' },
+    ]);
+    s.f.repository.approveInvoiceDraft(s.finance, created.invoiceId);
+    // The removed hotel day stays open; the added Parking day is on the first invoice.
+    const next = quickInvoicePreview(s.context, { projectId: s.f.project.id, ...period });
+    expect(next.state).toBe('ready');
+    expect(next.subtotalMinor).toBe('4000');
+    expect(() =>
+      quickInvoicePreview(s.context, {
+        projectId: s.f.project.id,
+        ...period,
+        overrides: {
+          extras: [{ workerId: s.workerId, itemKind: 'other', itemName: 'parking ', addUnits: ['2026-08-04'], reason }],
+        },
+      }),
+    ).toThrow(/already billed/u);
+    // A daily item is added by day, a monthly one by month; an unnamed "other" is refused.
+    const run = (extra: Record<string, unknown>) => () =>
+      quickInvoicePreview(s.context, {
+        projectId: s.f.project.id,
+        ...period,
+        overrides: { extras: [{ workerId: s.workerId, reason, ...extra }] as never },
+      });
+    expect(run({ itemKind: 'hotel', addUnits: ['2026-08'] })).toThrow(/by day/iu);
+    expect(run({ itemKind: 'safety', addUnits: ['2026-08-05'] })).toThrow(/by month/iu);
+    expect(run({ itemKind: 'other', addUnits: ['2026-08-05'] })).toThrow(/invalid/iu);
+    expect(run({ itemKind: 'meals', addUnits: ['2026-08-05'] })).toThrow(/no daily/iu);
+  });
+
+  it('is draft-only: adjustments are frozen once the invoice leaves draft', () => {
+    const s = setup();
+    s.time('2026-08-03', 480);
+    const input = {
+      projectId: s.f.project.id,
+      ...period,
+      overrides: {
+        extras: [{ workerId: s.workerId, itemKind: 'per_diem', addUnits: ['2026-08-05'], reason: 'Agreed' }],
+      },
+    };
+    const preview = quickInvoicePreview(s.context, input);
+    const created = quickInvoiceCreate(s.context, {
+      ...input,
+      expectedTotalMinor: preview.totalMinor,
+      requestKey: 'extra-days-frozen',
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    s.f.repository.approveInvoiceDraft(s.finance, created.invoiceId);
+    expect(() =>
+      s.f.sqlite
+        .prepare(
+          `INSERT INTO invoice_extra_adjustment(id,invoice_id,worker_id,item_kind,add_units_json,reason,created_by,created_at)
+           VALUES('late-adjustment',?,?,'per_diem','["2026-08-06"]','Too late',?,'2026-12-04T00:00:00Z')`,
+        )
+        .run(created.invoiceId, s.workerId, s.finance.userId),
+    ).toThrow(/unissued draft/u);
+    expect(() =>
+      s.f.sqlite
+        .prepare("UPDATE invoice_extra_adjustment SET superseded_at='2026-12-04T00:00:00Z' WHERE invoice_id=?")
+        .run(created.invoiceId),
+    ).toThrow(/append-only/u);
+    expect(
+      s.f.sqlite
+        .prepare('SELECT count(*) n FROM invoice_extra_adjustment WHERE invoice_id=? AND superseded_at IS NULL')
+        .get(created.invoiceId),
+    ).toEqual({ n: 1 });
+  });
+});
+
+describe('quick invoice: billed hours per hour type, travel on its own', () => {
+  it('adjusts travel hours without moving regular hours, and the other way round', () => {
+    const s = setup();
+    s.time('2026-08-03', 480);
+    s.time('2026-08-04', 240, 'travel');
+    const base = { projectId: s.f.project.id, ...period };
+    const extras = 2 * 5000 + 2 * 3000;
+    const full = quickInvoicePreview(s.context, base);
+    expect(full.subtotalMinor).toBe(String(80000 + 40000 + extras));
+    const labor = (preview: typeof full) =>
+      preview.groups
+        .filter((group) => group.kind === 'labor')
+        .map((group) => [group.category, group.minutes])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    expect(labor(full)).toEqual([
+      ['regular', 480],
+      ['travel', 240],
+    ]);
+
+    const travel = quickInvoicePreview(s.context, {
+      ...base,
+      overrides: { people: [{ workerId: s.workerId, category: 'travel', billedMinutes: 120 }] },
+    });
+    expect(labor(travel)).toEqual([
+      ['regular', 480],
+      ['travel', 120],
+    ]);
+    expect(travel.subtotalMinor).toBe(String(80000 + 20000 + extras));
+
+    const regular = quickInvoicePreview(s.context, {
+      ...base,
+      overrides: { people: [{ workerId: s.workerId, category: 'regular', billedMinutes: 420 }] },
+    });
+    expect(labor(regular)).toEqual([
+      ['regular', 420],
+      ['travel', 240],
+    ]);
+    expect(regular.subtotalMinor).toBe(String(70000 + 40000 + extras));
+
+    const created = quickInvoiceCreate(s.context, {
+      ...base,
+      overrides: { people: [{ workerId: s.workerId, category: 'travel', billedMinutes: 120 }] },
+      expectedTotalMinor: travel.totalMinor,
+      requestKey: 'travel-hours-1',
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(
+      s.f.sqlite
+        .prepare(
+          'SELECT category,billed_minutes,worked_minutes FROM invoice_line_override WHERE invoice_id=? AND superseded_at IS NULL',
+        )
+        .all(created.invoiceId),
+    ).toEqual([{ category: 'travel', billed_minutes: 120, worked_minutes: 240 }]);
+  });
+});

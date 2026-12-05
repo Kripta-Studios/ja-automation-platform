@@ -701,9 +701,11 @@ export function quickInvoiceIssue(
     expectedCompanionTotalMinor?: string | null;
     replacesInvoiceId?: string | null;
     lineGrouping?: 'worker' | 'detailed';
-    /** R2: title and Send to / CC, stored on the draft before it is issued (frozen at issue). */
+    /** R2: title, stored on the draft before it is issued (frozen at issue). */
     title?: string | null;
-    recipients?: { to?: string[]; cc?: string[] } | null;
+    /** R3 "Bill to" office and R2/R3 Send to / CC (frozen at issue). */
+    officeId?: string | null;
+    recipients?: { to?: readonly string[]; cc?: readonly string[] } | null;
   },
 ): QuickInvoiceIssueResult {
   authorize(context);

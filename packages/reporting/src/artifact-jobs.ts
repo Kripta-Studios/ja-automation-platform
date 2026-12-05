@@ -30,6 +30,7 @@ import {
   type WorkerStatementJobRepository,
 } from './worker-statement-artifacts.ts';
 import { ensureNoSymlinkComponents } from './private-storage.ts';
+import { appendInvoiceReceipts, type InvoiceReceiptFile } from './invoice-receipts-appendix.ts';
 
 export type { AccountingPackExportType } from './exports.ts';
 
@@ -62,6 +63,14 @@ export type ArtifactJobV3 = Readonly<{
     invoiceId: string,
     execution: ArtifactJobExecution,
   ) => Readonly<Record<string, unknown>>;
+  /**
+   * Frozen receipt files of an issued invoice's receipts appendix (plan 04 §11). Optional for
+   * older adapters; an invoice whose snapshot lists receipts cannot render without it.
+   */
+  invoiceReceiptFilesFromJob?: (
+    invoiceId: string,
+    execution: ArtifactJobExecution,
+  ) => readonly InvoiceReceiptFile[];
   recordInvoicePdfFromJob: (
     invoiceId: string,
     storageKey: string,
@@ -234,6 +243,21 @@ function artifactCollision(
   );
 }
 
+/** Read a stored private file (e.g. a receipt) without following symlinks out of the root. */
+export function readPrivateArtifact(root: string, storageKey: string): Uint8Array {
+  safeKey(storageKey);
+  const rootPath = resolve(root);
+  const target = resolve(rootPath, storageKey);
+  const rel = relative(rootPath, target);
+  if (rel === '' || rel.split(/[\\/]/).includes('..') || rel.startsWith('\\'))
+    throw new Error('Private file path escaped private root');
+  ensureNoSymlinkComponents(rootPath, dirname(target), 'Private file');
+  const stats = lstatSync(target);
+  if (stats.isSymbolicLink() || !stats.isFile())
+    throw new Error('Private file is not a regular file');
+  return new Uint8Array(readFileSync(target));
+}
+
 export function writeArtifact(
   root: string,
   storageKey: string,
@@ -364,8 +388,26 @@ export function runArtifactJobs(context: ArtifactJobContext): {
           : '';
       if (!invoiceId) throw new Error('Invoice PDF job has no invoice id');
       const snapshot = context.v3.invoiceSnapshotFromJob(invoiceId, execution);
-      const bytes = invoicePdf(snapshot as Parameters<typeof invoicePdf>[0]);
+      const invoiceBytes = invoicePdf(snapshot as Parameters<typeof invoicePdf>[0]);
       const key = `invoices/${invoiceId}/${INVOICE_TEMPLATE_VERSION}.pdf`;
+      // Plan 04 §11: the receipts of the expense lines are part of the issued artifact. Snapshots
+      // without a receipts appendix return the invoice bytes unchanged.
+      const appendix = appendInvoiceReceipts(invoiceBytes, snapshot, {
+        files: () => {
+          if (!context.v3.invoiceReceiptFilesFromJob)
+            throw new Error('Invoice receipts adapter unavailable');
+          return context.v3.invoiceReceiptFilesFromJob(invoiceId, execution);
+        },
+        read: (storageKey) => readPrivateArtifact(root, storageKey),
+        separateFileName: `${String(snapshot.invoiceNumber ?? snapshot.number ?? invoiceId)}-receipts.pdf`,
+      });
+      if (appendix.separateReceipts)
+        writeArtifact(
+          root,
+          `invoices/${invoiceId}/${INVOICE_TEMPLATE_VERSION}-receipts.pdf`,
+          appendix.separateReceipts,
+        );
+      const bytes = appendix.bytes;
       const metadata = writeArtifact(root, key, bytes);
       context.v3.recordInvoicePdfFromJob(
         invoiceId,

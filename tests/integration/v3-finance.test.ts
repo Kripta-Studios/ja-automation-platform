@@ -1239,6 +1239,9 @@ describe('V3 finance and privacy paths', () => {
     const { sqlite } = createDatabase(join(directory, 'app.db'));
     const v3 = new V3Repository(sqlite);
     const now = new Date().toISOString();
+    // Email policy: an email event is only delivered with the fingerprint of the preview the
+    // person accepted (core/email-policy.ts); anything else is quarantined before claiming.
+    const confirmedFingerprint = 'c'.repeat(64);
     sqlite
       .prepare(
         'INSERT INTO public_inquiry(id,kind,payload_json,source_hash,created_at) VALUES(?,?,?,?,?)',
@@ -1259,7 +1262,12 @@ describe('V3 finance and privacy paths', () => {
         'public-inquiry.received',
         'inquiry-1',
         'outbox-key-1',
-        JSON.stringify({ inquiryId: 'inquiry-1', kind: 'contact', emailConfirmed: true }),
+        JSON.stringify({
+          inquiryId: 'inquiry-1',
+          kind: 'contact',
+          emailConfirmed: true,
+          emailFingerprint: confirmedFingerprint,
+        }),
         now,
         now,
       );
@@ -1271,6 +1279,7 @@ describe('V3 finance and privacy paths', () => {
           inquiryId: 'inquiry-1',
           kind: 'contact',
           emailConfirmed: true,
+          emailFingerprint: confirmedFingerprint,
         });
       }),
     ).resolves.toMatchObject({ processed: 1, failed: 0, permanentlyFailed: 0 });
@@ -1290,7 +1299,28 @@ describe('V3 finance and privacy paths', () => {
       .prepare(
         'INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at) VALUES(?,?,?,?,?,?,?)',
       )
-      .run('event-2', 'invoice.send.requested', 'invoice-1', 'outbox-key-2', '{}', now, now);
+      .run(
+        'event-unconfirmed',
+        'invoice.send.requested',
+        'invoice-0',
+        'outbox-key-0',
+        '{}',
+        now,
+        now,
+      );
+    sqlite
+      .prepare(
+        'INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at) VALUES(?,?,?,?,?,?,?)',
+      )
+      .run(
+        'event-2',
+        'invoice.email.requested',
+        'invoice-1',
+        'outbox-key-2',
+        JSON.stringify({ emailConfirmed: true, emailFingerprint: confirmedFingerprint }),
+        now,
+        now,
+      );
     await expect(
       v3.runDueOutbox(1, () => {
         throw new Error('receiver unavailable');
@@ -1305,6 +1335,17 @@ describe('V3 finance and privacy paths', () => {
       last_error: 'receiver unavailable',
       lease_until: null,
       failed_at: null,
+    });
+    // The unconfirmed (and non-confirmable topic) event never reached the handler.
+    expect(
+      sqlite
+        .prepare('SELECT attempts,last_error,failed_at,delivered_at FROM outbox_event WHERE id=?')
+        .get('event-unconfirmed'),
+    ).toMatchObject({
+      attempts: 0,
+      last_error: 'EMAIL_NOT_CONFIRMED',
+      failed_at: expect.any(String),
+      delivered_at: null,
     });
     sqlite.close();
   });

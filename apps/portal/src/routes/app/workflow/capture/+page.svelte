@@ -17,6 +17,15 @@
   import LocalDictation from '$lib/portal/local-dictation/LocalDictation.svelte';
   import LocalDocumentText from '$lib/portal/local-document-text/LocalDocumentText.svelte';
   import { expenseCategories } from '$lib/portal/expense-categories';
+  import ExpenseQuantityField from '$lib/portal/sections/ExpenseQuantityField.svelte';
+  import { expenseCopy } from '$lib/portal/sections/expense-copy';
+  import {
+    expenseQuantityBad,
+    expenseQuantityNumber,
+    expenseQuantityTotalLine,
+  } from '$lib/portal/sections/expense-quantity-form';
+  import { ownUnitPriceFor, type OwnExpenseUnitPrice } from '$lib/portal/own-unit-price';
+  import { minorToInputText } from '$lib/portal/payment-money';
   import { minutesToProjectHours } from '$lib/portal/sections/project-budget-input';
   import DecimalHoursInput from '$lib/portal/ui/DecimalHoursInput.svelte';
   import { captureTimeCategories, isCaptureTimeCategory } from '$lib/portal/time-categories';
@@ -53,6 +62,8 @@
   let expenseDescription = '';
   let currency = '';
   let amount = '';
+  /** Plan 02 section 11: "4 meals x 40.00"; empty or 1 is a single amount. */
+  let quantity = '1';
   let whoPaid = '';
   let vendor = '';
   let localState = '';
@@ -279,11 +290,35 @@
     ],
     [t.vendor, vendor],
     [t.description, expenseDescription],
-    [t.amount, `${amount} ${currency}`],
+    amountIsUnit
+      ? [expenseCopy(locale, 'amountEach'), `${amount} ${currency}`]
+      : [t.amount, `${amount} ${currency}`],
+    ...(quantityTotal ? [[expenseCopy(locale, 'quantity'), quantityTotal]] : []),
     [t.payer, portalText(locale, payerNames[whoPaid] ?? whoPaid)],
   ].filter(([, value]) => String(value).trim());
+  $: quantityTotal = expenseQuantityTotalLine(locale, quantity, amount, currency);
   $: selectedProject = data.projects.find((item) => item.id === projectId);
   $: if (selectedProject && !currency && !touched) currency = selectedProject.currency;
+  /**
+   * Plan 02 §11 rule 4: the amount starts at the person's OWN worker unit of the Extras item
+   * counted by quantity for this category (his pay currency). Typed amounts are never replaced.
+   */
+  let prefilledAmount = '';
+  $: amountPrefilled = prefilledAmount !== '' && amount === prefilledAmount;
+  /** The amount box is "Amount each": quantity 2+, or it holds the own unit prefilled above. */
+  $: amountIsUnit = expenseQuantityNumber(quantity) >= 2 || amountPrefilled;
+  $: applyOwnUnitPrice(ownUnitPriceFor(data.ownUnitPrices, projectId, expenseCategory));
+  function applyOwnUnitPrice(price: OwnExpenseUnitPrice | null): void {
+    if (amount.trim() && !(prefilledAmount && amount === prefilledAmount)) return;
+    if (price) {
+      amount = minorToInputText(price.unitMinor, price.payCurrency);
+      prefilledAmount = amount;
+      currency = price.payCurrency;
+    } else if (prefilledAmount) {
+      if (amount === prefilledAmount) amount = '';
+      prefilledAmount = '';
+    }
+  }
 
   function values(): Record<string, string | boolean> {
     return {
@@ -312,6 +347,7 @@
       expenseDescription,
       currency,
       amount,
+      quantity,
       whoPaid,
       vendor,
     };
@@ -340,6 +376,7 @@
     expenseDescription = String(v.expenseDescription || '');
     currency = String(v.currency || '');
     amount = String(v.amount || '');
+    quantity = String(v.quantity || '1');
     whoPaid = String(v.whoPaid || '');
     vendor = String(v.vendor || '');
   }
@@ -655,13 +692,19 @@
               />
               <div class="grid">
                 <label
-                  >{t.amount}<input
+                  >{amountIsUnit ? expenseCopy(locale, 'amountEach') : t.amount}<input
                     name="amount"
                     inputmode="decimal"
+                    data-capture-amount-prefilled={amountPrefilled ? '' : undefined}
                     bind:value={amount}
                     required
                   /></label
-                ><label
+                ><ExpenseQuantityField
+                  {locale}
+                  class="capture-quantity"
+                  describedby="capture-quantity-help"
+                  bind:value={quantity}
+                /><label
                   >{t.currency}<select name="currency" bind:value={currency} required
                     ><option value="">—</option>{#each CURRENCIES as code (code)}<option
                         value={code}>{code}</option
@@ -676,6 +719,22 @@
                   ></label
                 >
               </div>
+              <small id="capture-quantity-help" class="hint"
+                >{expenseCopy(locale, 'quantityHelp')}</small
+              >
+              {#if quantityTotal}<p
+                  class="quantity-total"
+                  role="status"
+                  data-capture-quantity-total
+                >
+                  {quantityTotal}
+                </p>{:else if expenseQuantityBad(quantity)}<p
+                  class="error"
+                  role="alert"
+                  data-capture-quantity-bad
+                >
+                  {expenseCopy(locale, 'quantityBad')}
+                </p>{/if}
               <p class="hint">{t.receipt}</p>{/if}
           </section>
           {#if reviewing}<section class="card review">
@@ -811,6 +870,13 @@
     font-weight: 650;
     margin-bottom: 16px;
   }
+  /* The shared Quantity box (ExpenseQuantityField) looks like the fields around it. */
+  .grid :global(label.capture-quantity) {
+    display: block;
+    font-weight: 650;
+    margin-bottom: 16px;
+  }
+  .grid :global(label.capture-quantity input),
   label input:not([type='checkbox']),
   label select,
   label textarea {
@@ -828,6 +894,11 @@
   }
   textarea {
     resize: vertical;
+  }
+  .quantity-total {
+    margin: 0 0 12px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
   }
   input:focus-visible,
   select:focus-visible,

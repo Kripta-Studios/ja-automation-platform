@@ -129,7 +129,7 @@
             >{t('offConfirmYes')}</button
           >
           <button type="button" class="bo-secondary" onclick={() => (confirmOff = false)}
-            >{t('cancel')}</button
+            >{t('back')}</button
           >
         </div>
       </div>

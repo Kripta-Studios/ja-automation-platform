@@ -365,6 +365,9 @@ export type WorkerExtraPreview = {
   unitMinor: string | null;
   unit: string;
   total: string;
+  /** Exact total in minor units of `currency`, formatted per page language on screen. */
+  totalMinor: string;
+  currency: string;
 };
 
 /** Read-only context of the sheet for one person: hours of both sides and the worker preview. */
@@ -457,6 +460,8 @@ export function projectSheetContexts(
         unit:
           next.rate === null ? '' : `${formatMinorPlain(next.rate, charge.currency)} ${charge.currency}`,
         total: `${formatMinorPlain(next.amount, charge.currency)} ${charge.currency}`,
+        totalMinor: next.amount.toString(),
+        currency: charge.currency,
       };
     }
     out[member.id] = {
@@ -562,6 +567,20 @@ export type ExtrasCheckView = {
   /** One column pair (client / worker) per item seen on any day. */
   columns: Array<{ key: string; kind: ExtraItemKind; name: string | null; counted: 'day' | 'month' }>;
   days: ExtrasCheckDayView[];
+  /**
+   * Nights of an item counted by quantity (the hotel), one row per approved expense: both
+   * units already formatted (client in the extras currency, worker in the expense currency).
+   */
+  nights?: Array<{
+    date: string;
+    kind: ExtraItemKind;
+    name: string | null;
+    nights: number;
+    client: string;
+    worker: string;
+    workerCurrency: string;
+    invoice: string;
+  }>;
   totals: {
     approvedDays: number;
     waitingDays: number;
@@ -632,6 +651,23 @@ export function projectExtrasChecks(
           ]),
         ),
       })),
+      ...(check.nights?.length
+        ? {
+            nights: check.nights.map((row) => ({
+              date: row.date,
+              kind: row.kind,
+              name: row.name,
+              nights: row.nights,
+              client: money(row.clientUnitMinor),
+              worker:
+                row.workerUnitMinor === null || row.workerUnitMinor === '0'
+                  ? ''
+                  : formatMinorPlain(row.workerUnitMinor, row.workerCurrency),
+              workerCurrency: row.workerCurrency,
+              invoice: row.invoiced ?? '',
+            })),
+          }
+        : {}),
       totals: {
         approvedDays: check.totals.approvedDays,
         waitingDays: check.totals.waitingDays,

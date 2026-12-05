@@ -51,6 +51,27 @@ export type ExtrasCheckDay = Readonly<{
   items: readonly ExtrasCheckItem[];
 }>;
 
+/**
+ * Nights (units) of an item counted by quantity, e.g. the hotel allowance (owner decision
+ * 2026-12-05): one row per approved expense linked to the item, "5 nights x 80.00 USD" on the
+ * worker side and the same nights x the client unit on the client side.
+ */
+export type ExtrasCheckNights = Readonly<{
+  date: string;
+  expenseId: string;
+  key: string;
+  kind: ExtraItemKind;
+  name: string | null;
+  nights: number;
+  /** Client unit (project currency); null when the expense is not billed by the item. */
+  clientUnitMinor: string | null;
+  /** The worker's own unit, in the expense currency. */
+  workerUnitMinor: string | null;
+  workerCurrency: string;
+  /** Invoice number (or "draft (state)") holding the expense. */
+  invoiced: string | null;
+}>;
+
 export type ExtrasCheck = Readonly<{
   projectMemberId: string;
   workerId: string;
@@ -77,7 +98,54 @@ export type ExtrasCheck = Readonly<{
   /** Days with hours before the first extras version applies (a likely wrong start date). */
   daysBeforeExtras: number;
   firstExtrasFrom: string | null;
+  /** Nights of items counted by quantity (absent when there are none). */
+  nights?: readonly ExtrasCheckNights[];
 }>;
+
+function quantityNights(sqlite: DatabaseSync, member: Member): ExtrasCheckNights[] {
+  const rows = sqlite
+    .prepare(
+      `SELECT e.id,e.spent_on,e.quantity,e.currency,CAST(e.unit_amount_minor AS TEXT) unit,
+              CAST(e.billing_amount_minor AS TEXT) billed,i.kind,i.name,
+              inv.invoice_number number,inv.state state
+         FROM expense e JOIN assignment_extra_item i ON i.id=e.assignment_extra_item_id
+         LEFT JOIN invoice inv ON inv.id=e.invoice_id
+        WHERE e.project_id=? AND e.worker_id=? AND e.approval_state='approved'
+          AND e.quantity IS NOT NULL AND i.counted='quantity'
+          AND e.spent_on>=? AND (? IS NULL OR e.spent_on<=?)
+        ORDER BY e.spent_on,e.id`,
+    )
+    .all(member.project_id, member.user_id, member.starts_on, member.ends_on, member.ends_on) as Array<{
+    id: string;
+    spent_on: string;
+    quantity: number;
+    currency: string;
+    unit: string | null;
+    billed: string | null;
+    kind: ExtraItemKind;
+    name: string | null;
+    number: string | null;
+    state: string | null;
+  }>;
+  return rows.map((row) => ({
+    date: row.spent_on,
+    expenseId: row.id,
+    key: extraItemKey({ kind: row.kind, name: row.name }),
+    kind: row.kind,
+    name: row.kind === 'other' ? row.name : null,
+    nights: row.quantity,
+    clientUnitMinor:
+      row.billed !== null && BigInt(row.billed) % BigInt(row.quantity) === 0n
+        ? (BigInt(row.billed) / BigInt(row.quantity)).toString()
+        : null,
+    workerUnitMinor: row.unit,
+    workerCurrency: row.currency,
+    invoiced:
+      row.state && !['void', 'cancelled', 'superseded'].includes(row.state)
+        ? (row.number ?? `draft (${row.state})`)
+        : null,
+  }));
+}
 
 type Member = {
   id: string;
@@ -129,9 +197,14 @@ function invoicedUnits(sqlite: DatabaseSync, projectId: string, workerId: string
 
 export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: string): ExtrasCheck {
   const member = sqlite
-    .prepare('SELECT id,project_id,user_id,starts_on,ends_on FROM project_member WHERE id=?')
-    .get(projectMemberId) as Member | undefined;
+    .prepare(
+      'SELECT id,project_id,user_id,starts_on,ends_on,bill_to_client FROM project_member WHERE id=?',
+    )
+    .get(projectMemberId) as (Member & { bill_to_client?: number }) | undefined;
   if (!member) throw new Error('Project assignment not found');
+  // "Not billed to the client" (item 30): no client per diem / allowance for his days, except
+  // what an issued or draft invoice already holds (history never changes). Worker side unchanged.
+  const billed = Number(member.bill_to_client ?? 1) === 1;
   const entries = sqlite
     .prepare(
       `SELECT work_date,minutes,approval_state FROM time_entry
@@ -158,6 +231,7 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
     byDay.set(entry.work_date, day);
   }
   const resolver = new AssignmentExtrasResolver(sqlite, member.project_id);
+  const nights = resolver.none ? [] : quantityNights(sqlite, member);
   const invoiced = invoicedUnits(sqlite, member.project_id, member.user_id);
   const monthShown = new Set<string>();
   const savedVersions = assignmentExtrasVersions(sqlite, member.id);
@@ -202,14 +276,16 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
       const unit = item.counted === 'month' ? month : date;
       if (!columns.has(key))
         columns.set(key, { key, kind: item.kind, name: item.name, counted: item.counted });
+      const invoicedOn = item.clientUnitMinor ? (invoiced.get(`${key}:${item.counted}:${unit}`) ?? null) : null;
       items.push({
         key,
         kind: item.kind,
         name: item.name,
         counted: item.counted,
-        clientMinor: item.clientUnitMinor,
+        // "Not billed to the client": no client amount unless an invoice already holds the unit.
+        clientMinor: billed || invoicedOn ? item.clientUnitMinor : null,
         workerMinor: item.workerUnitMinor,
-        invoiced: item.clientUnitMinor ? (invoiced.get(`${key}:${item.counted}:${unit}`) ?? null) : null,
+        invoiced: invoicedOn,
       });
     }
     const perDiem = items.find((item) => item.kind === 'per_diem' && item.counted === 'day');
@@ -263,5 +339,6 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
     itemColumns: [...columns.values()],
     daysBeforeExtras,
     firstExtrasFrom,
+    ...(nights.length ? { nights } : {}),
   };
 }

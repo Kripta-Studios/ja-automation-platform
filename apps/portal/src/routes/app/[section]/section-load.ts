@@ -1,4 +1,5 @@
 import { personDisplayName } from '$lib/portal/display-name';
+import { ownExpenseUnitPrices } from '$lib/server/own-expense-unit-prices';
 import {
   ownPayPeriodStatus,
   ownPayView,
@@ -809,10 +810,19 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           'project_manager',
           'auditor_read_only',
         ].includes(context.principal.role);
+        // A link that opens one expense or the add form (`?edit=`, `?action=record…`,
+        // `?timeEntry=`, e.g. "Open record" in Data management) is a capture request: the
+        // overview has no form, so an Owner without a current assignment saw nothing open.
+        const entryRequested =
+          !url.searchParams.get('view') &&
+          (url.searchParams.has('edit') ||
+            url.searchParams.has('timeEntry') ||
+            /^record/u.test(url.searchParams.get('action') ?? ''));
         const expenseView =
           canReviewExpenses &&
           (context.principal.role === 'auditor_read_only' ||
-            reviewViewRequested(context, url, ['owner_admin', 'finance_admin']))
+            (!entryRequested &&
+              reviewViewRequested(context, url, ['owner_admin', 'finance_admin'])))
             ? 'overview'
             : 'capture';
         if (expenseView === 'overview') {
@@ -927,6 +937,17 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
               next: rule.next,
             }),
           ).filter((rule) => rule.projectName),
+          // Plan 02 §11 rule 4: "Amount each" prefill from the person's OWN Extras items
+          // counted by quantity (worker unit in his pay currency; never a client amount).
+          // The owner records for anyone: no prefill there (it is someone else's price).
+          ownUnitPrices:
+            context.principal.role === 'owner_admin'
+              ? []
+              : ownExpenseUnitPrices(
+                  context.sqlite,
+                  context.principal.userId,
+                  captureProjects.map((project) => String(project.id)),
+                ),
           expenseCapture: {
             weeks: capture.weeks,
             from: capture.from,

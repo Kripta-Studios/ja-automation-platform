@@ -9,6 +9,8 @@ import {
 } from '$lib/portal/workflow/copy';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { decimalToMinor } from '$lib/server/action-utils';
+import { applyExpenseQuantityField } from '$lib/server/expense-quantity-field';
+import { ownExpenseUnitPrices } from '$lib/server/own-expense-unit-prices';
 import type { Actions, PageServerLoad } from './$types';
 
 const str = (form: FormData, key: string) => String(form.get(key) ?? '');
@@ -24,16 +26,23 @@ export const load: PageServerLoad = ({ locals }) => {
         "SELECT 1 FROM supplier_user_profile WHERE user_id=? AND profile='supplier_coordinator'",
       )
       .get(context.principal.userId);
+    const projects = supplier
+      ? []
+      : context.repository.listAssignedProjects(context.principal).map((row) => ({
+          id: String(row.id),
+          name: `${row.project_number} · ${row.name}`,
+          currency: String(row.currency),
+        }));
     return {
       userId: context.principal.userId,
       supplierCoordinator: Boolean(supplier),
-      projects: supplier
-        ? []
-        : context.repository.listAssignedProjects(context.principal).map((row) => ({
-            id: String(row.id),
-            name: `${row.project_number} · ${row.name}`,
-            currency: String(row.currency),
-          })),
+      projects,
+      // Plan 02 §11 rule 4: own worker unit prices (own extras only) that prefill the amount.
+      ownUnitPrices: ownExpenseUnitPrices(
+        context.sqlite,
+        context.principal.userId,
+        projects.map((project) => project.id),
+      ),
     };
   } finally {
     context.sqlite.close();
@@ -59,7 +68,22 @@ export const actions: Actions = {
         (entry): entry is [string, string] => typeof entry[1] === 'string',
       ),
     );
-    const amountMinor = decimalToMinor(str(form, 'amount').replace(',', '.'), str(form, 'currency'));
+    // Plan 02 section 11: the Quantity box next to the amount, same rule as the Expenses form
+    // (empty or 1 = a single amount; from 2 the amount is one unit, total = quantity x unit).
+    const amount: Record<string, unknown> = {
+      amountMinor: decimalToMinor(str(form, 'amount').replace(',', '.'), str(form, 'currency')),
+      quantity: str(form, 'quantity'),
+    };
+    applyExpenseQuantityField(amount);
+    const amountMinor = typeof amount.amountMinor === 'string' ? amount.amountMinor : undefined;
+    const quantity =
+      amount.quantity === undefined
+        ? {}
+        : {
+            quantity: Number(amount.quantity),
+            unitAmountMinor:
+              typeof amount.unitAmountMinor === 'string' ? amount.unitAmountMinor : '',
+          };
     const input: CaptureInput = {
       requestKey: str(form, 'requestKey'),
       projectId: str(form, 'projectId'),
@@ -93,6 +117,7 @@ export const actions: Actions = {
               description: str(form, 'expenseDescription'),
               currency: str(form, 'currency'),
               amountMinor: amountMinor ?? '',
+              ...quantity,
               whoPaid: str(form, 'whoPaid'),
               vendor: str(form, 'vendor'),
             },

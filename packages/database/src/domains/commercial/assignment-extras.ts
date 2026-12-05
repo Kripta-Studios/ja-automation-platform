@@ -18,6 +18,11 @@ import {
 } from '../expenses/supplier-expense-carrier.ts';
 import { payCurrencyFor } from './pay-currency.ts';
 import {
+  claimCoverHoldsFor,
+  holdMatchesItem,
+  type ClaimCoverHold,
+} from '../expenses/claim-cover-pay.ts';
+import {
   extraItemKey,
   extraItemLabel,
   extraLegacySlot,
@@ -586,10 +591,17 @@ export function clientExtraCharges(
     projectId: string;
     invoiceId: string;
     workedDays: ReadonlyArray<Readonly<{ workerId: string; date: string }>>;
+    /** Days added to / removed from this invoice (plan 04 section 14, R3). */
+    adjustments?: ReadonlyArray<ExtraUnitsAdjustment>;
   }>,
 ): ExtraCharge[] {
   const resolver = new AssignmentExtrasResolver(sqlite, input.projectId);
-  if (resolver.none) return [];
+  const adjustments = input.adjustments ?? [];
+  if (resolver.none) {
+    if (adjustments.some((item) => item.addUnits.length))
+      throw new ExtraAdjustmentError('Nobody on this project has per diem or an allowance to add days to');
+    return [];
+  }
   const buckets = new Map<string, Bucket>();
   const days = [...input.workedDays].sort(
     (x, y) => x.date.localeCompare(y.date) || x.workerId.localeCompare(y.workerId),
@@ -600,21 +612,106 @@ export function clientExtraCharges(
     for (const item of extras.items)
       addUnit(buckets, item, day.workerId, extras, item.clientUnitMinor, day.date);
   }
+  // Added days are charged like counted days, at the terms in force on that day.
+  for (const item of adjustments)
+    for (const unit of item.addUnits) addAdjustedUnit(buckets, resolver, item, unit);
   const cache = new Map<string, Map<string, Set<string>>>();
-  return finishCharges(buckets, 'client', (bucket) => {
-    let done = cache.get(bucket.workerId);
+  const billed = (workerId: string, itemKey: string, basis: ExtraBasis) => {
+    let done = cache.get(workerId);
     if (!done) {
-      done = billedUnits(sqlite, input.projectId, input.invoiceId, bucket.workerId);
-      cache.set(bucket.workerId, done);
+      done = billedUnits(sqlite, input.projectId, input.invoiceId, workerId);
+      cache.set(workerId, done);
     }
-    return done.get(`${extraItemKey(bucket.item)}\u0000${bucket.basis}`) ?? new Set();
+    return done.get(`${itemKey}\u0000${basis}`) ?? new Set<string>();
+  };
+  // An added day another live invoice already charged is refused, never billed twice.
+  for (const item of adjustments)
+    for (const unit of item.addUnits)
+      if (billed(item.workerId, item.itemKey, unit.length === 7 ? 'month' : 'day').has(unit))
+        throw new ExtraAdjustmentError(`${unit} is already billed on another invoice`);
+  return finishCharges(buckets, 'client', (bucket) => {
+    const itemKey = extraItemKey(bucket.item);
+    const done = billed(bucket.workerId, itemKey, bucket.basis);
+    // Removed days are not charged here and stay open for a later invoice.
+    const removed = adjustments.find(
+      (item) => item.workerId === bucket.workerId && item.itemKey === itemKey,
+    )?.removeUnits;
+    return removed?.length ? new Set([...done, ...removed]) : done;
   });
+}
+
+/**
+ * Units of one named item (plan 02 section 2.3) added to or removed from one invoice: days
+ * (YYYY-MM-DD) of an item counted by day, months (YYYY-MM) of an item counted by month.
+ * `itemKey` is `extraItemKey` of the item (its kind, or 'other:<name>').
+ */
+export type ExtraUnitsAdjustment = Readonly<{
+  workerId: string;
+  itemKey: string;
+  addUnits: readonly string[];
+  removeUnits: readonly string[];
+}>;
+
+/** A days adjustment that cannot be applied (no such extra on that day, already billed...). */
+export class ExtraAdjustmentError extends Error {}
+
+function adjustedItemOn(extras: AssignmentExtras | null, itemKey: string): ExtraItem | null {
+  return extras?.items.find((item) => extraItemKey(item) === itemKey) ?? null;
+}
+
+function chargedToClient(item: ExtraItem | null): item is ExtraItem {
+  return Boolean(item && item.clientUnitMinor !== null && BigInt(item.clientUnitMinor) > 0n);
+}
+
+function addAdjustedUnit(
+  buckets: Map<string, Bucket>,
+  resolver: AssignmentExtrasResolver,
+  adjustment: ExtraUnitsAdjustment,
+  unit: string,
+) {
+  const label = extraItemLabel(
+    adjustment.itemKey.startsWith('other:')
+      ? { kind: 'other', name: adjustment.itemKey.slice('other:'.length) }
+      : { kind: adjustment.itemKey },
+  );
+  if (unit.length === 7) {
+    // A month of a monthly item: the terms of its first day that carries one.
+    const [year, month] = unit.split('-').map(Number) as [number, number];
+    const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    let daily = false;
+    for (let day = 1; day <= days; day += 1) {
+      const date = `${unit}-${String(day).padStart(2, '0')}`;
+      const extras = resolver.on(adjustment.workerId, date);
+      const item = adjustedItemOn(extras, adjustment.itemKey);
+      if (!extras || !chargedToClient(item)) continue;
+      if (item.counted !== 'month') {
+        daily ||= item.counted === 'day';
+        continue;
+      }
+      addUnit(buckets, item, adjustment.workerId, extras, item.clientUnitMinor, date);
+      return;
+    }
+    if (daily) throw new ExtraAdjustmentError(`${label} is added by day, not by month`);
+    throw new ExtraAdjustmentError(`This person has no monthly ${label} in ${unit}`);
+  }
+  const extras = resolver.on(adjustment.workerId, unit);
+  const item = adjustedItemOn(extras, adjustment.itemKey);
+  if (extras && chargedToClient(item) && item.counted === 'month')
+    throw new ExtraAdjustmentError(`${label} is added by month, not by day`);
+  if (!extras || !chargedToClient(item) || item.counted !== 'day')
+    throw new ExtraAdjustmentError(`This person has no daily ${label} on ${unit}`);
+  addUnit(buckets, item, adjustment.workerId, extras, item.clientUnitMinor, unit);
 }
 
 /**
  * Worker side: the items earned on the given worked days. Only items with a worker amount
  * produce a charge: a client-only item gives no row, no count and no name. `skipMonths` lists
  * calendar months whose monthly items are paid elsewhere (another settlement).
+ *
+ * Plan 02 section 10: a day an approved claim covers is never paid twice. The item's worker
+ * unit of that day is skipped when the owner chose "Pay the claim instead" and held while he
+ * has not chosen (the claim stands); "Pay the per diem" keeps it. Settled periods keep the
+ * holds frozen with them (claim-cover-pay.ts).
  */
 export function workerExtraCharges(
   sqlite: DatabaseSync,
@@ -625,8 +722,21 @@ export function workerExtraCharges(
     skipMonths?: ReadonlySet<string>;
   }>,
 ): ExtraCharge[] {
+  return workerExtraChargesWithHolds(sqlite, input).charges;
+}
+
+/** workerExtraCharges, with the claim cover holds it applied (units actually dropped). */
+export function workerExtraChargesWithHolds(
+  sqlite: DatabaseSync,
+  input: Readonly<{
+    projectId: string;
+    workerId: string;
+    days: readonly string[];
+    skipMonths?: ReadonlySet<string>;
+  }>,
+): { charges: ExtraCharge[]; held: ClaimCoverHold[] } {
   const resolver = new AssignmentExtrasResolver(sqlite, input.projectId);
-  if (resolver.none) return [];
+  if (resolver.none) return { charges: [], held: [] };
   const buckets = new Map<string, Bucket>();
   for (const date of [...new Set(input.days)].sort()) {
     const extras = resolver.on(input.workerId, date);
@@ -635,9 +745,25 @@ export function workerExtraCharges(
       addUnit(buckets, item, input.workerId, extras, item.workerUnitMinor, date);
   }
   const skip = input.skipMonths ?? new Set<string>();
-  return finishCharges(buckets, 'worker', (bucket) =>
-    bucket.basis === 'month' ? new Set(skip) : new Set(),
-  );
+  const holds = buckets.size
+    ? claimCoverHoldsFor(sqlite, {
+        projectId: input.projectId,
+        workerId: input.workerId,
+        days: input.days,
+      })
+    : [];
+  const held: ClaimCoverHold[] = [];
+  const charges = finishCharges(buckets, 'worker', (bucket) => {
+    if (bucket.basis === 'month') return new Set(skip);
+    const dropped = new Set<string>();
+    for (const hold of holds) {
+      if (!bucket.units.has(hold.date) || !holdMatchesItem(hold, bucket.item)) continue;
+      if (!dropped.has(hold.date)) held.push(hold);
+      dropped.add(hold.date);
+    }
+    return dropped;
+  });
+  return { charges, held };
 }
 
 /** Plain English invoice text (the PDF localizes it from the snapshot). */

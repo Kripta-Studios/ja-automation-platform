@@ -27,6 +27,11 @@ import { workerExtraCharges, type ExtraCharge } from '../commercial/assignment-e
 import { EXTRA_ITEM_KINDS, extraItemLabel } from '../commercial/extra-items.ts';
 import { withCommercialRuleSnapshot } from '../commercial/assignment-commercial-terms.ts';
 import { proposeExchangeRate } from '../fx/exchange-rates.ts';
+import {
+  claimCoverChoice,
+  claimCoverFor,
+  readExpenseQuantityFacts,
+} from '../expenses/expense-quantity.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-external-mark.ts';
 import {
   EXTERNALLY_INVOICED_EXPENSE_SQL,
@@ -238,11 +243,17 @@ export class FinanceEngine {
     from: string,
     to: string,
     principal: Principal | null = null,
+    /**
+     * "Recalculate cost with today's rules" (plan 08 6.5): the cost of these issued invoices
+     * is priced live (pay, rounding, worker extras, expenses) instead of read from their
+     * frozen rows. Income is untouched.
+     */
+    options: Readonly<{ liveCostInvoiceIds?: ReadonlySet<string> }> = {},
   ): ProjectEconomics {
     // One rule snapshot for the whole read: the pay side (projectFinanceCore) and the income
     // not invoiced yet (the draft's rate steps) resolve the same rules for every entry.
     return withCommercialRuleSnapshot(this.sqlite, () =>
-      this.readProjectEconomics(projectId, from, to, principal),
+      this.readProjectEconomics(projectId, from, to, principal, options.liveCostInvoiceIds ?? new Set()),
     );
   }
 
@@ -251,6 +262,7 @@ export class FinanceEngine {
     from: string,
     to: string,
     principal: Principal | null,
+    liveCost: ReadonlySet<string>,
   ): ProjectEconomics {
     const project = this.sqlite
       .prepare(
@@ -323,6 +335,9 @@ export class FinanceEngine {
       });
     const issued = (invoiceId: string | null | undefined): boolean =>
       Boolean(invoiceId && invoices.get(invoiceId)?.issued);
+    // Cost side only: an invoice being recalculated is priced as if not issued yet.
+    const costIssued = (invoiceId: string | null | undefined): boolean =>
+      issued(invoiceId) && !liveCost.has(invoiceId!);
 
     // Credit notes: one negative income line in the month of their issue date (plan 7).
     for (const invoice of invoiceRows) {
@@ -664,7 +679,7 @@ export class FinanceEngine {
     const frozenR4 = new Set<string>();
     if (r4Schema)
       for (const [invoiceId, info] of invoices) {
-        if (!info.issued) continue;
+        if (!info.issued || liveCost.has(invoiceId)) continue;
         const rows = this.r4SnapshotRows(invoiceId);
         if (rows.length === 0) continue;
         frozenR4.add(invoiceId);
@@ -737,7 +752,7 @@ export class FinanceEngine {
       const workerId = String(entry.workerId);
       const date = String(entry.workDate);
       const invoiceId = entry.invoiceId ? String(entry.invoiceId) : null;
-      const onIssued = issued(invoiceId);
+      const onIssued = costIssued(invoiceId);
       const priced = pricedTime.has(id);
       const basis: EconomicLineBasis = outside.has(id)
         ? 'outside'
@@ -908,7 +923,7 @@ export class FinanceEngine {
       const date = String(expense.spentOn);
       if (!inPeriod(date)) continue;
       const invoiceId = expense.invoiceId ? String(expense.invoiceId) : null;
-      const onIssued = issued(invoiceId);
+      const onIssued = costIssued(invoiceId);
       if (onIssued && invoiceId && frozenR4.has(invoiceId)) continue;
       const kind: EconomicLineKind = paidBy === 'worker' ? 'expense_refund' : 'company_expense';
       const workerId = expense.workerId ? String(expense.workerId) : null;
@@ -942,8 +957,23 @@ export class FinanceEngine {
           continue;
         }
       }
-      const line = expenseCostLine(this.rates, expense, currency);
-      if (!line) continue;
+      // Rule 3.3 #2 (plan 02 section 10): a claim covered by the per diem is cost only when the
+      // owner pays it. "Pay the per diem": the per diem line is the cost, not the claim. Not
+      // chosen yet: the approved claim stands (the per diem day is held, see
+      // workerExtraCharges) and waits in "To decide".
+      const cover = paidBy === 'worker' ? claimCoverState(this.sqlite, id) : null;
+      if (cover === 'per_diem') continue;
+      const costLine = expenseCostLine(this.rates, expense, currency);
+      if (!costLine) continue;
+      const line =
+        cover === 'pending'
+          ? {
+              ...costLine,
+              flags: [
+                ...new Set<EconomicLineFlag>([...costLine.flags, 'claim_replaced', 'to_decide']),
+              ],
+            }
+          : costLine;
       // R1: the worker's quantity x unit, and the named Extras item a quantity claim belongs to.
       const facts = expenseInfo(id);
       push({
@@ -1289,6 +1319,22 @@ export function quantityOf(
   if (quantity !== null && Number.isSafeInteger(quantity) && quantity > 1 && amount % BigInt(quantity) === 0n)
     return { quantity: String(quantity), unit: 'unit', unitMinor: (amount / BigInt(quantity)).toString() };
   return { quantity: '1', unit: 'unit', unitMinor: amount.toString() };
+}
+
+/**
+ * Claim cover of a worker claim for the cost side: 'per_diem' (the owner pays the per diem,
+ * the claim is no cost), 'claim' (the claim is paid), 'pending' (covered, not chosen yet),
+ * null (not covered by a per diem with a worker amount).
+ */
+function claimCoverState(
+  sqlite: DatabaseSync,
+  expenseId: string,
+): 'per_diem' | 'claim' | 'pending' | null {
+  const choice = claimCoverChoice(sqlite, expenseId);
+  if (choice) return choice;
+  const facts = readExpenseQuantityFacts(sqlite, expenseId);
+  if (!facts || facts.who_paid !== 'worker') return null;
+  return claimCoverFor(sqlite, facts).worker ? 'pending' : null;
 }
 
 export function expenseCostLine(

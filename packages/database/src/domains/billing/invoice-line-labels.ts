@@ -9,6 +9,8 @@ import {
   type Currency,
 } from '@ja/money';
 import { currentCurrencyConversion } from '../fx/currency-conversion.ts';
+import { extraItemLabel } from '../commercial/extra-items.ts';
+import { quantityText, quantityUnitWord, type NightLine } from './invoice-nights.ts';
 
 /**
  * Who and which PO stand behind an invoice line (owner decisions 2026-11-17):
@@ -129,6 +131,7 @@ const hasPoColumn = (sqlite: DatabaseSync): boolean =>
 
 export class InvoiceLineLabels {
   private readonly names = new Map<string, string>();
+  private readonly itemKinds = new Map<string, string | null>();
   private readonly pos = new Map<string, string | null>();
   readonly assignmentPos: boolean;
   private readonly poColumn: boolean;
@@ -157,6 +160,34 @@ export class InvoiceLineLabels {
       this.names.set(workerId, name);
     }
     return name;
+  }
+
+  /** Kind of an Extras item (hotel: its quantity is printed as nights). */
+  private itemKind(itemId: string | null | undefined): string | null {
+    if (!itemId) return null;
+    if (!this.itemKinds.has(itemId)) {
+      const row = this.sqlite.prepare('SELECT kind FROM assignment_extra_item WHERE id=?').get(itemId) as
+        | { kind: string }
+        | undefined;
+      this.itemKinds.set(itemId, row?.kind ?? null);
+    }
+    return this.itemKinds.get(itemId) ?? null;
+  }
+
+  /**
+   * "Hotel allowance · Leonardo · +1 night x 100.00" (added on this invoice) or "... · 1 night
+   * carried x 100.00" (left open by an earlier invoice): the client unit only.
+   */
+  nightsDescription(line: NightLine, invoiceCurrency: string): string {
+    const unit = groupedMinor(line.unitMinor, invoiceCurrency);
+    const word = quantityUnitWord(line.itemKind, line.quantity);
+    return [
+      extraItemLabel({ kind: line.itemKind, name: line.itemName }),
+      this.name(line.workerId) || null,
+      line.kind === 'added' ? `+${line.quantity} ${word} x ${unit}` : `${line.quantity} ${word} carried x ${unit}`,
+    ]
+      .filter((part): part is string => Boolean(part))
+      .join(' · ');
   }
 
   /** The PO of the person's assignment covering `date` (active assignments first). */
@@ -218,24 +249,40 @@ export class InvoiceLineLabels {
       unit_amount_minor?: number | bigint | string | null;
       assignment_extra_item_id?: string | null;
       billing_amount_minor?: number | bigint | string | null;
+      /** The item's client unit when nights were taken off this line (the count may be 0). */
+      item_unit_minor?: bigint | null;
     },
     invoiceCurrency: string,
   ): string {
     const what = meaningfulText(input.vendor) || meaningfulText(input.description);
     const category = expenseCategoryLabel(input.category);
     const quantity = input.quantity ?? null;
+    const itemUnit = input.item_unit_minor ?? null;
     const itemPriced =
       quantity !== null &&
       Boolean(input.assignment_extra_item_id) &&
       input.billing_amount_minor != null &&
-      BigInt(input.billing_amount_minor) % BigInt(quantity) === 0n;
+      (itemUnit !== null || (quantity > 0 && BigInt(input.billing_amount_minor) % BigInt(quantity) === 0n));
     let perUnit: string | null = null;
-    if (itemPriced)
-      // The client unit price: the worker's own amount never reaches the invoice.
-      perUnit = `${quantity} x ${groupedMinor(
-        BigInt(input.billing_amount_minor!) / BigInt(quantity!),
-        invoiceCurrency,
-      )}`;
+    if (itemPriced && itemUnit !== null)
+      perUnit =
+        this.itemKind(input.assignment_extra_item_id) === 'hotel'
+          ? quantityText('hotel', quantity!, groupedMinor(itemUnit, invoiceCurrency))
+          : `${quantity} x ${groupedMinor(itemUnit, invoiceCurrency)}`;
+    else if (itemPriced)
+      // The client unit price: the worker's own amount never reaches the invoice. A hotel
+      // item is counted by nights: "5 nights x 100.00".
+      perUnit =
+        this.itemKind(input.assignment_extra_item_id) === 'hotel'
+          ? quantityText(
+              'hotel',
+              quantity!,
+              groupedMinor(BigInt(input.billing_amount_minor!) / BigInt(quantity!), invoiceCurrency),
+            )
+          : `${quantity} x ${groupedMinor(
+              BigInt(input.billing_amount_minor!) / BigInt(quantity!),
+              invoiceCurrency,
+            )}`;
     else if (quantity !== null && input.unit_amount_minor != null)
       perUnit = `${quantity} x ${input.currency !== invoiceCurrency ? `${input.currency} ` : ''}${groupedMinor(input.unit_amount_minor, input.currency)}`;
     let original: string | null = null;

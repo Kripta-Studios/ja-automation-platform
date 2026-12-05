@@ -50,6 +50,7 @@ import {
   AssignmentExtrasResolver,
   overtimeRateFromExtra,
   workerExtraCharges,
+  workerExtraChargesWithHolds,
   type ExtraCharge,
 } from './domains/commercial/assignment-extras.ts';
 import {
@@ -75,6 +76,8 @@ import {
   ownReimbursementAmountSql,
   ownReimbursementSql,
 } from './domains/expenses/own-reimbursement.ts';
+import { type ClaimCoverHold } from './domains/expenses/claim-cover-pay.ts';
+import { claimCoverChoice } from './domains/expenses/expense-quantity.ts';
 import {
   resolveAssignmentCommercialTerms,
   resolveClientLaborRule,
@@ -151,6 +154,11 @@ import { ProjectCompensationAllocator } from './domains/compensation/project-com
 import { hasR4CostSnapshotSchema } from './domains/finance/finance-engine-schema.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from './domains/owner/owner-time-external-mark.ts';
 import { hasExternalIncomeSchema } from './domains/owner/external-income-sql.ts';
+import {
+  receiptsAppendixOfSnapshot,
+  type InvoiceReceiptFile,
+} from './domains/invoices/invoice-receipts-snapshot.ts';
+import { NOT_BILLED_TIME_ENTRY_SQL, notBilledTimeSql } from './domains/commercial/bill-to-client.ts';
 
 export class V3AccessDeniedError extends Error {}
 export class V3ConflictError extends Error {}
@@ -555,7 +563,7 @@ const CUSTOMER_PERIOD_REPORT_PRIVACY_VERSION = '2026.08.24.customer-period-safe-
  * one place so reservation finalization and every authorization path cannot
  * drift into different interpretations of the deployment contract.
  */
-function malwareScannerRequired(): boolean {
+export function malwareScannerRequired(): boolean {
   return (
     process.env.NODE_ENV === 'production' &&
     (process.env.JA_MALWARE_SCANNER_REQUIRED === 'true' ||
@@ -571,7 +579,7 @@ function malwareScannerRequired(): boolean {
  * shared by every private download boundary prevents one route from silently
  * becoming an arbitrary-scan-status bypass.
  */
-function scannerStatusAllowsPrivateDownload(
+export function scannerStatusAllowsPrivateDownload(
   status: string | null | undefined,
   scannerRequired: boolean,
 ): boolean {
@@ -649,6 +657,16 @@ function isAwaitingApproval(value: string): boolean {
 /** R5: a back office with "sees worker pay" off may not read cost / profit (internal reports). */
 function hidesInternalReport(principal: Principal): boolean {
   return isBackOffice(principal) && !canSeeProfit(principal);
+}
+
+/** R5: the internal report of a refresh keeps its id and version but carries no snapshot. */
+function redactInternalPeriodReports<
+  T extends { audience: 'customer' | 'internal'; snapshot: Readonly<Record<string, unknown>> },
+>(principal: Principal, reports: T[]): T[] {
+  if (!hidesInternalReport(principal)) return reports;
+  return reports.map((report) =>
+    report.audience === 'internal' ? { ...report, snapshot: {} } : report,
+  );
 }
 
 export class V3Repository {
@@ -3379,7 +3397,9 @@ export class V3Repository {
       // Assignment extras (worker side): per diem / allowance of the approved worked days,
       // paid with the person's main pay rule. A monthly allowance is paid once per month: by
       // the first settlement that holds approved days of that month.
-      const extraCharges = this.settlementExtraCharges(input, rows);
+      // Plan 02 section 10: per diem days held for a covered claim are frozen with the period.
+      const claimCoverHeld: ClaimCoverHold[] = [];
+      const extraCharges = this.settlementExtraCharges(input, rows, claimCoverHeld);
       const foreignExtra = extraCharges.find(
         (charge) => charge.amountMinor > 0n && charge.currency !== payCurrency,
       );
@@ -3541,6 +3561,8 @@ export class V3Repository {
           : {}),
         // Only present when rounding was paid, so earlier audit payloads keep their shape.
         ...(payRounding.length ? { payRounding } : {}),
+        // Only present when a covered claim held per diem days (read back for settled periods).
+        ...(claimCoverHeld.length ? { claimCoverHeld } : {}),
       });
       return settlements;
     });
@@ -3582,6 +3604,7 @@ export class V3Repository {
   private settlementExtraCharges(
     input: Readonly<{ workerId: string; projectId: string; periodStart: string; periodEnd: string }>,
     rows: readonly TimeRow[],
+    held?: ClaimCoverHold[],
   ): ExtraCharge[] {
     if (new AssignmentExtrasResolver(this.sqlite, input.projectId).none) return [];
     const days = [
@@ -3625,12 +3648,14 @@ export class V3Repository {
         );
       if (paid) skipMonths.add(month);
     }
-    return workerExtraCharges(this.sqlite, {
+    const result = workerExtraChargesWithHolds(this.sqlite, {
       projectId: input.projectId,
       workerId: input.workerId,
       days,
       skipMonths,
     });
+    held?.push(...result.held);
+    return result.charges;
   }
 
   /**
@@ -5066,6 +5091,12 @@ export class V3Repository {
           rateMinor: charge.rateMinor.toString(),
           amountMinor: charge.amountMinor.toString(),
           currency: charge.currency,
+          // Answer 6 of 2026-12-04 (plan 02 §12.1): the worker sees his own extras as
+          // quantity x unit in his pay currency. The worker unit and the pay currency under
+          // their own names, so the worker allowlist never has to name `rateMinor` or the
+          // ambiguous `currency`. Charges in another currency were filtered out above.
+          unitMinor: charge.rateMinor.toString(),
+          payCurrency: charge.currency,
         })),
       ),
       label: 'Estimated project compensation',
@@ -5122,7 +5153,12 @@ export class V3Repository {
     const time = this.sqlite
       .prepare(
         `SELECT t.id,t.project_id,t.worker_id,u.name worker_name,t.work_date,t.category,t.activity_code,
-                t.minutes,t.approval_state,t.billability_state,t.billing_status,t.invoice_id,t.version,
+                t.minutes,t.approval_state,
+                -- "Not billed to the client" (item 30): his un-invoiced hours read as not
+                -- billable here (no revenue, not ready to invoice); cost and pay are unchanged.
+                CASE WHEN t.invoice_id IS NULL AND ${notBilledTimeSql('t')} THEN 'non_billable'
+                     ELSE t.billability_state END billability_state,
+                t.billing_status,t.invoice_id,t.version,
                 p.currency project_currency,
                 EXISTS (
                   SELECT 1 FROM record_correction_link pcl
@@ -7925,6 +7961,14 @@ export class V3Repository {
           }
         | undefined;
       if (!expense) throw new V3ValidationError('Approved worker-paid expense required');
+      // Plan 02 section 10: the owner chose to pay the per diem for this day instead.
+      if (
+        expense.reimbursement_state !== 'reimbursed' &&
+        claimCoverChoice(this.sqlite, expense.id) === 'per_diem'
+      )
+        throw new V3ValidationError(
+          'The owner chose to pay the per diem for this day: this claim is not reimbursed',
+        );
       // D4: an external technician's expense carried by his supplier is never paid by J&A.
       if (
         expense.reimbursement_state !== 'reimbursed' &&
@@ -8173,7 +8217,7 @@ export class V3Repository {
           `SELECT id,worker_id,category,activity_code,work_date,approval_state,billability_state
            FROM time_entry
            WHERE project_id=? AND work_date BETWEEN ? AND ? AND invoice_id IS NULL
-             AND approval_state NOT IN ('rejected','void')
+             AND approval_state NOT IN ('rejected','void') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
              AND NOT EXISTS (
                SELECT 1
                  FROM record_correction_link rcl
@@ -8485,7 +8529,7 @@ export class V3Repository {
              SET billing_status='locked',locked_at=?,locked_by=?,billing_lock_id=?,updated_at=?,version=version+1
              WHERE project_id=? AND work_date BETWEEN ? AND ?
                AND approval_state IN ('approved','locked') AND billability_state='billable'
-               AND invoice_id IS NULL
+               AND invoice_id IS NULL AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
                AND NOT EXISTS (
                  SELECT 1
                    FROM record_correction_link rcl
@@ -8605,6 +8649,18 @@ export class V3Repository {
     snapshotVersion: number;
     snapshot: Readonly<Record<string, unknown>>;
   }> {
+    return redactInternalPeriodReports(principal, this.refreshPeriodReportsChecked(principal, input));
+  }
+
+  private refreshPeriodReportsChecked(
+    principal: Principal,
+    input: PeriodReportRefreshInput,
+  ): Array<{
+    id: string;
+    audience: 'customer' | 'internal';
+    snapshotVersion: number;
+    snapshot: Readonly<Record<string, unknown>>;
+  }> {
     this.assertFinance(principal);
     this.assertLiveSession(principal);
     requireDate(input.periodStart, 'Period start');
@@ -8615,8 +8671,20 @@ export class V3Repository {
     return this.refreshPeriodReportsCore(input, principal);
   }
 
-  /** Refresh and request rendering atomically, retaining terminal attempts as history. */
+  /**
+   * Refresh and request rendering atomically, retaining terminal attempts as history. A back
+   * office with "sees worker pay" off may start the refresh (the customer report needs it), but
+   * the internal report's snapshot (labor cost, pay, margin) never comes back to him.
+   */
   refreshAndQueuePeriodReports(principal: Principal, input: PeriodReportRefreshInput) {
+    const result = this.refreshAndQueuePeriodReportsChecked(principal, input);
+    return { ...result, reports: redactInternalPeriodReports(principal, result.reports) };
+  }
+
+  private refreshAndQueuePeriodReportsChecked(
+    principal: Principal,
+    input: PeriodReportRefreshInput,
+  ) {
     return this.transaction(() => {
       this.assertFinance(principal);
       this.assertLiveSession(principal);
@@ -8684,7 +8752,7 @@ export class V3Repository {
               );
         }
       }
-      const reports = this.refreshPeriodReports(principal, normalizedInput);
+      const reports = this.refreshPeriodReportsChecked(principal, normalizedInput);
       if (reports.length === 0)
         throw new V3ValidationError('No period reports exist for this period');
       const reportSnapshots = reports
@@ -8962,7 +9030,8 @@ export class V3Repository {
       );
       const time = this.sqlite
         .prepare(
-          `SELECT t.id,t.version,t.work_date,t.category,t.minutes,t.start_time,t.end_time,t.break_minutes,t.activity_summary,t.approval_state,u.name worker_name
+          `SELECT t.id,t.version,t.work_date,t.category,t.minutes,t.start_time,t.end_time,t.break_minutes,t.activity_summary,t.approval_state,u.name worker_name,
+                  CASE WHEN t.invoice_id IS NULL AND ${notBilledTimeSql('t')} THEN 1 ELSE 0 END not_billed
            FROM time_entry t JOIN user u ON u.id=t.worker_id
            WHERE t.project_id=? AND t.work_date BETWEEN ? AND ?
              AND NOT EXISTS (
@@ -8988,6 +9057,7 @@ export class V3Repository {
         activity_summary: string | null;
         approval_state: string;
         worker_name: string;
+        not_billed: number;
       }>;
       const expenses = this.sqlite
         .prepare(
@@ -9168,8 +9238,15 @@ export class V3Repository {
                 ['approved', 'locked'].includes(String(change.technical_report_approval_state)),
             )
           : includedTechnicalChanges;
+        // A person "Not billed to the client" (item 30, owner answer 23) is left off the customer
+        // report like off the invoice (same date-scoped rule; hours already invoiced stay, so a
+        // signed report keeps covering its invoice). The internal report keeps him. Final
+        // reports are never rewritten (state<>'final' below).
         const visibleTime = customer
-          ? time.filter((row) => ['approved', 'locked'].includes(row.approval_state))
+          ? time.filter(
+              (row) =>
+                ['approved', 'locked'].includes(row.approval_state) && Number(row.not_billed) !== 1,
+            )
           : time;
         const visibleExpenses = customer ? [] : expenses;
         const visibleDailyIds = new Set(visibleDailyReports.map((report) => report.id));
@@ -12213,6 +12290,60 @@ export class V3Repository {
         payloadTarget: { invoiceId },
       });
       return this.invoiceSnapshotCore(invoiceId);
+    });
+  }
+
+  /**
+   * Storage locations of the receipts frozen in an issued invoice's `receiptsAppendix` (plan 04
+   * §11), for the claimed invoice-PDF job only. Authorization is the snapshot itself: only
+   * documents that were the receipts of this invoice's expense lines at issue are returned, and
+   * each must still carry the frozen sha256/byte length or the render stops.
+   */
+  invoiceReceiptFilesFromJob(
+    invoiceId: string,
+    execution: FencedJobExecution,
+  ): readonly InvoiceReceiptFile[] {
+    return this.transaction(() => {
+      assertFencedJobExecution(this.sqlite, execution, {
+        kind: 'invoice_pdf',
+        capability: 'artifact.invoice.render',
+        payloadTarget: { invoiceId },
+      });
+      const appendix = receiptsAppendixOfSnapshot(this.invoiceSnapshotCore(invoiceId));
+      if (!appendix?.included) return [];
+      return appendix.items
+        .filter((item) => item.included && item.documentId)
+        .map((item) => {
+          const document = this.sqlite
+            .prepare(
+              'SELECT id,storage_key,sha256,byte_length,media_type,state FROM document WHERE id=?',
+            )
+            .get(item.documentId) as
+            | {
+                id: string;
+                storage_key: string;
+                sha256: string;
+                byte_length: number;
+                media_type: string;
+                state: string;
+              }
+            | undefined;
+          if (
+            !document ||
+            document.state !== 'committed' ||
+            document.sha256 !== item.sha256 ||
+            Number(document.byte_length) !== item.byteLength
+          )
+            throw new V3ConflictError('Invoice receipt no longer matches the issued snapshot');
+          this.assertStorageKey(document.storage_key);
+          return {
+            documentId: document.id,
+            storageKey: document.storage_key,
+            sha256: document.sha256,
+            byteLength: Number(document.byte_length),
+            mediaType: document.media_type,
+          };
+        });
     });
   }
 

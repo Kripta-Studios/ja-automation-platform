@@ -21,6 +21,8 @@ export const projects = sqliteTable(
     onsiteManager: text('onsite_manager'),
     siteLocation: text('site_location'),
     onsiteContactId: text('onsite_contact_id'),
+    /** Office its invoices are addressed to (migration 0104); NULL = the client address. */
+    clientOfficeId: text('client_office_id'),
     country: text('country'),
     projectManagerId: text('project_manager_id'),
     expectedMinutesPerDay: integer('expected_minutes_per_day'),

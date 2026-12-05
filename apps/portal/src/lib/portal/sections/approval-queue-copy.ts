@@ -380,10 +380,10 @@ const es: Record<CopyKey, string> = {
   payClaim: 'Pagar el gasto en su lugar',
   coverHelp: 'Elige una. Al trabajador no se le paga dos veces.',
   itemPerDiem: 'viáticos',
-  itemMeals: 'dieta de comidas',
-  itemSafety: 'plus de seguridad',
-  itemHotel: 'plus de alojamiento',
-  itemTravel: 'plus de viaje',
+  itemMeals: 'complemento de comidas',
+  itemSafety: 'complemento de seguridad',
+  itemHotel: 'complemento de alojamiento',
+  itemTravel: 'complemento de viaje',
 };
 
 const pt: Record<CopyKey, string> = {

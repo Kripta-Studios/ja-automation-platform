@@ -181,6 +181,8 @@ export type CancelAndReplaceResult = {
       title?: string;
       purchaseNo?: string;
       recipients?: { to: string[]; cc: string[] };
+      /** R3: the office of the cancelled invoice. */
+      officeId?: string;
     };
   } | null;
 };
@@ -216,6 +218,7 @@ export function readCancelAndReplace(body: unknown): CancelAndReplaceResult | nu
               ...(text(prefill.lineGrouping) ? { lineGrouping: text(prefill.lineGrouping) } : {}),
               ...(text(prefill.title) ? { title: text(prefill.title) } : {}),
               ...(text(prefill.purchaseNo) ? { purchaseNo: text(prefill.purchaseNo) } : {}),
+              ...(text(prefill.officeId) ? { officeId: text(prefill.officeId) } : {}),
               ...(recipients ? { recipients: { to: list(recipients.to), cc: list(recipients.cc) } } : {}),
             },
           }
@@ -246,6 +249,7 @@ export function replacementHref(
     ...(next.prefill.purchaseNo ? { purchaseNo: next.prefill.purchaseNo } : {}),
     ...(next.prefill.recipients?.to.length ? { to: next.prefill.recipients.to.join(',') } : {}),
     ...(next.prefill.recipients?.cc.length ? { cc: next.prefill.recipients.cc.join(',') } : {}),
+    ...(next.prefill.officeId ? { office: next.prefill.officeId } : {}),
     lang: locale,
   });
   return `${basePath}/app/billing?${params}`;

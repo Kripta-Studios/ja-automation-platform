@@ -46,9 +46,16 @@ const NEW_ACTIONS = [
   'project.extra_defaults_set',
   'expense.claim_cover_choice',
 ];
-// Reviewed actions 0103 (owner R2 fixes), 0105 (finance engine) and 0106 (back office,
-// worker messages) add after this migration on a full upgrade.
+// Reviewed actions 0103 (owner R2 fixes), 0104 (client offices), 0105 (finance engine) and
+// 0106 (back office, worker messages) add after this migration on a full upgrade.
 const LATER_ACTIONS = [
+  'client_office.create',
+  'client_office.update',
+  'client_office.archive',
+  'client_office.restore',
+  'legal_entity.group_set',
+  'assignment.bill_to_client_change',
+  'invoice.extra_days_adjust',
   'time.owner_edit_approve',
   'expense.owner_edit',
   'expense.owner_edit_approve',
@@ -71,6 +78,13 @@ const NEW_COLUMNS: Record<string, string[]> = {
   project_member: ['pay_currency'],
   assignment_extra: ['worker_currency'],
   expense: ['quantity', 'unit_amount_minor', 'assignment_extra_item_id'],
+};
+// Columns later migrations add on a full upgrade, with the value an existing row gets (0104).
+const LATER_COLUMNS: Record<string, Record<string, unknown>> = {
+  project: { client_office_id: null },
+  project_member: { bill_to_client: 1 },
+  client_contact: { office_id: null, archived_at: null },
+  legal_entity: { issuer_group_id: null },
 };
 
 function triggerSql(s: DatabaseSync, name: string): string {
@@ -232,6 +246,11 @@ describe('pay currency and named extras migration102', { timeout: 180_000 }, () 
             expect(copy[column], `${name}.${column}`).toBeNull();
             delete copy[column];
           }
+          for (const [column, value] of Object.entries(LATER_COLUMNS[name] ?? {}))
+            if (column in copy && !(column in ((before[name] as Record<string, unknown>[])[0] ?? {}))) {
+              expect(copy[column], `${name}.${column}`).toBe(value);
+              delete copy[column];
+            }
           return copy;
         }),
         name,

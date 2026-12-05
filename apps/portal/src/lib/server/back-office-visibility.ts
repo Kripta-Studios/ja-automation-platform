@@ -256,6 +256,8 @@ const PAY_BLOCKED = [
   // R4 finance engine: Income / Cost / Profit lines and breakdowns, and the overhead switch.
   /^\/api\/finance(?:\/|$)/u,
   /^\/api\/projects\/[^/]+\/overhead(?:\/|$)/u,
+  // "Recalculate cost with today's rules" (plan 08 6.5), single and bulk.
+  /^\/api\/invoices\/(?:[^/]+\/)?cost-recalc(?:\/|$)/u,
 ];
 
 /**

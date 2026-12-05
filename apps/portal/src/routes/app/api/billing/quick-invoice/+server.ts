@@ -11,6 +11,7 @@ import {
   ValidationError,
 } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
+import { quickInvoiceBillTo } from '$lib/server/quick-invoice-bill-to';
 import { billingActionFailure } from '$lib/server/actions/billing-actions';
 import { RateSaveError, amountMinor } from '$lib/server/rates-core';
 import {
@@ -52,6 +53,8 @@ const scopeSchema = z
   .refine((value) => value.periodEnd >= value.periodStart, { path: ['periodEnd'] });
 const idSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/u);
 const decimal = z.string().trim().regex(/^\d{1,10}(?:[.,]\d{1,2})?$/u);
+/** A day (YYYY-MM-DD) or, for a monthly allowance, a month (YYYY-MM). */
+const extraUnit = z.union([z.iso.date(), z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/u)]);
 /**
  * "Change for this invoice only". A rate arrives as decimal text (or the minor units the
  * preview echoed), billed hours as decimal hours (or minutes); the server converts them.
@@ -64,7 +67,11 @@ const overridesSchema = z
           .object({
             workerId: idSchema,
             // per_diem / allowance (and overtime) with billed 0: left out of this invoice.
-            category: z.enum(['regular', 'overtime', 'double_time', 'per_diem', 'allowance']).nullable().optional(),
+            // travel (R3): billed travel hours, a key of its own.
+            category: z
+              .enum(['regular', 'overtime', 'double_time', 'travel', 'per_diem', 'allowance'])
+              .nullable()
+              .optional(),
             rate: decimal.optional(),
             rateMinor: z.string().regex(/^\d{1,12}$/u).nullable().optional(),
             billedHours: decimal.optional(),
@@ -82,6 +89,26 @@ const overridesSchema = z
       .nullable()
       .optional(),
     purchaseNo: z.string().trim().max(200).nullable().optional(),
+    /** R3: per diem / allowance days added to or removed from this invoice, reason required. */
+    extras: z
+      .array(
+        z
+          .object({
+            workerId: idSchema,
+            /** Named item kind (R1); 'allowance' = "Safety allowance"; 'other' needs itemName. */
+            itemKind: z.enum(['per_diem', 'meals', 'safety', 'allowance', 'hotel', 'travel', 'other']),
+            itemName: z.string().trim().min(1).max(60).optional(),
+            addDays: z.array(extraUnit).max(62).default([]),
+            removeDays: z.array(extraUnit).max(62).default([]),
+            /** Nights (units) of an item counted by quantity, e.g. the hotel allowance. */
+            addNights: z.number().int().min(0).max(99).optional(),
+            removeNights: z.number().int().min(0).max(99).optional(),
+            reason: z.string().trim().max(2000).optional(),
+          })
+          .strict(),
+      )
+      .max(200)
+      .optional(),
   })
   .strict();
 type OverridesInput = z.infer<typeof overridesSchema>;
@@ -101,6 +128,20 @@ function engineOverrides(value: OverridesInput | undefined | null) {
     })),
     tax: value.tax ?? null,
     purchaseNo: value.purchaseNo ?? null,
+    ...(value.extras?.length
+      ? {
+          extras: value.extras.map((item) => ({
+            workerId: item.workerId,
+            itemKind: item.itemKind,
+            ...(item.itemName ? { itemName: item.itemName } : {}),
+            addUnits: item.addDays,
+            removeUnits: item.removeDays,
+            addQuantity: item.addNights ?? null,
+            removeQuantity: item.removeNights ?? null,
+            reason: item.reason ?? null,
+          })),
+        }
+      : {}),
   };
 }
 
@@ -143,11 +184,20 @@ const companionGuard = z.string().regex(/^\d{1,18}$/u).nullable().optional();
 const requestKey = z.string().trim().min(8).max(200);
 /** Time lines one row per worker (default) or one row per time entry. */
 const lineGrouping = z.enum(['worker', 'detailed']).optional();
-/** R2: title on the invoice (the domain checks 120 characters, one line) and Send to / CC. */
+/** R2: title on the invoice (the domain checks 120 characters, one line). */
 const title = z.string().max(500).nullable().optional();
+/** R3 "Bill to": another office (null = no office, the client address) for this invoice only. */
+const officeChoice = idSchema.nullable().optional();
+/**
+ * R2/R3 "Send to" / CC: the people this invoice is addressed to (may be empty); absent or null =
+ * the default. The domain normalizes and checks each address.
+ */
 const recipientEmail = z.string().max(254);
-const recipients = z
-  .object({ to: z.array(recipientEmail).max(5).optional(), cc: z.array(recipientEmail).max(5).optional() })
+const recipientsChoice = z
+  .object({
+    to: z.array(recipientEmail).max(5).default([]),
+    cc: z.array(recipientEmail).max(5).default([]),
+  })
   .strict()
   .nullable()
   .optional();
@@ -165,7 +215,8 @@ const createSchema = z
     replacesInvoiceId: idSchema.optional(),
     lineGrouping,
     title,
-    recipients,
+    officeId: officeChoice,
+    recipients: recipientsChoice,
   })
   .strict();
 /** One request per fix; every write re-checks scope server side and returns the new preview. */
@@ -181,7 +232,8 @@ const operationSchema = z.discriminatedUnion('operation', [
       replacesInvoiceId: idSchema.optional(),
       lineGrouping,
       title,
-      recipients,
+      officeId: officeChoice,
+      recipients: recipientsChoice,
     })
     .strict(),
   z
@@ -197,7 +249,17 @@ const operationSchema = z.discriminatedUnion('operation', [
       replacesInvoiceId: idSchema.optional(),
       lineGrouping,
       title,
-      recipients,
+      officeId: officeChoice,
+      recipients: recipientsChoice,
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('addContact'),
+      ...scopeFields,
+      name: z.string().trim().min(2).max(160),
+      email: z.email().max(254),
+      officeId: idSchema.nullable().optional(),
     })
     .strict(),
   z.object({ operation: z.literal('includePending'), ...scopeFields, sources: z.array(refSchema).min(1).max(1000), requestKey }).strict(),
@@ -302,6 +364,16 @@ const operationSchema = z.discriminatedUnion('operation', [
     .strict(),
 ]);
 
+function billToFields(command: {
+  officeId?: string | null;
+  recipients?: { to: string[]; cc: string[] } | null;
+}) {
+  return {
+    ...(command.officeId !== undefined ? { officeId: command.officeId } : {}),
+    ...(command.recipients ? { recipients: command.recipients } : {}),
+  };
+}
+
 function denied(status: number, code: string, correlationId: string) {
   return json({ success: false, code, correlationId }, { status, headers });
 }
@@ -390,15 +462,19 @@ export const GET: RequestHandler = ({ locals, url }) => {
         { headers },
       );
     }
+    const preview = quickInvoicePreview(context, {
+      ...parsed.data,
+      overrides,
+      excludedExpenseIds: excluded,
+      leaveOut,
+    });
     return json(
       {
         success: true,
-        preview: quickInvoicePreview(context, {
-          ...parsed.data,
-          overrides,
-          excludedExpenseIds: excluded,
-          leaveOut,
-        }),
+        preview: {
+          ...preview,
+          billTo: quickInvoiceBillTo(context, parsed.data.projectId, preview.stream?.id ?? null),
+        },
       },
       { headers },
     );
@@ -455,7 +531,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
         expectedCompanionTotalMinor: command.expectedCompanionTotalMinor ?? null,
         ...(command.lineGrouping ? { lineGrouping: command.lineGrouping } : {}),
         ...(command.title ? { title: command.title } : {}),
-        ...(command.recipients ? { recipients: command.recipients } : {}),
+        ...billToFields(command),
       });
       if (result.ok && command.replacesInvoiceId)
         linkReplacement(context, command.projectId, result.invoiceId, command.replacesInvoiceId);
@@ -473,7 +549,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
         replacesInvoiceId: command.replacesInvoiceId ?? null,
         ...(command.lineGrouping ? { lineGrouping: command.lineGrouping } : {}),
         ...(command.title ? { title: command.title } : {}),
-        ...(command.recipients ? { recipients: command.recipients } : {}),
+        ...billToFields(command),
       });
       return json({ success: result.ok, ...result }, { status: result.ok ? 200 : 409, headers });
     }
@@ -509,6 +585,20 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
       case 'setIssuerBank':
         quickInvoiceSetIssuerBank(context, command);
         break;
+      case 'addContact': {
+        // Inline "Add contact" on Bill to: a real, audited client contact of the project client.
+        const project = context.sqlite
+          .prepare('SELECT client_id FROM project WHERE id=?')
+          .get(command.projectId) as { client_id: string } | undefined;
+        if (!project) throw new ValidationError('Project not found');
+        result = context.repository.createClientContact(context.principal, {
+          clientId: project.client_id,
+          name: command.name,
+          email: command.email,
+          ...(command.officeId ? { officeId: command.officeId } : {}),
+        });
+        break;
+      }
       case 'setTax':
         result = quickInvoiceSetTax(context, { ...scope, scope: command.scope, tax: command.tax });
         break;
@@ -532,7 +622,17 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
           ? { ...scope, billingRuleId: (result as { billingRuleId: string }).billingRuleId }
           : scope,
     );
-    return json({ success: true, result, preview }, { headers });
+    return json(
+      {
+        success: true,
+        result,
+        preview: {
+          ...preview,
+          billTo: quickInvoiceBillTo(context, command.projectId, preview.stream?.id ?? null),
+        },
+      },
+      { headers },
+    );
   } catch (caught) {
     if (caught instanceof RateSaveError)
       return json(

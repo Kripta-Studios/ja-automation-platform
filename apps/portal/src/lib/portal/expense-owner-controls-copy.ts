@@ -111,6 +111,7 @@ const copy = {
     'Quantidade x valor por unidade',
   ],
   quantity: ['Quantity', 'Cantidad', 'Quantidade'],
+  nights: ['Nights', 'Noches', 'Noites'],
   unitAmount: [
     'Unit amount ({currency})',
     'Importe por unidad ({currency})',

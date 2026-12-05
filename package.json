@@ -59,6 +59,7 @@
     "eslint": "catalog:",
     "eslint-config-prettier": "catalog:",
     "eslint-plugin-svelte": "catalog:",
+    "pdf-lib": "1.17.1",
     "playwright": "catalog:",
     "prettier": "catalog:",
     "prettier-plugin-svelte": "catalog:",

@@ -1,4 +1,4 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { assertLiveSession, AccessDeniedError } from '@ja/database';
 import { invoiceDocumentSnapshot } from '$lib/server/invoice-draft-preview';
@@ -7,9 +7,11 @@ import { actionFail, actionSuccess } from '$lib/server/actions/action-message';
 import { decimalToMinor } from '$lib/server/action-utils';
 import { formObject } from '$lib/server/action-utils';
 import { base } from '$app/paths';
-import { ConflictError, ValidationError } from '@ja/database';
+import { ConflictError, ValidationError, canRecalculateInvoiceCost } from '@ja/database';
 import { ensureInvoiceRevisionPdf } from '$lib/server/invoice-revision-pdf';
 import { queueInvoiceEmailFromDialog } from '$lib/server/invoice-email-form';
+import { quickInvoiceBillTo } from '$lib/server/quick-invoice-bill-to';
+import { invoiceExtrasMoveOffer, moveInvoiceExtrasFromDraft } from '$lib/server/invoice-extras-move';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, params, url }) => {
@@ -36,6 +38,9 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       /** Payments and reversals in date order, for the read-only history (T12 round 2). */
       history: Array<{ kind: 'payment' | 'reversal'; date: string; amountMinor: string }>;
     } | null = null;
+    // Plan 08 6.5: the cost-freeze state for "Recalculate cost with today's rules" (owner /
+    // finance; never a back office with pay hidden). Only the three keys the action needs.
+    let costRecalc: { costBasis: unknown; costRevision: unknown; costFrozenAt: unknown } | null = null;
     if (
       ['issued', 'sent', 'partially_paid', 'overdue', 'paid'].includes(state) &&
       ['owner_admin', 'finance_admin', 'auditor_read_only'].includes(context.principal.role)
@@ -43,6 +48,8 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       const row = context.v3
         .masterLedger(context.principal, { projectId: String((preview.invoice as Record<string, unknown>).project_id ?? '') })
         .find((entry) => entry.invoiceId === params.id);
+      if (row && canRecalculateInvoiceCost(context.principal))
+        costRecalc = { costBasis: row.costBasis, costRevision: row.costRevision, costFrozenAt: row.costFrozenAt };
       if (row)
         balance = {
           // What the client still owes: net of payments and of credit notes (T12).
@@ -64,11 +71,26 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
           ].sort((a, b) => a.date.localeCompare(b.date)),
         };
     }
+    // R3 "Bill to" options for an unissued draft (finance roles only).
+    const invoiceRow = preview.invoice as Record<string, unknown>;
+    const billToOptions =
+      state === 'draft' && ['owner_admin', 'finance_admin'].includes(context.principal.role)
+        ? quickInvoiceBillTo(
+            context,
+            String(invoiceRow.project_id ?? ''),
+            invoiceRow.billing_rule_id ? String(invoiceRow.billing_rule_id) : null,
+          )
+        : null;
+    // "Put them on the hours / expenses invoice" on an open draft (plan 04 §6.5); null otherwise.
+    const extrasMove = state === 'draft' ? invoiceExtrasMoveOffer(context, params.id) : null;
     return {
       user: locals.user,
       preview,
+      billToOptions,
       issueCheck,
       balance,
+      extrasMove,
+      costRecalc,
       documentSnapshot: invoiceDocumentSnapshot(preview, locale),
     };
   } catch {
@@ -84,6 +106,62 @@ const asBilling = <T extends { params: Record<string, string> }>(event: T) => ({
 });
 
 export const actions: Actions = {
+  /** R3: office and recipients of this unissued draft ('project' / '' / office id; list or default). */
+  setInvoiceBillTo: async ({ locals, request, params }) => {
+    if (!locals.user) return fail(401, { success: false, action: 'setInvoiceBillTo' });
+    const form = await request.formData();
+    const office = String(form.get('office') ?? 'project');
+    const recipientsMode = String(form.get('recipientsMode') ?? 'default');
+    const to = String(form.get('recipients') ?? '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const context = openPortalRepository(locals);
+    try {
+      context.repository.setInvoiceDraftBillTo(context.principal, params.id, {
+        office: office === 'project' ? 'default' : { officeId: office || null },
+        recipients: recipientsMode === 'list' ? { to } : 'default',
+      });
+      return { success: true, action: 'setInvoiceBillTo' };
+    } catch (caught) {
+      if (caught instanceof AccessDeniedError)
+        return fail(403, { success: false, action: 'setInvoiceBillTo', message: caught.message });
+      if (caught instanceof ValidationError || caught instanceof ConflictError)
+        return fail(400, { success: false, action: 'setInvoiceBillTo', message: caught.message });
+      throw caught;
+    } finally {
+      context.sqlite.close();
+    }
+  },
+  /** R3: inline "Add contact" from Bill to: a real, audited contact of the invoice client. */
+  addBillToContact: async ({ locals, request, params }) => {
+    if (!locals.user) return fail(401, { success: false, action: 'addBillToContact' });
+    const form = await request.formData();
+    const context = openPortalRepository(locals);
+    try {
+      const row = context.sqlite
+        .prepare('SELECT p.client_id FROM invoice i JOIN project p ON p.id=i.project_id WHERE i.id=?')
+        .get(params.id) as { client_id: string } | undefined;
+      if (!row) throw new ValidationError('Invoice not found');
+      const email = String(form.get('email') ?? '').trim();
+      const officeId = String(form.get('officeId') ?? '').trim();
+      context.repository.createClientContact(context.principal, {
+        clientId: row.client_id,
+        name: String(form.get('name') ?? ''),
+        email,
+        ...(officeId ? { officeId } : {}),
+      });
+      return { success: true, action: 'addBillToContact', email: email.toLowerCase() };
+    } catch (caught) {
+      if (caught instanceof AccessDeniedError)
+        return fail(403, { success: false, action: 'addBillToContact', message: caught.message });
+      if (caught instanceof ValidationError || caught instanceof ConflictError)
+        return fail(400, { success: false, action: 'addBillToContact', message: caught.message });
+      throw caught;
+    } finally {
+      context.sqlite.close();
+    }
+  },
   updateInvoiceDraftDetails: (event) => billingActions.updateInvoiceDraftDetails(asBilling(event)),
   issueInvoice: (event) => billingActions.issueReviewedInvoice(asBilling(event)),
   sendInvoice: (event) => billingActions.sendInvoice(asBilling(event)),
@@ -333,6 +411,51 @@ export const actions: Actions = {
     } finally {
       context.sqlite.close();
     }
+  },
+  /**
+   * "Put them on the hours invoice" / "Put them on the expenses invoice" (plan 04 §6.5), after
+   * the confirmation dialog. A draft left with nothing is deleted only when the dialog said so
+   * (deleteEmptyDraft); then the page goes to the receiving draft, or to Billing.
+   */
+  moveInvoiceExtras: async ({ locals, request, params, url }) => {
+    const extra = { actionName: 'moveInvoiceExtras', correlationId: locals.correlationId };
+    if (!locals.user)
+      return actionFail(401, 'action.error.unauthenticated', {}, undefined, {
+        ...extra,
+        code: 'INVOICE_SIGN_IN_REQUIRED',
+      });
+    const object = await formObject(request).catch(() => null);
+    const version = Number(object?.version);
+    const placement = object?.placement;
+    if (
+      !object ||
+      !Number.isSafeInteger(version) ||
+      version < 1 ||
+      (placement !== 'hours' && placement !== 'expenses')
+    )
+      return actionFail(400, 'action.error.validation', {}, 'Reload the invoice and try again.', {
+        ...extra,
+        code: 'INVOICE_EXTRAS_MOVE_INVALID',
+      });
+    const context = openPortalRepository(locals);
+    let target: string;
+    try {
+      const moved = moveInvoiceExtrasFromDraft(context, params.id, {
+        placement,
+        expectedVersion: version,
+        deleteEmptyDraft: object.deleteEmptyDraft === 'on' || object.deleteEmptyDraft === 'true',
+      });
+      const lang = url.searchParams.get('lang');
+      const langQuery = lang ? `lang=${encodeURIComponent(lang)}` : '';
+      target = moved.nextInvoiceId
+        ? `${base}/app/billing/invoices/${encodeURIComponent(moved.nextInvoiceId)}?extrasMoved=1${langQuery ? `&${langQuery}` : ''}`
+        : `${base}/app/billing${langQuery ? `?${langQuery}` : ''}`;
+    } catch (caught) {
+      return billingActionFailure(caught, 'moveInvoiceExtras', context.principal.role);
+    } finally {
+      context.sqlite.close();
+    }
+    redirect(303, target);
   },
   /** Round 2: rebuild a stale draft from the current hours, rates and settings. */
   refreshInvoiceDraft: async ({ locals, request, params, url }) => {

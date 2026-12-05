@@ -941,7 +941,11 @@ describe('Client Essential finance truth and payment reversals', () => {
       collectedMinor: (total - 100n).toString(),
       outstandingMinor: '100',
       paymentStatus: 'partially_paid',
-      directCostMinor: '4000',
+      // R4 (plan 08 6.4): an issued invoice's direct cost is the worker pay frozen at issue
+      // (the assignment override's 50% of the 10,000 eligible labor), not the internal cost
+      // rule (4,000/h), which is only an optional overhead overlay now.
+      costBasis: 'pay',
+      directCostMinor: '5000',
       directCostComplete: true,
       directCostMissingSourceIds: [],
     });
@@ -964,7 +968,8 @@ describe('Client Essential finance truth and payment reversals', () => {
     expect(v3.masterLedger(finance, { projectId: project.id, end: '2026-08-31' })[0]).toMatchObject(
       {
         expectedCollectionDate: null,
-        directCostMinor: '4000',
+        costBasis: 'pay',
+        directCostMinor: '5000',
         directCostComplete: true,
         directCostMissingSourceIds: [],
       },

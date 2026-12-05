@@ -28,6 +28,54 @@ const copy = {
   extrasHelp: ['They are never taxed.', 'Nunca llevan impuesto.', 'Nunca têm imposto.'],
   extrasToHours: ['Put them on the hours invoice', 'Ponerlos en la factura de horas', 'Colocar na fatura de horas'],
   extrasToExpenses: ['Put them on the expenses invoice', 'Ponerlos en la factura de gastos', 'Colocar na fatura de despesas'],
+  // Invoice page of an open draft: move them (plan 04 §6.5); a draft left with nothing is deleted
+  // only after this confirmation (plan 12 `deleteDraftConfirm` wording).
+  extrasNowHours: [
+    'Per diem and allowances are on the hours invoice.',
+    'Los viáticos y complementos están en la factura de horas.',
+    'A diária e os adicionais estão na fatura de horas.',
+  ],
+  extrasNowExpenses: [
+    'Per diem and allowances are on the expenses invoice.',
+    'Los viáticos y complementos están en la factura de gastos.',
+    'A diária e os adicionais estão na fatura de despesas.',
+  ],
+  extrasMoveConfirmHours: [
+    'Move per diem and allowances to the hours invoice? The open drafts for these dates are rebuilt. They are never taxed.',
+    '¿Pasar los viáticos y complementos a la factura de horas? Se rehacen los borradores abiertos de estas fechas. Nunca llevan impuesto.',
+    'Passar a diária e os adicionais para a fatura de horas? Os rascunhos abertos destas datas são refeitos. Nunca têm imposto.',
+  ],
+  extrasMoveConfirmExpenses: [
+    'Move per diem and allowances to the expenses invoice? The open drafts for these dates are rebuilt. They are never taxed.',
+    '¿Pasar los viáticos y complementos a la factura de gastos? Se rehacen los borradores abiertos de estas fechas. Nunca llevan impuesto.',
+    'Passar a diária e os adicionais para a fatura de despesas? Os rascunhos abertos destas datas são refeitos. Nunca têm imposto.',
+  ],
+  extrasMoveDeletesThis: [
+    'This draft has nothing else on it, so it will be deleted. Its hours and expenses stay ready to invoice.',
+    'Este borrador no tiene nada más, así que se eliminará. Sus horas y gastos siguen listos para facturar.',
+    'Este rascunho não tem mais nada, então será excluído. As horas e despesas continuam prontas para faturar.',
+  ],
+  extrasMoveDeletesExpensesDraft: [
+    'The expenses draft has nothing else on it, so it will be deleted.',
+    'El borrador de gastos no tiene nada más, así que se eliminará.',
+    'O rascunho de despesas não tem mais nada, então será excluído.',
+  ],
+  extrasMoveDeletesHoursDraft: [
+    'The hours draft has nothing else on it, so it will be deleted.',
+    'El borrador de horas no tiene nada más, así que se eliminará.',
+    'O rascunho de horas não tem mais nada, então será excluído.',
+  ],
+  extrasMoveYes: ['Move them', 'Moverlos', 'Movê-los'],
+  extrasMoveYesDelete: [
+    'Move them and delete the draft',
+    'Moverlos y eliminar el borrador',
+    'Movê-los e excluir o rascunho',
+  ],
+  extrasMoved: [
+    'Per diem and allowances moved.',
+    'Viáticos y complementos movidos.',
+    'Diária e adicionais movidos.',
+  ],
   clientHelp: [
     'Default for this client’s projects. A project can choose otherwise in Settings → Rates, pay and invoicing.',
     'Valor por defecto para los proyectos de este cliente. Cada proyecto puede elegir otra cosa en Ajustes → Tarifas, pagos y facturación.',

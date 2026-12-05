@@ -620,7 +620,9 @@
               >
               {#if editUsesQuantity}
                 <label
-                  ><span>{c('quantity')}</span><input
+                  ><span
+                    >{c(editCategory.trim() === 'hotel' || editCategory.trim() === 'accommodation' ? 'nights' : 'quantity')}</span
+                  ><input
                     inputmode="numeric"
                     autocomplete="off"
                     required

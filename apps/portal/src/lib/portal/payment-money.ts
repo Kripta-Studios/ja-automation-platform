@@ -20,9 +20,24 @@ export function minorDigitsFor(currency: string): number {
  * BigInt until the integer and fractional display parts have been assembled.
  * The number of decimals follows the currency (JPY has none).
  */
-export const paymentMoney = (minor: unknown, currency = 'USD', locale = 'en-US'): string => {
+export const paymentMoney = (minor: unknown, currency = 'USD', locale = 'en-US'): string =>
+  formatPaymentMinor(minor, currency, locale, true);
+
+/**
+ * The number of `paymentMoney` without the currency sign, with the same locale separators
+ * and grouping ("1,234.50" en-US, "1234,50" es-ES, "1.234,50" pt-BR); exact minor units.
+ */
+export const paymentAmount = (minor: unknown, currency = 'USD', locale = 'en-US'): string =>
+  formatPaymentMinor(minor, currency, locale, false);
+
+function formatPaymentMinor(
+  minor: unknown,
+  currency: string,
+  locale: string,
+  withCurrency: boolean,
+): string {
   const raw = String(minor ?? '0').trim();
-  if (!/^-?\d+$/.test(raw)) return `— ${currency}`;
+  if (!/^-?\d+$/.test(raw)) return withCurrency ? `— ${currency}` : '—';
   try {
     const amount = BigInt(raw);
     const negative = amount < 0n;
@@ -38,7 +53,13 @@ export const paymentMoney = (minor: unknown, currency = 'USD', locale = 'en-US')
       maximumFractionDigits: digits,
     });
     const integerFormatter = new Intl.NumberFormat(locale, { useGrouping: true });
-    const parts = formatter.formatToParts(negative ? -1 : 1);
+    let parts = formatter.formatToParts(negative ? -1 : 1);
+    // Number only: drop the sign of the currency and the space next to it.
+    if (!withCurrency)
+      parts = parts.filter(
+        (part) =>
+          part.type !== 'currency' && !(part.type === 'literal' && /^\s*$/u.test(part.value)),
+      );
     const formattedWhole = integerFormatter.format(whole);
     let integerSeen = false;
     return parts
@@ -54,9 +75,9 @@ export const paymentMoney = (minor: unknown, currency = 'USD', locale = 'en-US')
       })
       .join('');
   } catch {
-    return `— ${currency}`;
+    return withCurrency ? `— ${currency}` : '—';
   }
-};
+}
 
 /** Plain input text of exact minor units for the currency ("1234.50", JPY "1500"). */
 export const minorToInputText = (minor: unknown, currency = 'USD'): string => {

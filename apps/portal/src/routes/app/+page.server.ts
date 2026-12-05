@@ -5,8 +5,13 @@ import { ownerFinanceSummary } from '$lib/portal/owner-finance';
 import { moneyFinanceSummary } from '$lib/server/finance-engine-api';
 import { redirect } from '@sveltejs/kit';
 import { base } from '$app/paths';
+import { NOT_BILLED_TIME_ENTRY_SQL } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
-import { WorkerMessageRepository, type WorkerMessageRow } from '@ja/database';
+import {
+  WorkerMessageRepository,
+  listOwnerPmApprovalNotices,
+  type WorkerMessageRow,
+} from '@ja/database';
 import { buildMissingList, missingPeopleCount } from '$lib/server/missing-list';
 import {
   projectManagerDashboardProjection,
@@ -212,7 +217,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
         .prepare(
           `SELECT project_id projectId,SUM(minutes) minutes FROM time_entry
             WHERE approval_state IN ('approved','locked') AND invoice_id IS NULL
-              AND billability_state IN ('pending','billable')
+              AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
               AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl
                      JOIN time_entry replacement ON replacement.id=rcl.correction_id
                      WHERE rcl.record_type='time_entry' AND rcl.original_id=time_entry.id
@@ -363,9 +368,21 @@ export const load: PageServerLoad = ({ locals, url }) => {
         return null;
       }
     })();
+    // Open point 22: unread approvals made by project managers, on the owner's Home only.
+    const pmApprovals = (() => {
+      if (context.principal.role !== 'owner_admin') return [];
+      try {
+        return listOwnerPmApprovalNotices(context.sqlite, context.principal, { limit: 5 }).map(
+          (view) => ({ id: view.id, createdAt: view.created_at, notice: view.pm_approval }),
+        );
+      } catch {
+        return [];
+      }
+    })();
     return {
       homeInbox,
       missingCount,
+      pmApprovals,
       workerMessages: workerMessages(),
       user: { ...locals.user, canonicalOwner: assistantCanonicalOwner(locals.user) },
       section: 'today',

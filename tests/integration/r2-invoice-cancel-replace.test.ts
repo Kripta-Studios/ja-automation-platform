@@ -167,10 +167,11 @@ describe('R2 cancel and make a new one', () => {
         },
       },
     });
-    // No amount override is part of the prefill.
+    // No amount override (and no days adjustment) is part of the prefill; the office is (R3).
     expect(Object.keys(result.newInvoice.prefill).sort()).toEqual(
-      ['extrasOn', 'lineGrouping', 'purchaseNo', 'recipients', 'title'].sort(),
+      ['extrasOn', 'lineGrouping', 'officeId', 'purchaseNo', 'recipients', 'title'].sort(),
     );
+    expect(result.newInvoice.prefill.officeId).toBeNull();
     const after = s.row(invoiceId);
     expect(after.state).toBe('void');
     // History unchanged: snapshot, number, total and PDF hash.

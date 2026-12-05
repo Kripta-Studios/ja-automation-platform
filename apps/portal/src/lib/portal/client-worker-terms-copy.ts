@@ -3,6 +3,8 @@
  * for new people) and of the named Extras items (plan 12 sections 4.3 and 4.4; plan 02
  * section 2.3). [en-US, es-ES, pt-BR].
  */
+import { paymentAmount } from './payment-money';
+
 type CopyValue = readonly [string, string, string];
 
 const copy = {
@@ -146,6 +148,12 @@ const copy = {
     'El trabajador indica cuántos en un gasto. Al cliente se le cobra la misma cantidad al importe del cliente.',
     'O trabalhador informa quantos em uma despesa. O cliente paga a mesma quantidade pelo valor do cliente.',
   ],
+  countedNights: ['Nights the worker enters', 'Noches que indica el trabajador', 'Noites informadas pelo trabalhador'],
+  countedNightsHelp: [
+    'Billed per night from the worker\'s hotel claim: the client is charged the same nights at the client amount.',
+    'Se factura por noche desde el gasto de hotel del trabajador: al cliente se le cobran las mismas noches al importe del cliente.',
+    'Faturado por noite a partir da despesa de hotel do trabalhador: o cliente paga as mesmas noites pelo valor do cliente.',
+  ],
   invoiceText: ['Text on the invoice', 'Texto en la factura', 'Texto na fatura'],
   invoiceTextHelp: [
     'What the client reads on the line. Leave empty to print "{default}".',
@@ -163,6 +171,17 @@ const copy = {
   previewDay: ['{item} · {unit} per day', '{item} · {unit} por día', '{item} · {unit} por dia'],
   previewMonth: ['{item} · {unit} per month', '{item} · {unit} al mes', '{item} · {unit} por mês'],
   previewQty: ['{item} · {unit} each', '{item} · {unit} por unidad', '{item} · {unit} por unidade'],
+  previewNight: ['{item} · {unit} per night', '{item} · {unit} por noche', '{item} · {unit} por noite'],
+  lineNights: [
+    '{item} · {n} nights x {unit} = {total}',
+    '{item} · {n} noches x {unit} = {total}',
+    '{item} · {n} noites x {unit} = {total}',
+  ],
+  lineNightOne: [
+    '{item} · 1 night x {unit} = {total}',
+    '{item} · 1 noche x {unit} = {total}',
+    '{item} · 1 noite x {unit} = {total}',
+  ],
   lineDay: [
     '{item} · {n} days x {unit} = {total}',
     '{item} · {n} días x {unit} = {total}',
@@ -237,6 +256,11 @@ export function extraItemInvoiceDefault(kind: string, name?: string | null): str
   return copy[KIND_KEYS[kind as ExtraItemKind] ?? 'kindOther'][0];
 }
 
+/** An Extras item whose quantity is nights: kind 'hotel' counted by quantity. */
+export function isNightsItem(item: Readonly<{ kind: string; counted: string }>): boolean {
+  return item.kind === 'hotel' && item.counted === 'quantity';
+}
+
 /**
  * The line a worker reads for one of his own extras: "Per diem · 3 days x 40.00 USD =
  * 120.00 USD". With no counted unit yet: "Per diem · 40.00 USD per day". `unit` and `total`
@@ -254,6 +278,16 @@ export function workerExtraLine(
   }>,
 ): string {
   const item = extraItemDisplayName(locale, line.kind, line.name);
+  // A hotel counted by quantity is counted in nights (owner decision 2026-12-05).
+  if (isNightsItem(line))
+    return line.units > 0
+      ? termsText(locale, line.units === 1 ? 'lineNightOne' : 'lineNights', {
+          item,
+          n: line.units,
+          unit: line.unit,
+          total: line.total,
+        })
+      : termsText(locale, 'previewNight', { item, unit: line.unit });
   if (line.counted === 'quantity' || line.units <= 0)
     return termsText(
       locale,
@@ -287,10 +321,18 @@ export function typedMinor(text: string, currency: string): bigint | null {
   return value > 0n ? value : null;
 }
 
-/** Exact minor units → "120.00 USD". */
-export function minorWithCurrency(minor: bigint, currency: string): string {
-  const digits = minorDigits(currency);
-  if (digits === 0) return `${minor} ${currency}`;
-  const scale = 10n ** BigInt(digits);
-  return `${minor / scale}.${(minor % scale).toString().padStart(digits, '0')} ${currency}`;
+/** BCP 47 tag of the portal money formatting for a page language. */
+export const termsLocaleTag = (locale: string | undefined): string =>
+  locale?.startsWith('es') ? 'es-ES' : locale?.startsWith('pt') ? 'pt-BR' : 'en-US';
+
+/**
+ * Exact minor units → "120.00 USD" (en), "120,00 USD" (es, pt), with the separators of the
+ * portal money formatter for the language.
+ */
+export function minorWithCurrency(
+  minor: bigint | string,
+  currency: string,
+  locale: string | undefined,
+): string {
+  return `${paymentAmount(minor.toString(), currency, termsLocaleTag(locale))} ${currency}`;
 }

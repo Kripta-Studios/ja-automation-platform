@@ -4,7 +4,7 @@
   import { intervalCopy, payIntervalWithSource, periodRange } from '$lib/portal/interval-copy';
   import PortalNavIcon from '$lib/PortalNavIcon.svelte';
   import { navIconPath } from '$lib/portal/nav-icons';
-  import { extrasText, payExtraText } from '$lib/portal/assignment-extras-copy';
+  import { extrasText, ownExtraLine, payExtraText } from '$lib/portal/assignment-extras-copy';
   import { personDisplayName } from './portal/display-name';
   import ArchivedProjectHistory from '$lib/portal/ui/ArchivedProjectHistory.svelte';
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
@@ -4755,16 +4755,19 @@
             </div>
             {#if (data.pay.extras ?? []).length}
               <div class="pay-summary-extras" data-pay-extras={(data.pay.extras ?? []).length}>
-                <strong>{extrasText(locale, 'payExtrasHidden')}</strong>
+                <!-- Answer 6 of 2026-12-04: his own extras as quantity x unit = total, in his
+                     pay currency. Hourly pay stays hidden (rule of 2026-11-29). -->
+                <strong>{extrasText(locale, 'extrasTitle')}</strong>
                 <ul>
                   {#each data.pay.extras ?? [] as row, index (index)}
                     <li>
-                      <span
-                        >{payExtraText(locale, row)}{#if row.state === 'pending'}<small>{` · ${extrasText(locale, 'waiting')}`}</small>{/if}</span
+                      <span data-own-extra-line
+                        >{ownExtraLine(locale, row)}{#if row.state === 'pending'}<small>{` · ${extrasText(locale, 'waiting')}`}</small>{/if}</span
                       >
                     </li>
                   {/each}
                 </ul>
+                <small class="form-help">{extrasText(locale, 'extrasHelpOwn')}</small>
               </div>
             {/if}
             <p class="form-help" data-pay-amounts-note>{paySummaryText(locale, 'amountsHidden')}</p>
@@ -4839,7 +4842,7 @@
                       <span
                         >{payExtraText(locale, row)}{#if row.state === 'pending'}<small>{` · ${extrasText(locale, 'waiting')}`}</small>{/if}</span
                       >
-                      <strong>{paymentMoney(row.amountMinor, row.currency, documentLanguage(locale))}</strong>
+                      <strong>{paymentMoney(row.amountMinor ?? '0', row.currency ?? amount.currency, documentLanguage(locale))}</strong>
                     </li>
                   {/each}
                 </ul>

@@ -146,6 +146,15 @@ export const load: PageServerLoad = ({ locals, params }) => {
     } catch {
       contacts = [];
     }
+    // R3: offices of this client (archived ones only for the roles that can restore them).
+    let offices: Row[] = [];
+    try {
+      offices = repository.listClientOffices(principal, params.id, {
+        includeArchived: financeVisible,
+      }) as unknown as Row[];
+    } catch {
+      offices = [];
+    }
 
     // Owner request 2026-11-25: the client's default invoice interval, in plain words with the
     // period the next invoice of that interval covers (today's period).
@@ -178,6 +187,7 @@ export const load: PageServerLoad = ({ locals, params }) => {
         : null,
       client,
       contacts,
+      offices,
       projects: projects.map((project) => ({
         ...project,
         monthMinutes: hours.get(String(project.id))?.month ?? 0,
@@ -201,7 +211,76 @@ export const load: PageServerLoad = ({ locals, params }) => {
   }
 };
 
+/** Office and contact-office writes (R3): same failure shape as the other client actions. */
+function officeAction(
+  action: string,
+  locals: App.Locals,
+  work: (context: ReturnType<typeof openPortalRepository>) => void,
+) {
+  if (!locals.user) redirect(303, '/j-aautomation/app/login');
+  const context = openPortalRepository(locals);
+  try {
+    work(context);
+    return { success: true, action };
+  } catch (caught) {
+    if (caught instanceof AccessDeniedError)
+      return fail(403, { success: false, action, message: caught.message });
+    if (caught instanceof ConflictError)
+      return fail(409, { success: false, action, message: caught.message });
+    if (caught instanceof ValidationError)
+      return fail(400, { success: false, action, message: caught.message });
+    throw caught;
+  } finally {
+    context.sqlite.close();
+  }
+}
+
+const formText = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
+
 export const actions: Actions = {
+  /** Add or edit an office: name, invoice address, tax id, main contact (audited). */
+  saveClientOffice: async ({ locals, params, request }) => {
+    const form = await request.formData();
+    const officeId = formText(form, 'officeId');
+    const expectedVersion = Number(form.get('expectedVersion') ?? '');
+    return officeAction('saveClientOffice', locals, (context) => {
+      context.repository.saveClientOffice(context.principal, {
+        clientId: params.id,
+        ...(officeId ? { officeId } : {}),
+        ...(officeId && Number.isSafeInteger(expectedVersion) ? { expectedVersion } : {}),
+        name: formText(form, 'name'),
+        billingAddress: String(form.get('billingAddress') ?? ''),
+        taxId: formText(form, 'taxId') || null,
+        defaultContactId: formText(form, 'defaultContactId') || null,
+      });
+    });
+  },
+  archiveClientOffice: async ({ locals, request }) => {
+    const form = await request.formData();
+    return officeAction('archiveClientOffice', locals, (context) => {
+      context.repository.archiveClientOffice(context.principal, formText(form, 'officeId'));
+    });
+  },
+  restoreClientOffice: async ({ locals, request }) => {
+    const form = await request.formData();
+    return officeAction('restoreClientOffice', locals, (context) => {
+      context.repository.restoreClientOffice(context.principal, formText(form, 'officeId'));
+    });
+  },
+  /** Move a contact under an office ('' = the client as a whole). */
+  setContactOffice: async ({ locals, params, request }) => {
+    const form = await request.formData();
+    const contactId = formText(form, 'contactId');
+    return officeAction('setContactOffice', locals, (context) => {
+      const owned = context.sqlite
+        .prepare('SELECT 1 FROM client_contact WHERE id=? AND client_id=?')
+        .get(contactId, params.id);
+      if (!owned) throw new ValidationError('Contact not found');
+      context.repository.updateClientContact(context.principal, contactId, {
+        officeId: formText(form, 'officeId') || null,
+      });
+    });
+  },
   /** Client default: expenses on the same invoice or on a separate one (Owner/Finance, audited). */
   setExpenseInvoice: async ({ locals, params, request }) => {
     if (!locals.user) redirect(303, '/j-aautomation/app/login');

@@ -4,6 +4,7 @@ import { createDatabase, PortalRepository } from '@ja/database';
 import { e2eCredentials, e2eLifecycleFixturesFor, portal, signIn } from './auth.js';
 import { readE2EFixturePointer } from './environment.js';
 import { e2eCostCenter } from './project-cost-center.js';
+import { liveSessionPrincipal } from './support/live-session.js';
 
 test('crew chief edits and discards a colleague draft in the browser', async ({
   page,
@@ -116,7 +117,9 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
       .getAttribute('href');
     const originalId = originalHref?.split('/').at(-1);
     if (!originalId) throw new Error('New crew time ID was not visible');
-    await returnedRow.getByRole('button', { name: 'Submit' }).click();
+    await returnedRow.getByRole('link', { name: 'Edit draft' }).click();
+    await chiefPage.getByRole('button', { name: 'Submit for approval now' }).click();
+    await chiefPage.getByRole('link', { name: 'Back to crew hours' }).click();
     await expect(returnedRow).toContainText('Submitted');
     const reviewDb = createDatabase(readE2EFixturePointer().databasePath);
     try {
@@ -127,7 +130,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
           .get(e2eCredentials.owner.email) as { id: string }
       ).id;
       repository.operationalApproveTime(
-        repository.principalFor(ownerId),
+        liveSessionPrincipal(reviewDb.sqlite, repository, ownerId),
         originalId,
         'needs_changes',
         'Please confirm the revised synthetic duration',

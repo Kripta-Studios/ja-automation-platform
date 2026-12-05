@@ -146,6 +146,7 @@ test('owner grants project crew; chief logs shared and individual actual hours',
     await entry.getByLabel(`Hours for ${firstName}`).fill('2');
     await entry.getByLabel('Work performed').fill('Final panel checks');
     await entry.getByLabel('Send for approval now').uncheck(); // keep as draft
+    await entry.getByLabel('These are separate hours. Save them anyway.').check();
     await entry.getByRole('button', { name: 'Save 2 people' }).click();
     await expect(chiefPage.locator('.entry-list li')).toHaveCount(4);
     const checkDb = createDatabase(readE2EFixturePointer().databasePath);

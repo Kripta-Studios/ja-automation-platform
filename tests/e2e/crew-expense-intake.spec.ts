@@ -95,7 +95,7 @@ test('chief records a worker expense from crew hours without seeing that worker 
     await form.locator('[name="description"]').fill(description);
     await form.getByRole('button', { name: 'Save expense', exact: true }).click();
     await expect(
-      chiefPage.locator('[data-expense-record]').filter({ hasText: 'Test parking' }),
+      chiefPage.getByRole('listitem').filter({ hasText: 'Test parking' }),
     ).toBeVisible();
 
     const check = createDatabase(databasePath);

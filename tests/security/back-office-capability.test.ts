@@ -490,7 +490,11 @@ describe('back-office edits of hours (B2-B8)', () => {
         )
         .get(approved),
     ).toEqual({ n: 1 });
-    // Only an approver decides: the back office cannot approve its own proposal.
+    expect(f.repository.backOfficeProposalForReview(owner, 'time_entry', correctionId)?.changes).toEqual([
+      { key: 'minutes', before: 480, after: 600 },
+    ]);
+    expect(() => f.repository.operationalApproveTime(f.manager, correctionId, 'approved')).toThrow(AccessDeniedError);
+    // Only the owner decides on a change proposed by the back office.
     expect(() =>
       f.repository.operationalApproveTime(backOffice(), correctionId, 'approved'),
     ).toThrow(AccessDeniedError);

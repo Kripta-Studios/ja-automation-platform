@@ -61,6 +61,11 @@ const copy = {
     'Este gasto está aprobado: tu cambio va al propietario para que lo apruebe.',
     'Esta despesa está aprovada: sua alteração vai ao proprietário para aprovação.',
   ],
+  field: ['Field', 'Campo', 'Campo'],
+  previousValue: ['Previous value', 'Valor anterior', 'Valor anterior'],
+  proposedValue: ['Proposed value', 'Valor propuesto', 'Valor proposto'],
+  workingTime: ['Working time', 'Tiempo trabajado', 'Tempo trabalhado'],
+  breakDuration: ['Break duration', 'Duración de la pausa', 'Duração da pausa'],
   proposalTitle: [
     '{name} proposes a change',
     '{name} propone un cambio',

@@ -15,7 +15,7 @@
   import { base } from '$app/paths';
   import { page } from '$app/stores';
   import type { SubmitFunction } from '@sveltejs/kit';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, type ComponentProps } from 'svelte';
   import type { ControlledValueDomain } from '../../i18n/controlled-values';
   import { documentLanguage, type PortalLocale } from '../../portal-i18n';
   import type { ProblemData } from '../../problem/contract';
@@ -24,6 +24,8 @@
   import { clockHoursFromMinutes } from '../minute-hours';
   import { ProblemNotice, SendBackReasonField, StatusBadge, formValidation } from '../ui';
   import { approvalQueueText, type ApprovalQueueCopyKey } from './approval-queue-copy';
+  import BackOfficeProposal from './BackOfficeProposal.svelte';
+  import { backOfficeText } from '../back-office-copy';
   import WeeklyHoursMarker from './WeeklyHoursMarker.svelte';
   import type { WeeklyHoursMarkerData } from './weekly-hours-copy';
   import type { ApprovalQueuePage, QueueTotals } from '../approval-queue-page';
@@ -1594,6 +1596,10 @@
                             {/if}
                           </span>
                         {/if}
+                        {#if isOwner && item.row.back_office_proposal}
+                          <BackOfficeProposal proposal={item.row.back_office_proposal as unknown as ComponentProps<typeof BackOfficeProposal>['proposal']}
+                            {locale} currency={value(item.row,'expense_currency')} />
+                        {/if}
                         {#if value(item.row, 'resubmitted')}
                           <!-- T27: a fixed or corrected record says so, with what was said and what it was. -->
                           <span class="aq-resubmitted" data-testid="aq-resubmitted">
@@ -1641,7 +1647,7 @@
                               data-testid="aq-approve-one"
                               >{busyKey === `one:${item.id}`
                                 ? t('approving')
-                                : t('approveOne')}</button
+                                : item.row.back_office_proposal ? backOfficeText(locale,'proposalYes') : t('approveOne')}</button
                             >
                           </form>
                         {/if}
@@ -1650,8 +1656,11 @@
                             type="button"
                             class="aq-secondary"
                             aria-expanded={sendBackFor === item.id}
-                            onclick={() => (sendBackFor = sendBackFor === item.id ? null : item.id)}
-                            >{t('sendBack')}</button
+                            onclick={() => {
+                              sendBackFor = sendBackFor === item.id ? null : item.id;
+                              confirmRejectFor = item.row.back_office_proposal ? sendBackFor : null;
+                            }}
+                            >{item.row.back_office_proposal ? backOfficeText(locale,'proposalNo') : t('sendBack')}</button
                           >
                         {/if}
                       </div>
@@ -1677,6 +1686,7 @@
                               : ''}
                           />
                           <div class="aq-sendback-actions">
+                            {#if !item.row.back_office_proposal}
                             <button
                               type="submit"
                               name="decision"
@@ -1684,6 +1694,7 @@
                               class="aq-primary"
                               disabled={busyKey !== null}>{t('sendBackSubmit')}</button
                             >
+                            {/if}
                             <button
                               type="button"
                               class="aq-secondary"

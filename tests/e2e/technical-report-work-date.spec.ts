@@ -6,8 +6,7 @@ test('technical report detail displays the recorded work date after reload', asy
   await signIn(page, 'worker');
   await page.goto(portal('/reports?view=technical&lang=en'), { waitUntil: 'networkidle' });
   await page
-    .getByRole('tabpanel', { name: 'Technical / PLC', exact: true })
-    .getByRole('button', { name: 'New technical report', exact: true })
+    .getByRole('button', { name: 'Technical / PLC report', exact: true })
     .click();
   const form = page.locator('form[data-report-entry-surface="technical"]');
   const project = form.locator('select[name="projectId"]');
@@ -33,7 +32,9 @@ test('technical report detail displays the recorded work date after reload', asy
     await form.getByLabel(label, { exact: true }).fill('Synthetic browser audit only.');
   await form.getByRole('button', { name: 'Save PLC report', exact: true }).click();
   await expect(form).toBeHidden();
-  await page.getByRole('tab', { name: 'Technical / PLC', exact: true }).click();
+  const register = page.locator('details').filter({ has: page.getByLabel('Search register', { exact: true }) });
+  if ((await register.count()) && !(await page.getByLabel('Search register').isVisible())) await register.locator(':scope > summary').click();
+  await page.getByRole('tab', { name: /^Technical reports/ }).click();
   await page.getByLabel('Search register', { exact: true }).fill(systemName);
   const record = page.locator('.report-register-link').filter({ hasText: systemName });
   await expect(record).toHaveCount(1);

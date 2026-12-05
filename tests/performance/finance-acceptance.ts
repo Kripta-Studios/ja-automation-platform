@@ -183,12 +183,15 @@ it('measures Money, breakdown, lines, Home and invoice preview with real request
       }
     }
     flags[flag] = false;
+    const paired = after.map((time, index) => time - before[index]!).sort((a, b) => a - b);
     console.log(
       name,
       JSON.stringify({
         baselineP95: p95(before),
         currentP95: p95(after),
         deltaMs: p95(after) - p95(before),
+        medianPairedDeltaMs: paired[Math.floor((paired.length - 1) / 2)],
+        p95PairedDeltaMs: p95(paired),
       }),
     );
     if (certifying)

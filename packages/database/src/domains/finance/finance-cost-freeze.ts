@@ -204,6 +204,7 @@ export function freezeInvoiceCostLines(
       sourceId: line.source.id,
       workerName: line.workerName,
       termSource: line.termSource,
+      ...(line.confirmedRateSource ? { confirmedRateSource: line.confirmedRateSource } : {}),
       flags: line.flags,
       ...(unconverted ? { unconverted: true } : {}),
     };

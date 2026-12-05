@@ -20,6 +20,7 @@ import {
   type OvertimeMethod,
 } from '@ja/billing-engine';
 import {
+  ACCOUNTING_PACK_COST_FX_SCHEMA,
   PERIOD_REPORT_TEMPLATE_VERSION,
   accountingPackExportTemplateVersion,
   canManageBilling,
@@ -238,12 +239,12 @@ type V3Currency = Currency;
 const WORKER_STATEMENT_ARTIFACT_RENDER_JOB_KIND = 'worker_statement_artifact_render' as const;
 type ReportLocale = 'en' | 'pt' | 'es';
 
-const accountingPackTemplateVersions = () => ({
+const accountingPackTemplateVersions = (costFxSchema?: string | null) => ({
   pdf: accountingPackExportTemplateVersion('pdf'),
-  xlsx: accountingPackExportTemplateVersion('xlsx'),
+  xlsx: accountingPackExportTemplateVersion('xlsx', costFxSchema),
   invoice_csv: accountingPackExportTemplateVersion('invoice_csv'),
-  expense_csv: accountingPackExportTemplateVersion('expense_csv'),
-  json: accountingPackExportTemplateVersion('json'),
+  expense_csv: accountingPackExportTemplateVersion('expense_csv', costFxSchema),
+  json: accountingPackExportTemplateVersion('json', costFxSchema),
 });
 
 export type ReportAttachmentType = 'daily' | 'technical';
@@ -11903,6 +11904,8 @@ export class V3Repository {
           })()
         : {};
       const snapshot = {
+        costFxSchema: ACCOUNTING_PACK_COST_FX_SCHEMA,
+        costFxLines: engineCosts.fxLines,
         costModel: ACCOUNTING_PACK_COST_MODEL,
         periodStart,
         periodEnd,
@@ -12057,7 +12060,7 @@ export class V3Repository {
       const queued = this.enqueueJob(
         'accounting_pack_artifact_render',
         `accounting-pack:${id}`,
-        { packId: id, templateVersions: accountingPackTemplateVersions() },
+        { packId: id, templateVersions: accountingPackTemplateVersions(snapshot.costFxSchema) },
         now,
       );
       const job = this.sqlite.prepare('SELECT state FROM job WHERE id=?').get(queued.id) as
@@ -12235,18 +12238,14 @@ export class V3Repository {
       throw new V3ValidationError('Accounting Pack export type is invalid');
     const cleanKey = requireText(idempotencyKey, 'Retry idempotency key');
     if (cleanKey.length > 200) throw new V3ValidationError('Retry idempotency key is too long');
-    const durableKey = `accounting-pack-retry:${packId}:${exportType}:${accountingPackExportTemplateVersion(exportType)}:${createHash(
-      'sha256',
-    )
-      .update(cleanKey)
-      .digest('hex')}`;
     return this.transaction(() => {
       const pack = this.sqlite
         .prepare(
-          'SELECT state,reconciliation_json,period_start,period_end,created_at FROM accounting_pack_run WHERE id=?',
+          "SELECT state,reconciliation_json,period_start,period_end,created_at,json_extract(snapshot_json,'$.costFxSchema') cost_fx_schema FROM accounting_pack_run WHERE id=?",
         )
         .get(packId) as
         | {
+            cost_fx_schema: string | null;
             state: string;
             reconciliation_json: string;
             period_start: string;
@@ -12264,6 +12263,8 @@ export class V3Repository {
         this.accountingPackSourcesChangedSince(pack.period_start, pack.period_end, pack.created_at)
       )
         throw new V3AccountingPackSourceChangedError();
+      const templateVersions = accountingPackTemplateVersions(pack.cost_fx_schema);
+      const durableKey = `accounting-pack-retry:${packId}:${exportType}:${templateVersions[exportType]}:${createHash('sha256').update(cleanKey).digest('hex')}`;
       const existingRetry = this.sqlite
         .prepare('SELECT id,state FROM job WHERE idempotency_key=?')
         .get(durableKey) as { id: string; state: string } | undefined;
@@ -12305,7 +12306,7 @@ export class V3Repository {
         {
           packId,
           formats: [exportType],
-          templateVersions: accountingPackTemplateVersions(),
+          templateVersions,
         },
         timestamp(),
       );

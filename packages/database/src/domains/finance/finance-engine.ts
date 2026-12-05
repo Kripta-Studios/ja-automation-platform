@@ -26,6 +26,7 @@ import { convertExact, hourlyRateForMinutes, isCurrency, money, type Currency } 
 import { workerExtraCharges, type ExtraCharge } from '../commercial/assignment-extras.ts';
 import { EXTRA_ITEM_KINDS, extraItemLabel } from '../commercial/extra-items.ts';
 import { withCommercialRuleSnapshot } from '../commercial/assignment-commercial-terms.ts';
+import { currentCurrencyConversion } from '../fx/currency-conversion.ts';
 import { proposeExchangeRate } from '../fx/exchange-rates.ts';
 import {
   claimCoverChoice,
@@ -708,6 +709,8 @@ export class FinanceEngine {
             amountMinor: row.original_amount_minor ?? row.amount_minor,
             currency: row.original_currency ?? row.currency,
             convertedMinor: unconverted ? null : row.amount_minor,
+            ...(terms.confirmedRateSource === 'ECB' || terms.confirmedRateSource === 'manual'
+              ? { confirmedRateSource: terms.confirmedRateSource } : {}),
             rate: row.fx_rate_decimal,
             rateDate: row.fx_rate_date,
             rateSource: unconverted ? null : ((row.fx_source as EconomicRateSource | null) ?? 'same'),
@@ -965,6 +968,14 @@ export class FinanceEngine {
       if (cover === 'per_diem') continue;
       const costLine = expenseCostLine(this.rates, expense, currency);
       if (!costLine) continue;
+      const conversion = costLine.rateSource === 'confirmed' &&
+        this.sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='currency_conversion'").get()
+        ? currentCurrencyConversion(this.sqlite, 'expense', id, currency)
+        : null;
+      const confirmedFx = conversion && conversion.sourceCurrency === costLine.currency &&
+        conversion.sourceAmountMinor === costLine.amountMinor && conversion.targetAmountMinor === costLine.convertedMinor
+        ? { rate: conversion.rate, rateDate: conversion.rateDate, confirmedRateSource: conversion.rateSource }
+        : {};
       const line =
         cover === 'pending'
           ? {
@@ -987,6 +998,7 @@ export class FinanceEngine {
         name: String(expense.description ?? ''),
         ...quantityOf(BigInt(line.amountMinor), facts.quantity),
         ...line,
+        ...confirmedFx,
         basis,
         termSource: null,
         ...(pricedExpense.has(id) ? { flags: [...line.flags, 'invoiced_outside' as const] } : {}),

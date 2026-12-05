@@ -306,7 +306,7 @@ describe('S7: change the stream tax from the invoice screen', () => {
 });
 
 describe('S9: fix the worker record from the invoice', () => {
-  it('corrects, submits and approves in one step with a reason; the invoice follows', () => {
+  it('corrects, submits and approves hours with a short or omitted note; the invoice follows', () => {
     const { f, owner, finance, time, context } = setup();
     // Pay and internal cost, so corrected entries are priceable (the fixture has none).
     quickInvoiceSetRate(context(owner), {
@@ -320,23 +320,13 @@ describe('S9: fix the worker record from the invoice', () => {
     });
     const approved = time('2026-08-04', 60, 'approved');
     const draft = time('2026-08-05', 90, 'draft');
-    expect(() =>
-      quickInvoiceCorrectHours(context(owner), {
-        projectId: f.project.id,
-        ...period,
-        source: { type: 'time', id: approved, version: 4 },
-        minutes: 45,
-        reason: 'short',
-        requestKey: 'phase2-fix-0',
-      }),
-    ).toThrow(/10 characters/);
     const version = (id: string) => Number((f.sqlite.prepare('SELECT version FROM time_entry WHERE id=?').get(id) as { version: number }).version);
     const fixed = quickInvoiceCorrectHours(context(owner), {
       projectId: f.project.id,
       ...period,
       source: { type: 'time', id: approved, version: version(approved) },
       minutes: 45,
-      reason: 'Lunch break was not deducted',
+      reason: 'OK',
       requestKey: 'phase2-fix-1',
     });
     expect(fixed).toMatchObject({ fromMinutes: 60, toMinutes: 45, replayed: false });
@@ -363,7 +353,7 @@ describe('S9: fix the worker record from the invoice', () => {
       ...period,
       source: { type: 'time', id: draft, version: version(draft) },
       minutes: 60,
-      reason: 'Worker logged the drive twice',
+      reason: '',
       requestKey: 'phase2-fix-2',
     });
     expect(second.toMinutes).toBe(60);

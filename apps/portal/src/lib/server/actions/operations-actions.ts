@@ -1952,12 +1952,12 @@ export const reportActions = withOperationalActionNames({
       return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');
     const requestId = String(object.requestId ?? '');
     const reason = String(object.reason ?? '').trim();
-    if (recordType === 'time_entry' && (reason.length > 2000))
+    if (recordType === 'time_entry' && reason.length > 2000)
       return actionFail(
         400,
         'problem.time.correctionReasonInvalid',
         {},
-        'Explain the correction in 3 to 2,000 characters.',
+        'The reason is optional. Use up to 2,000 characters.',
         {
           code: 'TIME_CORRECTION_REASON_INVALID',
           actionName: 'createCorrectionDraft',
@@ -1969,47 +1969,32 @@ export const reportActions = withOperationalActionNames({
     if (
       !['time_entry', 'expense', 'daily_report', 'technical_report'].includes(recordType) ||
       !originalId ||
-      !requestId ||
-      !reason
+      !requestId
     )
       return recordType === 'expense'
         ? actionFail(
             400,
-            !reason
-              ? 'problem.expenseDetail.correctionReasonInvalid'
-              : 'problem.expenseDetail.correctionFieldsInvalid',
+            'problem.expenseDetail.correctionFieldsInvalid',
             {},
-            !reason
-              ? 'Explain the correction in at least three characters.'
-              : 'Review the correction fields and reason before creating a draft.',
+            'Review the correction fields before creating a draft.',
             {
-              code: !reason
-                ? 'EXPENSE_CORRECTION_REASON_INVALID'
-                : 'EXPENSE_CORRECTION_FIELDS_INVALID',
+              code: 'EXPENSE_CORRECTION_FIELDS_INVALID',
               actionName: 'createCorrectionDraft',
               values: safeExpenseCorrectionValues(object),
-              ...(!reason
-                ? { fields: { reason: ['problem.expenseDetail.correctionReasonInvalid'] } }
-                : {}),
-              remedies: [{ id: !reason ? 'enter_reason' : 'review_expense_fields' }],
+              remedies: [{ id: 'review_expense_fields' }],
             },
           )
         : correctionInputFailure(
             'createCorrectionDraft',
             recordType,
-            !reason ? 'problem.correction.reasonRequired' : 'problem.correction.requestInvalid',
-            !reason ? 'CORRECTION_REASON_REQUIRED' : 'CORRECTION_REQUEST_INVALID',
-            !reason
-              ? 'Explain why the corrected draft is needed.'
-              : 'Select a record and provide a new correction request ID.',
+            'problem.correction.requestInvalid',
+            'CORRECTION_REQUEST_INVALID',
+            'Select a record and provide a new correction request ID.',
             object,
             [
-              ...(!['time_entry', 'daily_report', 'technical_report'].includes(recordType)
-                ? ['recordType']
-                : []),
+              ...(!['time_entry', 'daily_report', 'technical_report'].includes(recordType) ? ['recordType'] : []),
               ...(!originalId ? ['originalId'] : []),
               ...(!requestId ? ['requestId'] : []),
-              ...(!reason ? ['reason'] : []),
             ],
           );
     let patch: Record<string, unknown> | undefined;

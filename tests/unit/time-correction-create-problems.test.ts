@@ -164,6 +164,14 @@ describe('time correction creation conflict recovery', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it.each(['', 'a', 'ab'])('creates a corrected draft with optional reason %j', async (reason) => {
+    repository.createCorrectionDraft.mockReturnValue({ correctionId: 'draft-1' });
+    await submit(correction({ reason }));
+    expect(repository.createCorrectionDraft).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({ reason, originalId }),
+    );
+  });
+
   it.each([
     ['too long', 'x'.repeat(2001)],
   ])('keeps the correction form and marks a %s reason', async (_label, reason) => {

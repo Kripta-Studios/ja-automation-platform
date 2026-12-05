@@ -168,7 +168,7 @@ describe('void, replacement and credit notes', () => {
     // While issued, nothing is offered again.
     expect(quickInvoicePreview(s.context(s.finance), { projectId: s.f.project.id, ...period }).state).not.toBe('ready');
 
-    // A credit note on the same period must not block the replacement.
+    // The issued credit must be cancelled before the original invoice's sources can be released.
     const credit = s.f.repository.createInvoiceAdjustment(s.finance, {
       originalInvoiceId: original.invoiceId,
       adjustmentType: 'credit',
@@ -181,7 +181,8 @@ describe('void, replacement and credit notes', () => {
       credit.id,
       String(s.f.sqlite.prepare('SELECT CAST(total_minor AS TEXT) t FROM invoice WHERE id=?').get(credit.id)!.t),
     );
-    // Finance may void (spec), with a mandatory, audited reason.
+    expect(() => s.f.v3.voidInvoice(s.finance, original.invoiceId, '', 'void-with-live-credit')).toThrow(/linked credit note/i);
+    s.f.v3.voidInvoice(s.finance, credit.id, '', 'void-credit-before-original');
     s.f.v3.voidInvoice(s.finance, original.invoiceId, 'Wrong rate on the invoice', 'void-key-0001');
     const voided = s.f.sqlite
       .prepare('SELECT state,snapshot_json,invoice_number,CAST(total_minor AS TEXT) total FROM invoice WHERE id=?')

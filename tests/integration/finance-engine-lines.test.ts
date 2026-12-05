@@ -3,6 +3,7 @@ import { quickInvoiceCreate, quickInvoicePreview } from '../../apps/portal/src/l
 import {
   cancelInvoiceAndPrepareReplacement,
   cancelInvoicePreview,
+  ExpenseInvoiceSettingsRepository,
   financeBreakdown,
   financeLines,
   financeSummary,
@@ -93,6 +94,13 @@ describe('independent expense recovery and worker refunds', () => {
     const lines = f.engine().projectEconomics(f.project.id, '2026-11-01', '2026-11-30', f.finance).lines;
     expect(totalsJson(totalsOf(lines, 'EUR'))).toMatchObject({ incomeMinor: '20000', costMinor: '10000', profitMinor: '10000' });
     expect(quickInvoicePreview(ctx, { ...scope, periodStart: '2026-11-13', periodEnd: '2026-11-13' }).subtotalMinor).toBe('0');
+    const arrangement = new ExpenseInvoiceSettingsRepository(f.sqlite,f.repository).setProjectMode(f.owner,{
+      projectId:f.project.id, mode:'separate',
+    });
+    const date = arrangement.effectiveFrom!;
+    const expenseOnly = quickInvoicePreview(ctx,{projectId:f.project.id,periodStart:date,periodEnd:date,
+      customDates:true,repeatCharges:repeat.repeatCharges});
+    expect(expenseOnly).toMatchObject({state:'ready',stream:{streamType:'expense'},subtotalMinor:'10000'});
     const cancellation = cancelInvoicePreview(f.sqlite, f.finance, created.invoiceId);
     cancelInvoiceAndPrepareReplacement(f.sqlite, f.finance, created.invoiceId, {
       expectedVersion: cancellation.version, expectedRevision: cancellation.revision,

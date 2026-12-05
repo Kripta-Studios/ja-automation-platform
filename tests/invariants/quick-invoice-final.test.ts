@@ -437,7 +437,7 @@ describe('R3 F1 client conversion never rewrites the worker reimbursement (invar
 });
 
 describe('R3 F2 drafts and returned expenses are not on the invoice', () => {
-  it('lists and decides only sent expenses; a worker draft is refused, the owner may decide his own', () => {
+  it('lists worker drafts without selecting or deciding them, and allows the owner to decide their own draft', () => {
     const env = setup();
     const { f, finance, owner, expense, sent, context, version } = env;
     const rule = f.repository.createBillingRule(finance, {
@@ -453,7 +453,9 @@ describe('R3 F2 drafts and returned expenses are not on the invoice', () => {
     const preview = quickInvoicePreview(context(owner), { projectId: f.project.id, ...period, billingRuleId: rule.id });
     const listed = preview.expenseRows.map((row) => row.ref.id);
     expect(listed).toContain(ready.id);
-    expect(listed).not.toContain(draft.id);
+    expect(preview.expenseRows.find((row) => row.ref.id === draft.id)).toMatchObject({
+      approvalState: 'draft', selected: false,
+    });
     expect(preview.expenseRowsTotal).toBe(listed.length);
     const decide = preview.attention.find((item) => item.kind === 'expenseTreatment');
     expect(decide?.expenseIds ?? []).not.toContain(draft.id);

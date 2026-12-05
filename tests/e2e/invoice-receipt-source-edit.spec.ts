@@ -11,9 +11,20 @@ test('Owner edits a receipt currency and description in the project invoice sour
   const { db, repo, v3, project, rule, workers, owner, finance, day } = seedInvoiceProject(
     info,
     'RECEIPTEDIT',
-    11,
+    12,
   );
   try {
+    const authority = db.sqlite
+      .prepare('SELECT legal_entity_id FROM billing_rule WHERE id=?')
+      .get(rule.id)!;
+    const expenseRule = repo.createBillingRule(finance, {
+      projectId: project.id,
+      legalEntityId: String(authority.legal_entity_id),
+      streamType: 'expense',
+      cadenceType: 'custom',
+      currency: 'EUR',
+      effectiveFrom: '2026-01-01',
+    });
     const expense = repo.createExpense(workers[0], {
       projectId: project.id,
       spentOn: day,
@@ -46,7 +57,7 @@ test('Owner edits a receipt currency and description in the project invoice sour
           new URLSearchParams({
             newInvoice: '1',
             project: project.id,
-            billingRuleId: rule.id,
+            billingRuleId: expenseRule.id,
             periodStart: day,
             periodEnd: day,
             lang: 'en',

@@ -1246,7 +1246,6 @@
                         >{text('discardReason')}<input
                           name="reason"
                           maxlength="2000"
-                          required
                           disabled={busy || formBusy || uncertainCreate}
                         /></label
                       >

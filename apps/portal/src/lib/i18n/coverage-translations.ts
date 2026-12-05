@@ -5133,8 +5133,8 @@ const exact: Record<string, readonly [string, string]> = {
     'Nada mudou: edite um campo (data, horas, categoria…) antes de salvar.',
   ],
   'problem.time.correctionReasonInvalid': [
-    'Explica la corrección con entre 3 y 2.000 caracteres.',
-    'Explique a correção com 3 a 2.000 caracteres.',
+    'El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'O motivo é opcional. Use até 2000 caracteres.',
   ],
   'problem.time.correctionRecordUnavailable': [
     'Este registro de horas ya no está disponible. Revisa el registro de horas actual antes de crear una corrección.',
@@ -5318,8 +5318,8 @@ const exact: Record<string, readonly [string, string]> = {
   ],
   'problem.expenseDetail.retainedReason': ['Motivo introducido', 'Motivo informado'],
   'problem.expenseDetail.correctionReasonInvalid': [
-    'Explica la corrección con al menos tres caracteres.',
-    'Explique a correção com pelo menos três caracteres.',
+    'El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'O motivo é opcional. Use até 2000 caracteres.',
   ],
   'problem.expenseDetail.correctionAlreadyExists': [
     'Ya existe un borrador corregido para este gasto. Revisa la corrección existente.',
@@ -11830,7 +11830,7 @@ const problemEnglish: Record<string, string> = {
     'The returned correction changed before the new draft was created. Review the current correction before trying again.',
   'problem.time.correctionAccessRequired':
     'You can no longer create a correction for this time entry under your current access. Contact the project owner to review access.',
-  'problem.time.correctionReasonInvalid': 'Explain the correction in 3 to 2,000 characters.',
+  'problem.time.correctionReasonInvalid': 'The reason is optional. Use up to 2,000 characters.',
   'problem.access.invitationNotOpen':
     'This invitation was already used or revoked. The list has been refreshed.',
   'problem.time.correctionNoChanges':
@@ -11922,7 +11922,7 @@ const problemEnglish: Record<string, string> = {
   'problem.expenseDetail.submitFieldsInvalid': 'Review this expense before submitting it.',
   'problem.expenseDetail.retainedReason': 'Reason entered',
   'problem.expenseDetail.correctionReasonInvalid':
-    'Explain the correction in at least three characters.',
+    'The reason is optional. Use up to 2,000 characters.',
   'problem.expenseDetail.correctionAlreadyExists':
     'A corrected draft already exists for this expense. Review the existing correction.',
   'problem.expenseDetail.correctionStateBlocked':

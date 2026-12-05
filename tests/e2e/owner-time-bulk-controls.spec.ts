@@ -110,6 +110,12 @@ test('Owner removes hours invoiced outside from billing in one step and undoes i
   test.setTimeout(180_000);
   const { projectId, ids } = seedApprovedHours(testInfo, 0);
   await signIn(page, 'owner');
+  await page.goto(portal('/time/' + ids[0] + '?lang=en'));
+  const controls = page.locator('[data-owner-time-controls]');
+  await expect(controls).toBeVisible();
+  const edit = controls.locator('details').filter({ has: page.locator('[data-owner-time-edit]') });
+  if (!(await edit.locator('[data-owner-time-edit]').isVisible())) await edit.locator('summary').first().click();
+  await expect(edit.locator('[data-owner-time-edit-submit]')).toBeVisible();
   await page.goto(portal(listHref(projectId, 'en')));
 
   const drill = page.getByTestId('ov-drill');

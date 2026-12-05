@@ -41,6 +41,10 @@ test('Owner reopens, edits and deletes an approved expense from the interface', 
   } finally {
     db.sqlite.close();
   }
+  await page.goto(portal('/expenses/' + id + '?lang=en'));
+  await expect(page.locator('a[href="#owner-expense-manage"]')).toBeVisible();
+  await page.locator('a[href="#owner-expense-edit"]').click();
+  await expect(page.locator('[data-owner-expense-edit-submit]')).toBeVisible();
   await page.goto(portal('/manage?type=expense&lang=en'));
   await expect(page.getByRole('heading', { name: 'Data management', exact: true })).toBeVisible();
   await page

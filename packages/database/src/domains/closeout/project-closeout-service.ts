@@ -1190,7 +1190,7 @@ export class ProjectCloseoutService {
       throw error;
     }
   }
-  reopen(principal: Principal, revisionId: string, reason: string): void {
+  reopen(principal: Principal, revisionId: string, reason = ''): void {
     this.deps.assertActive(principal);
     this.deps.assertLiveSession(principal);
     if (principal.role !== 'owner_admin') throw this.deps.accessDenied('Owner role required');

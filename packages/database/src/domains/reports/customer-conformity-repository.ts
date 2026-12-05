@@ -762,7 +762,7 @@ export class CustomerConformityRepository {
       expectedPeriodReportId: string;
       conformityId: string;
       signatureDocumentId: string;
-      reason: string;
+      reason?: string;
     }>,
   ): CustomerConformity {
     this.assertFinanceWriter(principal);
@@ -948,7 +948,7 @@ export class CustomerConformityRepository {
 
   invalidateCustomerConformity(
     principal: Principal,
-    input: Readonly<{ conformityId: string; reason: string }>,
+    input: Readonly<{ conformityId: string; reason?: string }>,
   ): CustomerConformityInvalidation {
     this.assertFinanceWriter(principal);
     if (typeof input.conformityId !== 'string' || !input.conformityId.trim())

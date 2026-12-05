@@ -168,7 +168,7 @@ export class ExpenseCommercialClassificationRepository {
 
   private normalizeInput(
     input: ExpenseCommercialClassificationInput,
-  ): ExpenseCommercialClassificationInput {
+  ): ExpenseCommercialClassificationInput & { reason: string } {
     const markupBps = input.markupBps ?? 0;
     const taxBps = input.taxBps ?? 0;
     if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1)

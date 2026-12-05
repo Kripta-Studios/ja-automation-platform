@@ -115,7 +115,7 @@ export class OwnerCatalogManagement {
       id?: string;
       token?: string;
       operation: string;
-      reason: string;
+      reason?: string;
       values: Record<string, unknown>;
     },
   ) {

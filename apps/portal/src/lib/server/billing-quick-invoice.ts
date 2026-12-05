@@ -1486,9 +1486,21 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
     .find((row) => String(row.id) === input.projectId);
   if (!project) throw new ValidationError('Project not found');
   const streams = enabledStreams(context, input.projectId);
-  const stream = input.billingRuleId
+  let stream = input.billingRuleId
     ? (streams.find((candidate) => candidate.id === input.billingRuleId) ?? null)
     : chooseQuickInvoiceStream(streams, input.periodStart, input.periodEnd);
+  // A repeat may be the only charge left in a closed period. Use its expense stream
+  // directly when there is no hours invoice to create alongside it.
+  if (!input.billingRuleId && input.repeatCharges?.length && stream?.streamType === 'labor' && !stream.includeExpenses &&
+      !context.repository.repeatChargesForStream(input.projectId,stream.id,input.periodStart,input.periodEnd).length) {
+    const expense = companionStream(context,input.projectId,input.periodStart,input.periodEnd,input.customDates);
+    if (expense && context.repository.repeatChargesForStream(input.projectId,expense.id,input.periodStart,input.periodEnd).length) {
+      const hours = context.repository.billingReadiness(context.principal,stream.id,input.periodStart,input.periodEnd,input.customDates === true);
+      if (!hours.hasPositiveDraftAmount && !openSources(context,{projectId:input.projectId,billingRuleId:stream.id,
+          periodStart:input.periodStart,periodEnd:input.periodEnd}).some((source) => source.type === 'time'))
+        stream = expense;
+    }
+  }
   if (input.billingRuleId && !stream) throw new ValidationError('Billing stream not found');
   const collected: ReadinessReason[] = [];
   // A stream's terms apply only inside its effective window: bill the part of the
@@ -2219,10 +2231,12 @@ function buildAttention(
     );
     const policies = new AssignmentExpensePolicyRepository(context.sqlite);
     const frozenReceipts = new Map<string,ReturnType<typeof repeatableInvoiceLines>>();
+    const destinationIssuer = base.preview.issuerLegalEntityId ?? (base.preview.stream
+      ? context.sqlite.prepare('SELECT legal_entity_id FROM billing_rule WHERE id=?').get(base.preview.stream.id)?.legal_entity_id : null);
     for (const source of projectExpenses) {
       const holder = source.containingInvoice?.id;
       if (holder && !frozenReceipts.has(holder)) frozenReceipts.set(holder, repeatableInvoiceLines(context.sqlite,input.projectId,holder));
-      const prior = holder ? frozenReceipts.get(holder)?.filter(line => line.sourceType==='expense' && line.sourceId===source.id && line.currency===base.preview.currency && (!base.preview.issuerLegalEntityId || line.issuerId===base.preview.issuerLegalEntityId)) : undefined;
+      const prior = holder ? frozenReceipts.get(holder)?.filter(line => line.sourceType==='expense' && line.sourceId===source.id && line.currency===base.preview.currency && line.issuerId===destinationIssuer) : undefined;
       const repeat = prior?.length === 1 ? prior[0] : undefined;
       const row = (detail.get(source.id) ?? {}) as Row;
       let policyAvailable = false;
@@ -3212,6 +3226,10 @@ function createWithPlacement(context: Context, input: CreateInput): QuickInvoice
       const previous = JSON.parse(String(priorCommand.details_json));
       if (previous.hash !== commandHash || previous.projectId !== input.projectId)
         throw new ConflictError('Invoice request key was already used for a different selection.');
+      for (const id of previous.result.invoiceIds ?? [previous.result.invoiceId]) {
+        if (!sqlite.prepare("SELECT 1 FROM invoice WHERE id=? AND project_id=? AND state NOT IN ('void','cancelled','superseded')").get(id,input.projectId))
+          throw new ConflictError('The invoice from this request was removed. Review the new invoice before submitting again.');
+      }
       sqlite.exec('COMMIT');
       committed = true;
       return { ...previous.result, created: false };

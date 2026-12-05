@@ -194,10 +194,10 @@ describe('Owner management localized failure boundary', () => {
       'Esta alteração pertence a um relatório finalizado. Abra o relatório e use uma correção versionada.',
     ],
     [
-      'A reason between 3 and 2000 characters is required',
+      'The reason is limited to 2000 characters',
       'action.management.reason',
       400,
-      'Informe um motivo de correção com 3 a 2000 caracteres.',
+      'O motivo é opcional. Use até 2000 caracteres.',
     ],
     [
       'End must follow start',

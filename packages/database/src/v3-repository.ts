@@ -9590,7 +9590,7 @@ export class V3Repository {
       expectedPeriodReportId: string;
       conformityId: string;
       signatureDocumentId: string;
-      reason: string;
+      reason?: string;
     }>,
   ): CustomerConformity {
     return this.customerConformities.attachLegacyCustomerConformityEvidence(principal, input);
@@ -9622,7 +9622,7 @@ export class V3Repository {
 
   invalidateCustomerConformity(
     principal: Principal,
-    input: Readonly<{ conformityId: string; reason: string }>,
+    input: Readonly<{ conformityId: string; reason?: string }>,
   ): CustomerConformityInvalidation {
     return this.customerConformities.invalidateCustomerConformity(principal, input);
   }

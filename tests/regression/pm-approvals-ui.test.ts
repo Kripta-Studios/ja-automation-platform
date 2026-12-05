@@ -35,7 +35,9 @@ describe('Approvals queue (grouped by worker and week)', () => {
     expect(value).toContain('name="item"');
     // Each batch item is pinned to the version the reviewer saw.
     expect(value).toContain('`${item.type}:${item.id}:${item.version}`');
-    expect(value).toMatch(/name="reason"[^>]+required/);
+    expect(value).toContain('<SendBackReasonField');
+    expect(value).toMatch(/<input\b[^>]*\bname="reason"[^>]*>/);
+    expect(value).not.toMatch(/<input\b[^>]*\bname="reason"[^>]*\brequired\b/);
     expect(value).toContain('name="decision"');
     expect(value).not.toContain('window.confirm');
     // Corrections stay on the audited record path; approvals are never "undone".

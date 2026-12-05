@@ -445,7 +445,7 @@ export class OwnerTestDataPurge {
   purge(
     principal: Principal,
     target: TestDataTarget,
-    input: { reason: string; confirmation: string; fingerprint: string },
+    input: { reason?: string; confirmation: string; fingerprint: string },
   ): { plan: TestDataPlan; storageKeys: string[]; auditEntityId: string } {
     this.assertOwner(principal);
     const reason = str(input.reason).trim();

@@ -41,18 +41,18 @@ describe('document action input problems', () => {
     expect(JSON.stringify(result.data)).not.toContain('secret.txt');
   });
 
-  it('keeps the selected document and reason with an archive reason error', async () => {
+  it('keeps the selected document and reason when an optional archive reason exceeds the limit', async () => {
     const result = await documentActions.archiveDocument(
       event('documents', 'archiveDocument', {
         documentId: 'doc-1',
-        reason: 'No',
+        reason: 'x'.repeat(501),
       }),
     );
     expect(result.status).toBe(400);
     expect(result.data).toMatchObject({
       code: 'DOCUMENT_ARCHIVE_REASON_REQUIRED',
       actionName: 'archiveDocument',
-      values: { documentId: 'doc-1', reason: 'No' },
+      values: { documentId: 'doc-1', reason: 'x'.repeat(501) },
       fieldErrors: { reason: ['problem.document.archiveReasonRequired'] },
     });
   });

@@ -160,6 +160,7 @@ describe('project action input problems', () => {
     ['archiveClient', { clientId: 'client-1', version: '1' }],
     ['removeAssignment', { assignmentId: 'assignment-1', version: '1' }],
   ] as const)('checks the actual record for %s when a note is omitted', async (action, values) => {
+    fixture();
     const result = await projectActions[action](event(values));
     expect(openPortalRepository).toHaveBeenCalled();
     expect(result.data?.fieldErrors ?? {}).not.toHaveProperty('reason');

@@ -95,7 +95,7 @@ describe('owner invoice deletion problems', () => {
     expect(result.data.message).not.toBe(error.message);
   });
 
-  it('requires an explicit valid owner reason before calling the repository', async () => {
+  it.each(['', 'x'])('accepts an optional owner deletion note %j', async (note) => {
     const deleteInvoice = vi.fn();
     const close = vi.fn();
     vi.mocked(openPortalRepository).mockReturnValue({
@@ -106,18 +106,12 @@ describe('owner invoice deletion problems', () => {
     const body = new FormData();
     body.set('invoiceId', invoiceId);
     body.set('version', '4');
-    body.set('reason', '  ');
-    const result = await billingActions.deleteInvoice({
+    body.set('reason', note);
+    await billingActions.deleteInvoice({
       params: { section: 'billing' },
       request: new Request('http://localhost/app/billing', { method: 'POST', body }),
     } as never);
-    expect(result.status).toBe(400);
-    expect(result.data).toMatchObject({
-      code: 'BILLING_DELETE_REASON_INVALID',
-      fieldErrors: { reason: ['Use 3 to 2,000 characters.'] },
-      values: { invoiceId, version: '4', reason: '  ' },
-    });
-    expect(deleteInvoice).not.toHaveBeenCalled();
+    expect(deleteInvoice).toHaveBeenCalledWith({ role: 'owner_admin' }, invoiceId, note, 4);
     expect(close).toHaveBeenCalledOnce();
   });
 

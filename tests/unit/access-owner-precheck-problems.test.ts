@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { MailIdentityRepository } from '@ja/database';
 import { accessActions } from '../../apps/portal/src/lib/server/actions/access-actions';
+
+vi.mock('$lib/server/portal-repository', () => ({
+  openPortalRepository: () => ({ principal: { role: 'owner_admin' }, sqlite: { close: vi.fn() } }),
+}));
 
 function ownerEvent(action: string, fields: Record<string, string>) {
   const body = new FormData();
@@ -41,23 +46,32 @@ describe('owner access prechecks', () => {
     });
   });
 
-  it('names the missing offboarding reason without removing portal access', async () => {
-    const result = await accessActions.deprovisionMailboxUser(
-      ownerEvent('deprovisionMailboxUser', {
-        portalUserId: '00000000-0000-4000-8000-000000000001',
-        email: 'worker@example.test',
-        confirmation: 'worker@example.test',
-        reason: '',
-      }),
-    );
-    expect(result).toMatchObject({
-      status: 400,
-      data: {
-        code: 'ACCESS_OFFBOARD_FIELDS_INVALID',
+  it('allows confirmed offboarding without a note while preserving the mailbox', async () => {
+    const offboard = vi
+      .spyOn(MailIdentityRepository.prototype, 'offboardPortalUser')
+      .mockImplementation(() => {});
+    try {
+      const result = await accessActions.deprovisionMailboxUser(
+        ownerEvent('deprovisionMailboxUser', {
+          portalUserId: '00000000-0000-4000-8000-000000000001',
+          email: 'worker@example.test',
+          confirmation: 'worker@example.test',
+          mailbox: 'keep',
+        }),
+      );
+      expect(result).toMatchObject({
+        success: true,
         actionName: 'deprovisionMailboxUser',
-        fieldErrors: { reason: ['problem.access.reasonRequired'] },
-        values: { email: 'worker@example.test', reason: '' },
-      },
-    });
+        mailboxOutcome: 'kept',
+      });
+      expect(offboard).toHaveBeenCalledWith(
+        expect.objectContaining({ role: 'owner_admin' }),
+        '00000000-0000-4000-8000-000000000001',
+        'worker@example.test',
+        '',
+      );
+    } finally {
+      offboard.mockRestore();
+    }
   });
 });

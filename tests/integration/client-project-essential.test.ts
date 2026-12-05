@@ -182,7 +182,7 @@ describe('Client Essential CORE-02 clients, projects and assignments', () => {
       clientId: value.client.id,
       status: 'archived',
       version: current.version,
-      reason: 'Client account closed for the test lifecycle',
+      reason: 'x',
     });
     expect(archived.status).toBe('archived');
     expect(value.repository.listClients(value.owner)).toEqual(
@@ -204,7 +204,7 @@ describe('Client Essential CORE-02 clients, projects and assignments', () => {
       clientId: value.client.id,
       status: 'restore',
       version: archived.version,
-      reason: 'Client account reopened',
+      reason: '',
     });
     expect(restored.status).toBe('active');
     expect(
@@ -215,8 +215,8 @@ describe('Client Essential CORE-02 clients, projects and assignments', () => {
         .all(value.client.id),
     ).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ from_state: 'active', to_state: 'archived' }),
-        expect.objectContaining({ from_state: 'archived', to_state: 'active' }),
+        expect.objectContaining({ from_state: 'active', to_state: 'archived', reason: 'Note: x' }),
+        expect.objectContaining({ from_state: 'archived', to_state: 'active', reason: null }),
       ]),
     );
   });

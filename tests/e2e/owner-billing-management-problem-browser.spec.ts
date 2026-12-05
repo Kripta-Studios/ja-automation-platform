@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
-import { PortalRepository } from '@ja/database';
+import { createDatabase, PortalRepository } from '@ja/database';
 import type { Currency } from '@ja/money';
 import { liveSessionPrincipal } from './support/live-session.js';
 import { e2eCredentials, portal, signIn } from './auth.js';
@@ -94,7 +94,7 @@ function isolatedIssuedInvoice(viewport: string) {
 
 test('Owner corrects a sent invoice and confirms deletion of a paid invoice after reviewing its payments', async ({ page }) => {
   await signIn(page, 'owner');
-  const db = database();
+  const db = createDatabase(readE2EFixturePointer().databasePath).sqlite;
   try {
     const sent = isolatedIssuedInvoice('sent');
     db.prepare("UPDATE invoice SET state='sent', sent_at=issued_at WHERE id=?").run(sent.id);

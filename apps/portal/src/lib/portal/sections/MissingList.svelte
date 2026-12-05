@@ -20,6 +20,7 @@
 
   /** "21, 22, 23 Nov" / "30 Nov, 1 Dec" in the viewer's language. */
   function days(dates: readonly string[]): string {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, not state
     const byMonth = new Map<string, string[]>();
     for (const date of dates) {
       const key = date.slice(0, 7);
@@ -76,8 +77,10 @@
 
   function openFor(rows: MissingRow[]) {
     if (!rows.length) return;
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, not state
     const people = new Map<string, string>();
     for (const row of rows) people.set(row.workerId, row.workerName);
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, not state
     const projects = new Map<string, string>();
     for (const row of rows) projects.set(row.projectId, row.projectName);
     const dates = rows.flatMap((row) => [...row.hoursDays, ...row.reportDays]).sort();

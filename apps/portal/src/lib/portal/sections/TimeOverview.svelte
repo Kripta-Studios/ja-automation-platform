@@ -35,7 +35,6 @@
   import { weeklyHoursText } from './weekly-hours-copy';
   import { timeDetailText } from './time-hours';
   import { timeWeekText, type TimeWeekCopyKey } from './time-week-copy';
-  import { localToday } from '../ui/time-entry-clock';
 
   let {
     locale = 'en',
@@ -54,7 +53,6 @@
   const overview = $derived(data.overview!);
   const group = $derived(overview.group);
   const delegating = $derived(['owner_admin', 'project_manager'].includes(String(data.user.role)));
-  const today = localToday();
 
   const statusOf = (state: string): Status => {
     if (state === 'approved' || state === 'locked') return 'approved';

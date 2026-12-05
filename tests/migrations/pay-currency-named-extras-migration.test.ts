@@ -46,7 +46,8 @@ const NEW_ACTIONS = [
   'project.extra_defaults_set',
   'expense.claim_cover_choice',
 ];
-// Reviewed actions 0103 (owner R2 fixes) and 0105 (finance engine) add after this migration on a full upgrade.
+// Reviewed actions 0103 (owner R2 fixes), 0105 (finance engine) and 0106 (back office,
+// worker messages) add after this migration on a full upgrade.
 const LATER_ACTIONS = [
   'time.owner_edit_approve',
   'expense.owner_edit',
@@ -57,6 +58,13 @@ const LATER_ACTIONS = [
   'client_contact.archive',
   'client_contact.restore',
   'invoice.cost_recalculated',
+  'access.back_office_grant',
+  'access.back_office_switch',
+  'access.back_office_revoke',
+  'record.back_office_change_request',
+  'record.back_office_edit',
+  'worker_message.send',
+  'worker_message.cancel',
 ];
 const orderOf = (name: string) => (name === 'audit_action_registry' ? '1,2,3,4' : 'rowid');
 const NEW_COLUMNS: Record<string, string[]> = {

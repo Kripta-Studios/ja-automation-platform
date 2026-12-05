@@ -205,9 +205,9 @@ export function workerMessageEmail(
 export function normalizeWorkerMessageBody(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== 'string') return null;
-  // eslint-disable-next-line no-control-regex
   const cleaned = value
     .replace(/\r\n?/gu, '\n')
+    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000B-\u001F\u007F]/gu, '');
   const trimmed = cleaned.trim();
   return trimmed.length ? trimmed : null;

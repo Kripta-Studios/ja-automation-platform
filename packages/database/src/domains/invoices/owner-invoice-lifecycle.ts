@@ -5,7 +5,7 @@ import { V3Repository } from '../../v3-repository.ts';
 import { assertActiveAccount, assertLiveSession } from '../../core/authorization.ts';
 import { recordAuditEvent } from '../../core/audit.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
-import { currentInvoiceVersion } from '../billing/invoice-current-version.ts';
+import { currentInvoiceColumnSql, currentInvoiceVersion } from '../billing/invoice-current-version.ts';
 import { REVISION_FIELDS, type RevisionField } from '../billing/invoice-revision.ts';
 import { invoiceEmailRecipient } from './invoice-email.ts';
 import {
@@ -251,8 +251,10 @@ export type CancelAndReplaceResult = Readonly<{
 function invoiceRow(sqlite: DatabaseSync, invoiceId: string) {
   return sqlite
     .prepare(
-      `SELECT id,project_id,state,version,stream_type,billing_rule_id,period_start,period_end,invoice_number,
-              snapshot_json,voided_at FROM invoice WHERE id=?`,
+      `SELECT id,project_id,state,version,stream_type,billing_rule_id,period_start,period_end,
+              ${currentInvoiceColumnSql(sqlite, 'i', 'invoice_number')} invoice_number,
+              ${currentInvoiceColumnSql(sqlite, 'i', 'revision_number')} revision_number,
+              snapshot_json,voided_at FROM invoice i WHERE id=?`,
     )
     .get(invoiceId) as Row | undefined;
 }
@@ -376,7 +378,7 @@ function replacementPrefill(sqlite: DatabaseSync, invoice: Row): ReplacementPref
   };
 }
 
-function cancelBlock(sqlite: DatabaseSync, invoice: Row, expectedVersion: number | null) {
+function cancelBlock(sqlite: DatabaseSync, invoice: Row, expectedVersion: number | null, expectedRevision = 1) {
   const invoiceId = String(invoice.id);
   if (!(COLLECTIBLE as readonly string[]).includes(String(invoice.state)) || invoice.voided_at)
     return new InvoiceLifecycleBlockedError(
@@ -386,7 +388,7 @@ function cancelBlock(sqlite: DatabaseSync, invoice: Row, expectedVersion: number
         : 'Only an issued invoice can be cancelled. Delete a draft instead.',
       null,
     );
-  if (expectedVersion !== null && Number(invoice.version) !== expectedVersion)
+  if (expectedVersion !== null && (Number(invoice.version) !== expectedVersion || Number(invoice.revision_number) !== expectedRevision))
     return new InvoiceLifecycleBlockedError(
       'CHANGED',
       'This invoice changed in another session. Refresh the page and try again.',
@@ -412,6 +414,7 @@ export type CancelPreview = Readonly<{
   invoiceId: string;
   number: string | null;
   version: number;
+  revision: number;
   state: string;
   willRelease: CancelReleaseCounts;
   sentTo: string[];
@@ -431,6 +434,7 @@ export function cancelInvoicePreview(sqlite: DatabaseSync, principal: Principal,
     invoiceId,
     number: invoice.invoice_number == null ? null : String(invoice.invoice_number),
     version: Number(invoice.version),
+    revision: Number(invoice.revision_number),
     state: String(invoice.state),
     willRelease: { ...liveSourceCounts(sqlite, invoiceId), extraDays: extras.days, extraMonths: extras.months },
     sentTo: sentRecipients(sqlite, invoiceId),
@@ -457,7 +461,7 @@ export function cancelInvoiceAndPrepareReplacement(
   sqlite: DatabaseSync,
   principal: Principal,
   invoiceId: string,
-  input: Readonly<{ expectedVersion: number; reason?: string; idempotencyKey: string }>,
+  input: Readonly<{ expectedVersion: number; expectedRevision?: number; reason?: string; idempotencyKey: string }>,
 ): CancelAndReplaceResult {
   authorizeFinance(sqlite, principal);
   if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1)
@@ -482,7 +486,7 @@ export function cancelInvoiceAndPrepareReplacement(
       voidEventId = prior.id;
       replayed = true;
     } else {
-      const block = cancelBlock(sqlite, invoice, input.expectedVersion);
+      const block = cancelBlock(sqlite, invoice, input.expectedVersion, input.expectedRevision);
       if (block) throw block;
       // Nested in this transaction (savepoint): void + release + invoice.void audit.
       new V3Repository(sqlite).voidInvoice(principal, invoiceId, reason, voidKey);

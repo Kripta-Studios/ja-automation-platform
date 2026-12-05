@@ -24,6 +24,7 @@
     invoiceId,
     invoiceNumber,
     version,
+    revision,
     locale,
     sentTo = null,
     paymentsHref,
@@ -34,6 +35,7 @@
     invoiceId: string;
     invoiceNumber: string;
     version: number | string;
+    revision: number;
     locale: PortalLocale;
     sentTo?: string | null;
     paymentsHref: string;
@@ -78,7 +80,7 @@
   /** Dry run: what goes back to "ready to invoice", and who received the invoice. */
   async function loadPreview(): Promise<void> {
     try {
-      const response = await fetch(`${api}?expectedVersion=${encodeURIComponent(String(version))}`, {
+      const response = await fetch(`${api}?expectedVersion=${encodeURIComponent(String(version))}&expectedRevision=${revision}`, {
         headers: { accept: 'application/json' },
         credentials: 'same-origin',
         cache: 'no-store',
@@ -121,6 +123,7 @@
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({
           expectedVersion: Number(version),
+          expectedRevision: revision,
           reason: reason.trim(),
           idempotencyKey,
         }),

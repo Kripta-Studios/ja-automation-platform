@@ -6,7 +6,11 @@ import { moneyFinanceSummary } from '$lib/server/finance-engine-api';
 import { redirect } from '@sveltejs/kit';
 import { base } from '$app/paths';
 import { openPortalRepository } from '$lib/server/portal-repository';
-import { WorkerMessageRepository, type WorkerMessageRow } from '@ja/database';
+import {
+  WorkerMessageRepository,
+  listOwnerPmApprovalNotices,
+  type WorkerMessageRow,
+} from '@ja/database';
 import { buildMissingList, missingPeopleCount } from '$lib/server/missing-list';
 import {
   projectManagerDashboardProjection,
@@ -363,9 +367,21 @@ export const load: PageServerLoad = ({ locals, url }) => {
         return null;
       }
     })();
+    // Open point 22: unread approvals made by project managers, on the owner's Home only.
+    const pmApprovals = (() => {
+      if (context.principal.role !== 'owner_admin') return [];
+      try {
+        return listOwnerPmApprovalNotices(context.sqlite, context.principal, { limit: 5 }).map(
+          (view) => ({ id: view.id, createdAt: view.created_at, notice: view.pm_approval }),
+        );
+      } catch {
+        return [];
+      }
+    })();
     return {
       homeInbox,
       missingCount,
+      pmApprovals,
       workerMessages: workerMessages(),
       user: { ...locals.user, canonicalOwner: assistantCanonicalOwner(locals.user) },
       section: 'today',

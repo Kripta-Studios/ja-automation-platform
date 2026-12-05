@@ -1091,12 +1091,14 @@ export const timeActions = withOperationalActionNames({
         let approvedMinutes = 0;
         try {
           // All or nothing, exactly like the Approvals bulk action.
-          withAssignmentFinanceTransaction(context.sqlite, () => {
-            for (const row of sent) {
-              context.repository.operationalApproveTime(context.principal, row.id, 'approved');
-              approvedMinutes += Number(row.minutes) || 0;
-            }
-          });
+          context.repository.withPmApprovalBatch(() =>
+            withAssignmentFinanceTransaction(context.sqlite, () => {
+              for (const row of sent) {
+                context.repository.operationalApproveTime(context.principal, row.id, 'approved');
+                approvedMinutes += Number(row.minutes) || 0;
+              }
+            }),
+          );
         } catch (error) {
           approvedMinutes = 0;
           const failure = timeActionFailure(error, values);

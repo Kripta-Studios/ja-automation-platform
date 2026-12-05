@@ -15,6 +15,12 @@
   import type { PortalActionResult, PortalRow } from '../portal-data';
   import { scaleCopy, scaleLocaleTag } from './scale-shell-copy';
   import WorkerMessageLines from './WorkerMessageLines.svelte';
+  import PmApprovalLines from './PmApprovalLines.svelte';
+  import {
+    pmApprovalTitle,
+    pmApprovalWord,
+    type PmApprovalNoticeView,
+  } from '../../notifications/pm-approval-copy';
   import { workerMessageAction, workerMessageText, type WorkerMessageTopic } from '@ja/domain';
 
   let {
@@ -127,6 +133,17 @@
         title: workerMessageText(locale, 'title', { sender: message.senderName }),
         cta: workerMessageText(locale, action.key),
         href: `${base}${action.target}${action.target.includes('?') ? '&' : '?'}lang=${locale}`,
+      };
+    }
+    if (kind === 'pm_approval' && row.pm_approval && row.source_unavailable !== true) {
+      // Open point 22: "Ana approved 3 hours entries (24:00 h)". One record opens it; a batch
+      // opens the notice, which lists and links every record.
+      const notice = row.pm_approval as unknown as PmApprovalNoticeView;
+      const target = notice.count === 1 ? notificationTargetPath(row.target) : null;
+      return {
+        title: pmApprovalTitle(locale, notice),
+        cta: pmApprovalWord(locale, 'open'),
+        href: target ? `${base}${target}?lang=${locale}` : '',
       };
     }
     if (kind === 'missing_time') {
@@ -483,6 +500,8 @@
             </small>
             {#if row.kind === 'worker_message' && row.worker_message && !removed}
               <WorkerMessageLines message={row.worker_message as never} {locale} />
+            {:else if row.kind === 'pm_approval' && row.pm_approval && !removed}
+              <PmApprovalLines notice={row.pm_approval as never} {locale} max={3} />
             {:else if row.record_date}<span>{translate('Record date')}: {longDate(String(row.record_date))}</span
               >{/if}
             {#if Array.isArray(row.owner_changes) && row.owner_changes.length}

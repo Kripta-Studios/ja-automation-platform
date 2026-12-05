@@ -185,6 +185,11 @@ import {
   backOfficeChangeNotificationView,
   workerMessageNotificationView,
 } from './domains/notifications/r5-notification-views.ts';
+import {
+  notifyOwnersOfPmApproval,
+  pmApprovalNotificationView,
+  type PmApprovalRecordType,
+} from './domains/notifications/pm-approval-notice.ts';
 import { discardOwnerInvoice } from './domains/owner/owner-invoice-management.ts';
 import { ownerEditChanges } from './domains/owner/owner-edit-notice.ts';
 import {
@@ -875,7 +880,7 @@ export const INVOICE_COLLECTION_BEFORE_ISSUE =
  * detail; any other raw kind stays fully redacted.
  */
 const KNOWN_NOTIFICATION_KIND =
-  /^(?:approval_(?:requested|returned|rejected)_(?:time|expense|daily|technical)|missing_time|missing_receipt|period_ready|period_blocked|signature_outstanding|invoice_overdue|budget_exception|cap_exception|settlement_status_changed|worker_payment_status|pay_period_status|assignment_published|report_(?:submitted|approved|needs_changes|modified)|owner_edited_(?:time|expense)|worker_message|back_office_change)$/u;
+  /^(?:approval_(?:requested|returned|rejected)_(?:time|expense|daily|technical)|missing_time|missing_receipt|period_ready|period_blocked|signature_outstanding|invoice_overdue|budget_exception|cap_exception|settlement_status_changed|worker_payment_status|pay_period_status|assignment_published|report_(?:submitted|approved|needs_changes|modified)|owner_edited_(?:time|expense)|worker_message|back_office_change|pm_approval)$/u;
 
 /** A number the owner chose for a draft replaces the automatic preview number. */
 function withRequestedNumber<T extends { number: string | null }>(requested: string | null, preview: T): T {
@@ -3035,6 +3040,7 @@ export class PortalRepository {
       if (principal.role === 'owner_admin' && decision === 'approved')
         this.assertCombinedApprovalOwner(principal);
       this.time.operationalApproveTime(principal, id, decision, reason);
+      this.notifyPmApproval(principal, decision, 'time_entry', id);
       if (
         principal.role === 'owner_admin' &&
         decision === 'approved' &&
@@ -3047,6 +3053,40 @@ export class PortalRepository {
         )
       )
         throw new ConflictError('Approved unlocked time required');
+    });
+  }
+
+  /** Batch key of the open `withPmApprovalBatch` scope; null outside one. */
+  private pmApprovalBatchKey: string | null = null;
+
+  /**
+   * Open point 22: project-manager approvals made inside `work` are grouped in one in-app notice
+   * per owner ("Approve all", "Save and approve"). Outside a scope each approval gets its own.
+   */
+  withPmApprovalBatch<T>(work: () => T): T {
+    if (this.pmApprovalBatchKey) return work();
+    this.pmApprovalBatchKey = newId();
+    try {
+      return work();
+    } finally {
+      this.pmApprovalBatchKey = null;
+    }
+  }
+
+  /** Open point 22: a project manager's approval tells every active owner (in-app only). */
+  private notifyPmApproval(
+    principal: Principal,
+    decision: 'approved' | 'needs_changes' | 'rejected',
+    recordType: PmApprovalRecordType,
+    id: string,
+  ): void {
+    if (principal.role !== 'project_manager' || decision !== 'approved') return;
+    notifyOwnersOfPmApproval(this.sqlite, {
+      approverId: principal.userId,
+      batchKey: this.pmApprovalBatchKey ?? newId(),
+      recordType,
+      recordId: id,
+      at: now(),
     });
   }
 
@@ -6469,6 +6509,7 @@ export class PortalRepository {
       this.audit(principal, `expense.${decision}`, 'expense', id, {
         reason: reviewReason ?? null,
       });
+      this.notifyPmApproval(principal, decision, 'expense', id);
       if (principal.role !== 'owner_admin' || decision !== 'approved')
         return { ownerClassification: null };
       // Owner approval is also the financial review (call 2026-12-04, items 8 and 10): the
@@ -15211,6 +15252,8 @@ export class PortalRepository {
         return workerMessageNotificationView(this.sqlite, principal, row);
       if (row.kind === 'back_office_change')
         return backOfficeChangeNotificationView(this.sqlite, principal, row);
+      // Open point 22: a project manager's approvals (owner only, batch grouped).
+      if (row.kind === 'pm_approval') return pmApprovalNotificationView(this.sqlite, principal, row);
       const view = notificationRepository.notificationView(row.kind, row.subject_id);
       if (row.kind === 'issuer_payee_changed') {
         // D1 security notice (owner only): its source is the issuing company, not a

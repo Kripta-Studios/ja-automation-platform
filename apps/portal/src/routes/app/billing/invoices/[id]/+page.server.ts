@@ -112,7 +112,7 @@ export const actions: Actions = {
     const form = await request.formData();
     const office = String(form.get('office') ?? 'project');
     const recipientsMode = String(form.get('recipientsMode') ?? 'default');
-    const to = String(form.get('recipients') ?? '')
+    const list = (field: string) => String(form.get(field) ?? '')
       .split(',')
       .map((value) => value.trim())
       .filter(Boolean);
@@ -120,7 +120,7 @@ export const actions: Actions = {
     try {
       context.repository.setInvoiceDraftBillTo(context.principal, params.id, {
         office: office === 'project' ? 'default' : { officeId: office || null },
-        recipients: recipientsMode === 'list' ? { to } : 'default',
+        recipients: recipientsMode === 'list' ? { to: list('recipients'), cc: list('cc') } : 'default',
       });
       return { success: true, action: 'setInvoiceBillTo' };
     } catch (caught) {

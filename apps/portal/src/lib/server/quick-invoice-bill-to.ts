@@ -1,4 +1,4 @@
-import { clientOfficesAvailable, resolveBillTo, type InvoiceRecipients } from '@ja/database';
+import { activeClientContactSql, clientOfficesAvailable, resolveBillTo, type InvoiceRecipients } from '@ja/database';
 import type { openPortalRepository } from './portal-repository';
 
 type Context = ReturnType<typeof openPortalRepository>;
@@ -71,7 +71,7 @@ export function quickInvoiceBillTo(
     sqlite
       .prepare(
         `SELECT id,name,email,office_id FROM client_contact
-          WHERE client_id=? AND email IS NOT NULL AND trim(email)<>'' ORDER BY name`,
+          WHERE client_id=? AND email IS NOT NULL AND trim(email)<>''${activeClientContactSql(sqlite)} ORDER BY name`,
       )
       .all(project.client_id) as Array<{ id: string; name: string; email: string; office_id: string | null }>
   ).map((row) => ({ id: row.id, name: row.name, email: row.email.toLowerCase(), officeId: row.office_id }));

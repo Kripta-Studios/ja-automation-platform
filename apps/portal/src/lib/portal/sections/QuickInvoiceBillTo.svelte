@@ -10,10 +10,12 @@
   /** 'project' = follow the project; '' = no office (client address); otherwise an office id. */
   export type OfficeChoice = string;
   /** null = the default recipients; a list (possibly empty) = these people for this invoice only. */
-  export type RecipientChoice = string[] | null;
+  export type RecipientChoice = { to: string[]; cc: string[] } | null;
 </script>
 
 <script lang="ts">
+  import { contactsText } from '$lib/portal/client-contacts-copy';
+  import { contactsText } from '$lib/portal/client-contacts-copy';
   import { clientOfficesText, billToLine, type ClientOfficesCopyKey } from '$lib/portal/client-offices-copy';
 
   /**
@@ -29,7 +31,7 @@
     onAddContact,
   }: {
     options: BillToOptions;
-    locale: string;
+    locale: import('$lib/portal-i18n').PortalLocale;
     disabled?: boolean;
     officeChoice?: OfficeChoice;
     recipientChoice?: RecipientChoice;
@@ -50,11 +52,11 @@
   const chosenOfficeId = $derived(
     officeChoice === 'project' ? options.projectOfficeId : officeChoice || null,
   );
-  const recipients = $derived(recipientChoice ?? resolved?.to ?? []);
+  const recipients = $derived(recipientChoice ?? { to: resolved?.to ?? [], cc: [] });
   const recipientNames = $derived(
     recipientChoice === null
       ? (resolved?.names ?? [])
-      : recipientChoice.map(
+      : [...recipientChoice.to, ...recipientChoice.cc].map(
           (email) => options.contacts.find((contact) => contact.email === email)?.name ?? email,
         ),
   );
@@ -84,10 +86,19 @@
     ]),
   );
 
-  function toggle(email: string, checked: boolean) {
-    const current = recipientChoice ?? [...(resolved?.to ?? [])];
-    const next = checked ? [...new Set([...current, email])] : current.filter((item) => item !== email);
-    recipientChoice = next.slice(0, 5);
+  const recipientBoxes = ['to', 'cc'] as const;
+  const displayedEmails = $derived([...new Set([
+    ...sortedContacts.map((contact) => contact.email), ...recipients.to, ...recipients.cc,
+  ])]);
+  function toggle(box: 'to' | 'cc', email: string, checked: boolean) {
+    const other = box === 'to' ? 'cc' : 'to';
+    const current = recipients[box];
+    if (checked && current.length >= 5) return;
+    recipientChoice = {
+      ...recipients,
+      [box]: checked ? [...new Set([...current, email])] : current.filter((item) => item !== email),
+      [other]: checked ? recipients[other].filter((item) => item !== email) : recipients[other],
+    };
   }
 
   async function addContact() {
@@ -107,7 +118,7 @@
         addError = c('failed');
         return;
       }
-      toggle(email.toLowerCase(), true);
+      toggle('to', email.toLowerCase(), true);
       newName = '';
       newEmail = '';
       adding = false;
@@ -174,20 +185,26 @@
           ><input
             type="radio"
             name="bill-to-recipients"
-            checked={recipientChoice !== null && recipientChoice.length === 0}
-            onchange={() => (recipientChoice = [])}
+            checked={recipientChoice !== null && !recipientChoice.to.length && !recipientChoice.cc.length}
+            onchange={() => (recipientChoice = { to: [], cc: [] })}
             data-quick-invoice-recipients-none
           /><span>{c('sendToNobody')}</span></label
         >
-        {#each sortedContacts as contact (contact.id)}
-          <label class="bill-to__option"
-            ><input
-              type="checkbox"
-              checked={recipients.includes(contact.email)}
-              onchange={(event) => toggle(contact.email, event.currentTarget.checked)}
-              data-quick-invoice-recipient={contact.email}
-            /><span>{contact.name} · {contact.email}</span></label
-          >
+        {#each recipientBoxes as box (box)}
+          <fieldset class="bill-to__recipients">
+            <legend>{contactsText(locale, box === 'to' ? 'sendTo' : 'cc')}</legend>
+            {#each displayedEmails as email (email)}
+              {@const contact = sortedContacts.find((person) => person.email === email)}
+              <label class="bill-to__option">
+                <input type="checkbox" checked={recipients[box].includes(email)}
+                  disabled={!recipients[box].includes(email) && recipients[box].length >= 5}
+                  onchange={(event) => toggle(box, email, event.currentTarget.checked)}
+                  data-quick-invoice-recipient={box === 'to' ? email : undefined}
+                  data-quick-invoice-cc={box === 'cc' ? email : undefined} />
+                <span>{contact ? contact.name + ' · ' : ''}{email}</span>
+              </label>
+            {/each}
+          </fieldset>
         {/each}
         {#if adding}
           <div class="bill-to__add">

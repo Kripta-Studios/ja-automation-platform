@@ -244,12 +244,7 @@ export function replacementHref(
     ...(next.stream ? { stream: next.stream } : {}),
     ...(next.billingRuleId ? { billingRuleId: next.billingRuleId } : {}),
     replaces: next.replacesInvoiceId,
-    ...(next.prefill.lineGrouping ? { lineGrouping: next.prefill.lineGrouping } : {}),
-    ...(next.prefill.title ? { title: next.prefill.title } : {}),
-    ...(next.prefill.purchaseNo ? { purchaseNo: next.prefill.purchaseNo } : {}),
-    ...(next.prefill.recipients?.to.length ? { to: next.prefill.recipients.to.join(',') } : {}),
-    ...(next.prefill.recipients?.cc.length ? { cc: next.prefill.recipients.cc.join(',') } : {}),
-    ...(next.prefill.officeId ? { office: next.prefill.officeId } : {}),
+    // The billing loader reads the cancelled document by ID, including an explicit empty list.
     lang: locale,
   });
   return `${basePath}/app/billing?${params}`;
@@ -341,7 +336,7 @@ export function prefillRecipients(input: {
     );
   const ownTo = valid(input.own?.to ?? []);
   const ownCc = valid(input.own?.cc ?? []).filter((email) => !ownTo.some((to) => lower(to) === lower(email)));
-  if (ownTo.length) return { to: ownTo, cc: ownCc };
+  if (input.own) return { to: ownTo, cc: ownCc };
   const billingContact = input.billingContactEmail
     ? [input.billingContactEmail]
     : (input.contacts ?? []).filter((contact) => contact.isBilling).map((contact) => contact.email);
@@ -451,7 +446,7 @@ export function readSendFormData(body: unknown): SendFormData | null {
     const cc = strings(form.cc).filter(emailLooksValid);
     return {
       contacts,
-      prefill: to.length ? { to: to.slice(0, MAX_RECIPIENTS_PER_BOX), cc: cc.slice(0, MAX_RECIPIENTS_PER_BOX) } : prefillRecipients({ own: { cc }, contacts }),
+      prefill: { to: to.slice(0, MAX_RECIPIENTS_PER_BOX), cc: cc.slice(0, MAX_RECIPIENTS_PER_BOX) },
       clientId: text(form.clientId),
       myEmail: text(form.ownCopyAddress),
       canAddContact: true,

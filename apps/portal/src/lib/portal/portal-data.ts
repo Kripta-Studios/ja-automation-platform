@@ -79,6 +79,7 @@ export type ReportWindow = {
 };
 
 export type PortalData = {
+  replacementSettings?: ReturnType<typeof import('@ja/database').cancelledInvoiceSettings>;
   suppliers?: PortalRow[];
   locale?: 'en' | 'es' | 'pt';
   offlineEnabled?: boolean;

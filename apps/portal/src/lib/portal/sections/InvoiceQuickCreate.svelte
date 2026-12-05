@@ -20,6 +20,8 @@
   import { extrasText, type AssignmentExtrasCopyKey } from '$lib/portal/assignment-extras-copy';
   import { expenseInvoiceSummary, expenseInvoiceText, type ExpenseInvoiceCopyKey } from '$lib/portal/expense-invoice-copy';
   import { invoiceLineGroupingText, type InvoiceLineGroupingCopyKey } from '$lib/portal/invoice-line-grouping-copy';
+  import { invoiceActionsText } from '$lib/portal/invoice-actions-copy';
+  import type { PortalData } from '$lib/portal/portal-data';
   import { invoiceExtraDaysText, type InvoiceExtraDaysCopyKey } from '$lib/portal/invoice-extra-days-copy';
   import QuickInvoiceBillTo, {
     type BillToOptions,
@@ -306,7 +308,8 @@
     initialStreamType = '',
     replacement = false,
     replacesInvoiceId = '',
-    initialOfficeId = '',
+    initialOfficeId = 'project',
+    initialSettings = null,
     initialRecipients = null,
     translate,
     onAdvancedRecords,
@@ -325,7 +328,8 @@
     replacesInvoiceId?: string;
     /** R3: office and recipients carried over by "Cancel and make a new one" (plan 04 13.3). */
     initialOfficeId?: string;
-    initialRecipients?: string[] | null;
+    initialSettings?: PortalData['replacementSettings'];
+    initialRecipients?: RecipientChoice;
     translate: (value: string) => string;
     onAdvancedRecords?: (scope: AdvancedScope) => void;
     /** Opens the settings of this existing billing stream (not the new-stream wizard). */
@@ -355,6 +359,7 @@
   let issuing = $state(false);
   let fixing = $state(false);
   let purchaseNo = $state('');
+  let invoiceTitle = $state('');
   /** "Change" next to PO in the summary: a PO for this invoice only. */
   let poEditing = $state(false);
   let poEditDraft = $state('');
@@ -388,7 +393,8 @@
     const stream = preview?.stream;
     if (!stream || stream.id === groupingDefaultFor) return;
     groupingDefaultFor = stream.id;
-    chosenLayout = null;
+    const saved = projectId === initialProjectId && stream.id === initialBillingRuleId ? initialSettings?.lineGrouping : null;
+    chosenLayout = saved === 'worker' || saved === 'detailed' || saved === 'hour_type' ? saved : null;
   });
   const lg = (key: InvoiceLineGroupingCopyKey) => invoiceLineGroupingText(locale, key);
   /** R3 "Bill to" for this invoice only; reset when the project changes. */
@@ -402,13 +408,17 @@
     // The replacement of a cancelled invoice starts with its office and recipients, once.
     const prefill = !billToPrefilled && Boolean(projectId) && projectId === initialProjectId;
     if (prefill) billToPrefilled = true;
-    officeChoice = prefill && initialOfficeId ? initialOfficeId : 'project';
-    recipientChoice = prefill && initialRecipients?.length ? [...initialRecipients] : null;
+    officeChoice = prefill ? initialOfficeId : 'project';
+    invoiceTitle = prefill ? initialSettings?.title ?? '' : '';
+    purchaseNo = prefill ? initialSettings?.purchaseNo ?? '' : '';
+    if (prefill && (initialSettings?.extrasOn === 'hours' || initialSettings?.extrasOn === 'expenses')) extrasOn = initialSettings.extrasOn;
+    recipientChoice = prefill && initialRecipients ? { to: [...initialRecipients.to], cc: [...initialRecipients.cc] } : null;
   });
   function billToPayload(): Record<string, unknown> {
     return {
+      ...(invoiceTitle.trim() ? { title: invoiceTitle.trim() } : {}),
       ...(officeChoice !== 'project' ? { officeId: officeChoice || null } : {}),
-      ...(recipientChoice !== null ? { recipients: { to: recipientChoice, cc: [] } } : {}),
+      ...(recipientChoice !== null ? { recipients: recipientChoice } : {}),
     };
   }
   async function addBillToContact(input: { name: string; email: string; officeId: string | null }) {
@@ -2235,6 +2245,10 @@
               </fieldset>
             {/if}
             {#if shown && preview?.billTo}
+              <label class="quick-invoice__expchoice">
+                <span>{invoiceActionsText(locale, 'title')}</span>
+                <input type="text" maxlength="120" bind:value={invoiceTitle} disabled={creating || issuing} />
+              </label>
               <QuickInvoiceBillTo
                 options={preview.billTo}
                 {locale}

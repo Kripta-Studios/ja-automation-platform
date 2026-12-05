@@ -2937,13 +2937,10 @@
       officeId: /^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/u.test(params.get('office') ?? '')
         ? String(params.get('office'))
         : '',
-      recipients: params.get('to')
-        ? (params.get('to') ?? '')
-            .split(',')
-            .map((item) => item.trim())
-            .filter(Boolean)
-            .slice(0, 5)
-        : null,
+      recipients: params.has('to') || params.has('cc') ? {
+        to: (params.get('to') ?? '').split(',').map((item) => item.trim()).filter(Boolean).slice(0, 5),
+        cc: (params.get('cc') ?? '').split(',').map((item) => item.trim()).filter(Boolean).slice(0, 5),
+      } : null,
     };
   })();
   onMount(() => {
@@ -3741,8 +3738,9 @@
         initialStreamType={$page.url.searchParams.get('tab') === 'expenses' ? 'expense' : ''}
         replacement={quickInvoicePrefill?.replacement ?? false}
         replacesInvoiceId={quickInvoicePrefill?.replacesInvoiceId ?? ''}
-        initialOfficeId={quickInvoicePrefill?.officeId ?? ''}
-        initialRecipients={quickInvoicePrefill?.recipients ?? null}
+        initialOfficeId={data.replacementSettings?.office ?? (quickInvoicePrefill?.officeId || 'project')}
+        initialRecipients={data.replacementSettings ? data.replacementSettings.recipients : quickInvoicePrefill?.recipients ?? null}
+        initialSettings={data.replacementSettings}
         onAdvancedRecords={openAdvancedComposer}
         onStreamSettings={(ruleId) => openBillingStreamEditor(ruleId)}
       />

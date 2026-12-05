@@ -4,7 +4,7 @@
   import StatusBadge from '$lib/portal/ui/StatusBadge.svelte';
   import { beforeNavigate, invalidateAll, goto } from '$app/navigation';
   import { enhance, deserialize } from '$app/forms';
-  import QuickInvoiceBillTo, { type BillToOptions } from '$lib/portal/sections/QuickInvoiceBillTo.svelte';
+  import QuickInvoiceBillTo, { type BillToOptions, type RecipientChoice } from '$lib/portal/sections/QuickInvoiceBillTo.svelte';
   import { clientOfficesText } from '$lib/portal/client-offices-copy';
   import { base } from '$app/paths';
   import OwnerTestDataDelete from '$lib/portal/OwnerTestDataDelete.svelte';
@@ -137,12 +137,12 @@
     (invoice.bill_to ?? null) as {
       officeId: string | null;
       officeSource: string;
-      recipients: { to: string[] };
+      recipients: { to: string[]; cc?: string[] };
       recipientsSource: string;
     } | null,
   );
   let billToOffice = $state('project');
-  let billToRecipients = $state<string[] | null>(null);
+  let billToRecipients = $state<RecipientChoice>(null);
   let billToMessage = $state('');
   let billToSeed = '';
   $effect(() => {
@@ -155,7 +155,7 @@
         : draftBillTo.officeSource === 'none' && billToOptions?.projectOfficeId
           ? ''
           : 'project';
-    billToRecipients = draftBillTo.recipientsSource === 'invoice' ? [...draftBillTo.recipients.to] : null;
+    billToRecipients = draftBillTo.recipientsSource === 'invoice' ? { to: [...draftBillTo.recipients.to], cc: [...(draftBillTo.recipients.cc ?? [])] } : null;
   });
   async function addDraftBillToContact(input: { name: string; email: string; officeId: string | null }) {
     const body = new FormData();
@@ -2227,7 +2227,8 @@
       />
       <input type="hidden" name="office" value={billToOffice} />
       <input type="hidden" name="recipientsMode" value={billToRecipients === null ? 'default' : 'list'} />
-      <input type="hidden" name="recipients" value={(billToRecipients ?? []).join(',')} />
+      <input type="hidden" name="recipients" value={(billToRecipients?.to ?? []).join(',')} />
+      <input type="hidden" name="cc" value={(billToRecipients?.cc ?? []).join(',')} />
       <button type="submit" class="secondary-button" data-invoice-bill-to-save>{t('Save')}</button>
       {#if billToMessage}<p role="status">{billToMessage}</p>{/if}
     </form>

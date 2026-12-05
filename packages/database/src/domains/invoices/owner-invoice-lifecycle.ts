@@ -378,6 +378,26 @@ function replacementPrefill(sqlite: DatabaseSync, invoice: Row): ReplacementPref
   };
 }
 
+/** Read the cancelled document for either replacement entry point, including a resumed draft. */
+export function cancelledInvoiceSettings(
+  sqlite: DatabaseSync, principal: Principal, projectId: string, invoiceId: string,
+) {
+  authorizeFinance(sqlite, principal);
+  const invoice = invoiceRow(sqlite, invoiceId);
+  if (!invoice || invoice.project_id !== projectId || invoice.state !== 'void') return null;
+  const settings = replacementPrefill(sqlite, invoice).prefill;
+  const version = currentInvoiceVersion(sqlite, invoiceId);
+  const snapshot = objectOf(version?.snapshotJson ?? invoice.snapshot_json);
+  return {
+    ...settings,
+    // Legacy invoices without a frozen choice still follow their project defaults.
+    office: 'officeId' in objectOf(snapshot.billTo) ? settings.officeId ?? '' : 'project',
+    recipients: snapshot.recipients != null
+      ? { to: [...settings.recipients.to], cc: [...settings.recipients.cc] }
+      : null,
+  };
+}
+
 function cancelBlock(sqlite: DatabaseSync, invoice: Row, expectedVersion: number | null, expectedRevision = 1) {
   const invoiceId = String(invoice.id);
   if (!(COLLECTIBLE as readonly string[]).includes(String(invoice.state)) || invoice.voided_at)

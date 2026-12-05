@@ -224,10 +224,6 @@ describe('cancel and make a new one (CR1, CR3, CR6)', () => {
       periodEnd: '2026-12-02',
       stream: 'labor',
       replaces: 'inv-1',
-      lineGrouping: 'worker',
-      title: 'Overhaul line 3',
-      purchaseNo: 'PO-7',
-      to: 'clarissa@khs.example',
       lang: 'es',
     });
     expect(href).not.toContain('rate');
@@ -341,6 +337,12 @@ describe('send confirmation (no e-mail without the dialog)', () => {
       alreadySentTo: ['old@khs.example'],
     });
     expect(data?.contacts.map((contact) => contact.id)).toEqual(['c1']);
+    const noRecipients = { form: { to: [], cc: [], contacts: [{
+      id: 'existing', email: 'billing@khs.example', isBilling: true,
+    }] } };
+    expect(readSendFormData(noRecipients)?.prefill).toEqual({ to: [], cc: [] });
+    expect(readSendFormData({ form: { ...noRecipients.form, cc: ['copy@khs.example'] } })?.prefill)
+      .toEqual({ to: [], cc: ['copy@khs.example'] });
     expect(readSendFormData({ success: false })).toBeNull();
   });
 

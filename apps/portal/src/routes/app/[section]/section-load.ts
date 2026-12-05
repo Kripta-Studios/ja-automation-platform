@@ -18,6 +18,7 @@ import {
   supplierExpensePaybackForViewer,
   CrewLeaderRepository,
   MailIdentityRepository,
+  cancelledInvoiceSettings,
   listInvoiceEmailDeliveries,
 } from '@ja/database';
 import { canManageClients } from '@ja/domain';
@@ -1860,6 +1861,12 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
               ? []
               : listInvoiceEmailDeliveries(context.sqlite, context.principal),
           invoices: billingInvoices,
+          replacementSettings: url.searchParams.get('newInvoice') === '1' && url.searchParams.has('replaces')
+            && scope.projectIds.has(url.searchParams.get('project') ?? '')
+            && ['owner_admin', 'finance_admin'].includes(context.principal.role)
+            ? cancelledInvoiceSettings(context.sqlite, context.principal,
+                url.searchParams.get('project')!, url.searchParams.get('replaces')!)
+            : null,
           // Payments: open balances net of credit notes (T12), as on Money and Clients.
           // R5: a back office with pay off gets the ledger without cost / profit / margin.
           ledger: ledgerFor(

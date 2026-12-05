@@ -210,7 +210,8 @@ test('Owner reopens a settled period from the hours row and corrects it through 
       .get(id)!;
     const workerId = String(time.worker_id);
     const date = String(time.work_date);
-    repo.financeApproveTime(owner, id, true);
+    // The owner approval in seedApprovedHours completes the finance stage.
+    expect(db.sqlite.prepare('SELECT finance_approved_at FROM time_entry WHERE id=?').get(id)?.finance_approved_at).toBeTruthy();
     v3.createCompensationRule(owner, {
       projectId,
       workerId,

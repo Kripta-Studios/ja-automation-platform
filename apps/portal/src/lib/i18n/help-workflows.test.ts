@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { helpWorkflows } from '../portal/help-workflows';
 import { portalText } from '../portal-i18n';
 import { translate } from './catalog';
+import { workerMessageText } from '@ja/domain';
+import { backOfficeText } from '../portal/back-office-copy';
+import { workerMessagesText } from '../portal/worker-messages-copy';
 
 describe('localized help workflow labels', () => {
   it.each(['es', 'pt'] as const)(
@@ -167,4 +170,51 @@ describe('help names the real controls (B13)', () => {
       );
     },
   );
+});
+
+describe('R5 help topics (plan 12, section 7)', () => {
+  it.each(['en', 'es', 'pt'] as const)('name the real %s controls of the R5 screens', (locale) => {
+    const owner = helpWorkflows('owner_admin', undefined, locale);
+    const missing = owner.find((topic) => topic.route === 'time?view=missing');
+    const backOffice = owner.find((topic) => topic.route === 'projects?view=team');
+    expect(missing).toBeDefined();
+    expect(backOffice).toBeDefined();
+    for (const key of ['missing', 'send', 'alsoEmail', 'next', 'stDone'] as const)
+      expect(missing!.body, key).toContain(workerMessagesText(locale, key));
+    expect(missing!.body).toContain(portalText(locale, 'Home'));
+    for (const key of ['switchRole', 'needApproval', 'seePay'] as const)
+      expect(backOffice!.body, key).toContain(backOfficeText(locale, key));
+    expect(backOffice!.body).toContain(portalText(locale, 'Team'));
+
+    const worker = helpWorkflows('worker', undefined, locale);
+    const messages = worker.find(
+      (topic) => topic.title === { en: 'Messages from the office', es: 'Mensajes de la oficina', pt: 'Mensagens do escritório' }[locale],
+    );
+    expect(messages).toBeDefined();
+    expect(messages!.body).toContain(workerMessageText(locale, 'markDone'));
+    expect(messages!.body).toContain(portalText(locale, 'Home'));
+    for (const topics of [owner, worker]) expect(JSON.stringify(topics)).not.toContain('{{');
+  });
+
+  it('shows "Missing" to the owner and the back office, not to plain finance or workers', () => {
+    const has = (topics: ReturnType<typeof helpWorkflows>) =>
+      topics.some((topic) => topic.route === 'time?view=missing');
+    expect(has(helpWorkflows('owner_admin', undefined, 'en'))).toBe(true);
+    expect(has(helpWorkflows('finance_admin', undefined, 'en', { backOffice: true }))).toBe(true);
+    expect(has(helpWorkflows('finance_admin', undefined, 'en'))).toBe(false);
+    expect(has(helpWorkflows('worker', undefined, 'en'))).toBe(false);
+    expect(has(helpWorkflows('project_manager', undefined, 'en'))).toBe(false);
+    // Granting back office stays the owner's: no topic for finance or the back office.
+    expect(
+      helpWorkflows('finance_admin', undefined, 'en', { backOffice: true }).some(
+        (topic) => topic.route === 'projects?view=team',
+      ),
+    ).toBe(false);
+    // The worker topic is for workers only; supplier accounts keep their own guides.
+    expect(
+      helpWorkflows('worker', 'external_technician', 'en').some(
+        (topic) => topic.title === 'Messages from the office',
+      ),
+    ).toBe(false);
+  });
 });

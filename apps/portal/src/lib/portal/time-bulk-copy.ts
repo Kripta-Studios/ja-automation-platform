@@ -62,7 +62,8 @@ const copy = {
     'Faturado fora · {reference}',
   ],
   tagOutsideNoReference: ['Invoiced outside', 'Facturado fuera', 'Faturado fora'],
-  tagNotBillable: ['Not billable', 'No facturable', 'Não faturável'],
+  // Glossary (plan 12, 1.2): "Not billed", never "Non-billable" (renamed from "Not billable").
+  tagNotBillable: ['Not billed', 'No se factura', 'Não faturado'],
   emptyUnbilled: [
     'No hours waiting to be invoiced here.',
     'No hay horas pendientes de facturar aquí.',

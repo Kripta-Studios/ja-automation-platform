@@ -610,25 +610,26 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
     }
     // One round trip: the fix and the recalculated preview.
     // A new stream: setupBilling lets the screen pick it; expense setup opens the expense stream.
-    const preview = quickInvoicePreview(
-      context,
+    const previewScope =
       command.operation === 'setupBilling'
         ? { ...scope, billingRuleId: undefined }
         : command.operation === 'setupExpenseBilling'
           ? { ...scope, billingRuleId: (result as { billingRuleId: string }).billingRuleId }
-          : scope,
-    );
-    return json(
-      {
-        success: true,
-        result,
-        preview: {
-          ...preview,
-          billTo: quickInvoiceBillTo(context, command.projectId, preview.stream?.id ?? null),
-        },
-      },
-      { headers },
-    );
+          : scope;
+    try {
+      const preview = await runBillingPreview(context, (current) => {
+        const quote = quickInvoicePreview(current, previewScope);
+        return { ...quote, billTo: quickInvoiceBillTo(current, command.projectId, quote.stream?.id ?? null) };
+      });
+      return json({ success: true, result, preview }, { headers });
+    } catch (caught) {
+      // The command already committed. A failed refresh must never invite another POST.
+      const lostAccess = caught instanceof AccessDeniedError || caught instanceof V3AccessDeniedError;
+      console.warn('Quick invoice refresh deferred after save', {
+        correlationId, operation: command.operation, cause: caught instanceof Error ? caught.name : 'unknown',
+      });
+      return json({ success: true, ...(lostAccess ? {} : { result }), refreshRequired: true }, { headers });
+    }
   } catch (caught) {
     if (caught instanceof RateSaveError)
       return json(

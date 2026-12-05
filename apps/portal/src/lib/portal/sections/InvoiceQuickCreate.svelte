@@ -917,9 +917,20 @@
           ...payload,
         }),
       });
-      const body = (await response.json()) as RunResult & { preview?: Preview; problem?: { message?: string } };
+      const body = (await response.json()) as RunResult & { preview?: Preview; refreshRequired?: boolean; problem?: { message?: string } };
       if (!response.ok && !body.preview && (response.status === 409 || /CONFLICT|STALE/u.test(body.code ?? ''))) {
         // A record changed meanwhile: show its current state so the next try uses it.
+        await loadPreview();
+      }
+      if (response.ok && body.success && body.refreshRequired) {
+        // The edit succeeded. Refresh with GET only and stop using the old quote.
+        preview = null;
+        if (operation === 'setupBilling') streamOverride = '';
+        if (operation === 'setupExpenseBilling') {
+          const created = (body as { result?: { billingRuleId?: string } }).result?.billingRuleId;
+          if (created) streamOverride = created;
+        }
+        if (operation === 'setupBilling' || operation === 'setupExpenseBilling') await reloadProjects();
         await loadPreview();
       }
       if (body.preview) {

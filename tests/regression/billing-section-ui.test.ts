@@ -86,6 +86,7 @@ describe('Billing section lifecycle surface', () => {
     // persisted boolean, and validated scroll positions for failed forms.
     const withoutNonMoneyCoercions = value
       .replace(/Number\(monthlyCutoffRaw\)/g, '')
+      .replace(/Number\(issuerSetting\(sibling, 'version'\) \|\| 0\)/g, '') // Optimistic version check.
       .replace(/Number\(rawTerms\)/g, '') // Payment terms in days.
       .replace(/Number\(value\) > 100/g, '')
       .replace(
@@ -100,9 +101,10 @@ describe('Billing section lifecycle surface', () => {
     expect(withoutNonMoneyCoercions).not.toMatch(/\bNumber\s*\(/);
 
     const exactMoneyHelpers = value.slice(
-      value.indexOf('function minorToDecimal'),
-      value.indexOf('function positiveMinor'),
+      value.indexOf('function percentToBps'),
+      value.indexOf('function asIssueBlocker'),
     );
+    expect(exactMoneyHelpers).toContain('function minorToDecimal');
     expect(exactMoneyHelpers).not.toMatch(/\b(?:Number|parseFloat)\s*\(/);
   });
 

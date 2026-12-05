@@ -701,7 +701,15 @@ const formatInvoiceDate = (value: unknown): string | undefined => {
   return str;
 };
 
+function billedExpenseUnits(line: Readonly<Record<string, unknown>>): number | undefined {
+  if ((line.source_type ?? line.sourceType) !== 'expense') return undefined;
+  const units = lineValue(line, 'billedExpenseUnits');
+  return typeof units === 'number' && Number.isSafeInteger(units) && units > 1 ? units : undefined;
+}
+
 const getLineQuantity = (line: Readonly<Record<string, unknown>>): number => {
+  const units = billedExpenseUnits(line);
+  if (units !== undefined) return units;
   const nested = nestedLineSnapshot(line);
   const qNum = line.quantity_numerator ?? nested.quantity_numerator;
   const qDen = line.quantity_denominator ?? nested.quantity_denominator;
@@ -1089,7 +1097,18 @@ const moneyColumn = (
 ): InvoiceColumn => ({
   label,
   numeric: true,
-  render: (line) => moneyOrDash(currency, lineValue(line, ...keys), locale, localized),
+  render: (line) => {
+    const units = label === localized.unitPrice ? billedExpenseUnits(line) : undefined;
+    if (units !== undefined) {
+      const total = exactMinorUnits(lineValue(line, 'subtotal_minor', 'subtotalMinor'));
+      if (total !== undefined) {
+        const count = BigInt(units);
+        if (total % count === 0n) return moneyOrDash(currency, total / count, locale, localized);
+        return moneyOrDash(currency, total, locale, localized) + ' ÷ ' + units;
+      }
+    }
+    return moneyOrDash(currency, lineValue(line, ...keys), locale, localized);
+  },
 });
 
 const quantityColumn = (

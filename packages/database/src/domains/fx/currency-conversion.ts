@@ -196,6 +196,8 @@ type ExpenseSource = {
   client_treatment: string;
   billing_treatment: string;
   markup_bps: number | null;
+  quantity?: number | null;
+  assignment_extra_item_id?: string | null;
   project_currency: string;
   version: number;
 };
@@ -203,9 +205,8 @@ type ExpenseSource = {
 function readExpense(sqlite: DatabaseSync, id: string): ExpenseSource | undefined {
   return sqlite
     .prepare(
-      `SELECT e.id,e.project_id,e.spent_on,e.currency,e.amount_minor,e.invoice_id,e.billing_state,
-              e.billing_lock_id,e.approval_state,e.commercial_classification_state,e.client_treatment,
-              e.billing_treatment,e.markup_bps,e.version,p.currency project_currency
+      // The receipt may predate migration 0102 and have no quantity or extras item.
+      `SELECT e.*,p.currency project_currency
          FROM expense e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
     )
     .get(id) as ExpenseSource | undefined;
@@ -215,16 +216,27 @@ function readExpense(sqlite: DatabaseSync, id: string): ExpenseSource | undefine
 export function convertedExpenseProjection(
   converted: bigint,
   currency: Currency,
-  expense: Readonly<{ client_treatment: string; billing_treatment: string; markup_bps: number | null }>,
+  expense: Readonly<{
+    client_treatment: string;
+    billing_treatment: string;
+    markup_bps: number | null;
+  }>,
   taxBps: number,
+  agreedClientMinor?: bigint,
 ): { projectCurrencyAmountMinor: bigint; billingAmountMinor: bigint; taxAmountMinor: bigint } {
   const base = money(currency, converted);
+  // A dated assignment item fixes the client price in project currency. A later
+  // FX correction changes the cost of the receipt, never that agreed price.
   const billing =
-    expense.billing_treatment === 'reimbursable_plus_markup'
-      ? add(base, applyBasisPoints(base, expense.markup_bps ?? 0))
-      : expense.client_treatment === 'reimbursable'
-        ? base
-        : money(currency, 0n);
+    agreedClientMinor !== undefined &&
+    expense.client_treatment === 'reimbursable' &&
+    expense.billing_treatment === 'allowance_per_diem'
+      ? money(currency, agreedClientMinor)
+      : expense.billing_treatment === 'reimbursable_plus_markup'
+        ? add(base, applyBasisPoints(base, expense.markup_bps ?? 0))
+        : expense.client_treatment === 'reimbursable'
+          ? base
+          : money(currency, 0n);
   return {
     projectCurrencyAmountMinor: converted,
     billingAmountMinor: billing.minorUnits,
@@ -363,11 +375,18 @@ export function recordCurrencyConversion(
           'SELECT tax_bps FROM expense_classification_revision WHERE expense_id=? ORDER BY revision_number DESC LIMIT 1',
         )
         .get(expense.id) as { tax_bps: number } | undefined;
+      const item = expense.assignment_extra_item_id
+        ? sqlite
+            .prepare('SELECT client_unit_minor FROM assignment_extra_item WHERE id=?')
+            .get(expense.assignment_extra_item_id)
+        : undefined;
+      const clientUnit = item?.client_unit_minor;
       const projection = convertedExpenseProjection(
         targetAmountMinor,
         target,
         expense,
         tax?.tax_bps ?? 0,
+        typeof clientUnit === 'number' ? BigInt(expense.quantity ?? 1) * BigInt(clientUnit) : undefined,
       );
       const changed = sqlite
         .prepare(

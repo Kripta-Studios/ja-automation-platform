@@ -11015,12 +11015,15 @@ export class PortalRepository {
           // item's client unit, or the receipt unit in the invoice currency) when exact.
           let lineQuantity =
             row.quantity !== null &&
-            (row.assignment_extra_item_id !== null || row.currency === rule.currency) &&
             fullMinor % BigInt(row.quantity) === 0n
               ? row.quantity
               : 1;
           let billedMinor = fullMinor;
-          let lineSnapshot: unknown = row;
+          // The ledger stores integer minor units. Keep one exact lot when the converted
+          // unit is fractional, and freeze its unit count for the invoice and its PDF.
+          let lineSnapshot: unknown = row.quantity !== null && lineQuantity !== row.quantity
+            ? { ...row, billedExpenseUnits: row.quantity }
+            : row;
           let lineRow: typeof row & { item_unit_minor?: bigint } = row;
           const reduced = nights.reduce.get(row.id);
           const removed = reduced?.removed ?? 0;

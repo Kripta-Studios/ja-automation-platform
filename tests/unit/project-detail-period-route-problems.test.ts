@@ -67,7 +67,13 @@ vi.mock('@ja/database', async (importOriginal) => ({
     peopleReview() {
       return [];
     }
-    roundsInvoiceHoursUp() {
+    invoiceLineLayout() {
+      return 'worker';
+    }
+    pendingInvoiceRoundingDate() {
+      return null;
+    }
+    invoiceHoursRoundingForSetup() {
       return false;
     }
     roundsPaidHoursUp() {

@@ -35,6 +35,26 @@ const copy = {
   ],
   send: ['Send', 'Enviar', 'Enviar'],
   sending: ['Sending…', 'Enviando…', 'Enviando…'],
+  pairConfirmHelp: [
+    'Check both messages. Press Send both to queue a separate delivery to each address.',
+    'Revisa los dos mensajes. Pulsa Enviar las dos para preparar una entrega independiente a cada dirección.',
+    'Confira as duas mensagens. Pressione Enviar as duas para colocar na fila uma entrega separada por endereço.',
+  ],
+  pairRecorded: [
+    'Delivery requests recorded for both invoices. Open either invoice to check its delivery history.',
+    'Se ha registrado el envío de las dos facturas. Abre cada factura para consultar su historial de entrega.',
+    'Envios registrados para as duas faturas. Abra cada fatura para consultar o histórico de entrega.',
+  ],
+  pairPreviewFailed: [
+    'Open each invoice to check its recipients and PDF, then try again.',
+    'Abre cada factura para comprobar sus destinatarios y el PDF. Después vuelve a intentarlo.',
+    'Abra cada fatura para conferir os destinatários e o PDF. Depois tente novamente.',
+  ],
+  pairSendFailed: [
+    'Check the delivery history of both invoices, then review the messages again before sending.',
+    'Comprueba el historial de entrega de ambas facturas y vuelve a revisar los mensajes antes de enviarlos.',
+    'Confira o histórico de entrega das duas faturas e reveja as mensagens antes de enviar.',
+  ],
   sendBoth: ['Send both', 'Enviar las dos', 'Enviar as duas'],
   sent: ['Sent to {name}.', 'Enviado a {name}.', 'Enviado para {name}.'],
   sentMore: [

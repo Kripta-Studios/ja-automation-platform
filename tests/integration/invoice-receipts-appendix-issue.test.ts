@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ExpenseInvoiceSettingsRepository } from '@ja/database';
+import { ExpenseInvoiceSettingsRepository, previewInvoiceEmailPair, queueInvoiceEmailPair, queueInvoiceEmailToRecipients, setInvoiceDraftPresentation } from '@ja/database';
 import { invoicePdf, runArtifactJobs, type InvoiceTemplateSnapshot } from '@ja/reporting';
 import {
   createB5LifecycleSecurityFixture,
@@ -198,6 +198,58 @@ const image = (color: string, format: 'jpeg' | 'png') =>
     .then((buffer) => new Uint8Array(buffer));
 
 describe('issued expenses invoice with the receipts appendix', () => {
+  it('reviews two distinct frozen recipient lists, rolls both back on a stale preview and reuses accepted deliveries', () => {
+    const { f, root, owner, finance, worker, time, expense, context, settings } = setup();
+    settings.setProjectMode(owner, { projectId: f.project.id, mode: 'separate' });
+    time('2026-08-03', 480);
+    expense('2026-08-04', 5000n, 'hotel', null);
+    const input = { projectId: f.project.id, ...period };
+    const view = quickInvoicePreview(context(owner), input);
+    const pair = quickInvoiceCreate(context(owner), { ...input, expectedTotalMinor: view.totalMinor,
+      expectedCompanionTotalMinor: view.companion!.totalMinor, requestKey: 'email-pair-preview' });
+    if (!pair.ok || !pair.companion) throw new Error('Two drafts required');
+    const ids = [pair.invoiceId, pair.companion.invoiceId];
+    const previousRoot = process.env.JA_DOCUMENT_ROOT;
+    process.env.JA_DOCUMENT_ROOT = root;
+    try {
+      mkdirSync(join(root, 'invoices'), { recursive: true });
+      for (const [index, id] of ids.entries()) {
+        const version = Number(f.sqlite.prepare('SELECT version FROM invoice WHERE id=?').get(id)?.version);
+        setInvoiceDraftPresentation(f.sqlite, finance, id, { expectedVersion: version,
+          recipients: { to: ['to' + index + '@example.test'], cc: ['cc' + index + '@example.test'] } });
+        f.repository.approveInvoiceDraft(finance, id);
+        f.repository.issueInvoice(finance, id, 'en');
+        const key = 'invoices/' + id + '.pdf';
+        const bytes = Buffer.from('%PDF-1.4\n' + id + '\n%%EOF');
+        writeFileSync(join(root, key), bytes);
+        f.v3.recordInvoicePdf(finance, id, key, sha(bytes), bytes.byteLength);
+      }
+      const count = () => Number(f.sqlite.prepare("SELECT count(*) n FROM outbox_event WHERE topic='invoice.email.requested'").get()?.n);
+      expect(() => previewInvoiceEmailPair(f.sqlite, worker, ids)).toThrow();
+      const reviews = previewInvoiceEmailPair(f.sqlite, owner, ids);
+      expect(reviews.map(r => [r.to, r.cc, r.attachments[0]!.filename])).toEqual(ids.map((_, i) =>
+        [['to' + i + '@example.test'], ['cc' + i + '@example.test'], reviews[i]!.invoiceNumber + '.pdf']));
+      const invoices = reviews.map(r => ({ invoiceId: r.invoiceId, fingerprint: r.fingerprint }));
+      expect(count()).toBe(0);
+      expect(() => queueInvoiceEmailPair(f.sqlite, owner, { invoices, emailConfirmed: false })).toThrow();
+      expect(() => queueInvoiceEmailPair(f.sqlite, owner, { invoices: [invoices[0]!, { ...invoices[1]!, fingerprint: '0'.repeat(64) }], emailConfirmed: true })).toThrow();
+      expect(count()).toBe(0);
+      const first = reviews[0]!;
+      const accepted = queueInvoiceEmailToRecipients(f.sqlite, finance, { invoiceId: first.invoiceId,
+        to: first.to, cc: first.cc, emailConfirmed: true, emailFingerprint: first.fingerprint });
+      for (const item of accepted.deliveries)
+        f.sqlite.prepare('UPDATE outbox_event SET delivered_at=? WHERE id=?').run(new Date().toISOString(), item.id);
+      expect(count()).toBe(2);
+      const result = queueInvoiceEmailPair(f.sqlite, finance, { invoices, emailConfirmed: true });
+      expect(result.map(r => r.deliveries.map(item => item.status))).toEqual([['accepted', 'accepted'], ['queued', 'queued']]);
+      expect(count()).toBe(4);
+      expect(queueInvoiceEmailPair(f.sqlite, finance, { invoices, emailConfirmed: true })).toEqual(result);
+      expect(count()).toBe(4);
+    } finally {
+      if (previousRoot === undefined) delete process.env.JA_DOCUMENT_ROOT;
+      else process.env.JA_DOCUMENT_ROOT = previousRoot;
+    }
+  });
   it('freezes the receipts at issue, appends them to the PDF and leaves the hours invoice unchanged', async () => {
     const env = setup();
     const { f, root, finance, owner, time, expense, receipt, context, settings } = env;

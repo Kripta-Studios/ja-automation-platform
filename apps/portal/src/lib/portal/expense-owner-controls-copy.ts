@@ -10,6 +10,10 @@ import { externalIncomeServerText } from './external-income-copy';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  undoTitle: ['Expenses deleted in this session', 'Gastos eliminados en esta sesión', 'Despesas excluídas nesta sessão'],
+  undoDelete: ['Undo deletion', 'Deshacer eliminación', 'Desfazer exclusão'],
+  undoDone: ['Expense restored. A previously released invoice draft can now be refreshed.', 'Gasto restaurado. Si se liberó de una factura en borrador, ya puedes actualizarla.', 'Despesa restaurada. Se foi retirada de uma fatura em rascunho, você já pode atualizá-la.'],
+  undoBlocked: ['Review the financial history before restoring this expense.', 'Revisa el historial financiero antes de restaurar este gasto.', 'Revise o histórico financeiro antes de restaurar a despesa.'],
   titleOwner: ['Owner controls', 'Controles del propietario', 'Controles do proprietário'],
   titleFinance: ['Billing controls', 'Controles de facturación', 'Controles de faturamento'],
   returnTitle: [

@@ -314,6 +314,7 @@ export type PortalData = {
   weekEnd?: string;
   expenseView?: 'capture' | 'overview';
   expenseOverview?: ExpenseOverviewData;
+  undoableExpenses?: Array<{id:string;version:number;spentOn:string;vendor:string|null;amountMinor:number;currency:string}>;
   expenseCapture?: { weeks: number; from: string; olderCount: number };
   /** Plan 02 §11 rule 4: own worker unit prices that prefill "Amount each" (own extras only). */
   ownUnitPrices?: Array<{ projectId: string; category: string; unitMinor: string; payCurrency: string }>;

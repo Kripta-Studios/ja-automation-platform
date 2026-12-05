@@ -224,6 +224,7 @@
         result?: {
           releasedDrafts?: Array<{ label: string; emptied: boolean }>;
           outcome?: string;
+          voided?: boolean;
         };
         assignment?: { personName: string; projectLabel: string; date: string } | null;
       };
@@ -273,7 +274,7 @@
       manageReason = '';
       message = '';
       if (onchanged) {
-        onchanged(operation);
+        onchanged(operation === 'delete' && body.result?.voided ? 'voided' : operation);
         return;
       }
       if (operation === 'delete') {

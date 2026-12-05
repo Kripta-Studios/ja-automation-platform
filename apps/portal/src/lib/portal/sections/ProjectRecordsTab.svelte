@@ -18,6 +18,7 @@
   import { projectRecordsText, type ProjectRecordsCopyKey } from '$lib/portal/project-records-copy';
   import { timeBulkBlockText } from '$lib/portal/time-bulk-copy';
   import {
+    expenseOwnerControlsText,
     expenseOwnerBlockText,
     expenseOwnerFixLabel,
   } from '$lib/portal/expense-owner-controls-copy';
@@ -137,6 +138,7 @@
   // In-place edit: the row's Owner panel in a sheet.
   let editing = $state<{ id: string; workerName: string; date: string } | null>(null);
   let savedNotice = $state(false);
+  let canUndo = $state(false);
   const opensSheet = (row: Row) =>
     (records.canOwner && canStart(row, 'edit')) ||
     row.ops.mark_external === null ||
@@ -145,7 +147,8 @@
     savedNotice = false;
     editing = { id: row.id, workerName: row.workerName, date: row.date };
   }
-  async function afterChange() {
+  async function afterChange(operation: string) {
+    canUndo = kind === 'expenses' && operation === 'voided';
     await invalidateAll();
     savedNotice = true;
   }
@@ -253,7 +256,9 @@
     {#if visible}
       {#if kind === 'hours'}<TimeOverviewBulk part="banner" {locale} {selection} />{/if}
       {#if savedNotice}
-        <p class="prt-saved" role="status" data-project-record-saved>{rc('editSheetSaved')}</p>
+        <p class="prt-saved" role="status" data-project-record-saved>{rc('editSheetSaved')}
+          {#if canUndo}<a href={`${base}/app/expenses?view=overview#expense-undo-list`}>{expenseOwnerControlsText(locale,'undoDelete')}</a>{/if}
+        </p>
       {/if}
       {#if records.totals.length}
         <p class="prt-totals" aria-label={rc('totalsLabel')} data-project-record-totals>

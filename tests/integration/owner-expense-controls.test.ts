@@ -322,6 +322,41 @@ describe('Owner expense controls (R2, plan 06 section 3.2)', () => {
     expect(f.row(removed)).toBeUndefined();
   });
 
+  it('only lets the deleting owner session restore its current voided revision', () => {
+    const f = setup();
+    const id = f.classified();
+    const before = f.row(id)!;
+    const removed = f.controls.manageExpense(f.owner, {
+      expenseId: id,
+      version: f.version(id),
+      operation: 'delete',
+      reason: 'Duplicate expense under review',
+    });
+    expect(removed.voided).toBe(true);
+    const input = { expenseId: id, version: f.version(id), reason: 'Original receipt was valid' };
+    const otherOwnerSession = stepUpB5Principal(f.sqlite, f.owner, 'separate-owner-session');
+    expect(f.controls.undoableExpenses(otherOwnerSession)).toEqual([]);
+    expect(() => f.controls.undoDelete(otherOwnerSession, input)).toThrow();
+    expect(() => f.controls.undoDelete(f.finance, input)).toThrow(AccessDeniedError);
+    expect(f.controls.undoableExpenses(f.owner)).toMatchObject([{ id, version: input.version }]);
+    expect(() =>
+      f.controls.undoDelete(f.owner, { ...input, version: input.version - 1 }),
+    ).toThrow();
+    f.controls.undoDelete(f.owner, input);
+    expect(f.row(id)).toMatchObject({
+      approval_state: 'approved',
+      commercial_classification_state: before.commercial_classification_state,
+      billing_amount_minor: before.billing_amount_minor,
+    });
+    expect(f.controls.undoableExpenses(f.owner)).toEqual([]);
+    expect(() => f.controls.undoDelete(f.owner, input)).toThrow();
+    expect(
+      f
+        .audits('expense.owner_edit')
+        .some((event) => JSON.parse(event.metadata_json).kind === 'undo_owner_delete'),
+    ).toBe(true);
+  });
+
   it('edits approved expenses: a new amount sends it back to classification, a category keeps it', () => {
     const f = setup();
     const id = f.classified();

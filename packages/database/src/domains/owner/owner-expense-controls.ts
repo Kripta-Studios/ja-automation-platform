@@ -1361,6 +1361,106 @@ export class OwnerExpenseControls {
     });
   }
 
+  /** Only the owner who voided the expense in this live session can undo that exact revision. */
+  undoableExpenses(principal: Principal) {
+    this.records.assertOwner(principal);
+    if (!principal.sessionId) return [];
+    return this.sqlite
+      .prepare(
+        `SELECT e.id,e.version,e.spent_on spentOn,e.vendor,e.amount_minor amountMinor,e.currency,
+              json_extract(a.before_json,'$.approval_state') previousState
+         FROM audit_event a JOIN expense e ON e.id=a.entity_id
+        WHERE a.action='expense.void' AND a.entity_type='expense' AND a.actor_id=?
+          AND e.approval_state='void' AND json_extract(a.after_json,'$.version')=e.version
+          AND json_extract(a.details_json,'$.ownerSessionHash')=?
+        ORDER BY a.occurred_at DESC,a.rowid DESC`,
+      )
+      .all(
+        principal.userId,
+        createHash('sha256').update(principal.sessionId).digest('hex'),
+      ) as Array<{
+      id: string;
+      version: number;
+      spentOn: string;
+      vendor: string | null;
+      amountMinor: number;
+      currency: string;
+      previousState: string;
+    }>;
+  }
+
+  undoDelete(principal: Principal, input: { expenseId: string; version: number; reason: string }) {
+    return runImmediateTransaction(this.sqlite, 'owner-expense-undo', () => {
+      const undo = this.undoableExpenses(principal).find((item) => item.id === input.expenseId);
+      const reason = cleanReason(input.reason);
+      if (!undo || undo.version !== input.version) throw this.staleError();
+      const row = this.row(undo.id);
+      if (
+        !['draft', 'submitted', 'needs_changes', 'rejected', 'approved'].includes(
+          undo.previousState,
+        )
+      )
+        throw this.staleError();
+      const facts = this.factsOf(row);
+      const invoice = this.invoiceBlock(row, facts, false);
+      if (invoice) throw this.blockedError(invoice, row, facts, principal);
+      // A report or payroll could have been finalized between deletion and undo.
+      const closed = this.sqlite
+        .prepare(
+          "SELECT id FROM period_report WHERE project_id=? AND state='final' AND period_start<=? AND period_end>=? LIMIT 1",
+        )
+        .get(row.project_id, row.spent_on, row.spent_on);
+      if (closed)
+        throw this.blockedError(
+          block('final_report', MESSAGES.finalReport),
+          row,
+          { ...facts, finalReportId: String(closed.id) },
+          principal,
+        );
+      if (
+        facts.reimbursed ||
+        facts.financialHistory ||
+        facts.correctionHistory ||
+        this.sqlite
+          .prepare(
+            "SELECT 1 FROM compensation_settlement WHERE project_id=? AND worker_id=? AND period_start<=? AND period_end>=? AND state IN ('paid','settled') LIMIT 1",
+          )
+          .get(row.project_id, row.worker_id, row.spent_on, row.spent_on)
+      )
+        throw new ConflictError('Review the financial history before restoring this expense');
+      const now = new Date().toISOString();
+      const changed = this.sqlite
+        .prepare(
+          "UPDATE expense SET approval_state=?,updated_at=?,version=version+1 WHERE id=? AND version=? AND approval_state='void'",
+        )
+        .run(undo.previousState, now, undo.id, input.version);
+      if (changed.changes !== 1) throw this.staleError();
+      this.sqlite
+        .prepare(
+          'INSERT INTO approval_event(id,entity_type,entity_id,from_state,to_state,actor_id,reason,occurred_at) VALUES(?,?,?,?,?,?,?,?)',
+        )
+        .run(
+          newId(),
+          'expense',
+          undo.id,
+          'void',
+          undo.previousState,
+          principal.userId,
+          reason,
+          now,
+        );
+      recordAuditEvent(this.sqlite, principal, 'expense.owner_edit', 'expense', undo.id, {
+        kind: 'undo_owner_delete',
+        reason,
+        projectId: row.project_id,
+        actorRole: principal.role,
+        before: { approval_state: 'void', version: row.version },
+        after: { approval_state: undo.previousState, version: row.version + 1 },
+      });
+      return { id: undo.id, version: row.version + 1 };
+    });
+  }
+
   /** Keep classification and returned-payment history when deleting an expense. */
   manageExpense(
     principal: Principal,
@@ -1430,6 +1530,9 @@ export class OwnerExpenseControls {
           reason,
           actorRole: principal.role,
           ownerDelete: true,
+          ownerSessionHash: principal.sessionId
+            ? createHash('sha256').update(principal.sessionId).digest('hex')
+            : null,
         });
         return withDrafts({ id: row.id, version: row.version + 1, voided: true });
       }

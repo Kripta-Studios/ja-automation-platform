@@ -177,6 +177,12 @@ describe('project expense picker', () => {
     expect(expenseHolders(env, retained)).toHaveLength(1);
     expect(expenseHolders(env, older)).toHaveLength(1);
     expect(expenseHolders(env, skipped)).toHaveLength(0);
+    const later = { ...scope, periodStart: '2026-09-10', periodEnd: '2026-09-11', includedExpenseIds: [skipped], excludedExpenseIds: [] };
+    const outsideOnly = quickInvoicePreview(ctx, later);
+    expect(outsideOnly.subtotalMinor, JSON.stringify(outsideOnly.warnings)).toBe('5000');
+    expect(quickInvoiceCreate(ctx, { ...later, expectedTotalMinor: outsideOnly.totalMinor, requestKey: 'expense-picker-outside-only' }).ok).toBe(true);
+    expect(expenseHolders(env, skipped)).toHaveLength(1);
+
   });
 });
 
@@ -295,7 +301,7 @@ describe('custom dates for expense invoices', () => {
       .toMatchObject({ period_start: input.periodStart, period_end: input.periodEnd });
   });
 
-  it('uses custom dates for labor and milestones and never bills a project fixed fee twice', () => {
+  it('uses custom dates for labor and milestones and bills its fixed fee only once per cycle', () => {
     const { f, finance, owner, context, entity, labor, time } = setup();
     const scope = {
       projectId: f.project.id, periodStart: '2026-08-03', periodEnd: '2026-08-05', customDates: true,
@@ -317,8 +323,10 @@ describe('custom dates for expense invoices', () => {
     });
     f.sqlite.prepare("UPDATE project SET billing_model='all_in',fixed_price_minor=42000 WHERE id=?").run(f.project.id);
     f.repository.createInvoiceDraft(owner, labor.id, scope.periodStart, scope.periodEnd);
-    expect(f.repository.billingReadiness(owner, labor.id, '2026-09-01', '2026-09-03', true).reasons)
+    expect(f.repository.billingReadiness(owner, labor.id, '2026-08-20', '2026-08-25', true).reasons)
       .toContainEqual({ code: 'fixed_fee_already_billed' });
+    expect(f.repository.billingReadiness(owner, labor.id, '2026-09-01', '2026-09-03', true).reasons)
+      .not.toContainEqual({ code: 'fixed_fee_already_billed' });
   });
 
   it('keeps receipt dates and includes only explicitly picked expenses outside the invoice dates', () => {

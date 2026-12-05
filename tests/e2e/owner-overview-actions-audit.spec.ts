@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '@playwright/test';
-import { createDatabase, PortalRepository } from '@ja/database';
+import { createDatabase, PortalRepository, V3Repository } from '@ja/database';
 import { signIn, portal, e2eCredentials, e2eLifecycleFixturesFor } from './auth.js';
 import { readE2EFixturePointer } from './environment.js';
 import { liveSessionPrincipal } from './support/live-session.js';
@@ -18,6 +18,19 @@ test('Owner bulk classifies approved records in the general expense overview', a
       db.sqlite.prepare('SELECT id FROM user WHERE email=?').get(e2eCredentials.owner.email)!.id,
     );
     const owner = liveSessionPrincipal(db.sqlite, repo, ownerId);
+    const issuer = db.sqlite
+      .prepare(
+        "SELECT revision_id FROM legal_entity_revision WHERE base_currency='USD' AND effective_from<='2026-08-01' AND effective_to IS NULL ORDER BY effective_from DESC LIMIT 1",
+      )
+      .get();
+    if (!issuer) throw new Error('The synthetic expense fixture requires a USD issuer');
+    new V3Repository(db.sqlite).assignCanonicalLegalEntityToProject(owner, {
+      projectId,
+      legalEntityRevisionId: String(issuer.revision_id),
+      effectiveFrom: '2026-08-01',
+      reason: 'Enable classification for the synthetic expense project',
+      idempotencyKey: 'expense-browser-issuer-' + projectId,
+    });
     const worker = db.sqlite
       .prepare('SELECT id FROM user WHERE email=?')
       .get(e2eCredentials.worker.email)!;
@@ -32,7 +45,7 @@ test('Owner bulk classifies approved records in the general expense overview', a
         projectId,
         spentOn,
         category: 'hotel',
-        currency: 'EUR',
+        currency: 'USD',
         amountMinor: 12000n,
         vendor,
         description: 'Owner browser regression',

@@ -380,6 +380,7 @@
   let includedExpenses = $state<string[]>([]);
   /** Split by PO: invoices issued (or drafts saved) in the last action. */
   let doneInvoices = $state<Issued[]>([]);
+  let doneCurrency = $state('');
   let doneKind = $state<'issued' | 'drafts' | 'pairDrafts' | 'pairIssued'>('issued');
   /** Expenses on the same or a separate invoice: the project's setting until changed here. */
   let expenseInvoice = $state<'setting' | 'same' | 'separate'>('setting');
@@ -818,6 +819,15 @@
     }
   }
 
+  function finishExpenseSelection(currency: string): void {
+    doneCurrency = currency;
+    includedExpenses = [];
+    excludedExpenses = [];
+    autoPeriod = false;
+    autoStream = false;
+    autoFallback = null;
+  }
+
   async function createInvoice(): Promise<void> {
     if (!preview || preview.state !== 'ready' || creating) return;
     creating = true;
@@ -854,6 +864,7 @@
         preview?: Preview;
         companion?: { invoiceId: string; totalMinor: string } | null;
       };
+      if (body.ok && body.invoiceId) finishExpenseSelection(preview.currency);
       if (body.ok && body.invoiceId && body.companion) {
         // Expenses on a separate invoice: both drafts, with their totals and links.
         doneKind = 'pairDrafts';
@@ -1037,6 +1048,7 @@
         message?: string;
         preview?: Preview;
       };
+      if (body.ok && body.invoiceId) finishExpenseSelection(preview.currency);
       if (body.ok && body.invoices && body.invoices.length > 1) {
         const pair = Boolean(body.companionInvoiceId);
         doneKind = pair ? 'pairIssued' : 'issued';
@@ -2030,6 +2042,41 @@
         data-quick-invoice-state={preview?.state ?? (previewLoading ? 'loading' : 'idle')}
       >
         <h3 id="quick-invoice-amount">{t('stepAmount')}</h3>
+        {#if doneInvoices.length}
+          <div class="quick-invoice__done" role="status" data-quick-invoice-done={doneInvoices.length}>
+            <strong
+              >{doneKind === 'pairDrafts'
+                ? e('doneDrafts')
+                : doneKind === 'pairIssued'
+                  ? e('doneIssued')
+                  : quickInvoiceFormat(locale, doneKind === 'issued' ? 'splitIssued' : 'splitDrafts', {
+                      count: doneInvoices.length,
+                    })}</strong
+            >
+            <ul>
+              {#each doneInvoices as done (done.invoiceId)}
+                <li data-quick-invoice-done-item={done.label ?? ''}>
+                  <a href={`${base}/app/billing/invoices/${encodeURIComponent(done.invoiceId)}?lang=${locale}`}
+                    >{done.label ? `${done.label} · ` : ''}{done.number ?? t('draft')}</a
+                  >
+                  <span
+                    >{done.purchaseNo ? `PO ${done.purchaseNo}` : done.label ? '' : '—'}{done.purchaseNo || !done.label
+                      ? ' · '
+                      : ''}{journeyMoney(done.totalMinor, doneCurrency, locale)}</span
+                  >
+                </li>
+              {/each}
+            </ul>
+            {#if doneKind === 'pairIssued' && doneInvoices.length === 2}
+              {#key doneInvoices.map(invoice => invoice.invoiceId).join('|')}
+                <QuickInvoiceEmailPair ids={doneInvoices.map(invoice => invoice.invoiceId)} {locale} {translate} />
+              {/key}
+            {/if}
+          </div>
+        {/if}
+        {#if preview?.expenseChoice?.streams === 'labor_only' && preview.expenseChoice.hasProjectExpenses}
+          <a class="quick-invoice__linkbtn" href={`${base}/app/projects/${encodeURIComponent(projectId)}?tab=settings&group=billing&lang=${locale}`}>{t('fix_billing_setup')}</a>
+        {/if}
         {#if previewLoading && !preview}
           <p class="quick-invoice__muted" role="status">{t('calculating')}</p>
         {:else if previewFailed}
@@ -2171,38 +2218,7 @@
                 </ul>
               </div>
             {/if}
-            {#if doneInvoices.length}
-              <div class="quick-invoice__done" role="status" data-quick-invoice-done={doneInvoices.length}>
-                <strong
-                  >{doneKind === 'pairDrafts'
-                    ? e('doneDrafts')
-                    : doneKind === 'pairIssued'
-                      ? e('doneIssued')
-                      : quickInvoiceFormat(locale, doneKind === 'issued' ? 'splitIssued' : 'splitDrafts', {
-                          count: doneInvoices.length,
-                        })}</strong
-                >
-                <ul>
-                  {#each doneInvoices as done (done.invoiceId)}
-                    <li data-quick-invoice-done-item={done.label ?? ''}>
-                      <a href={`${base}/app/billing/invoices/${encodeURIComponent(done.invoiceId)}?lang=${locale}`}
-                        >{done.label ? `${done.label} · ` : ''}{done.number ?? t('draft')}</a
-                      >
-                      <span
-                        >{done.purchaseNo ? `PO ${done.purchaseNo}` : done.label ? '' : '—'}{done.purchaseNo || !done.label
-                          ? ' · '
-                          : ''}{money(done.totalMinor)}</span
-                      >
-                    </li>
-                  {/each}
-                </ul>
-                {#if doneKind === 'pairIssued' && doneInvoices.length === 2}
-                  {#key doneInvoices.map(invoice => invoice.invoiceId).join('|')}
-                    <QuickInvoiceEmailPair ids={doneInvoices.map(invoice => invoice.invoiceId)} {locale} {translate} />
-                  {/key}
-                {/if}
-              </div>
-            {/if}
+
 
             {#if (preview.state !== 'existing' && (preview.attention.length || shown)) || preview.expenseRows.length || existingExpenseSetup.length}
               <QuickInvoiceAttention

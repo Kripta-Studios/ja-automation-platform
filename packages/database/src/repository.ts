@@ -8590,8 +8590,8 @@ export class PortalRepository {
           .get(billingRuleId, periodStart, periodEnd) as { id: string; state: string } | undefined);
     const reasons: ReadinessReason[] = [];
     if (hasPositiveFixedFee) {
-      // The project fixed fee is charged once. Hybrid fees recur per billing cycle, so two
-      // custom ranges in the same cycle cannot silently charge that cycle's fee twice.
+      // A fixed fee belongs to its billing cycle. For a stream with no scheduled cycle,
+      // the invoice's own service dates identify the period covered by that fee.
       const feeCycle = (date: string) => periodForCadence(rule.cadence_type as Parameters<typeof periodForCadence>[0], date, {
         anchorDate: rule.anchor_date ?? undefined, monthlyCutoffDay: rule.monthly_cutoff_day ?? undefined,
       });
@@ -8601,8 +8601,8 @@ export class PortalRepository {
         `SELECT i.id FROM invoice i JOIN invoice_line line ON line.invoice_id=i.id
           WHERE i.project_id=? AND i.stream_type=? AND line.source_type='fixed_price'
             AND i.state NOT IN ('void','cancelled','superseded') AND i.id<>?
-            AND (?='all_in' OR (i.period_start<=? AND i.period_end>=?)) LIMIT 1`,
-      ).get(rule.project_id, rule.stream_type, existingInvoice?.id ?? '', rule.billing_model, cycleEnd, cycleStart);
+            AND i.period_start<=? AND i.period_end>=? LIMIT 1`,
+      ).get(rule.project_id, rule.stream_type, existingInvoice?.id ?? '', cycleEnd, cycleStart);
       if (held) reasons.push({ code: 'fixed_fee_already_billed' });
     }
     // Scheduled invoices follow the configured cycle. Manually picked sources keep their own dates.

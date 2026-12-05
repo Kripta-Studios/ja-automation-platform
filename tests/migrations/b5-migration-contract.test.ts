@@ -1114,7 +1114,7 @@ describe('frozen B5 migration contract', () => {
       });
       expect(
         sqlite.prepare('SELECT COUNT(*) count FROM migration_contract_metadata').get(),
-      ).toEqual({ count: 86 });
+      ).toEqual({ count: 87 });
       for (const [table, columns] of Object.entries(TABLES))
         expect(projection(sqlite, table, columns), table).toEqual(beforeProjections[table]);
       expect(
@@ -1198,7 +1198,7 @@ describe('frozen B5 migration contract', () => {
       ).toEqual({ max: 109, count: 105 });
       expect(
         upgraded.sqlite.prepare('SELECT COUNT(*) count FROM migration_contract_metadata').get(),
-      ).toEqual({ count: 86 });
+      ).toEqual({ count: 87 });
       expect(migrationMetadata(upgraded.sqlite)).toEqual(EXPECTED_METADATA);
       for (const [table, columns] of Object.entries(TABLES))
         expect(projection(upgraded.sqlite, table, columns), table).toEqual(
@@ -1263,7 +1263,7 @@ describe('frozen B5 migration contract', () => {
       ).toEqual({ max: 109, count: 105 });
       expect(
         retried.sqlite.prepare('SELECT COUNT(*) count FROM migration_contract_metadata').get(),
-      ).toEqual({ count: 86 });
+      ).toEqual({ count: 87 });
       expect(migrationMetadata(retried.sqlite)).toEqual(EXPECTED_METADATA);
       expect(retried.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
       expect(integrityCheck(retried.sqlite)).toBe('ok');
@@ -1313,7 +1313,7 @@ describe('frozen B5 migration contract', () => {
           .get(),
       ).toEqual({ max: 109, count: 105 });
       expect(quotedMetadataRows(upgraded.sqlite).slice(0, 4)).toEqual(beforeMetadata);
-      expect(quotedMetadataRows(upgraded.sqlite)).toHaveLength(86);
+      expect(quotedMetadataRows(upgraded.sqlite)).toHaveLength(87);
       expect(
         upgraded.sqlite
           .prepare(

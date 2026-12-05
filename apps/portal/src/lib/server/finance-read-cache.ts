@@ -44,12 +44,14 @@ export function financeDatabaseGeneration(db: DatabaseSync): object | undefined 
 /** Cache small derived values only for the lifetime of a committed database version.
  * The caller supplies the authorized viewer scope and all non-database inputs in its key. */
 export function financeResultCache<T>() {
-  const byVersion = new WeakMap<object, Map<string, T>>();
+  const byVersion = new WeakMap<object, Map<string, { at: number; value: T }>>();
   return (db: DatabaseSync, key: string, compute: () => T): T => {
     const version = financeDatabaseGeneration(db);
     if (!version) return compute();
     let entries = byVersion.get(version);
-    if (entries?.has(key)) return entries.get(key)!;
+    const hit = entries?.get(key);
+    const now = Date.now();
+    if (hit && now - hit.at < 5 * 60 * 1000) return hit.value;
     const value = compute();
     if (version !== financeDatabaseGeneration(db)) return value;
     if (!entries) {
@@ -57,7 +59,7 @@ export function financeResultCache<T>() {
       byVersion.set(version, entries);
     }
     if (entries.size >= 64) entries.delete(entries.keys().next().value!);
-    entries.set(key, value);
+    entries.set(key, { at: now, value });
     return value;
   };
 }

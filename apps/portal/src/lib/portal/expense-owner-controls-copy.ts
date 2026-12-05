@@ -10,10 +10,10 @@ import { externalIncomeServerText } from './external-income-copy';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
-  classifySelected: ['Set billing and reimbursement', 'Configurar cobro y reembolso', 'Definir cobrança e reembolso'],
+  classifySelected: ['Set client charges and worker refunds', 'Configurar cobro y reembolso', 'Definir cobrança e reembolso'],
   chargeCustomer: ['Charge the client', 'Cobrar al cliente', 'Cobrar do cliente'],
-  refundWorker: ['Reimburse the worker', 'Reembolsar al trabajador', 'Reembolsar ao trabalhador'],
-  chooseRefund: ['Choose reimbursement for expenses that have no decision yet.', 'Elige el reembolso de los gastos que aún no tienen una decisión.', 'Escolha o reembolso das despesas que ainda não têm uma decisão.'],
+  refundWorker: ['Refund the worker', 'Reembolsar al trabajador', 'Reembolsar ao trabalhador'],
+  chooseRefund: ['Choose whether to refund the worker for expenses without a decision.', 'Elige el reembolso de los gastos que aún no tienen una decisión.', 'Escolha o reembolso das despesas que ainda não têm uma decisão.'],
   keepDecision: ['Keep current choice', 'Mantener la decisión actual', 'Manter a decisão atual'],
   decisionYes: ['Yes', 'Sí', 'Sim'],
   decisionNo: ['No', 'No', 'Não'],

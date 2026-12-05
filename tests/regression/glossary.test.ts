@@ -282,6 +282,7 @@ const SHARED_WORDING: Readonly<Record<string, string>> = {
   'backOffice.proposalLine': '{field}: {before} -> {after} · {reason}',
   'clientContacts.fieldEmail': 'E-mail',
   'expenseOwnerControls.bulkApply': '{action} ({count})',
+  'expenseOwnerControls.decisionNo': 'No',
   'glossary.extras': 'Extras',
   'glossary.backOffice': 'Back office',
   'invoiceActions.sendCcLabel': 'CC',

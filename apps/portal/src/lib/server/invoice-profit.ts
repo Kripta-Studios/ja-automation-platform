@@ -8,6 +8,7 @@
 import {
   costLinesForSources,
   groupLines,
+  invoiceCostLines,
   marginBps,
   type EconomicLineGroup,
 } from '@ja/database';
@@ -90,4 +91,73 @@ export function quickInvoiceProfit(
     console.error('invoice profit unavailable', error instanceof Error ? error.message : error);
     return undefined;
   }
+}
+
+/** Estimated Cost · Profit · Margin of one draft / approved invoice in the invoice lists. */
+export type DraftInvoiceProfit = {
+  costMinor: string;
+  profitMinor: string;
+  marginBps: string | null;
+  /** Always true: the cost is live until the invoice is issued (plan 08 5.1, 10.2). */
+  estimate: true;
+  /** People with hours on the invoice and no pay set: the figure is not complete. */
+  noPayCount: number;
+  /** Cost lines in another currency with no ECB rate (left out). */
+  unconvertedCount: number;
+};
+
+/** At most this many drafts are estimated per page load (newest first). */
+const DRAFT_PROFIT_LIMIT = 40;
+
+/**
+ * Plan 08 10.2 "Drafts show the estimate with the tag": income = the draft subtotal (without
+ * tax), cost = the finance engine's live cost lines of the draft's records (the same lines the
+ * issue freezes). Owner / finance only; an empty map for everyone else.
+ */
+export function draftInvoiceProfits(
+  context: Pick<Context, 'sqlite' | 'principal'>,
+  invoiceIds: readonly string[],
+): Record<string, DraftInvoiceProfit> {
+  if (!['owner_admin', 'finance_admin'].includes(context.principal.role)) return {};
+  if (invoiceIds.length === 0) return {};
+  const drafts = context.sqlite
+    .prepare(
+      `SELECT id,CAST(subtotal_minor AS TEXT) subtotal_minor FROM invoice
+        WHERE id IN (SELECT value FROM json_each(?)) AND state IN ('draft','approved')
+          AND subtotal_minor>0
+        ORDER BY created_at DESC,id DESC LIMIT ?`,
+    )
+    .all(JSON.stringify(invoiceIds), DRAFT_PROFIT_LIMIT) as Array<{ id: string; subtotal_minor: string }>;
+  const result: Record<string, DraftInvoiceProfit> = {};
+  for (const draft of drafts) {
+    try {
+      const cost = invoiceCostLines(context.sqlite, draft.id).filter((line) => line.kind !== 'overhead');
+      if (cost.length === 0) continue;
+      let total = 0n;
+      let unconvertedCount = 0;
+      const noPay = new Set<string>();
+      for (const line of cost) {
+        if (line.flags.includes('no_pay_set')) noPay.add(line.workerId ?? line.workerName ?? '');
+        if (line.convertedMinor === null) {
+          unconvertedCount += 1;
+          continue;
+        }
+        total += BigInt(line.convertedMinor);
+      }
+      const income = BigInt(draft.subtotal_minor);
+      const profit = income - total;
+      const margin = marginBps(profit, income);
+      result[draft.id] = {
+        costMinor: total.toString(),
+        profitMinor: profit.toString(),
+        marginBps: margin === null ? null : margin.toString(),
+        estimate: true,
+        noPayCount: noPay.size,
+        unconvertedCount,
+      };
+    } catch (error) {
+      console.error('draft invoice profit unavailable', error instanceof Error ? error.message : error);
+    }
+  }
+  return result;
 }

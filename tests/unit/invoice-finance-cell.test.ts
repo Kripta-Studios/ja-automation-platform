@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  draftFinanceCell,
   invoiceCalculationQuery,
   invoiceFinanceCell,
 } from '../../apps/portal/src/lib/portal/invoice-finance';
@@ -34,7 +35,27 @@ describe('invoice list finance cell', () => {
       marginBps: '4204',
       oldRule: false,
       negative: false,
+      estimate: false,
     });
+  });
+
+  it('shows a draft with its estimate instead of a dash (plan 08 10.2)', () => {
+    const draft = { costMinor: '213000', profitMinor: '154500', marginBps: '4204', noPayCount: 0, unconvertedCount: 0 };
+    expect(draftFinanceCell(draft)).toEqual({
+      kind: 'known',
+      costMinor: '213000',
+      profitMinor: '154500',
+      marginBps: '4204',
+      oldRule: false,
+      negative: false,
+      estimate: true,
+    });
+    expect(draftFinanceCell({ ...draft, noPayCount: 1 })).toMatchObject({ kind: 'incomplete', missing: 1 });
+    expect(draftFinanceCell({ ...draft, profitMinor: '-1' })).toMatchObject({ negative: true, estimate: true });
+    expect(draftFinanceCell(undefined)).toEqual({ kind: 'none' });
+    const billing = readFileSync('apps/portal/src/lib/portal/sections/BillingSection.svelte', 'utf8');
+    expect(billing).toContain('data-invoice-profit-estimate');
+    expect(billing).toContain("moneyText(locale, 'estimate')");
   });
 
   it('tags invoices frozen with the old rule and flags incomplete or void ones', () => {

@@ -57,7 +57,7 @@
   } from '../invoice-actions/invoice-actions-logic';
   import { moneyText } from '../money-copy';
   import { financePercent } from '../finance-line-text';
-  import { invoiceCalculationQuery, invoiceFinanceCell } from '../invoice-finance';
+  import { draftFinanceCell, invoiceCalculationQuery, invoiceFinanceCell } from '../invoice-finance';
   import FinanceCalculation from './FinanceCalculation.svelte';
 
   const draftPeriodWarning: ProblemData = {
@@ -2330,17 +2330,32 @@
   // R4 (plan 08 10.2): Cost · Profit · Margin of issued invoices, from the ledger row.
   const financeWord = (key: 'costTile' | 'profit' | 'marginPct') => moneyText(locale, key);
   let invoiceCalculationOpen = $state('');
+  // Drafts are not in the ledger: their estimate comes from data.draftProfit (tag "estimate").
   function invoiceFinance(invoiceId: unknown) {
-    return invoiceFinanceCell(ledgerForInvoice(invoiceId) as Record<string, unknown> | undefined);
+    const ledger = ledgerForInvoice(invoiceId);
+    if (ledger) return invoiceFinanceCell(ledger as Record<string, unknown>);
+    return draftFinanceCell(data.draftProfit?.[String(invoiceId ?? '')]);
+  }
+  /** "See the calculation" of a draft: the same lines query, from the invoice row. */
+  function draftCalculationQuery(invoice: Row): URLSearchParams | null {
+    if (!data.draftProfit?.[rowValue(invoice, 'id')]) return null;
+    return invoiceCalculationQuery({
+      invoiceId: rowValue(invoice, 'id'),
+      projectId: rowValue(invoice, 'project_id', 'projectId'),
+      currency: invoiceCurrency(invoice),
+      periodStart: rowValue(invoice, 'period_start', 'periodStart'),
+      periodEnd: rowValue(invoice, 'period_end', 'periodEnd'),
+    });
   }
   function invoiceProfitShort(invoiceId: unknown, currency: string): string {
     const cell = invoiceFinance(invoiceId);
     if (cell.kind === 'incomplete') return moneyText(locale, 'costIncomplete', { count: cell.missing });
     if (cell.kind !== 'known') return '—';
-    return moneyText(locale, 'profitShort', {
+    const short = moneyText(locale, 'profitShort', {
       amount: formatMoney(cell.profitMinor, currency),
       percent: financePercent(locale, cell.marginBps),
     });
+    return cell.estimate ? `${short} · ${moneyText(locale, 'estimate')}` : short;
   }
   function openInvoiceProfit(invoice: Row): void {
     invoiceCalculationOpen = rowValue(invoice, 'id');
@@ -7279,7 +7294,11 @@
                           aria-label={`${moneyText(locale, 'seeCalc')}: ${invoiceTitle(invoice)}`}
                           onclick={() => openInvoiceProfit(invoice)}
                           >{formatMoney(finance.profitMinor, financeCurrency)}</button
-                        >{:else}—{/if}
+                        >{#if finance.estimate}<small
+                            class="billing-section__finance-tag"
+                            data-invoice-profit-estimate
+                            title={moneyText(locale, 'estimateHelp')}>{moneyText(locale, 'estimate')}</small
+                          >{/if}{:else}—{/if}
                     </td>
                     <td class="billing-section__num">
                       {finance.kind === 'known' ? financePercent(locale, finance.marginBps) : '—'}
@@ -7337,9 +7356,9 @@
             {@const draftPreview = hasDraftPreview(invoice)}
             {@const currentLifecycle = lifecycleStage(invoiceStateValue)}
             {@const drawerFinance = invoiceFinance(invoiceId)}
-            {@const calculationQuery = invoiceCalculationQuery(
-              ledger as Record<string, unknown> | undefined,
-            )}
+            {@const calculationQuery = ledger
+              ? invoiceCalculationQuery(ledger as Record<string, unknown>)
+              : draftCalculationQuery(invoice)}
             {@const historicalIssueMarkers =
               ['draft', 'approved'].includes(invoiceStateValue) &&
               Boolean(
@@ -7462,6 +7481,13 @@
                         </div>
                       {/if}
                     </dl>
+                    {#if drawerFinance.kind === 'known' && drawerFinance.estimate}<p
+                        class="billing-section__finance-note"
+                        data-invoice-profit-estimate
+                      >
+                        <span class="billing-section__finance-tag">{moneyText(locale, 'estimate')}</span>
+                        {moneyText(locale, 'estimateHelp')}
+                      </p>{/if}
                     {#if drawerFinance.oldRule}<p class="billing-section__finance-note">
                         <span class="billing-section__finance-tag">{moneyText(locale, 'costOld')}</span>
                         {moneyText(locale, 'costOldHelp')}

@@ -16,7 +16,17 @@ export type InvoiceFinanceCell =
       marginBps: string | null;
       oldRule: boolean;
       negative: boolean;
+      /** A draft: live cost, tagged "estimate" until the invoice is issued (plan 08 10.2). */
+      estimate: boolean;
     };
+
+export type DraftProfitLike = Readonly<{
+  costMinor: string;
+  profitMinor: string;
+  marginBps: string | null;
+  noPayCount: number;
+  unconvertedCount: number;
+}>;
 
 const text = (row: LedgerLike, key: string): string => {
   const value = row?.[key];
@@ -39,7 +49,31 @@ export function invoiceFinanceCell(row: LedgerLike): InvoiceFinanceCell {
   const profitMinor = text(row, 'contributionMinor');
   if (!costMinor || !profitMinor) return { kind: 'none' };
   const marginBps = text(row, 'contributionMarginBps') || null;
-  return { kind: 'known', costMinor, profitMinor, marginBps, oldRule, negative: profitMinor.startsWith('-') };
+  return {
+    kind: 'known',
+    costMinor,
+    profitMinor,
+    marginBps,
+    oldRule,
+    negative: profitMinor.startsWith('-'),
+    estimate: false,
+  };
+}
+
+/** The estimate of a draft / approved invoice (server `draftInvoiceProfits`), if any. */
+export function draftFinanceCell(draft: DraftProfitLike | null | undefined): InvoiceFinanceCell {
+  if (!draft) return { kind: 'none' };
+  const missing = draft.noPayCount + draft.unconvertedCount;
+  if (missing > 0) return { kind: 'incomplete', missing, knownCostMinor: draft.costMinor, oldRule: false };
+  return {
+    kind: 'known',
+    costMinor: draft.costMinor,
+    profitMinor: draft.profitMinor,
+    marginBps: draft.marginBps,
+    oldRule: false,
+    negative: draft.profitMinor.startsWith('-'),
+    estimate: true,
+  };
 }
 
 const DAY = 86_400_000;

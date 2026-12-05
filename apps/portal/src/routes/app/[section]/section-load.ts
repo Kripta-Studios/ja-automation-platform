@@ -34,6 +34,7 @@ import { listProjectSettlementWorkers } from '$lib/server/finance-settlement-wor
 import { buildMoneyOverview, slimFinancePortfolio } from '$lib/server/money-overview';
 import { FINANCE_READ_ROLES, moneyFinanceSummary } from '$lib/server/finance-engine-api';
 import { withNetOutstanding } from '$lib/server/invoice-balance';
+import { draftInvoiceProfits } from '$lib/server/invoice-profit';
 import { buildRatesOverview } from '$lib/server/rates-overview';
 import { loadApprovalQueuePage } from '$lib/server/approval-queue';
 import {
@@ -1771,6 +1772,14 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           includeArchived,
         );
         normalizeProjectQuery(scope.projectIds);
+        const billingInvoices = context.repository.listInvoices(context.principal).map((invoice) => ({
+          ...invoice,
+          // A command token belongs to the displayed payment form, not to invoice.version:
+          // recording a payment must not consume the invoice concurrency version. A fresh
+          // server token on the next rendered form permits a later partial payment while an
+          // identical replay of the current form remains idempotent.
+          paymentCommandToken: randomBytes(32).toString('base64url'),
+        }));
         return {
           ...common,
           // Each stream carries the period its next invoice covers (owner request 2026-11-25).
@@ -1785,16 +1794,14 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             context.principal.role === 'auditor_read_only'
               ? []
               : listInvoiceEmailDeliveries(context.sqlite, context.principal),
-          invoices: context.repository.listInvoices(context.principal).map((invoice) => ({
-            ...invoice,
-            // A command token belongs to the displayed payment form, not to invoice.version:
-            // recording a payment must not consume the invoice concurrency version. A fresh
-            // server token on the next rendered form permits a later partial payment while an
-            // identical replay of the current form remains idempotent.
-            paymentCommandToken: randomBytes(32).toString('base64url'),
-          })),
+          invoices: billingInvoices,
           // Payments: open balances net of credit notes (T12), as on Money and Clients.
           ledger: withNetOutstanding(context.v3.masterLedger(context.principal)),
+          // R4 (plan 08 10.2): estimated Cost · Profit · Margin of drafts (owner / finance).
+          draftProfit: draftInvoiceProfits(
+            context,
+            billingInvoices.map((invoice) => String((invoice as { id?: unknown }).id ?? '')),
+          ),
           projects: scope.projects,
           legalEntities: context.repository.listLegalEntities(context.principal),
           taxProfiles: context.repository.listTaxProfiles(context.principal),

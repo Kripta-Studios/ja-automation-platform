@@ -268,6 +268,18 @@ export type PortalData = {
   }>;
   reimbursements?: PortalRow[];
   ledger?: Array<Record<string, unknown>>;
+  /** R4: estimated Cost · Profit · Margin of draft / approved invoices (owner / finance). */
+  draftProfit?: Record<
+    string,
+    {
+      costMinor: string;
+      profitMinor: string;
+      marginBps: string | null;
+      estimate: true;
+      noPayCount: number;
+      unconvertedCount: number;
+    }
+  >;
   packs?: Array<Record<string, unknown>>;
   audit?: PortalRow[];
   auditView?: 'all' | 'business' | 'service';

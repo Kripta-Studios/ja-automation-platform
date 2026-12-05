@@ -29,6 +29,7 @@
   import type { PortalLocale } from '../../portal-i18n';
   import { journeyMoney } from '../project-invoice-journey';
   import { moneyText } from '../money-copy';
+  import { extraItemDisplayName } from '../client-worker-terms-copy';
   import { translateControlledValue } from '$lib/i18n/controlled-values';
   import { clockHoursFromMinutes } from '../minute-hours';
   import { billingReadinessMessageKey, billingReadinessReviewPath } from '../billing-readiness';
@@ -1310,7 +1311,9 @@
     if (group.kind === 'pay_rounding') return moneyText(locale, 'lineRounding', { time: hours(minutes), amount });
     if (group.kind === 'extra')
       return moneyText(locale, 'lineExtra', {
-        item: moneyText(locale, group.extraKind === 'per_diem' ? 'kindPerDiem' : 'kindSafety'),
+        item: group.extraKind
+          ? extraItemDisplayName(locale, group.extraKind, group.name)
+          : moneyText(locale, 'kindSafety'),
         name,
         qty: group.quantity,
         unit,

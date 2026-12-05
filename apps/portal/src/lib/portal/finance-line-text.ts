@@ -4,6 +4,7 @@
  * "Pay · Izac Andrade · 63 h x 30.00 EUR = 1,890.00 EUR".
  */
 import { moneyText, type MoneyCopyKey } from './money-copy';
+import { extraItemDisplayName } from './client-worker-terms-copy';
 import type { FinanceLineData, FinanceLineGroupData } from './finance-engine-types';
 
 type Money = (minor: unknown, currency?: string) => string;
@@ -72,7 +73,9 @@ export function financeLineText(locale: string, money: Money) {
       return t('lineRounding', { time: financeHours(group.quantity), amount });
     if (group.kind === 'extra')
       return t('lineExtra', {
-        item: t(group.extraKind === 'per_diem' ? 'kindPerDiem' : 'kindSafety'),
+        item: group.extraKind
+          ? extraItemDisplayName(locale, group.extraKind, group.name)
+          : t('kindSafety'),
         name,
         qty: group.quantity,
         unit: money(group.unitMinor ?? '0', group.currency),

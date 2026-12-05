@@ -23,9 +23,10 @@ import type { DatabaseSync } from 'node:sqlite';
 import { canManageBilling, type Principal } from '@ja/domain';
 import { convertExact, hourlyRateForMinutes, isCurrency, money, type Currency } from '@ja/money';
 import { workerExtraCharges, type ExtraCharge } from '../commercial/assignment-extras.ts';
+import { EXTRA_ITEM_KINDS, extraItemLabel } from '../commercial/extra-items.ts';
 import { withCommercialRuleSnapshot } from '../commercial/assignment-commercial-terms.ts';
 import { proposeExchangeRate } from '../fx/exchange-rates.ts';
-import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-controls.ts';
+import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-external-mark.ts';
 import { PortalRepository } from '../../repository.ts';
 import { V3Repository, type FinanceEngineCollector } from '../../v3-repository.ts';
 import {
@@ -39,7 +40,7 @@ import {
   type EconomicRateSource,
 } from './economic-lines.ts';
 import { hasR4CostSnapshotSchema, hasR4OverheadSchema } from './finance-engine-schema.ts';
-import { payCurrencyFor, payRoundingEnabled, workerExtrasCurrencyFor } from './pay-terms-adapter.ts';
+import { costPayCurrency, payRoundingEnabled } from './pay-terms-adapter.ts';
 
 export const ISSUED_INVOICE_STATES: ReadonlySet<string> = new Set([
   'issued',
@@ -350,13 +351,24 @@ export class FinanceEngine {
     const overlapping = invoiceRows.filter(
       (invoice) => invoice.credit_note !== 1 && invoice.period_end >= from && invoice.period_start <= to,
     );
-    const expenseDates = new Map<string, { spentOn: string; workerId: string | null }>();
-    const expenseInfo = (id: string) => {
+    const expenseDates = new Map<string, ExpenseFacts>();
+    const expenseInfo = (id: string): ExpenseFacts => {
       if (!expenseDates.has(id)) {
-        const row = this.sqlite.prepare('SELECT spent_on,worker_id FROM expense WHERE id=?').get(id) as
-          | { spent_on: string; worker_id: string | null }
+        const row = this.sqlite
+          .prepare(
+            `SELECT e.spent_on,e.worker_id,e.quantity,i.kind item_kind,i.name item_name
+               FROM expense e LEFT JOIN assignment_extra_item i ON i.id=e.assignment_extra_item_id
+              WHERE e.id=?`,
+          )
+          .get(id) as
+          | { spent_on: string; worker_id: string | null; quantity: number | null; item_kind: string | null; item_name: string | null }
           | undefined;
-        expenseDates.set(id, { spentOn: row?.spent_on ?? '', workerId: row?.worker_id ?? null });
+        expenseDates.set(id, {
+          spentOn: row?.spent_on ?? '',
+          workerId: row?.worker_id ?? null,
+          quantity: row?.quantity ?? null,
+          item: row?.item_kind ? { kind: row.item_kind, name: row.item_name } : null,
+        });
       }
       return expenseDates.get(id)!;
     };
@@ -411,23 +423,28 @@ export class FinanceEngine {
           const info = expenseInfo(row.source_id);
           const date = iso(info.spentOn || fallbackDate);
           if (!inPeriod(date)) continue;
+          // R1 quantity x unit: the invoice line carries the quantity when it was billed per unit.
+          const billedQuantity =
+            row.quantity_denominator === 1 && row.quantity_numerator > 1 ? row.quantity_numerator : info.quantity;
           push({
             ...common,
             workerId: info.workerId,
             date,
             source: { kind: 'expense', id: row.source_id, version: 1 },
             kind: 'expense_recharge',
+            ...extraOfExpense(info),
             name: row.description,
-            quantity: '1',
-            unit: 'unit',
-            unitMinor: amount.toString(),
+            ...quantityOf(amount, billedQuantity),
             amountMinor: amount.toString(),
             convertedMinor: amount.toString(),
           });
         } else if (row.source_type === 'billing_adjustment' && snapshot.extraKind) {
           const units = Array.isArray(snapshot.extraUnits) ? snapshot.extraUnits.map(String) : [];
           const rate = BigInt(String(snapshot.rateMinor ?? '0'));
-          const extraKind: EconomicExtraKind = snapshot.extraKind === 'per_diem' ? 'per_diem' : 'safety';
+          // R1 named items: `extraItemKind` / `extraItemName`; pre-R1 lines only `extraKind`.
+          const itemKind = economicExtraKind(snapshot.extraItemKind);
+          const extraKind: EconomicExtraKind = itemKind ?? (snapshot.extraKind === 'per_diem' ? 'per_diem' : 'safety');
+          const itemName = typeof snapshot.extraItemName === 'string' ? snapshot.extraItemName : null;
           const workerId = snapshot.workerId ? String(snapshot.workerId) : null;
           const month = snapshot.extraBasis === 'month';
           const exact = units.length > 0 && rate * BigInt(units.length) === amount;
@@ -444,7 +461,7 @@ export class FinanceEngine {
               source: { kind: 'extra', id: `${row.source_id}:${piece.unit}`, version: 1 },
               kind: 'extra',
               extraKind,
-              name: extraKind === 'per_diem' ? 'Per diem' : 'Safety allowance',
+              name: extraItemLabel({ kind: extraKind, name: itemName }),
               quantity: String(piece.quantity),
               unit: month ? 'month' : 'day',
               unitMinor: exact ? rate.toString() : null,
@@ -596,6 +613,7 @@ export class FinanceEngine {
         const amount = String(source.amountMinor ?? '0');
         const date = iso(source.spentOn ?? source.workDate ?? source.dueOn ?? to);
         if (!inPeriod(date)) continue;
+        const facts = type === 'expense' ? expenseInfo(String(source.sourceId)) : null;
         push({
           invoiceId: null,
           workerId: source.workerId ? String(source.workerId) : null,
@@ -607,10 +625,9 @@ export class FinanceEngine {
           },
           side: 'income',
           kind: type === 'expense' ? 'expense_recharge' : type === 'milestone' ? 'milestone' : 'minimum_top_up',
-          name: null,
-          quantity: '1',
-          unit: 'unit',
-          unitMinor: amount,
+          ...(facts ? extraOfExpense(facts) : {}),
+          name: facts?.item ? extraItemLabel(facts.item) : null,
+          ...quantityOf(BigInt(amount), facts?.quantity ?? null),
           amountMinor: amount,
           currency,
           convertedMinor: amount,
@@ -687,12 +704,12 @@ export class FinanceEngine {
     };
     const livePay: PayLine[] = [];
     const payCurrencies = new Map<string, string>();
+    // R1: one pay currency per person per project (project_member.pay_currency).
     const payCurrencyOn = (workerId: string, date: string): string => {
-      const key = `${workerId}\u0000${date}`;
-      let value = payCurrencies.get(key);
+      let value = payCurrencies.get(workerId);
       if (value === undefined) {
-        value = payCurrencyFor(this.sqlite, { projectId, workerId, date, projectCurrency: currency });
-        payCurrencies.set(key, value);
+        value = costPayCurrency(this.sqlite, { projectId, workerId, date, projectCurrency: currency });
+        payCurrencies.set(workerId, value);
       }
       return value;
     };
@@ -849,7 +866,6 @@ export class FinanceEngine {
         days: liveDays.map(([date]) => date),
       });
       for (const charge of charges) {
-        const extraCurrency = workerExtrasCurrencyFor(this.sqlite, { id: charge.extraId, currency: charge.currency });
         const basisOf = (unit: string): EconomicLineBasis => {
           const day = days.get(unit) ?? liveDays.find(([date]) => date.startsWith(unit))?.[1];
           if (!day) return 'not_invoiced';
@@ -857,7 +873,7 @@ export class FinanceEngine {
           if (day.basis.size === 1 && day.basis.has('not_billable')) return 'not_billable';
           return 'not_invoiced';
         };
-        this.pushExtraUnits(push, { ...charge, currency: extraCurrency }, 'cost', currency, inPeriod, basisOf, 'not_invoiced', liveDays.map(([date]) => date));
+        this.pushExtraUnits(push, charge, 'cost', currency, inPeriod, basisOf, 'not_invoiced', liveDays.map(([date]) => date));
       }
     }
 
@@ -907,6 +923,8 @@ export class FinanceEngine {
       }
       const line = expenseCostLine(this.rates, expense, currency);
       if (!line) continue;
+      // R1: the worker's quantity x unit, and the named Extras item a quantity claim belongs to.
+      const facts = expenseInfo(id);
       push({
         invoiceId,
         workerId,
@@ -914,10 +932,9 @@ export class FinanceEngine {
         source: { kind: 'expense', id, version: 1 },
         side: 'cost',
         kind,
+        ...extraOfExpense(facts),
         name: String(expense.description ?? ''),
-        quantity: '1',
-        unit: 'unit',
-        unitMinor: null,
+        ...quantityOf(BigInt(line.amountMinor), facts.quantity),
         ...line,
         basis,
         termSource: null,
@@ -959,7 +976,14 @@ export class FinanceEngine {
     fallbackBasis: EconomicLineBasis,
     workedDays: readonly string[] = [],
   ): void {
-    const extraKind: EconomicExtraKind = charge.kind === 'per_diem' ? 'per_diem' : 'safety';
+    // R1 named items (plan 02 section 2.3): the item's own kind and name; the worker side is
+    // already in the person's pay currency (assignment_extra.worker_currency).
+    const extraKind: EconomicExtraKind =
+      economicExtraKind(charge.itemKind) ?? (charge.kind === 'per_diem' ? 'per_diem' : 'safety');
+    const name =
+      side === 'income' && charge.invoiceText
+        ? charge.invoiceText
+        : extraItemLabel({ kind: extraKind, name: charge.itemName });
     for (const unit of charge.units) {
       const month = charge.basis === 'month';
       const date = month
@@ -980,11 +1004,11 @@ export class FinanceEngine {
         invoiceId: null,
         workerId: charge.workerId,
         date,
-        source: { kind: 'extra', id: `${charge.extraId}:${charge.kind}:${unit}`, version: charge.extraVersion },
+        source: { kind: 'extra', id: `${charge.extraId}:${charge.itemKey}:${unit}`, version: charge.extraVersion },
         side,
         kind: 'extra',
         extraKind,
-        name: extraKind === 'per_diem' ? 'Per diem' : 'Safety allowance',
+        name,
         quantity: '1',
         unit: month ? 'month' : 'day',
         unitMinor: charge.rateMinor.toString(),
@@ -1136,6 +1160,40 @@ export function payRoundingLines<
  * a confirmed conversion wins and is never re-converted; an unconfirmed foreign amount is an
  * ECB estimate of the expense date; a currency without a rate is "unconverted".
  */
+type ExpenseFacts = Readonly<{
+  spentOn: string;
+  workerId: string | null;
+  /** R1 quantity (NULL = a single amount). */
+  quantity: number | null;
+  /** The named Extras item a quantity expense is billed through (R1), if any. */
+  item: Readonly<{ kind: string; name: string | null }> | null;
+}>;
+
+function economicExtraKind(value: unknown): EconomicExtraKind | null {
+  return typeof value === 'string' && (EXTRA_ITEM_KINDS as readonly string[]).includes(value)
+    ? (value as EconomicExtraKind)
+    : null;
+}
+
+/** The Extras item of an expense line (only when the expense is billed through one). */
+function extraOfExpense(facts: ExpenseFacts): { extraKind?: EconomicExtraKind } {
+  const kind = facts.item ? economicExtraKind(facts.item.kind) : null;
+  return kind ? { extraKind: kind } : {};
+}
+
+/**
+ * Quantity x unit of an amount (R1 expense quantity): the quantity when the amount divides
+ * exactly into it, else one unit of the whole amount. Never rounded.
+ */
+export function quantityOf(
+  amount: bigint,
+  quantity: number | null,
+): { quantity: string; unit: 'unit'; unitMinor: string } {
+  if (quantity !== null && Number.isSafeInteger(quantity) && quantity > 1 && amount % BigInt(quantity) === 0n)
+    return { quantity: String(quantity), unit: 'unit', unitMinor: (amount / BigInt(quantity)).toString() };
+  return { quantity: '1', unit: 'unit', unitMinor: amount.toString() };
+}
+
 export function expenseCostLine(
   rates: EcbRates,
   expense: Record<string, unknown>,

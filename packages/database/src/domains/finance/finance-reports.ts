@@ -97,6 +97,7 @@ function load(
   period: FinancePeriod,
   filters: FinanceFilters,
   loader?: ProjectEconomicsLoader,
+  currency?: string,
 ): ProjectEconomics[] {
   const projects = engine.projects(principal, {
     projectId: filters.projectId ?? undefined,
@@ -104,7 +105,9 @@ function load(
   });
   const read: ProjectEconomicsLoader =
     loader ?? ((projectId, from, to, reader) => engine.projectEconomics(projectId, from, to, reader));
-  return projects.map((project) => read(project.id, period.from, period.to, principal));
+  return projects
+    .filter((project) => !currency || project.currency === currency)
+    .map((project) => read(project.id, period.from, period.to, principal));
 }
 
 export function financeSummary(
@@ -186,9 +189,7 @@ export function financeBreakdown(
   if (!BREAKDOWN_BY.includes(input.by as BreakdownBy)) throw new FinanceInputError('Unknown breakdown');
   const by = input.by as BreakdownBy;
   const filters = input.filters ?? {};
-  const projects = load(engine, principal, input.period, filters, input.loader).filter(
-    (project) => project.currency === input.currency,
-  );
+  const projects = load(engine, principal, input.period, filters, input.loader, input.currency);
   const issued = new Set<string>();
   const labels = new Map<string, { label: string | null; sublabel: string | null; invoiceState?: string }>();
   const groups = new Map<string, { totals: EconomicTotals; flags: Set<string> }>();
@@ -301,9 +302,7 @@ export function financeLines(
   if (!filters.projectId && !filters.invoiceId && !filters.workerId && !filters.clientId && !input.rowKey)
     throw new FinanceInputError('Choose a project, an invoice, a worker or a row');
   if (input.by && !BREAKDOWN_BY.includes(input.by as BreakdownBy)) throw new FinanceInputError('Unknown breakdown');
-  const projects = load(engine, principal, input.period, filters, input.loader).filter(
-    (project) => project.currency === input.currency,
-  );
+  const projects = load(engine, principal, input.period, filters, input.loader, input.currency);
   const issued = new Set<string>();
   for (const project of projects) for (const [id, invoice] of project.invoices) if (invoice.issued) issued.add(id);
   const lines = projects

@@ -76,6 +76,9 @@ export type ProjectEconomics = {
   clientId: string;
   clientName: string;
   currency: string;
+  /** Work-value columns used by Money for the same project and date window. */
+  workOverview: Pick<ReturnType<V3Repository['projectFinance']>,
+    'revenueCandidateMinor' | 'directLaborCostMinor' | 'expenseCostMinor' | 'billingDecisionMinutes' | 'missingRateCount'>;
   lines: EconomicLine[];
   waiting: { timeCount: number; expenseCount: number };
   /** Live invoices of the project: id -> number, state and issue date. */
@@ -1012,6 +1015,13 @@ export class FinanceEngine {
       clientName: project.client_name,
       currency,
       lines,
+      workOverview: {
+        revenueCandidateMinor: finance.revenueCandidateMinor,
+        directLaborCostMinor: finance.directLaborCostMinor,
+        expenseCostMinor: finance.expenseCostMinor,
+        billingDecisionMinutes: finance.billingDecisionMinutes,
+        missingRateCount: finance.missingRateCount,
+      },
       waiting,
       invoices,
       overheadOn: overheadOn.size > 0,

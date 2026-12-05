@@ -19,6 +19,7 @@ import { GET as linesGet } from '../../apps/portal/src/routes/app/api/finance/li
 import {
   clearFinanceEngineCache,
   financeEngineComputeCount,
+  moneyWorkProjects,
 } from '../../apps/portal/src/lib/server/finance-engine-api.ts';
 
 /** R4-PV (plan 16 9.4) and RE1/RE3 through HTTP. */
@@ -104,9 +105,19 @@ describe('finance endpoints', () => {
     const locals = as(f.finance);
     await call(summaryGet, `summary?${period}`, locals);
     const first = financeEngineComputeCount();
+    const ids = new Set([f.project.id]);
+    const window = { from: '2026-11-27', to: '2026-12-02' };
+    const ctx = state.context as Parameters<typeof moneyWorkProjects>[0];
+    const work = moneyWorkProjects(ctx, ids, window);
+    expect(work).toHaveLength(1);
+    const expected = f.v3.financePortfolio(f.finance, window.from, window.to).projects;
+    expect(expected.find((project) => project.projectId === f.project.id)).toMatchObject(work![0]!);
+    expect(moneyWorkProjects(ctx, ids, { ...window, from: '2026-11-26' })).toBeUndefined();
+
     await call(breakdownGet, `breakdown?by=project&currency=EUR&${period}`, locals);
     expect(financeEngineComputeCount()).toBe(first);
     f.time('2026-12-02', 60);
+    expect(moneyWorkProjects(ctx, ids, window)).toBeUndefined();
     // A new connection-level read sees the change (the fingerprint follows the tables).
     await call(summaryGet, `summary?${period}`, as(f.finance));
     expect(financeEngineComputeCount()).toBe(first + 1);

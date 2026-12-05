@@ -34,7 +34,7 @@ import { workerPayOutstanding } from '$lib/server/worker-pay-outstanding';
 import { listProjectSettlementWorkers } from '$lib/server/finance-settlement-workers';
 import { financeResultCache } from '$lib/server/finance-read-cache';
 import { buildMoneyOverview, slimFinancePortfolio } from '$lib/server/money-overview';
-import { canReadFinanceEngine, moneyFinanceSummary } from '$lib/server/finance-engine-api';
+import { canReadFinanceEngine, moneyFinanceSummary, moneyWorkProjects } from '$lib/server/finance-engine-api';
 import { withNetOutstanding } from '$lib/server/invoice-balance';
 import { draftInvoiceProfits } from '$lib/server/invoice-profit';
 import { buildRatesOverview } from '$lib/server/rates-overview';
@@ -2218,6 +2218,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
                         includeArchived,
                         search: financeSearch,
                         limit: financeListLimit,
+                        periodProjects: (period) => moneyWorkProjects(context, scope.projectIds, period),
                         holders: invoiceSourceHolders(context.sqlite),
                         expensesWaiting: approvedExpensesWaiting(
                           context.sqlite,

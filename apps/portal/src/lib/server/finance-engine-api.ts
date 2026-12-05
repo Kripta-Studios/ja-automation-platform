@@ -165,6 +165,35 @@ export function cachedEconomicsLoader(context: Context, engine: FinanceEngine): 
   };
 }
 
+/** Read the work-value inputs already priced by Money's finance summary during this load.
+ * Fall back to the repository whenever any visible project is absent or has changed. */
+export function moneyWorkProjects(
+  context: Context,
+  projectIds: ReadonlySet<string>,
+  period: Pick<FinancePeriod, 'from' | 'to'>,
+): Array<Record<string, unknown>> | undefined {
+  if (!canReadFinanceEngine(context.principal)) return;
+  const generation = financeDatabaseGeneration(context.sqlite);
+  if (!generation) return;
+  const database = databaseKey(context.sqlite);
+  const projects: Array<Record<string, unknown>> = [];
+  for (const id of projectIds) {
+    const key = [database, context.principal.role, id, period.from, period.to].join('\u0000');
+    const hit = cache.get(key);
+    if (!hit || hit.generation !== generation || Date.now() - hit.at >= MAX_AGE_MS) return;
+    const project = hit.value;
+    projects.push({
+      projectId: id,
+      projectNumber: project.projectNumber,
+      projectName: project.projectName,
+      clientName: project.clientName,
+      currency: project.currency,
+      ...project.workOverview,
+    });
+  }
+  return projects;
+}
+
 export function requestPeriod(url: URL, today = new Date().toISOString().slice(0, 10)): FinancePeriod {
   return financePeriod(
     url.searchParams.get('period'),

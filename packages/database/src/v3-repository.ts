@@ -11,6 +11,7 @@ import {
 } from './core/email-preview.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { readStatement } from './core/prepared-read.ts';
 import {
   billableMinutesForDailyMinimum,
   overtimeRate,
@@ -2531,8 +2532,8 @@ export class V3Repository {
     projectId: string,
     workDate: string,
   ): EffectiveTimeCommercialPolicy | null {
-    const row = this.sqlite
-      .prepare(
+    const row = readStatement(
+        this.sqlite,
         `SELECT id,overtime_enabled,overtime_threshold_minutes,travel_client_billable
          FROM project_commercial_policy
          WHERE project_id=? AND effective_from<=?
@@ -2799,8 +2800,8 @@ export class V3Repository {
     projectId: string,
     workDate: string,
   ): WorkerOvertimePolicy | null {
-    const row = this.sqlite
-      .prepare(
+    const row = readStatement(
+        this.sqlite,
         `SELECT worker_overtime_pay,worker_overtime_multiplier_bps,
                 weekly_overtime_threshold_minutes,week_start_day,double_time_weekdays
          FROM project_commercial_policy
@@ -3035,8 +3036,9 @@ export class V3Repository {
       });
     }
     const weekend =
-      row.category === 'weekend_holiday' ||
-      [0, 6].includes(new Date(`${row.work_date}T00:00:00.000Z`).getUTCDay());
+      rule.weekend_method && rule.weekend_method !== 'BASE' &&
+      (row.category === 'weekend_holiday' ||
+        [0, 6].includes(new Date(`${row.work_date}T00:00:00.000Z`).getUTCDay()));
     const modifier =
       row.category === 'travel'
         ? rule.travel_method
@@ -5318,11 +5320,12 @@ export class V3Repository {
         if (row.category === 'standby') standbyMinutes += row.minutes;
         if (row.category === 'travel') travelMinutes += row.minutes;
       } else if (isPendingApproval(row.approval_state)) unapprovedMinutes += row.minutes;
-      const economicRows = clientSlices.map((slice) => ({
-        ...row,
-        minutes: slice.minutes,
-        category: slice.category === 'overtime' ? 'overtime' : row.category,
-      }));
+      const economicRows = clientSlices.map((slice) => {
+        const category = slice.category === 'overtime' ? 'overtime' : row.category;
+        return slice.minutes === row.minutes && category === row.category
+          ? row
+          : { ...row, minutes: slice.minutes, category };
+      });
       let sourceIssues: Set<string> | undefined;
       const financeRule = <T>(resolve: () => T): T | null => {
         try {
@@ -5452,22 +5455,22 @@ export class V3Repository {
         (slice) => slice.rateMinor !== null,
       );
       const allBillableSlicesPriced = pricedClientSlices.every((slice) => slice.rateMinor !== null);
-      const pendingRevenue = pricedPotentialClientSlices.reduce(
-        (sum, slice) =>
-          sum +
-          (slice.rateMinor === null
-            ? 0n
-            : this.clientRevenueForSource(
-                {
-                  ...row,
-                  minutes: slice.minutes,
-                  category: slice.category === 'overtime' ? 'overtime' : row.category,
-                },
-                slice.rate!,
-              )),
-        0n,
-      );
       if (!approved) {
+        const pendingRevenue = pricedPotentialClientSlices.reduce(
+          (sum, slice) =>
+            sum +
+            (slice.rateMinor === null
+              ? 0n
+              : this.clientRevenueForSource(
+                  {
+                    ...row,
+                    minutes: slice.minutes,
+                    category: slice.category === 'overtime' ? 'overtime' : row.category,
+                  },
+                  slice.rate!,
+                )),
+          0n,
+        );
         if (isPendingApproval(row.approval_state)) unapprovedWip += pendingRevenue;
         economics.push({
           id: row.id,
@@ -6411,7 +6414,7 @@ export class V3Repository {
     principal: Principal,
     periodStart?: string,
     periodEnd?: string,
-    options: Readonly<{ includeArchived?: boolean }> = {},
+    options: Readonly<{ includeArchived?: boolean; unbilledOnly?: boolean }> = {},
   ) {
     // One read-only rule snapshot for every project of the portfolio.
     return withCommercialRuleSnapshot(this.sqlite, () =>
@@ -6423,7 +6426,7 @@ export class V3Repository {
     principal: Principal,
     periodStart?: string,
     periodEnd?: string,
-    options: Readonly<{ includeArchived?: boolean }> = {},
+    options: Readonly<{ includeArchived?: boolean; unbilledOnly?: boolean }> = {},
   ) {
     this.assertFinanceReadable(principal);
     if (periodStart) requireDate(periodStart, 'Period start');
@@ -6508,12 +6511,22 @@ export class V3Repository {
         paidMinor: string;
         receivableMinor: string;
         approvedUnbilledWipMinor: string;
+        approvedUnbilledSources: Array<Record<string, unknown>>;
         unapprovedWipMinor: string;
         contributionMarginMinor: string;
         contributionMarginBps: string;
         timeEconomics: Array<Record<string, unknown>>;
         expenseEconomics: Array<Record<string, unknown>>;
       };
+      if (options.unbilledOnly) {
+        projectRows.push({
+          projectId: project.id,
+          currency: project.currency,
+          approvedUnbilledWipMinor: finance.approvedUnbilledWipMinor,
+          approvedUnbilledSources: finance.approvedUnbilledSources,
+        });
+        continue;
+      }
       projectRows.push({
         projectId: project.id,
         projectNumber: project.project_number,

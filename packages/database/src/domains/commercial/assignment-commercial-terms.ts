@@ -1,5 +1,6 @@
 import { clientLaborRatesEquivalent } from './client-rate-equivalence.ts';
-import type { DatabaseSync, StatementSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
+import { readStatement as statement } from '../../core/prepared-read.ts';
 import type { OvertimeMethod } from '@ja/billing-engine';
 import type { Currency } from '@ja/money';
 
@@ -203,26 +204,6 @@ const UNAVAILABLE_ASSIGNMENT_ISSUE = {
   compensation: 'unavailable_assignment_compensation_rule',
   internal: 'unavailable_assignment_internal_cost_rule',
 } as const;
-
-/**
- * Rule resolution runs once per time entry in finance reads, so compiling the same few SQL
- * statements again for every entry dominated the Money screen. Statements are cached per
- * connection; they are read-only and executed synchronously, so reuse cannot interleave.
- */
-const statementCache = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
-function statement(sqlite: DatabaseSync, sql: string): StatementSync {
-  let cache = statementCache.get(sqlite);
-  if (!cache) {
-    cache = new Map();
-    statementCache.set(sqlite, cache);
-  }
-  let prepared = cache.get(sql);
-  if (!prepared) {
-    prepared = sqlite.prepare(sql);
-    cache.set(sql, prepared);
-  }
-  return prepared;
-}
 
 type MemberSpan = Readonly<{ id: string; starts_on: string; ends_on: string | null }>;
 type RuleSnapshot = {

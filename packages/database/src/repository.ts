@@ -93,6 +93,7 @@ import {
 } from './domains/projects/project-purge.ts';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { readStatement } from './core/prepared-read.ts';
 import {
   canDecideOperationalApproval,
   canManageAssignments,
@@ -7467,8 +7468,8 @@ export class PortalRepository {
   }
 
   private readBillingTimePolicy(projectId: string, workDate: string): EffectiveBillingTimePolicy | null {
-    const row = this.sqlite
-      .prepare(
+    const row = readStatement(
+        this.sqlite,
         `SELECT id,overtime_enabled,overtime_threshold_minutes,travel_client_billable,
                 weekly_overtime_threshold_minutes,week_start_day,double_time_weekdays,
                 double_time_multiplier_bps,client_overtime_method,client_overtime_multiplier_bps,

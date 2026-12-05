@@ -26,7 +26,7 @@ const copy = {
   stSettled: ['Paid to the worker', 'Pagado al trabajador', 'Pago ao trabalhador'],
   stOutside: ['Invoiced outside', 'Facturado fuera', 'Faturado fora'],
   chipsLabel: [
-    'Hours by state. Open one to tick and change them.',
+    'Hours by status. Open to select and edit',
     'Horas por estado. Abre uno para marcarlas y cambiarlas.',
     'Horas por estado. Abra um para marcar e alterar.',
   ],

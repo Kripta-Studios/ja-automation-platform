@@ -27,10 +27,7 @@ import {
   PROJECT_RECORDS_COPY_KEYS,
   projectRecordsText,
 } from '../../apps/portal/src/lib/portal/project-records-copy';
-import {
-  TIME_BULK_COPY_KEYS,
-  timeBulkText,
-} from '../../apps/portal/src/lib/portal/time-bulk-copy';
+import { TIME_BULK_COPY_KEYS, timeBulkText } from '../../apps/portal/src/lib/portal/time-bulk-copy';
 import {
   TIME_OWNER_CONTROLS_COPY_KEYS,
   timeOwnerControlsText,
@@ -276,5 +273,92 @@ describe('glossary (plan 12, 1.2 and 6.4)', () => {
       for (const locale of LOCALES) expect(glossaryText(locale, key).trim(), key).not.toBe('');
     expect(glossaryText('es', 'perDiem')).toBe('Viáticos');
     expect(glossaryText('es', 'allowance')).toBe('Complemento');
+  });
+});
+
+// Cognates, abbreviations and substitution templates intentionally shared with English.
+const SHARED_WORDING: Readonly<Record<string, string>> = {
+  'backOffice.role': 'Back office',
+  'backOffice.proposalLine': '{field}: {before} -> {after} · {reason}',
+  'clientContacts.fieldEmail': 'E-mail',
+  'expenseOwnerControls.bulkApply': '{action} ({count})',
+  'glossary.extras': 'Extras',
+  'glossary.backOffice': 'Back office',
+  'invoiceActions.sendCcLabel': 'CC',
+  'invoiceActions.deleteForGoodPaymentsTotal': 'Total: {amount}',
+  'timeOwnerControls.total': 'Total: {hours} h',
+  'workerMessages.emailCc': 'CC',
+};
+
+// Short control labels marked L in the agreed catalogue (plan 12, section 4).
+const SHORT_LABELS = new Set(
+  `actDelete actEdit actEditApprove actExpenses actHours actions actOutside actReport actSendBack
+  add addContact addCurrency addItem addOffice afterDay afterWeek alsoEmail amountEach appliesFrom
+  approveCharge approveNoCharge archive askOnce billedHours byPerson cancel cancelled cancelReason
+  cardExpenses cardExtras cardHours cardTitle cc charge chargeAnyway clientUnit colClient colWorker
+  confirmAmount contact copyFrom copyMe copyRules counted deleteDraft deleteForGood doubleDays download
+  draftNeedsRefresh earlier emailSubject estimate expenses extraDays extrasTitle finish firstNumber fix
+  income invoiceText issue issueBoth itemName layout markDone missing more needApproval newInvoice
+  notBilled offices oneCurrency options pay payCurrency peopleLinkButton period placement printNote
+  private projectOffice projectTitle proposalTitle quantity rate reason refund remove replaces restore
+  role roundMode roundPay rowDouble rowOvertime save saveApprove saveDraft seePay send sendBoth
+  sendMany sendTo showArchived showCancelled stApproved stInvoiced stNotSent stOnDraft stOutside
+  stRejected stSentBack stSettled stWaiting switchRole tax taxName taxPercent terms text title
+  titleFor topic travelCounts weekStart workerUnit`.split(/\s+/u),
+);
+
+function placeholders(value: string): string[] {
+  return [...new Set(value.match(/\{\w+\}/gu) ?? [])].sort();
+}
+
+describe('shared copy contracts in English, Spanish and Portuguese', () => {
+  it('translates each tuple, preserves its parameters and supplies singular counts', () => {
+    for (const [name, { keys, text }] of Object.entries(MODULES)) {
+      for (const key of keys) {
+        const english = text('en', key);
+        const id = `${name}.${key}`;
+        for (const locale of LOCALES) {
+          const value = text(locale, key);
+          const context = `${id} [${locale}]`;
+          expect(value.trim(), context).not.toBe('');
+          expect(value, context).not.toMatch(/ {2}|\(s\)|\s$/u);
+          expect(placeholders(value), context).toEqual(placeholders(english));
+          if (locale !== 'en' && value === english)
+            expect(SHARED_WORDING[id], context).toBe(english);
+        }
+        if (!key.endsWith('One') && /\{(?:count|n)\}\s+[\w-]+s\b/iu.test(english))
+          expect(keys, id).toContain(`${key}One`);
+      }
+    }
+    expect(timeBulkText('en', 'projectsCount', { n: 1 })).toBe('1 project');
+    expect(timeBulkText('pt', 'projectsCount', { n: 0 })).toBe('0 projetos');
+  });
+
+  it('keeps form labels and help lines within the agreed mobile copy limits', () => {
+    for (const [name, { keys, text }] of Object.entries(MODULES)) {
+      for (const key of keys) {
+        const help = /(?:help|hint)$/iu.test(key);
+        if (!help && !SHORT_LABELS.has(key) && !key.endsWith('Label')) continue;
+        for (const locale of LOCALES) {
+          // This owner switch must distinguish approving an edit from approving a record.
+          // Section 4.18 specifies this full label in all three languages.
+          const limit =
+            name === 'backOffice' && key === 'needApproval'
+              ? locale === 'en'
+                ? 44
+                : 60
+              : help
+                ? locale === 'en'
+                  ? 120
+                  : 150
+                : locale === 'en'
+                  ? 40
+                  : 55;
+          expect([...text(locale, key)].length, `${name}.${key} [${locale}]`).toBeLessThanOrEqual(
+            limit,
+          );
+        }
+      }
+    }
   });
 });

@@ -1,5 +1,5 @@
 import type { PortalLocale } from '$lib/portal-i18n';
-import { isPluralOne } from './plural';
+import { pluralKey } from './plural';
 
 /**
  * Hours overview list: select approved hours and change them in one step (owner request
@@ -75,6 +75,7 @@ const copy = {
     'Não há horas marcadas como faturadas fora neste período.',
   ],
   barRegion: ['Selected hours', 'Horas seleccionadas', 'Horas selecionadas'],
+  projectsCountOne: ['1 project', '1 proyecto', '1 projeto'],
   projectsCount: ['{n} projects', '{n} proyectos', '{n} projetos'],
   changeThese: ['Change these hours', 'Cambiar estas horas', 'Alterar estas horas'],
   clearSelection: ['Clear selection', 'Quitar la selección', 'Limpar a seleção'],
@@ -270,14 +271,14 @@ const copy = {
   editTypeTravel: ['Travel', 'Viaje', 'Viagem'],
   editTypeStandby: ['Standby', 'Guardia', 'Sobreaviso'],
   editHoursLabel: [
-    'Hours for each row (for example 8 or 7:30)',
+    'Hours per row (8 or 7:30)',
     'Horas de cada fila (por ejemplo 8 o 7:30)',
     'Horas de cada linha (por exemplo 8 ou 7:30)',
   ],
   editAddLabel: [
-    'Hours to add to each row (put - in front to remove, for example -0:30)',
-    'Horas que se suman a cada fila (pon - delante para restar, por ejemplo -0:30)',
-    'Horas a somar em cada linha (coloque - na frente para subtrair, por exemplo -0:30)',
+    'Hours per row (+1:00 or -0:30)',
+    'Ajuste por fila (+1:00 o -0:30)',
+    'Ajuste por linha (+1:00 ou -0:30)',
   ],
   editHoursInvalid: [
     'Enter hours greater than 0 and no more than 24.',
@@ -318,7 +319,7 @@ const copy = {
     'Estender as atribuições e continuar',
   ],
   extendBulkHelp: [
-    'Rates and extras follow the assignment. The assignments are extended to these days in the same step and the people are notified.',
+    'Extending assignments to these days keeps their rates and extras. The people involved are notified.',
     'Las tarifas y los extras siguen a la asignación. Las asignaciones se amplían a estos días en el mismo paso y se avisa a las personas.',
     'As tarifas e os extras seguem a atribuição. As atribuições são estendidas a estes dias no mesmo passo e as pessoas são avisadas.',
   ],
@@ -597,11 +598,7 @@ export function timeBulkText(
   key: TimeBulkCopyKey,
   params: Readonly<Record<string, string | number>> = {},
 ): string {
-  const one = `${key}One`;
-  const chosen =
-    Number(params.count) === 1 && isPluralOne(String(locale), params.count) && one in copy
-      ? (one as TimeBulkCopyKey)
-      : key;
+  const chosen = pluralKey(locale, key, params, (candidate) => Object.hasOwn(copy, candidate));
   return fill(copy[chosen][index(locale)], params);
 }
 

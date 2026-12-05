@@ -412,7 +412,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
         ? {
             version: billingSetup.currentVersion(context.principal, params.id),
             rulesFingerprint: billingSetup.rulesFingerprint(context.principal, params.id),
-            roundHoursUp: billingSetup.roundsInvoiceHoursUp(context.principal, params.id),
+            roundHoursUp: billingSetup.invoiceHoursRoundingForSetup(context.principal, params.id),
             roundPaidHoursUp: billingSetup.roundsPaidHoursUp(context.principal, params.id),
             issuingPrerequisites: latestLaborRule
               ? billingSetup.issuingPrerequisites(

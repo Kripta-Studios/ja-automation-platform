@@ -94,6 +94,28 @@ function setup() {
 }
 
 describe('billing setup never blocks rates', () => {
+  it('suggests rounding on first setup of a new project and honors an explicit opt-out', () => {
+    const value = setup();
+    const { project, finance, service } = value;
+    expect(service.invoiceHoursRoundingForSetup(finance, project.id)).toBe(true);
+    // Projects created before the rounding default have no marker in their creation event.
+    value.sqlite.prepare(
+      `INSERT INTO project(id,project_number,cost_center_code,client_id,name,timezone,currency,
+         status,billing_model,start_date,created_at,updated_at)
+       SELECT 'legacy-setup','LEGACY-SETUP','LEGACY-SETUP',client_id,'Legacy setup',timezone,currency,
+         status,billing_model,start_date,created_at,updated_at FROM project WHERE id=?`,
+    ).run(project.id);
+    expect(service.invoiceHoursRoundingForSetup(finance, 'legacy-setup')).toBe(false);
+
+    const entity = value.repository.createLegalEntity(value.owner, {
+      code: 'ROUND-EUR', legalName: 'Round Test SL', currency: 'EUR',
+      billingAddress: 'Test Street 1, Madrid', companyIdentifiers: 'ES-ROUND',
+    });
+    service.save(finance, { ...value.invoice(entity.id), roundHoursUp: false });
+    expect(service.invoiceHoursRoundingForSetup(finance, project.id)).toBe(false);
+    expect(service.roundsPaidHoursUp(finance, project.id)).toBe(false);
+  });
+
   it('saves the rates and skips the invoice part on a EUR project with no EUR company', () => {
     const value = setup();
     expect(value.service.hasIssuerInProjectCurrency(value.project.id)).toBe(false);

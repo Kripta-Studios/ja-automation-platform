@@ -1991,6 +1991,8 @@ export class PortalRepository {
         .run(...siteSettings.map(([, value]) => value), id);
       this.audit(principal, 'project.create', 'project', id, {
         projectNumber,
+        projectId: id,
+        defaultInvoiceHoursRounding: true,
         ...Object.fromEntries(siteSettings),
       });
       return { id, projectNumber };

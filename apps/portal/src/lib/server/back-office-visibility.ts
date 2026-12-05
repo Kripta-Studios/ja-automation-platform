@@ -212,6 +212,9 @@ const PAY_ACTIONS = new Set([
   'saveProjectPersonDefaults',
   'setAssignmentExtras',
   'setAssignmentPayInterval',
+  // R1: the currency a person is paid in and the Extras defaults ("Worker gets" amounts).
+  'setAssignmentPayCurrency',
+  'setProjectExtraDefaults',
   'setPersonPayInterval',
   'setCompensationSettlementExpectedPaymentOn',
   'createCompensationRule',
@@ -251,7 +254,6 @@ export function backOfficeRouteBlocked(
     [...searchParams.keys()].some((key) => PAY_ACTIONS.has(key.replace(/^\//u, '')))
   )
     return true;
-  if (path === '/finance' && PAY_FINANCE_VIEWS.has(searchParams.get('view') ?? ''))
-    return true;
+  if (path === '/finance' && PAY_FINANCE_VIEWS.has(searchParams.get('view') ?? '')) return true;
   return false;
 }

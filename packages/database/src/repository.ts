@@ -4794,6 +4794,10 @@ export class PortalRepository {
           'description',
           'payment_method',
           'receipt_document_id',
+          // R1 quantity x unit (migration 0102): a corrected total of a quantity expense travels
+          // with its quantity and unit amount (the insert trigger checks amount = quantity x unit).
+          'quantity',
+          'unit_amount_minor',
         ]),
         daily_report: new Set([
           'work_date',
@@ -4838,7 +4842,13 @@ export class PortalRepository {
         if (
           principal.role === 'project_manager' &&
           input.recordType === 'expense' &&
-          ['amount_minor', 'receipt_document_id', 'payment_method'].includes(column)
+          [
+            'amount_minor',
+            'receipt_document_id',
+            'payment_method',
+            'quantity',
+            'unit_amount_minor',
+          ].includes(column)
         )
           throw new AccessDeniedError('Private expense fields require worker or owner access');
         if (!allowedPatchColumns[input.recordType].has(column))
@@ -4887,6 +4897,18 @@ export class PortalRepository {
           throw new ValidationError('Correction duration is invalid');
         if (
           column === 'amount_minor' &&
+          (!Number.isSafeInteger(patch[key]) || Number(patch[key]) <= 0)
+        )
+          throw new ValidationError('Correction amount is invalid');
+        if (
+          column === 'quantity' &&
+          patch[key] !== null &&
+          (!Number.isInteger(patch[key]) || Number(patch[key]) < 1 || Number(patch[key]) > 9999)
+        )
+          throw new ValidationError('Correction quantity is invalid');
+        if (
+          column === 'unit_amount_minor' &&
+          patch[key] !== null &&
           (!Number.isSafeInteger(patch[key]) || Number(patch[key]) <= 0)
         )
           throw new ValidationError('Correction amount is invalid');

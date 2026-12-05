@@ -3,6 +3,7 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
 import {
   AccessDeniedError,
+  BackOfficeChanges,
   ConflictError,
   OwnerExpenseBlockedError,
   ValidationError,
@@ -16,6 +17,9 @@ import { ownerExpenseControls } from '$lib/server/owner-expense-controls';
  * - edit: Owner corrects a not sent, waiting, sent back or approved expense in place
  * - edit_and_approve: Owner fixes a waiting expense and approves it in one step
  * - delete / reopen: Owner; delete voids an expense with a classification history
+ * - R5 back office: edit only (not approved: saved in place with the reason; approved: a
+ *   proposal the owner approves with the switch on, a direct change with an owner notice with
+ *   it off; never approves). The capability is re-read from the database in BackOfficeChanges.
  * `releaseDraft: true` is the consent to take the expense off its draft invoice in the same
  * transaction. Failures keep `message` and add `code`, the blocking `invoice` and `fix`.
  * `ensureAssignment: true` (edit, edit_and_approve) extends the assignment to the expense day;
@@ -89,7 +93,12 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
   if (!expense.success || !parsed.success)
     return failure(400, 'validation', correlationId, 'Check the values and the reason.');
   const input = parsed.data;
-  if (role !== 'owner_admin' && !['mark_external', 'revert_external'].includes(input.operation))
+  const backOffice = role === 'finance_admin' && Boolean(locals.user.backOffice);
+  if (
+    role !== 'owner_admin' &&
+    !['mark_external', 'revert_external'].includes(input.operation) &&
+    !(backOffice && input.operation === 'edit')
+  )
     return failure(403, 'forbidden', correlationId);
   let context: ReturnType<typeof openPortalRepository> | undefined;
   try {
@@ -128,12 +137,17 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         ensureAssignment: input.ensureAssignment === true,
       };
       result =
-        input.operation === 'edit'
-          ? controls.editExpense(context.principal, {
-              ...values,
-              releaseDraft: input.releaseDraft === true,
-            })
-          : controls.editAndApprove(context.principal, values);
+        input.operation === 'edit' && backOffice
+          ? new BackOfficeChanges(context.sqlite, { expenses: controls }).editExpense(
+              context.principal,
+              { ...values, releaseDraft: input.releaseDraft === true },
+            )
+          : input.operation === 'edit'
+            ? controls.editExpense(context.principal, {
+                ...values,
+                releaseDraft: input.releaseDraft === true,
+              })
+            : controls.editAndApprove(context.principal, values);
     } else
       result = controls.manageExpense(context.principal, {
         expenseId,

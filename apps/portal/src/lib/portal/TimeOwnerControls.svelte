@@ -404,10 +404,10 @@
   // The back office never marks or undoes "invoiced outside": no block to explain.
   const showExternal = $derived(
     !waiting &&
-    !status.backOffice &&
-    (status.externalInvoice !== null ||
-      status.canMarkExternal ||
-      status.markExternalBlock !== 'These hours are already non-billable.'),
+      !status.backOffice &&
+      (status.externalInvoice !== null ||
+        status.canMarkExternal ||
+        status.markExternalBlock !== 'These hours are already non-billable.'),
   );
   /** Nothing can be done: one notice with the most relevant reason instead of three blocks. */
   const nothingPossible = $derived(

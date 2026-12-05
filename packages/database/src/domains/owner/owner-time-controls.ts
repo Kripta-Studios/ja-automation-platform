@@ -147,7 +147,12 @@ export class OwnerTimeBlockedError extends ConflictError {
   }
 }
 
-export type OwnerTimeBatchOperation = 'mark_external' | 'revert_external' | 'delete' | 'reopen' | 'edit';
+export type OwnerTimeBatchOperation =
+  | 'mark_external'
+  | 'revert_external'
+  | 'delete'
+  | 'reopen'
+  | 'edit';
 export type OwnerTimeBatchChange =
   | Readonly<{ category: string }>
   | Readonly<{ minutes: number }>
@@ -324,7 +329,8 @@ const MESSAGES = {
   finalReport: 'These hours are in a final period report. Manage the report first.',
   settledPay: 'These hours are in a worker pay settlement. Adjust the settlement first.',
   sharedReceipt: 'This crew time is linked to an allocated receipt; its work date cannot change',
-  sharedReceiptDelete: 'This crew time is linked to an allocated receipt. Manage the receipt first.',
+  sharedReceiptDelete:
+    'This crew time is linked to an allocated receipt. Manage the receipt first.',
   alreadyExternal: 'These hours are already marked as invoiced outside the system.',
   alreadyNonBillable: 'These hours are already non-billable.',
   notExternal: 'These hours are not marked as invoiced outside the system.',
@@ -870,12 +876,18 @@ export class OwnerTimeControls {
       );
     }
     const live = this.liveSourceInvoice(facts);
-    const locked = Boolean(row.billing_lock_id || row.billing_status !== 'unlocked' || row.locked_at);
+    const locked = Boolean(
+      row.billing_lock_id || row.billing_status !== 'unlocked' || row.locked_at,
+    );
     if (live) {
       if (live.state === 'draft') {
         if (this.releasable(facts)) {
           if (releaseDraft) return null;
-          return block('on_draft_invoice', locked ? MESSAGES.lockedDraft : MESSAGES.onInvoice, live);
+          return block(
+            'on_draft_invoice',
+            locked ? MESSAGES.lockedDraft : MESSAGES.onInvoice,
+            live,
+          );
         }
         // A draft with finalized evidence (PDF variant, locked link) is opened, not released.
         return block('locked', locked ? MESSAGES.lockedDraft : MESSAGES.onInvoice, live);
@@ -988,8 +1000,7 @@ export class OwnerTimeControls {
         return block('final_report', message);
       if (message.startsWith('This time is included in a settlement'))
         return block('settled_pay', message);
-      if (message.startsWith('This record is linked to billing'))
-        return block('locked', message);
+      if (message.startsWith('This record is linked to billing')) return block('locked', message);
       if (message.startsWith('This record is an invoice source'))
         return block('on_invoice', message, facts.sourceInvoice);
       return block('record_blocked', message);
@@ -1045,8 +1056,14 @@ export class OwnerTimeControls {
       // switch.
       const unapproved = ['draft', 'submitted', 'needs_changes'].includes(row.approval_state);
       ops.edit = unapproved
-        ? row.invoice_id || row.billing_lock_id || row.billing_status !== 'unlocked' || row.locked_at
-          ? block('locked', 'These hours are locked in a billing draft. Discard or finish the draft first.')
+        ? row.invoice_id ||
+          row.billing_lock_id ||
+          row.billing_status !== 'unlocked' ||
+          row.locked_at
+          ? block(
+              'locked',
+              'These hours are locked in a billing draft. Discard or finish the draft first.',
+            )
           : null
         : this.finish(this.ownerEditBlockInfo(row, facts), row, facts, false);
     }
@@ -1492,7 +1509,8 @@ export class OwnerTimeControls {
     if (!Number.isInteger(values.minutes) || values.minutes < 1 || values.minutes > 1440)
       throw new ValidationError(MESSAGES.hoursRange);
     const summary = String(values.summary ?? '').trim();
-    if (summary.length > 5000) throw new ValidationError('Enter a summary of up to 5000 characters');
+    if (summary.length > 5000)
+      throw new ValidationError('Enter a summary of up to 5000 characters');
     const startTime = values.startTime || null;
     const endTime = values.endTime || null;
     const breakMinutes = startTime && endTime ? (values.breakMinutes ?? 0) : null;
@@ -1663,7 +1681,8 @@ export class OwnerTimeControls {
         reason,
         { releasedFrom: release.released.map((draft) => draft.invoiceId) } as ApplyExtra,
         action,
-        { ensure: input.ensureAssignment === true },
+        // Extending an assignment stays with the Owner.
+        { ensure: action === 'time.owner_edit' && input.ensureAssignment === true },
         auditExtra,
       );
       return release.released.length ? { ...result, releasedDrafts: release.released } : result;

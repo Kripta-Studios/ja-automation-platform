@@ -3,6 +3,12 @@ import { isStrictIsoCalendarDate } from '@ja/billing-engine';
 import { newId, type Principal } from '@ja/domain';
 import { AccessDeniedError, ConflictError, ValidationError } from '../../repository.ts';
 import { assertLiveSession } from '../../core/authorization.ts';
+import {
+  BACK_OFFICE_CANNOT,
+  assertNotBackOffice,
+  isBackOfficeUser,
+  readBackOffice,
+} from '../../core/back-office-read.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { recordAuditEvent } from '../../core/audit.ts';
 import type {
@@ -196,6 +202,12 @@ export type OwnerExpenseControlStatus = Readonly<{
   deleteVoids: boolean;
   blocks: Readonly<Record<OwnerExpenseOperation, OwnerExpenseBlock | null>>;
   draftInvoice: OwnerExpenseDraftInvoice | null;
+  /**
+   * R5: the viewer is the back office. With `backOfficeProposes` an edit of an approved expense
+   * is a proposal the owner approves (switch on); otherwise it is saved at once (switch off).
+   */
+  backOffice?: boolean;
+  backOfficeProposes?: boolean;
 }>;
 
 export type OwnerExpenseListStatus = Readonly<{
@@ -450,6 +462,29 @@ export class OwnerExpenseControls {
     )
       throw new AccessDeniedError('Owner or Finance role required');
     assertLiveSession(this.sqlite, principal, AccessDeniedError);
+  }
+
+  /** R5: "invoiced outside the system" and its undo stay owner and plain finance. */
+  private assertCanMarkInvoicedOutside(principal: Principal): void {
+    this.assertOwnerOrFinance(principal);
+    assertNotBackOffice(this.sqlite, principal, AccessDeniedError);
+  }
+
+  /**
+   * R5: the back office's verbs on one expense. Never invoiced outside, its undo, edit and
+   * approve, delete or reopen; edit with the owner's blocks (the server decides proposal or
+   * direct change from the live switch, see BackOfficeChanges).
+   */
+  private backOfficeBlocks(
+    blocks: Record<string, OwnerExpenseBlock | null>,
+    row: ExpenseRow,
+    facts: Facts,
+  ): void {
+    const cannot = block('owner_only', BACK_OFFICE_CANNOT);
+    for (const operation of Object.keys(blocks))
+      if (operation !== 'edit') blocks[operation] = cannot;
+    if ('edit' in blocks)
+      blocks.edit = this.finish(this.editBlock(row, facts, false), row, facts, false);
   }
 
   private row(id: string): ExpenseRow {
@@ -876,6 +911,8 @@ export class OwnerExpenseControls {
         this.finish(this.operationBlock(operation, row, facts, isOwner), row, facts, isOwner),
       ]),
     ) as Record<OwnerExpenseOperation, OwnerExpenseBlock | null>;
+    const backOffice = isBackOfficeUser(this.sqlite, principal);
+    if (backOffice) this.backOfficeBlocks(blocks, row, facts);
     return {
       version: row.version,
       approvalState: row.approval_state,
@@ -885,6 +922,13 @@ export class OwnerExpenseControls {
       deleteVoids: facts.classificationHistory,
       blocks,
       draftInvoice: this.draftInvoiceOf(facts),
+      ...(backOffice
+        ? {
+            backOffice: true,
+            backOfficeProposes:
+              readBackOffice(this.sqlite, principal.userId)?.approvedEditsNeedOwner !== false,
+          }
+        : {}),
     };
   }
 
@@ -900,11 +944,27 @@ export class OwnerExpenseControls {
     const rows = this.rows(unique);
     const facts = this.facts([...rows.values()]);
     const isOwner = principal.role === 'owner_admin';
+    const backOffice = isBackOfficeUser(this.sqlite, principal);
     for (const id of unique) {
       const row = rows.get(id);
       if (!row) continue;
       const rowFacts = facts.get(id)!;
       const external = this.externalMark(row, rowFacts);
+      const ops = Object.fromEntries(
+        BATCH_OPERATIONS.map((operation) => [
+          operation,
+          this.finish(
+            this.operationBlock(operation, row, rowFacts, isOwner),
+            row,
+            rowFacts,
+            isOwner,
+          ),
+        ]),
+      ) as Record<OwnerExpenseBatchOperation, OwnerExpenseBlock | null>;
+      // Batch edits stay with the owner: the back office edits one expense at a time.
+      if (backOffice)
+        for (const operation of BATCH_OPERATIONS)
+          ops[operation] = block('owner_only', BACK_OFFICE_CANNOT);
       out.set(id, {
         id,
         version: row.version,
@@ -916,17 +976,7 @@ export class OwnerExpenseControls {
         approvalState: row.approval_state,
         external: external ? { reference: external.reference } : null,
         draftInvoice: this.draftInvoiceOf(rowFacts),
-        ops: Object.fromEntries(
-          BATCH_OPERATIONS.map((operation) => [
-            operation,
-            this.finish(
-              this.operationBlock(operation, row, rowFacts, isOwner),
-              row,
-              rowFacts,
-              isOwner,
-            ),
-          ]),
-        ) as Record<OwnerExpenseBatchOperation, OwnerExpenseBlock | null>,
+        ops,
       });
     }
     return out;
@@ -991,7 +1041,7 @@ export class OwnerExpenseControls {
     extra?: ApplyExtra,
   ): { id: string; version: number; releasedDrafts?: DraftReleaseResult[] } {
     return runImmediateTransaction(this.sqlite, 'owner-expense-controls', () => {
-      this.assertOwnerOrFinance(principal);
+      this.assertCanMarkInvoicedOutside(principal);
       const reason = cleanReason(input.reason);
       const reference = String(input.reference ?? '').trim();
       if (reference.length > 200)
@@ -1056,7 +1106,7 @@ export class OwnerExpenseControls {
     extra?: ApplyExtra,
   ): { id: string; version: number } {
     return runImmediateTransaction(this.sqlite, 'owner-expense-controls', () => {
-      this.assertOwnerOrFinance(principal);
+      this.assertCanMarkInvoicedOutside(principal);
       const reason = cleanReason(input.reason);
       const row = this.row(input.expenseId);
       if (row.version !== input.version) throw this.staleError();
@@ -1230,9 +1280,13 @@ export class OwnerExpenseControls {
     },
     reason: string,
     extra: ApplyExtra | undefined,
-    auditAction: 'expense.owner_edit' | 'expense.owner_edit_approve' = 'expense.owner_edit',
+    auditAction:
+      | 'expense.owner_edit'
+      | 'expense.owner_edit_approve'
+      | 'record.back_office_edit' = 'expense.owner_edit',
     allowNoChange = false,
     ensureAssignment = false,
+    auditExtra: Record<string, unknown> = {},
   ): { id: string; version: number; changedFields: string[] } {
     if (!isStrictIsoCalendarDate(values.spentOn)) throw new ValidationError('Enter a valid date');
     // Plan 06 §11: a day outside the assignment has no rates or extras. Checked when the date
@@ -1384,7 +1438,11 @@ export class OwnerExpenseControls {
         billingTreatment: charged ? 'reimbursable_at_cost' : 'internal_non_billable',
         markupBps: 0,
         taxBps: this.currentTaxBps(row.id),
-        reason: `Owner edit: ${reason}`.slice(0, 2000),
+        reason:
+          `${auditAction === 'record.back_office_edit' ? 'Back office edit' : 'Owner edit'}: ${reason}`.slice(
+            0,
+            2000,
+          ),
         idempotencyKey: `owner-expense-edit:${row.id}:${version}`,
         overrideExpensePolicy: true,
       });
@@ -1407,6 +1465,7 @@ export class OwnerExpenseControls {
       },
       after: { ...after, version },
       ...this.batchAudit(principal, extra),
+      ...auditExtra,
     });
     return { id: row.id, version, changedFields };
   }
@@ -1522,6 +1581,50 @@ export class OwnerExpenseControls {
   }
 
   /**
+   * R5 (plan 10, sections 3 and 4.2): the back office edits an expense in place, with the
+   * owner's blocks (live invoice, final report, refund, open correction; a draft invoice only
+   * with `releaseDraft`). Not approved (not sent, waiting, sent back): always, the state stays
+   * and the owner still approves it. Approved: only with "Changes to approved records need my
+   * approval" switched off (canEditApprovedDirectly); the expense stays approved. Never
+   * approves. Audited as record.back_office_edit with actorRole 'back_office'. The caller
+   * (BackOfficeChanges) checks the capability, sends proposals and notifies the owner.
+   */
+  backOfficeEditExpense(principal: Principal, input: OwnerExpenseEditInput) {
+    return runImmediateTransaction(this.sqlite, 'owner-expense-controls', () => {
+      const switches = readBackOffice(this.sqlite, principal.userId);
+      if (principal.role !== 'finance_admin' || !switches)
+        throw new AccessDeniedError(BACK_OFFICE_CANNOT);
+      assertLiveSession(this.sqlite, principal, AccessDeniedError);
+      const reason = cleanReason(input.reason);
+      let row = this.row(input.expenseId);
+      if (row.version !== input.version) throw this.staleError();
+      const approved = row.approval_state === 'approved';
+      if (approved && switches.approvedEditsNeedOwner)
+        throw new AccessDeniedError(BACK_OFFICE_CANNOT);
+      let facts = this.factsOf(row);
+      const releaseDraft = input.releaseDraft === true;
+      const blocked = this.editBlock(row, facts, releaseDraft);
+      if (blocked) throw this.blockedError(blocked, row, facts, principal);
+      const release = this.release(principal, row, facts, releaseDraft, 'edit', reason);
+      ({ row, facts } = release);
+      const result = this.applyEdit(
+        principal,
+        row,
+        facts,
+        input,
+        reason,
+        { releasedFrom: release.released.map((draft) => draft.invoiceId) },
+        'record.back_office_edit',
+        false,
+        // Extending an assignment stays with the Owner.
+        false,
+        { actorRole: 'back_office', approved },
+      );
+      return release.released.length ? { ...result, releasedDrafts: release.released } : result;
+    });
+  }
+
+  /**
    * "Edit and approve" a waiting expense (single record, Owner only). The approval is the
    * repository's regular Owner approval run in this transaction: a refusal rolls back the edit.
    */
@@ -1606,6 +1709,8 @@ export class OwnerExpenseControls {
 
     return runImmediateTransaction(this.sqlite, 'owner-expense-batch', () => {
       this.assertOwnerOrFinance(principal);
+      if (operation === 'mark_external' || operation === 'revert_external')
+        assertNotBackOffice(this.sqlite, principal, AccessDeniedError);
       if (operation === 'delete' || operation === 'reopen' || operation === 'edit')
         this.records.assertOwner(principal);
       const isOwner = principal.role === 'owner_admin';

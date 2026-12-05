@@ -11,6 +11,7 @@
     type ExpenseOwnerControlsCopyKey,
   } from '$lib/portal/expense-owner-controls-copy';
   import { expenseCopy } from '$lib/portal/sections/expense-copy';
+  import { backOfficeText } from '$lib/portal/back-office-copy';
 
   /**
    * R2 (plan 06, section 3.2): the hours verbs on one expense. "Invoiced outside" and its undo
@@ -18,6 +19,9 @@
    * reopen as draft and delete. Each action asks for a reason; the server checks every block
    * and answers its code and one fix button. On a draft invoice the change asks first and is
    * resent with the consent. Nothing here sends an email.
+   *
+   * R5 back office: only the edit form (never invoiced outside, edit and approve, reopen or
+   * delete). On an approved expense with the owner's switch on, saving sends a proposal.
    */
   type Block = {
     code: string;
@@ -42,6 +46,8 @@
       Block
     >;
     draftInvoice: { invoiceId: string; label: string; releasable: boolean } | null;
+    backOffice?: boolean;
+    backOfficeProposes?: boolean;
   };
   let {
     id,
@@ -185,7 +191,10 @@
         code?: string;
         invoice?: { id: string; number: string; state: string } | null;
         fix?: { action: string; href: string | null } | null;
-        result?: { releasedDrafts?: Array<{ label: string; emptied: boolean }> };
+        result?: {
+          releasedDrafts?: Array<{ label: string; emptied: boolean }>;
+          outcome?: string;
+        };
         assignment?: { personName: string; projectLabel: string; date: string } | null;
       };
       if (
@@ -240,15 +249,18 @@
         return;
       }
       const released = body.result?.releasedDrafts ?? [];
-      done = released.some((draft) => draft.emptied)
-        ? c('draftEmptied')
-        : released.length
-          ? c('draftDone', { label: released.map((draft) => draft.label).join(', ') })
-          : operation === 'edit_and_approve'
-            ? c('approvedDone')
-            : operation === 'reopen'
-              ? c('reopenedDone')
-              : c('saved');
+      done =
+        body.result?.outcome === 'proposed'
+          ? backOfficeText(locale, 'proposed')
+          : released.some((draft) => draft.emptied)
+            ? c('draftEmptied')
+            : released.length
+              ? c('draftDone', { label: released.map((draft) => draft.label).join(', ') })
+              : operation === 'edit_and_approve'
+                ? c('approvedDone')
+                : operation === 'reopen'
+                  ? c('reopenedDone')
+                  : c('saved');
       await invalidateAll();
     } catch {
       failed = true;
@@ -373,12 +385,16 @@
     status.externalInvoice ? status.blocks.revert_external : status.blocks.mark_external,
   );
   const showOutside = $derived(
-    status.approvalState === 'approved' &&
+    !status.backOffice &&
+      status.approvalState === 'approved' &&
       (status.externalInvoice !== null ||
         !outsideBlock ||
         !['not_classified', 'already_non_billable'].includes(outsideBlock.code)),
   );
-  const waiting = $derived(status.approvalState === 'submitted');
+  const waiting = $derived(!status.backOffice && status.approvalState === 'submitted');
+  const proposes = $derived(
+    Boolean(status.backOffice && status.backOfficeProposes && status.approvalState === 'approved'),
+  );
   const editBlock = $derived(waiting ? status.blocks.edit_and_approve : status.blocks.edit);
   const manageBlock = $derived(
     status.blocks.delete && status.blocks.reopen ? status.blocks.delete : null,
@@ -506,11 +522,17 @@
     </details>
   {/if}
 
-  {#if isOwner}
+  {#if isOwner || status.backOffice}
     <details class="eoc-block" open={waiting || form === 'edit'}>
       <summary>{waiting ? c('actEditApprove') : c('actEdit')}</summary>
       <div class="eoc-body">
-        <p class="eoc-help">{waiting ? c('helpEditApprove') : c('helpEdit')}</p>
+        <p class="eoc-help" data-back-office-proposes={proposes ? '' : undefined}>
+          {waiting
+            ? c('helpEditApprove')
+            : proposes
+              ? backOfficeText(locale, 'expenseProposalHelp')
+              : c('helpEdit')}
+        </p>
         {#if editBlock && !(waiting && !status.blocks.edit)}
           <p class="eoc-help">{c('unavailable', { reason: blockText(editBlock) })}</p>
         {:else}
@@ -592,7 +614,7 @@
                 bind:value={editDescription}
               ></textarea></label
             >
-            {#if record.client_treatment !== 'all_in'}
+            {#if record.client_treatment !== 'all_in' && !proposes}
               <label
                 ><span>{c('charge')}</span><select bind:value={editCharge}>
                   <option value="reimbursable">{c('chargeYes')}</option>
@@ -634,7 +656,8 @@
         {/if}
       </div>
     </details>
-
+  {/if}
+  {#if isOwner}
     <details class="eoc-block" open={form === 'manage'}>
       <summary>{c('manageTitle')}</summary>
       <div class="eoc-body">

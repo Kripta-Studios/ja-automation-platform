@@ -13,6 +13,9 @@ import { BACK_OFFICE_CANNOT, readBackOffice } from '../../core/back-office-read.
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { validateEffectiveTimeEntry } from '../time/time-entry-repository.ts';
 import { OwnerTimeControls, type OwnerTimeEditInput } from './owner-time-controls.ts';
+import { OwnerExpenseControls, type OwnerExpenseEditInput } from './owner-expense-controls.ts';
+import type { DraftReleaseResult } from './owner-draft-release.ts';
+import { QUANTITY_FORM_MAX, normalizeExpenseQuantity } from '../expenses/expense-quantity.ts';
 
 /**
  * R5 back office (plan 10, sections 3 and 4.2). One entry point for "the back office edits
@@ -28,14 +31,10 @@ import { OwnerTimeControls, type OwnerTimeEditInput } from './owner-time-control
  *
  * The switch never gives the right to approve: approval keeps canDecideOperationalApproval.
  *
- * TODO(R5 after R2, plan 10 4.2): expenses. The same three outcomes apply to expenses, but the
- * owner's expense edit path (R2, `editApprovedExpense` / the expense owner-controls route) is
- * not on this base. When R2 lands: add `editExpense` here with the same split (unapproved:
- * direct with reason; approved + switch on: createCorrectionDraft for the expense and submit;
- * approved + switch off: R2's direct path + `back_office_change` notice). The audit registry
- * row `record.back_office_change_request` for `expense` is already in
- * docs/r-migrations/r5-schema.sql; `record.back_office_edit` exists for `time_entry` only and
- * needs an `expense` row then.
+ * Expenses (plan 10, 4.2) follow the same three outcomes through R2's owner expense path
+ * (`OwnerExpenseControls`): unapproved: direct with a reason (`backOfficeEditExpense`); approved
+ * + switch on: an expense correction created and sent for approval; approved + switch off: the
+ * direct path, the expense stays approved, plus the `back_office_change` notice.
  */
 
 const TIME_CATEGORIES = ['regular', 'overtime', 'travel', 'standby'];
@@ -45,6 +44,33 @@ export type BackOfficeTimeEditResult =
   | Readonly<{ outcome: 'saved'; id: string; version: number; changedFields: string[] }>
   | Readonly<{ outcome: 'proposed'; id: string; correctionId: string; changedFields: string[] }>
   | Readonly<{ outcome: 'saved_approved'; id: string; version: number; changedFields: string[] }>;
+
+export type BackOfficeExpenseEditResult =
+  | Readonly<{
+      outcome: 'saved' | 'saved_approved';
+      id: string;
+      version: number;
+      changedFields: string[];
+      releasedDrafts?: DraftReleaseResult[];
+    }>
+  | Readonly<{ outcome: 'proposed'; id: string; correctionId: string; changedFields: string[] }>;
+
+type ExpenseRow = {
+  id: string;
+  project_id: string;
+  worker_id: string;
+  spent_on: string;
+  category: string;
+  vendor: string | null;
+  description: string | null;
+  amount_minor: number;
+  quantity: number | null;
+  unit_amount_minor: number | null;
+  assignment_extra_item_id: string | null;
+  client_treatment: string;
+  approval_state: string;
+  version: number;
+};
 
 type TimeRow = {
   id: string;
@@ -78,8 +104,14 @@ const fail = (message: string): never => {
 
 export class BackOfficeChanges {
   private readonly sqlite: DatabaseSync;
-  constructor(sqlite: DatabaseSync) {
+  private readonly expenses: OwnerExpenseControls;
+  /**
+   * `expenses`: the owner expense path wired to the repository's classification (the portal
+   * passes `ownerExpenseControls(context)`), used for direct expense edits.
+   */
+  constructor(sqlite: DatabaseSync, options: { expenses?: OwnerExpenseControls } = {}) {
     this.sqlite = sqlite;
+    this.expenses = options.expenses ?? new OwnerExpenseControls(sqlite);
   }
 
   /** The live capability of the caller, read from the database (never from the principal). */
@@ -311,6 +343,188 @@ export class BackOfficeChanges {
       );
       return { outcome: 'proposed', id: row.id, correctionId: draft.correctionId, changedFields };
     });
+  }
+
+  private expenseRow(id: string): ExpenseRow {
+    const row = this.sqlite
+      .prepare(
+        `SELECT id,project_id,worker_id,spent_on,category,vendor,description,amount_minor,quantity,
+                unit_amount_minor,assignment_extra_item_id,client_treatment,approval_state,version
+           FROM expense WHERE id=?`,
+      )
+      .get(id) as ExpenseRow | undefined;
+    if (!row) throw new ValidationError('Expense not found');
+    return row;
+  }
+
+  /**
+   * The back office edits one expense (plan 10, 4.2). Not approved: saved in place with the
+   * reason, the state stays. Approved: a proposal the owner approves (switch on, default) or a
+   * direct change with an owner notice (switch off). Never approves.
+   */
+  editExpense(principal: Principal, input: OwnerExpenseEditInput): BackOfficeExpenseEditResult {
+    const switches = this.assertBackOffice(principal);
+    const row = this.expenseRow(input.expenseId);
+    if (row.version !== input.version)
+      throw new ConflictError('This expense changed. Reload before continuing.');
+    if ((UNAPPROVED_STATES as readonly string[]).includes(row.approval_state))
+      return { outcome: 'saved', ...this.expenses.backOfficeEditExpense(principal, input) };
+    if (row.approval_state !== 'approved')
+      throw new ConflictError('This expense cannot be changed in its current state.');
+    if (!switches.approvedEditsNeedOwner)
+      return runImmediateTransaction(this.sqlite, 'back-office-changes', () => {
+        const saved = this.expenses.backOfficeEditExpense(principal, input);
+        this.notifyOwner('expense', saved.id, saved.version);
+        return { outcome: 'saved_approved' as const, ...saved };
+      });
+    return this.proposeApprovedExpenseChange(principal, input);
+  }
+
+  /**
+   * Switch on: a correction of the approved expense, created and sent for approval in one step
+   * (record_correction_link flow). The original stays billed as it is until the owner decides;
+   * approved -> the correction replaces it, rejected -> the original stands. A correction is
+   * classified again on approval, so "charge to client" and the Extras item are not part of a
+   * proposal.
+   */
+  proposeApprovedExpenseChange(
+    principal: Principal,
+    input: OwnerExpenseEditInput,
+  ): BackOfficeExpenseEditResult {
+    return runImmediateTransaction(this.sqlite, 'back-office-changes', () => {
+      this.assertBackOffice(principal);
+      const reason = cleanReason(input.reason);
+      const row = this.expenseRow(input.expenseId);
+      if (row.version !== input.version || row.approval_state !== 'approved')
+        throw new ConflictError('This expense changed. Reload before continuing.');
+      if (
+        (input.clientTreatment !== undefined && input.clientTreatment !== row.client_treatment) ||
+        (input.assignmentExtraItemId !== undefined &&
+          input.assignmentExtraItemId !== row.assignment_extra_item_id)
+      )
+        throw new ValidationError(
+          'Charge to client and the Extras item of an approved expense are set when the owner approves the change.',
+        );
+      if (!isStrictIsoCalendarDate(input.spentOn)) throw new ValidationError('Enter a valid date');
+      const amounts = this.proposedAmounts(row, input);
+      const after = {
+        spent_on: input.spentOn,
+        category: String(input.category ?? '').trim(),
+        vendor: String(input.vendor ?? '').trim(),
+        description: String(input.description ?? '').trim(),
+        amount_minor: amounts.amountMinor,
+        quantity: amounts.quantity,
+        unit_amount_minor: amounts.unitAmountMinor,
+      };
+      const before = {
+        spent_on: row.spent_on,
+        category: row.category,
+        vendor: row.vendor ?? '',
+        description: row.description ?? '',
+        amount_minor: Number(row.amount_minor),
+        quantity: row.quantity == null ? null : Number(row.quantity),
+        unit_amount_minor: row.unit_amount_minor == null ? null : Number(row.unit_amount_minor),
+      };
+      const changedFields = (Object.keys(after) as Array<keyof typeof after>).filter(
+        (key) => after[key] !== before[key],
+      );
+      if (!changedFields.length) throw new ValidationError('Nothing changed');
+      const patch: Record<string, unknown> = Object.fromEntries(
+        changedFields.map((field) => [field, after[field]]),
+      );
+      // Total, quantity and unit travel together so the correction keeps amount = quantity x unit.
+      if (
+        changedFields.some((field) =>
+          ['amount_minor', 'quantity', 'unit_amount_minor'].includes(field),
+        )
+      )
+        Object.assign(patch, {
+          amount_minor: after.amount_minor,
+          quantity: after.quantity,
+          unit_amount_minor: after.unit_amount_minor,
+        });
+      const repository = new PortalRepository(this.sqlite);
+      const draft = repository.createCorrectionDraft(principal, {
+        recordType: 'expense',
+        originalId: row.id,
+        requestId: `back-office-${row.id}-v${row.version}`,
+        reason,
+        patch,
+      });
+      const correction = this.sqlite
+        .prepare('SELECT approval_state,version FROM expense WHERE id=?')
+        .get(draft.correctionId) as { approval_state: string; version: number };
+      if (correction.approval_state === 'draft')
+        repository.submitExpense(principal, draft.correctionId, Number(correction.version));
+      recordAuditEvent(
+        this.sqlite,
+        principal,
+        'record.back_office_change_request',
+        'expense',
+        row.id,
+        {
+          actorRole: 'back_office',
+          projectId: row.project_id,
+          workerId: row.worker_id,
+          correctionId: draft.correctionId,
+          reason,
+          changedFields,
+          before: { ...before, version: row.version },
+          after,
+        },
+      );
+      return { outcome: 'proposed', id: row.id, correctionId: draft.correctionId, changedFields };
+    });
+  }
+
+  /** Total, quantity and unit of a proposal, with the owner edit's quantity x unit rule. */
+  private proposedAmounts(
+    row: ExpenseRow,
+    input: OwnerExpenseEditInput,
+  ): { amountMinor: number; quantity: number | null; unitAmountMinor: number | null } {
+    const currentAmount = Number(row.amount_minor);
+    const currentQuantity = row.quantity == null ? null : Number(row.quantity);
+    const currentUnit = row.unit_amount_minor == null ? null : Number(row.unit_amount_minor);
+    if (
+      input.amountMinor !== undefined &&
+      (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0)
+    )
+      throw new ValidationError('Enter an amount greater than 0');
+    if (input.quantity === undefined && input.unitAmountMinor === undefined) {
+      const amountMinor = input.amountMinor ?? currentAmount;
+      if (currentQuantity !== null && amountMinor !== currentAmount)
+        throw new ValidationError(
+          'This expense is a quantity x unit amount. Change the quantity or the unit amount, or clear both for a plain amount.',
+        );
+      return { amountMinor, quantity: currentQuantity, unitAmountMinor: currentUnit };
+    }
+    const quantity = input.quantity === undefined ? currentQuantity : input.quantity;
+    const unit = input.unitAmountMinor === undefined ? currentUnit : input.unitAmountMinor;
+    if (quantity === null && unit === null)
+      return {
+        amountMinor: input.amountMinor ?? currentAmount,
+        quantity: null,
+        unitAmountMinor: null,
+      };
+    if (quantity === null || unit === null)
+      throw new ValidationError('Expense amount must equal quantity x unit amount');
+    if (!Number.isSafeInteger(unit) || unit <= 0)
+      throw new ValidationError('Enter an amount greater than 0');
+    if (!Number.isSafeInteger(quantity))
+      throw new ValidationError(
+        `Expense quantity must be a whole number from 1 to ${QUANTITY_FORM_MAX}`,
+      );
+    const total = BigInt(quantity) * BigInt(unit);
+    if (input.amountMinor !== undefined && BigInt(input.amountMinor) !== total)
+      throw new ValidationError('Expense amount must equal quantity x unit amount');
+    if (total > BigInt(Number.MAX_SAFE_INTEGER))
+      throw new ValidationError('Enter an amount greater than 0');
+    const normalized = normalizeExpenseQuantity(total, quantity, BigInt(unit), QUANTITY_FORM_MAX)!;
+    return {
+      amountMinor: Number(total),
+      quantity: normalized.quantity,
+      unitAmountMinor: Number(normalized.unitAmountMinor),
+    };
   }
 
   /** One in-app notice per direct change for every active owner. Never an email. */

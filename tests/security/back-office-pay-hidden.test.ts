@@ -6,7 +6,6 @@ import {
   stepUpB5Principal,
   type B5LifecycleSecurityFixture,
 } from '../fixtures/b5-lifecycle-security-fixture.ts';
-import { applyR5Schema } from '../fixtures/r5-schema.ts';
 
 /**
  * R5 B12 / B14 (plan 10, 4.3): a back office with "sees worker pay" off still opens the mixed
@@ -63,7 +62,6 @@ function payKeys(value: unknown, path = '$'): string[] {
 function seeded() {
   const base = createB5LifecycleSecurityFixture();
   fixtures.push(base);
-  applyR5Schema(base.sqlite);
   const owner = stepUpB5Principal(base.sqlite, base.owner, 'pay-hidden-owner');
   const financeSession = stepUpB5Principal(base.sqlite, base.finance, 'pay-hidden-bo');
   base.v3.createCompensationRule(financeSession, {
@@ -210,6 +208,9 @@ describe('pay routes and pay-writing actions (B11)', () => {
       'saveProjectPersonDefaults',
       'setAssignmentExtras',
       'setAssignmentPayInterval',
+      // R1: pay currency and the Extras defaults ("Worker gets") are pay too.
+      'setAssignmentPayCurrency',
+      'setProjectExtraDefaults',
       'setPersonPayInterval',
       'createCompensationRule',
       'createInternalCostRule',

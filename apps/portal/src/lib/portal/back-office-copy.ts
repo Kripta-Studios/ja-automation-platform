@@ -56,7 +56,16 @@ const copy = {
     'Enviado al propietario. El registro cambia cuando lo apruebe.',
     'Enviado ao proprietário. O registro muda quando ele aprovar.',
   ],
-  proposalTitle: ['{name} proposes a change', '{name} propone un cambio', '{name} propõe uma mudança'],
+  expenseProposalHelp: [
+    'This expense is approved: your change goes to the owner for approval.',
+    'Este gasto está aprobado: tu cambio va al propietario para que lo apruebe.',
+    'Esta despesa está aprovada: sua alteração vai ao proprietário para aprovação.',
+  ],
+  proposalTitle: [
+    '{name} proposes a change',
+    '{name} propone un cambio',
+    '{name} propõe uma mudança',
+  ],
   proposalLine: [
     '{field}: {before} -> {after} · {reason}',
     '{field}: {before} -> {after} · {reason}',
@@ -102,7 +111,11 @@ const copy = {
     'No se te muestran el pago de los trabajadores, los costes ni el beneficio.',
     'O pagamento dos trabalhadores, os custos e o lucro não são mostrados a você.',
   ],
-  clientPays: ['Client pays ({currency})', 'El cliente paga ({currency})', 'O cliente paga ({currency})'],
+  clientPays: [
+    'Client pays ({currency})',
+    'El cliente paga ({currency})',
+    'O cliente paga ({currency})',
+  ],
   expenseRule: ['Expenses', 'Gastos', 'Despesas'],
   noClientRate: [
     'No client rate. These hours cannot be invoiced.',

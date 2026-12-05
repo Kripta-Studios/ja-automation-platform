@@ -5,6 +5,7 @@ export default defineConfig({
   test: {
     include: [
       'tests/**/*.test.ts',
+      ...(process.env.R4_ACCEPTANCE === '1' ? ['tests/performance/finance-acceptance.ts'] : []),
       'apps/portal/src/lib/i18n/**/*.test.ts',
       'apps/portal/src/lib/portal/ui/form-validation.test.ts',
       'apps/portal/src/lib/portal/assistant/**/*.test.ts',

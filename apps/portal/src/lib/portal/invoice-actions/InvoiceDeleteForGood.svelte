@@ -8,7 +8,6 @@
     cancelBodyText,
     deleteConfirmationMatches,
     readDeleteForGood,
-    readFix,
     type DeleteForGoodPreview,
     type PaymentLine,
   } from './invoice-actions-logic';
@@ -133,9 +132,8 @@
       }
       if (response.status === 409) {
         // The plan or the invoice changed: show the new plan, never delete what was not shown.
-        const fix = readFix(body, base);
-        failure = `${fix?.code === 'CHANGED' ? t('blockChanged') : w('changed')} ${w('failed')}`;
         await review();
+        failure = `${w('changed')} ${w('failed')}`;
         return;
       }
       failure = [typeof body?.message === 'string' && response.status === 400 ? body.message : '', w('failed')]

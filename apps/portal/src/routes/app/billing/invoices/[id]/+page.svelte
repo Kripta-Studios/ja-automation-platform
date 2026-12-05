@@ -1884,6 +1884,7 @@
         {invoiceId}
         invoiceNumber={String(invoice.invoice_number ?? '')}
         version={String(invoice.version ?? '')}
+        revision={currentRevision}
         {locale}
         canFix={canCorrectIssued}
         canCancel={canCancelAndReplace}

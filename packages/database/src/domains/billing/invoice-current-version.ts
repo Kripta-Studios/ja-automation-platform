@@ -22,7 +22,7 @@ export function invoiceRevisionsAvailable(sqlite: DatabaseSync): boolean {
   return exists;
 }
 
-type VersionColumn = 'total_minor' | 'subtotal_minor' | 'tax_minor' | 'invoice_number' | 'due_at';
+type VersionColumn = 'total_minor' | 'subtotal_minor' | 'tax_minor' | 'invoice_number' | 'due_at' | 'revision_number';
 
 /**
  * SQL expression for the current-version value of an invoice column, for an invoice table
@@ -34,7 +34,7 @@ export function currentInvoiceColumnSql(
   column: VersionColumn,
 ): string {
   if (!/^[a-z_][a-z0-9_]*$/u.test(alias)) throw new Error('Unsafe invoice alias');
-  const base = `${alias}.${column}`;
+  const base = column === 'revision_number' ? '1' : `${alias}.${column}`;
   if (!invoiceRevisionsAvailable(sqlite)) return base;
   const value =
     column === 'due_at' ? "json_extract(current_version.snapshot_json,'$.dueAt')" : `current_version.${column}`;

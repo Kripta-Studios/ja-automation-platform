@@ -15,6 +15,7 @@
     invoiceId,
     invoiceNumber,
     version,
+    revision,
     locale,
     canFix = false,
     canCancel = false,
@@ -31,6 +32,7 @@
     invoiceId: string;
     invoiceNumber: string;
     version: number | string;
+    revision: number;
     locale: PortalLocale;
     canFix?: boolean;
     canCancel?: boolean;
@@ -100,6 +102,7 @@
       {invoiceId}
       {invoiceNumber}
       {version}
+      {revision}
       {locale}
       {sentTo}
       {paymentsHref}

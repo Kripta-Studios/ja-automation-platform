@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Principal } from '@ja/domain';
 import { AccessDeniedError, ValidationError } from '../../repository.ts';
 import { assertActiveAccount, assertLiveSession } from '../../core/authorization.ts';
+import { currentInvoiceColumnSql } from '../billing/invoice-current-version.ts';
 import { discardOwnerInvoice } from '../owner/owner-invoice-management.ts';
 import { OwnerTestDataPurge, type TestDataPlan } from '../owner/owner-test-data-purge.ts';
 import { InvoiceLifecycleBlockedError } from './owner-invoice-lifecycle.ts';
@@ -69,7 +70,7 @@ function paymentLines(sqlite: DatabaseSync, plan: TestDataPlan): DeleteForGoodPa
   return (
     sqlite
       .prepare(
-        `SELECT p.id,p.invoice_id,i.invoice_number,CAST(p.amount_minor AS TEXT) amount_minor,p.currency,p.received_at,
+        `SELECT p.id,p.invoice_id,${currentInvoiceColumnSql(sqlite, 'i', 'invoice_number')} invoice_number,CAST(p.amount_minor AS TEXT) amount_minor,p.currency,p.received_at,
                 COALESCE(p.reference,p.external_reference) reference,p.method,
                 CAST(COALESCE((SELECT SUM(r.amount_minor) FROM invoice_payment_reversal_event r WHERE r.original_payment_id=p.id),0) AS TEXT) reversed_minor
            FROM payment p JOIN invoice i ON i.id=p.invoice_id
@@ -137,7 +138,7 @@ export function deleteForGoodPreview(
     invoiceId,
     state: String(row.state),
     version: Number(row.version),
-    number: row.invoice_number == null ? null : String(row.invoice_number),
+    number: plan.invoices.find((invoice) => invoice.id === invoiceId)?.number ?? null,
     confirmation: plan.confirmation,
     plan,
     payments,

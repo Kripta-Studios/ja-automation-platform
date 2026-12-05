@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { previewInvoiceEmail, queueInvoiceEmail } from '@ja/database';
+import { ConflictError, cancelInvoiceAndPrepareReplacement, cancelInvoicePreview, deleteForGoodPreview, deleteInvoiceForGood, previewInvoiceEmail, queueInvoiceEmail } from '@ja/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installB5TestDeploymentIdentity } from '../fixtures/b5-test-environment.js';
 import {
@@ -144,6 +144,52 @@ describe('issued invoice versions', () => {
     expect(raised.state).toBe('partially_paid');
     expect(f.row().state).toBe('partially_paid');
     expect(f.ledger()).toMatchObject({ totalMinor: '13000', outstandingMinor: '500' });
+  });
+
+  it('cancels only the document revision shown and returns its current number', () => {
+    const f = issued();
+    const previous = cancelInvoicePreview(f.sqlite, f.owner, f.invoice.id);
+    f.repository.correctIssuedInvoice(f.owner, f.invoice.id, {
+      expectedRevision: 1, field: 'invoiceNumber', value: 'CP-IMPC-010',
+    });
+    const cancel = (expectedRevision: number) => cancelInvoiceAndPrepareReplacement(f.sqlite, f.owner, f.invoice.id, {
+      expectedVersion: previous.version, expectedRevision, idempotencyKey: 'cancel-renumbered-01',
+    });
+    expect(() => cancel(previous.revision)).toThrow(/changed in another session/u);
+    const current = cancelInvoicePreview(f.sqlite, f.owner, f.invoice.id);
+    expect(current).toMatchObject({ number: 'CP-IMPC-010', revision: 2 });
+    expect(cancel(current.revision)).toMatchObject({ cancelledNumber: current.number, replayed: false });
+    expect(cancel(current.revision)).toMatchObject({ cancelledNumber: current.number, replayed: true });
+  });
+
+  it('requires a new deletion preview after a paid invoice is corrected, even when its total stays the same', () => {
+    const f = issued();
+    f.pay(10_000n, 'owner-preview');
+    f.repository.correctIssuedInvoice(f.owner, f.invoice.id, {
+      expectedRevision: 1, field: 'line', lineId: f.lineId, amountMinor: 12_500n,
+    });
+    f.repository.correctIssuedInvoice(f.owner, f.invoice.id, {
+      expectedRevision: 2, field: 'invoiceNumber', value: 'CP-IMPC-010',
+    });
+    f.pay(2_500n, 'owner-preview-balance');
+    const preview = deleteForGoodPreview(f.sqlite, f.owner, f.invoice.id);
+    if (preview.mode !== 'purge') throw new Error('Expected issued invoice purge');
+    expect(preview).toMatchObject({ number: 'CP-IMPC-010', confirmation: 'CP-IMPC-010', state: 'paid' });
+    expect(preview.plan.invoices[0]).toMatchObject({ number: 'CP-IMPC-010', totalMinor: '12500' });
+    expect(preview.plan.freedNumbers).toEqual(['CP-IMPC-001', 'CP-IMPC-010']);
+    expect(preview.paymentLines.map((payment) => payment.invoiceNumber)).toEqual(['CP-IMPC-010', 'CP-IMPC-010']);
+    f.repository.correctIssuedInvoice(f.owner, f.invoice.id, {
+      expectedRevision: 3, field: 'invoiceTitle', value: 'Corrected after preview',
+    });
+    const confirm = (fingerprint: string) => deleteInvoiceForGood(f.sqlite, f.owner, f.invoice.id, {
+      reason: 'Wrong invoice', confirmation: preview.confirmation, fingerprint,
+    });
+    expect(() => confirm(preview.plan.fingerprint)).toThrow(ConflictError);
+    const refreshed = deleteForGoodPreview(f.sqlite, f.owner, f.invoice.id);
+    if (refreshed.mode !== 'purge') throw new Error('Expected refreshed purge plan');
+    expect(confirm(refreshed.plan.fingerprint)).toMatchObject({ mode: 'purge', plan: {
+      freedNumbers: preview.plan.freedNumbers, payments: { count: 2, totalMinor: '12500' },
+    } });
   });
 
   it('refuses stale versions, other roles and edits outside the version chain', () => {

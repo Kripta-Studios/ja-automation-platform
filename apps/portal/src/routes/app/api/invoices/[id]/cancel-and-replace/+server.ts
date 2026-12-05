@@ -12,6 +12,7 @@ import { FINANCE_ROLES, deny, gate, headers, idSchema, readJson, withContext } f
 const bodySchema = z
   .object({
     expectedVersion: z.number().int().min(1),
+    expectedRevision: z.number().int().min(1).optional(),
     reason: z.string().trim().max(2000).optional(),
     idempotencyKey: z.string().regex(/^[A-Za-z0-9:._-]{8,180}$/u),
   })
@@ -24,14 +25,17 @@ export const GET: RequestHandler = ({ locals, params, url }) => {
   if (!invoiceId.success) return deny(400, correlationId);
   const expected = url.searchParams.get('expectedVersion');
   const expectedVersion = expected === null ? null : Number(expected);
-  if (expectedVersion !== null && (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1))
+  const revision = url.searchParams.get('expectedRevision');
+  const expectedRevision = revision === null ? null : Number(revision);
+  if ([expectedVersion, expectedRevision].some((value) => value !== null && (!Number.isSafeInteger(value) || value < 1)))
     return deny(400, correlationId);
   return withContext(locals, correlationId, 'Cancel preview', 'The invoice could not be read.', (context) => {
     const preview = cancelInvoicePreview(context.sqlite, context.principal, invoiceId.data);
     // A block (or a version the page no longer shows) answers 409 with its fix, like the POST.
     const blocked =
       preview.blocked ??
-      (expectedVersion !== null && expectedVersion !== preview.version
+      ((expectedVersion !== null && expectedVersion !== preview.version) ||
+       (expectedRevision !== null && expectedRevision !== preview.revision)
         ? {
             code: 'CHANGED' as const,
             message: 'This invoice changed in another session. Refresh the page and try again.',
@@ -45,6 +49,7 @@ export const GET: RequestHandler = ({ locals, params, url }) => {
         invoiceId: preview.invoiceId,
         number: preview.number,
         version: preview.version,
+        revision: preview.revision,
         released: preview.willRelease,
         sentTo: preview.sentTo[0] ?? null,
         sentToAll: preview.sentTo,

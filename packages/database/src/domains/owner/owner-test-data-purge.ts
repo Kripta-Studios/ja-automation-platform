@@ -1,5 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { hasR4CostSnapshotSchema } from '../finance/finance-engine-schema.ts';
+import { currentInvoiceColumnSql, invoiceRevisionsAvailable } from '../billing/invoice-current-version.ts';
 import { createHash } from 'node:crypto';
 import type { Principal } from '@ja/domain';
 import { AccessDeniedError, ConflictError, ValidationError } from '../../repository.ts';
@@ -267,9 +268,16 @@ export class OwnerTestDataPurge {
     const sqlite = this.sqlite;
     const c = this.closure(target);
     const invoiceIds = [...c.invoices];
+    const revisions = invoiceIds.length && invoiceRevisionsAvailable(sqlite)
+      ? this.all(
+          `SELECT id FROM invoice_revision WHERE invoice_id IN (${marks(invoiceIds)}) ORDER BY invoice_id,revision_number`,
+          ...invoiceIds,
+        )
+      : [];
     const invoices: TestDataPlanInvoice[] = invoiceIds.length
       ? (this.all(
-          `SELECT i.id,i.invoice_number,i.state,i.stream_type,CAST(i.total_minor AS TEXT) total,i.currency,
+          `SELECT i.id,${currentInvoiceColumnSql(sqlite, 'i', 'invoice_number')} invoice_number,i.state,i.stream_type,
+                  CAST(${currentInvoiceColumnSql(sqlite, 'i', 'total_minor')} AS TEXT) total,i.currency,
                   COALESCE(cl.legal_name,'') client,COALESCE(p.name,'') project,
                   (SELECT COUNT(*) FROM payment WHERE invoice_id=i.id) payments
              FROM invoice i LEFT JOIN project p ON p.id=i.project_id LEFT JOIN client cl ON cl.id=p.client_id
@@ -353,7 +361,7 @@ export class OwnerTestDataPurge {
         ).map((row) => ({ expenseId: str(row.id), amountMinor: str(row.amount), currency: str(row.currency) }))
       : [];
     const files = this.storageKeys(c).length;
-    const freedNumbers = invoices.map((invoice) => invoice.number).filter((n): n is string => Boolean(n));
+    const freedNumbers = [...new Set(this.invoiceNumbers(invoiceIds).map((row) => str(row.invoice_number)))];
     const primary = invoices.find((invoice) => invoice.id === (target.kind === 'invoice' ? target.id : ''));
     const plan: Omit<TestDataPlan, 'fingerprint'> = {
       target,
@@ -384,7 +392,8 @@ export class OwnerTestDataPurge {
           [...c.reimbursementOnly].sort(),
           [...c.releasedTime].sort(),
           [...c.releasedExpenses].sort(),
-          invoices.map((i) => [i.id, i.state, i.totalMinor, i.payments]),
+          invoices.map((i) => [i.id, i.state, i.number, i.totalMinor, i.payments]),
+          revisions.map((revision) => revision.id),
           plan.payments,
         ]),
       )
@@ -482,7 +491,7 @@ export class OwnerTestDataPurge {
         this.deleteTime(c);
         this.deleteExpenses(c, receipts.map((doc) => doc.id));
       });
-      const freedNumbers = this.rewindNumbers(numbers);
+      this.rewindNumbers(numbers);
       // Nothing may still point at a deleted row.
       for (const table of touched) {
         const broken = this.sqlite.prepare(`PRAGMA foreign_key_check('${table}')`).all();
@@ -512,11 +521,11 @@ export class OwnerTestDataPurge {
           released: plan.released,
           settlements: plan.settlements,
           reimbursements: plan.reimbursements,
-          freedNumbers,
+          freedNumbers: plan.freedNumbers,
           files: storageKeys,
         },
       );
-      return { plan: { ...plan, freedNumbers }, storageKeys, auditEntityId: entity.id };
+      return { plan, storageKeys, auditEntityId: entity.id };
     });
   }
 
@@ -720,14 +729,25 @@ export class OwnerTestDataPurge {
   }
 
   /** Which number counter each deleted invoice number came from (read before deletion). */
-  private numberScopes(invoiceIds: readonly string[]): Array<{ number: string; scope: string; scopeId: string; sequence: number }> {
+  private invoiceNumbers(invoiceIds: readonly string[]): Row[] {
     if (!invoiceIds.length) return [];
-    const rows = this.all(
+    const revisionNumbers = invoiceRevisionsAvailable(this.sqlite)
+      ? `UNION SELECT r.invoice_number,i.project_id,i.stream_type,br.legal_entity_id FROM invoice_revision r
+           JOIN invoice i ON i.id=r.invoice_id LEFT JOIN billing_rule br ON br.id=i.billing_rule_id
+          WHERE i.id IN (${marks(invoiceIds)})`
+      : '';
+    return this.all(
       `SELECT i.invoice_number,i.project_id,i.stream_type,br.legal_entity_id FROM invoice i
          LEFT JOIN billing_rule br ON br.id=i.billing_rule_id
-        WHERE i.id IN (${marks(invoiceIds)}) AND i.invoice_number IS NOT NULL`,
+        WHERE i.id IN (${marks(invoiceIds)}) AND i.invoice_number IS NOT NULL
+        ${revisionNumbers} ORDER BY invoice_number`,
       ...invoiceIds,
+      ...(revisionNumbers ? invoiceIds : []),
     );
+  }
+
+  private numberScopes(invoiceIds: readonly string[]): Array<{ number: string; scope: string; scopeId: string; sequence: number }> {
+    const rows = this.invoiceNumbers(invoiceIds);
     const scopes: Array<{ number: string; scope: string; scopeId: string; sequence: number }> = [];
     for (const row of rows) {
       const number = str(row.invoice_number);
@@ -756,9 +776,9 @@ export class OwnerTestDataPurge {
   /**
    * The counter of each series steps back over the freed numbers at its end, so the next
    * invoice gets the first freed number. A counter the Owner moved further ahead is only
-   * stepped back over numbers this deletion freed. Returns every freed number.
+   * stepped back over numbers this deletion freed.
    */
-  private rewindNumbers(scopes: ReturnType<OwnerTestDataPurge['numberScopes']>): string[] {
+  private rewindNumbers(scopes: ReturnType<OwnerTestDataPurge['numberScopes']>): void {
     const byScope = new Map<string, { scope: string; scopeId: string; sequences: Set<number> }>();
     for (const entry of scopes) {
       const key = `${entry.scope}\u0000${entry.scopeId}`;
@@ -778,7 +798,6 @@ export class OwnerTestDataPurge {
           .prepare('UPDATE number_sequence SET next_value=?,version=version+1 WHERE scope=? AND scope_id=?')
           .run(next, group.scope, group.scopeId);
     }
-    return scopes.map((entry) => entry.number);
   }
 }
 

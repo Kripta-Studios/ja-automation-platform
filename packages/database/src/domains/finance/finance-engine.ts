@@ -233,11 +233,17 @@ export class FinanceEngine {
     from: string,
     to: string,
     principal: Principal | null = null,
+    /**
+     * "Recalculate cost with today's rules" (plan 08 6.5): the cost of these issued invoices
+     * is priced live (pay, rounding, worker extras, expenses) instead of read from their
+     * frozen rows. Income is untouched.
+     */
+    options: Readonly<{ liveCostInvoiceIds?: ReadonlySet<string> }> = {},
   ): ProjectEconomics {
     // One rule snapshot for the whole read: the pay side (projectFinanceCore) and the income
     // not invoiced yet (the draft's rate steps) resolve the same rules for every entry.
     return withCommercialRuleSnapshot(this.sqlite, () =>
-      this.readProjectEconomics(projectId, from, to, principal),
+      this.readProjectEconomics(projectId, from, to, principal, options.liveCostInvoiceIds ?? new Set()),
     );
   }
 
@@ -246,6 +252,7 @@ export class FinanceEngine {
     from: string,
     to: string,
     principal: Principal | null,
+    liveCost: ReadonlySet<string>,
   ): ProjectEconomics {
     const project = this.sqlite
       .prepare(
@@ -318,6 +325,9 @@ export class FinanceEngine {
       });
     const issued = (invoiceId: string | null | undefined): boolean =>
       Boolean(invoiceId && invoices.get(invoiceId)?.issued);
+    // Cost side only: an invoice being recalculated is priced as if not issued yet.
+    const costIssued = (invoiceId: string | null | undefined): boolean =>
+      issued(invoiceId) && !liveCost.has(invoiceId!);
 
     // Credit notes: one negative income line in the month of their issue date (plan 7).
     for (const invoice of invoiceRows) {
@@ -647,7 +657,7 @@ export class FinanceEngine {
     const frozenR4 = new Set<string>();
     if (r4Schema)
       for (const [invoiceId, info] of invoices) {
-        if (!info.issued) continue;
+        if (!info.issued || liveCost.has(invoiceId)) continue;
         const rows = this.r4SnapshotRows(invoiceId);
         if (rows.length === 0) continue;
         frozenR4.add(invoiceId);
@@ -720,7 +730,7 @@ export class FinanceEngine {
       const workerId = String(entry.workerId);
       const date = String(entry.workDate);
       const invoiceId = entry.invoiceId ? String(entry.invoiceId) : null;
-      const onIssued = issued(invoiceId);
+      const onIssued = costIssued(invoiceId);
       const basis: EconomicLineBasis = outside.has(id)
         ? 'outside'
         : entry.billabilityState === 'non_billable'
@@ -887,7 +897,7 @@ export class FinanceEngine {
       const date = String(expense.spentOn);
       if (!inPeriod(date)) continue;
       const invoiceId = expense.invoiceId ? String(expense.invoiceId) : null;
-      const onIssued = issued(invoiceId);
+      const onIssued = costIssued(invoiceId);
       if (onIssued && invoiceId && frozenR4.has(invoiceId)) continue;
       const kind: EconomicLineKind = paidBy === 'worker' ? 'expense_refund' : 'company_expense';
       const workerId = expense.workerId ? String(expense.workerId) : null;

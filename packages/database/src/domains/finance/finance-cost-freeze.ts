@@ -22,8 +22,16 @@ import { hasR4CostSnapshotSchema } from './finance-engine-schema.ts';
 
 export type CostMirror = ReadonlyMap<string, bigint | null>;
 
-/** Cost lines that belong to one invoice (approved, not issued yet, or a recalculation). */
-export function invoiceCostLines(sqlite: DatabaseSync, invoiceId: string): EconomicLine[] {
+/**
+ * Cost lines that belong to one invoice (approved, not issued yet, or a recalculation).
+ * `recalculate` prices an issued invoice with today's rules instead of reading its frozen
+ * rows (plan 08 6.5, finance-cost-recalc.ts).
+ */
+export function invoiceCostLines(
+  sqlite: DatabaseSync,
+  invoiceId: string,
+  options: Readonly<{ recalculate?: boolean }> = {},
+): EconomicLine[] {
   const invoice = sqlite
     .prepare('SELECT project_id,period_start,period_end FROM invoice WHERE id=?')
     .get(invoiceId) as { project_id: string; period_start: string; period_end: string } | undefined;
@@ -51,6 +59,7 @@ export function invoiceCostLines(sqlite: DatabaseSync, invoiceId: string): Econo
     times,
     expenses,
     invoiceKey: invoiceId,
+    ...(options.recalculate ? { liveCostInvoiceIds: new Set([invoiceId]) } : {}),
   });
 }
 
@@ -70,6 +79,8 @@ export function costLinesForSources(
     /** Extra worker-days (`${workerId}:${date}`) carried by extras lines of the set. */
     days?: ReadonlySet<string>;
     invoiceKey: string;
+    /** Issued invoices whose cost is priced live (a recalculation, plan 08 6.5). */
+    liveCostInvoiceIds?: ReadonlySet<string>;
   }>,
 ): EconomicLine[] {
   const { times, expenses } = input;
@@ -78,7 +89,9 @@ export function costLinesForSources(
   const from = input.from;
   const to = input.to;
   const engine = new FinanceEngine(sqlite);
-  const economics = engine.projectEconomics(invoice.project_id, from, to);
+  const economics = engine.projectEconomics(invoice.project_id, from, to, null, {
+    liveCostInvoiceIds: input.liveCostInvoiceIds ?? new Set(),
+  });
   const days = new Set<string>(input.days ?? []);
   for (const line of economics.lines)
     if (line.side === 'cost' && line.source.kind === 'time' && times.has(line.source.id) && line.workerId)

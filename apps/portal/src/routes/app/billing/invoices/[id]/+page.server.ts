@@ -7,7 +7,7 @@ import { actionFail, actionSuccess } from '$lib/server/actions/action-message';
 import { decimalToMinor } from '$lib/server/action-utils';
 import { formObject } from '$lib/server/action-utils';
 import { base } from '$app/paths';
-import { ConflictError, ValidationError } from '@ja/database';
+import { ConflictError, ValidationError, canRecalculateInvoiceCost } from '@ja/database';
 import { ensureInvoiceRevisionPdf } from '$lib/server/invoice-revision-pdf';
 import { queueInvoiceEmailFromDialog } from '$lib/server/invoice-email-form';
 import type { Actions, PageServerLoad } from './$types';
@@ -36,6 +36,9 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       /** Payments and reversals in date order, for the read-only history (T12 round 2). */
       history: Array<{ kind: 'payment' | 'reversal'; date: string; amountMinor: string }>;
     } | null = null;
+    // Plan 08 6.5: the cost-freeze state for "Recalculate cost with today's rules" (owner /
+    // finance; never a back office with pay hidden). Only the three keys the action needs.
+    let costRecalc: { costBasis: unknown; costRevision: unknown; costFrozenAt: unknown } | null = null;
     if (
       ['issued', 'sent', 'partially_paid', 'overdue', 'paid'].includes(state) &&
       ['owner_admin', 'finance_admin', 'auditor_read_only'].includes(context.principal.role)
@@ -43,6 +46,8 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       const row = context.v3
         .masterLedger(context.principal, { projectId: String((preview.invoice as Record<string, unknown>).project_id ?? '') })
         .find((entry) => entry.invoiceId === params.id);
+      if (row && canRecalculateInvoiceCost(context.principal))
+        costRecalc = { costBasis: row.costBasis, costRevision: row.costRevision, costFrozenAt: row.costFrozenAt };
       if (row)
         balance = {
           // What the client still owes: net of payments and of credit notes (T12).
@@ -69,6 +74,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       preview,
       issueCheck,
       balance,
+      costRecalc,
       documentSnapshot: invoiceDocumentSnapshot(preview, locale),
     };
   } catch {

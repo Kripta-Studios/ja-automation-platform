@@ -765,7 +765,7 @@ describe('Owner time batch R2: all-or-nothing, every state, edit', () => {
     expect(statuses.get(draft)?.ops).toMatchObject({
       delete: null,
       reopen: { code: 'already_draft' },
-      edit: { code: 'not_editable' },
+      edit: null,
       mark_external: { code: 'not_approved' },
     });
   });

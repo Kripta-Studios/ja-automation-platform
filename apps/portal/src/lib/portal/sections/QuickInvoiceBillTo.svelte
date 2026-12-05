@@ -15,7 +15,6 @@
 
 <script lang="ts">
   import { contactsText } from '$lib/portal/client-contacts-copy';
-  import { contactsText } from '$lib/portal/client-contacts-copy';
   import { clientOfficesText, billToLine, type ClientOfficesCopyKey } from '$lib/portal/client-offices-copy';
 
   /**

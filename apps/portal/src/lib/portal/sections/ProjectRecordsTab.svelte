@@ -24,7 +24,8 @@
     expenseOwnerFixLabel,
   } from '$lib/portal/expense-owner-controls-copy';
   import TimeOverviewBulk from './TimeOverviewBulk.svelte';
-  import ExpenseBulkBar, { type ExpenseSelectable } from './ExpenseBulkBar.svelte';
+  import ExpenseBulkBar from './ExpenseBulkBar.svelte';
+  import type { ExpenseSelectable } from '../expense-overview-types';
   import { OverviewSelection } from './time-overview-selection.svelte';
   import type { OverviewBulkOp, OverviewSelectable } from '../time-overview-types';
 

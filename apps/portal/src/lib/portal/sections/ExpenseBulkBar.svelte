@@ -1,7 +1,3 @@
-<script lang="ts" module>
-  export type { ExpenseBulkOp, ExpenseSelectable } from '../expense-overview-types';
-</script>
-
 <script lang="ts">
   /**
    * R2 (plan 06 sections 5.5 and 8): one change for the ticked expenses of a project tab.

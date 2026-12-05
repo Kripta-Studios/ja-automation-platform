@@ -81,6 +81,34 @@ async function role(page: Page, name: keyof typeof e2eCredentials): Promise<void
   await signIn(page, name);
 }
 
+async function submitWorkedDay(
+  page: Page,
+  projectId: string,
+  day: string,
+  start: string,
+  end: string,
+  note: string,
+): Promise<void> {
+  await page.goto(portal('/time?mode=day&day=' + day + '&lang=en'));
+  const dayForm = page.getByTestId('time-day-form');
+  const choices = page.getByTestId('time-day-project');
+  if (await choices.count()) {
+    await choices.selectOption(projectId);
+  } else {
+    const radio = dayForm.locator('input[name="dayProject"][value="' + projectId + '"]');
+    if (await radio.count()) await radio.check();
+  }
+  await dayForm.getByTestId('time-detail-toggle').click();
+  await dayForm.getByTestId('time-detail-start').fill(start);
+  await dayForm.getByTestId('time-detail-end').fill(end);
+  await dayForm.getByTestId('time-detail-note').fill(note);
+  await dayForm.getByTestId('time-detail-done').click();
+  await action(page, 'saveTimeWeek', () => dayForm.getByTestId('time-day-save').click());
+  await expect(dayForm.getByTestId('time-day-done')).toBeVisible();
+  await action(page, 'saveTimeWeek', () => dayForm.getByTestId('time-day-send').click());
+  await expect(dayForm.getByTestId('time-day-done')).toBeVisible();
+}
+
 function artifactWorker() {
   const pointer = readE2EFixturePointer();
   const previousDocumentRoot = process.env.JA_DOCUMENT_ROOT;
@@ -293,14 +321,18 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         exact: true,
       });
       const issuerOption = 'legal-entity-ja-usa';
-      await expect(issuer.locator('option[value="legal-entity-ja-usa"]')).toHaveText(/J&A Automation LLC.*USD/u);
+      await expect(issuer.locator('option[value="legal-entity-ja-usa"]')).toHaveText(
+        /J&A Automation LLC.*USD/u,
+      );
       await issuer.selectOption(issuerOption);
       const legacyTax = setup.locator('details.hours-tax__advanced');
       if (!(await legacyTax.evaluate((element) => (element as HTMLDetailsElement).open))) {
         await legacyTax.locator('summary').click();
       }
       const tax = setup.getByRole('combobox', { name: 'Labor tax profile', exact: true });
-      await expect(tax.locator('option[value="tax-profile-zero-usd"]')).toContainText('Zero Tax Profile');
+      await expect(tax.locator('option[value="tax-profile-zero-usd"]')).toContainText(
+        'Zero Tax Profile',
+      );
       await tax.selectOption('tax-profile-zero-usd');
       await setup.getByRole('button', { name: 'Continue', exact: true }).click();
       for (const worker of workers)
@@ -321,31 +353,13 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         await role(page, worker.role);
         await page.goto(portal(`/projects/${projectId}?lang=en`));
         await expect(page.locator('[data-invoice-composer]')).toHaveCount(0);
-        await page.goto(portal(`/time?project=${projectId}&lang=en`));
-        await page.locator('[data-time-primary-cta]').click();
-        const time = page.locator('form[data-time-entry-surface]').first();
-        await time.locator('[name="projectId"]').selectOption(projectId);
-        await time.locator('[name="workDate"]').fill(workDate);
-        await time.locator('[name="category"]').selectOption('regular');
-        await time.getByLabel('Add start and end times').check();
-        await time.locator('[name="startTime"]').fill('08:00');
-        await time.locator('[name="endTime"]').fill('10:00');
-        const summary = `${name} actual work ${worker.name}`;
-        await time.locator('[name="summary"]').fill(summary);
-        await usable(page, time.getByRole('button', { name: 'Save draft', exact: true }));
-        await action(page, 'createTime', () =>
-          time.getByRole('button', { name: 'Save draft', exact: true }).click(),
-        );
-        await expect(
-          page.getByRole('status').filter({ hasText: /Time draft saved/i }),
-        ).toBeVisible();
-        await page.goto(portal(`/time?from=${workDate}&to=${workDate}&lang=en`));
-        const timeRecord = page.locator('.time-record').filter({ hasText: summary });
-        await action(page, 'submitTime', () =>
-          timeRecord
-            .locator('form[action*="/submitTime"]')
-            .getByRole('button', { name: 'Submit', exact: true })
-            .click(),
+        await submitWorkedDay(
+          page,
+          projectId,
+          workDate,
+          '08:00',
+          '10:00',
+          `${name} actual work ${worker.name}`,
         );
 
         await page.goto(portal(`/expenses?project=${projectId}&lang=en`));
@@ -353,56 +367,46 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         const expense = page.locator('form[data-expense-entry-surface]').first();
         await expense.locator('[name="projectId"]').selectOption(projectId);
         await expense.locator('[name="spentOn"]').fill(workDate);
-        await expense.locator('[name="category"]').selectOption('meals');
-        await expense.locator('.expense-optional-details > summary').click();
+        await expense.getByRole('button', { name: 'Meals', exact: true }).click();
         const vendor = `Journey receipt ${viewport.width} ${worker.name}`;
-        await expense.locator('[name="vendor"]').fill(vendor);
         await expense.locator('[name="amount"]').fill('24.50');
-        await expense.locator('[name="currency"]').selectOption('USD');
-        await expense.locator('[name="whoPaid"]').selectOption('worker');
-        await expense
-          .locator('[name="description"]')
-          .fill('Disposable browser journey meal receipt');
-        await expense.locator('[name="paymentMethod"]').fill('Cash');
+        await expect(
+          expense.locator('[name="amountCurrency"], [name="currency"]').first(),
+        ).toHaveValue('USD');
+        await expense.locator('[name="description"]').fill(vendor);
         await expense.locator('[name="receipt"]').setInputFiles({
           name: 'journey-receipt.png',
           mimeType: 'image/png',
           buffer: receiptPng(vendor),
         });
-        await usable(page, expense.getByRole('button', { name: 'Save draft', exact: true }));
         await action(page, 'createExpense', () =>
-          expense.getByRole('button', { name: 'Save draft', exact: true }).click(),
+          expense.locator('[data-expense-save-send]').click(),
         );
-        await expect(
-          page.getByRole('status').filter({ hasText: /Expense draft saved/i }),
-        ).toBeVisible();
-        const expenseRecord = page.locator('[data-expense-record]').filter({ hasText: vendor });
-        await action(page, 'submitExpense', () =>
-          expenseRecord.getByRole('button', { name: 'Submit', exact: true }).click(),
+        const submittedExpense = db.prepare(
+          'SELECT approval_state AS status FROM expense WHERE project_id=? AND worker_id=? AND spent_on=? AND description=?',
         );
+        await expect
+          .poll(() => submittedExpense.get(projectId, worker.id, workDate, vendor)?.status)
+          .toBe('submitted');
         if (worker.role === 'worker') {
           await page.goto(portal(`/reports?project=${projectId}&lang=en`));
-          await page.locator('[data-report-primary-cta]').click();
+          await page.locator('[data-report-quick-daily]').click();
           const report = page.locator('form[data-report-entry-surface="daily"]');
           await report.locator('[name="projectId"]').selectOption(projectId);
+          await report.getByRole('button', { name: /change date/i }).click();
           await report.locator('[name="workDate"]').fill(workDate);
+          await report.locator('details.quick-more summary').click();
           await report.locator('[name="siteShift"]').fill('Fixture morning shift');
-          await report.locator('[name="summary"]').fill(`${name} daily report`);
-          await report
-            .locator('[name="tasksCompleted"]')
-            .fill('Recorded actual work and the meal receipt.');
-          await usable(
-            page,
-            report.getByRole('button', { name: 'Save daily report', exact: true }),
+          await report.locator('[data-report-quick-text]').fill(`${name} daily report`);
+          await action(page, 'createDailyReport', () =>
+            report.locator('[data-report-quick-draft]').click(),
           );
-          await report.getByRole('button', { name: 'Save daily report', exact: true }).click();
-          await expect(page.getByText('Daily report draft saved', { exact: true })).toBeVisible();
         }
       }
 
       await role(page, 'owner');
-      await page.goto(portal(`/projects/${projectId}?tab=work&lang=en`));
-      let composer = page.locator('[data-invoice-composer]');
+      await page.goto(portal(`/projects/${projectId}?tab=invoices&group=advanced&lang=en`));
+      let composer = page.locator('[data-hub-invoice-advanced] [data-invoice-composer]');
       await expect(composer.locator('.composer-records > .composer-record')).toHaveCount(4);
       for (const label of await composer.locator('.composer-select').all())
         await usable(page, label);
@@ -440,7 +444,7 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         await action(page, 'createCanonicalLegalEntityRevision', () =>
           revision.locator('button[type="submit"]').click(),
         );
-        await page.goto(portal(`/projects/${projectId}?tab=work&lang=en`));
+        await page.goto(portal(`/projects/${projectId}?tab=invoices&group=advanced&lang=en`));
         await composer.getByRole('button', { name: 'Show records', exact: true }).click();
       }
       const authority = composer
@@ -582,37 +586,23 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         body: await page.screenshot(),
         contentType: 'image/png',
       });
-      await page.goto(portal(`/projects/${projectId}?tab=work&lang=en`));
-      composer = page.locator('[data-invoice-composer]');
+      await page.goto(portal(`/projects/${projectId}?tab=invoices&group=advanced&lang=en`));
+      composer = page.locator('[data-hub-invoice-advanced] [data-invoice-composer]');
       if (index === 0) {
         // Add fresh actual sources in the same period, then save disjoint selected drafts.
         for (const worker of workers) {
           await role(page, worker.role);
-          await page.goto(portal(`/time?project=${projectId}&lang=en`));
-          await page.locator('[data-time-primary-cta]').click();
-          const time = page.locator('form[data-time-entry-surface]').first();
-          await time.locator('[name="projectId"]').selectOption(projectId);
-          await time.locator('[name="workDate"]').fill('2026-10-07');
-          await time.locator('[name="category"]').selectOption('regular');
-          await time.getByLabel('Add start and end times').check();
-          await time.locator('[name="startTime"]').fill('11:00');
-          await time.locator('[name="endTime"]').fill('12:00');
-          const summary = `${name} extra ${worker.name}`;
-          await time.locator('[name="summary"]').fill(summary);
-          await action(page, 'createTime', () =>
-            time.getByRole('button', { name: 'Save draft', exact: true }).click(),
-          );
-          await page.goto(portal('/time?from=2026-10-07&to=2026-10-07&lang=en'));
-          await action(page, 'submitTime', () =>
-            page
-              .locator('.time-record')
-              .filter({ hasText: summary })
-              .getByRole('button', { name: 'Submit', exact: true })
-              .click(),
+          await submitWorkedDay(
+            page,
+            projectId,
+            '2026-10-07',
+            '11:00',
+            '12:00',
+            `${name} extra ${worker.name}`,
           );
         }
         await role(page, 'owner');
-        await page.goto(portal(`/projects/${projectId}?tab=work&lang=en`));
+        await page.goto(portal(`/projects/${projectId}?tab=invoices&group=advanced&lang=en`));
         await expect(composer.locator('.composer-records > .composer-record')).toHaveCount(6);
         for (const [workerIndex, worker] of workers.entries()) {
           await composer
@@ -664,7 +654,7 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         ).toEqual([]);
       }
       await role(page, 'finance');
-      await page.goto(portal(`/projects/${projectId}?tab=work&lang=en`));
+      await page.goto(portal(`/projects/${projectId}?tab=invoices&group=advanced&lang=en`));
       await expect(
         page.locator('[data-invoice-composer] .composer-records > .composer-record'),
       ).toHaveCount(index === 0 ? 6 : 4);

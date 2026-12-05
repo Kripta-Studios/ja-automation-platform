@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
-import { PortalRepository } from '@ja/database';
+import { createDatabase, PortalRepository } from '@ja/database';
 import type { Currency } from '@ja/money';
 import { liveSessionPrincipal } from './support/live-session.js';
 import { e2eCredentials, portal, signIn } from './auth.js';
@@ -94,7 +94,7 @@ function isolatedIssuedInvoice(viewport: string) {
 
 test('Owner corrects a sent invoice and confirms deletion of a paid invoice after reviewing its payments', async ({ page }) => {
   await signIn(page, 'owner');
-  const db = database();
+  const db = createDatabase(readE2EFixturePointer().databasePath).sqlite;
   try {
     const sent = isolatedIssuedInvoice('sent');
     db.prepare("UPDATE invoice SET state='sent', sent_at=issued_at WHERE id=?").run(sent.id);
@@ -108,8 +108,8 @@ test('Owner corrects a sent invoice and confirms deletion of a paid invoice afte
     await expect(page.locator('[data-invoice-title-field] [role=status]')).toBeVisible();
     await page.reload();
     await expect(page.locator('[data-invoice-title-input]')).toHaveValue('Corrected owner fixture');
-    await expect(page.locator('[data-invoice-version="2"]')).toContainText(sent.number);
-    await expect(page.locator('[data-invoice-version="1"]')).toContainText(sent.number);
+    await expect(page.locator('[data-invoice-version-history] li[data-invoice-version="2"]')).toContainText(sent.number);
+    await expect(page.locator('[data-invoice-version-history] li[data-invoice-version="1"]')).toContainText(sent.number);
     expect(db.prepare('SELECT state,invoice_number FROM invoice WHERE id=?').get(sent.id))
       .toEqual({ state: 'sent', invoice_number: sent.number });
     expect(db.prepare("SELECT count(*) n FROM outbox_event WHERE topic='invoice.email.requested' AND aggregate_id=?").get(sent.id)).toEqual({ n: 0 });

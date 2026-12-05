@@ -41,6 +41,11 @@ const copy = {
   contactOffice: ['Office', 'Oficina', 'Escritório'],
   moveContact: ['Move', 'Mover', 'Mover'],
   projectField: ['Office', 'Oficina', 'Escritório'],
+  chooseActiveOffice: [
+    'Choose an active office for this client, or use the client address.',
+    'Elija una oficina activa de este cliente o use la dirección del cliente.',
+    'Escolha um escritório ativo deste cliente ou use o endereço do cliente.',
+  ],
   projectHelp: ['Invoices go to this office.', 'Las facturas van a esta oficina.', 'As faturas vão para este escritório.'],
   projectNone: [
     'No office (client address)',

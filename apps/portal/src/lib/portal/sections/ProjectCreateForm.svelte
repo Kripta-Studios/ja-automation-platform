@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { clientOfficesText } from '../client-offices-copy';
   import { formValidation } from '../ui';
   import { dirtyFormGuard } from '../dirty-form-guard';
   import TimezoneSelect from '../ui/TimezoneSelect.svelte';
@@ -16,6 +17,7 @@
   type Row = Record<string, unknown>;
   let {
     clients,
+    offices = [],
     contacts = [],
     workers = [],
     values = {},
@@ -28,6 +30,7 @@
     onsubmit,
   }: {
     clients: Row[];
+    offices?: { id: string; client_id: string; name: string }[];
     contacts?: Row[];
     workers?: Row[];
     values?: Row;
@@ -53,6 +56,8 @@
   // Local form state is seeded once from a failed submission (or URL client).
   // svelte-ignore state_referenced_locally
   let clientId = $state(value('clientId', initialClientId));
+  let officeId = $state(value('clientOfficeId'));
+  const clientOffices = $derived(offices.filter((office) => office.client_id === clientId));
   let costCenter = $state(value('costCenterCode'));
   let currencyOverride = $state<string | null>(null);
   let timezoneOverride = $state<string | null>(null);
@@ -91,6 +96,7 @@
     'currency',
     'clientHourlyRate',
     'clientId',
+    'clientOfficeId',
     'name',
     'costCenterCode',
     'siteLocation',
@@ -107,7 +113,10 @@
         !/^(initial|personDefaults|assignments|workerId|startsOn|endsOn|effectiveFrom)/.test(field),
     ),
   );
-  const fieldError = (field: string) => (errors[field] ?? []).map(translate).join(' · ');
+  const fieldError = (field: string) =>
+    field === 'clientOfficeId'
+      ? clientOfficesText(locale, 'chooseActiveOffice')
+      : (errors[field] ?? []).map(translate).join(' · ');
 </script>
 
 <form
@@ -131,8 +140,10 @@
     <div class="project-create-errors" role="alert" data-project-field-errors>
       <strong>{c('reviewErrors', { count: errorEntries.length })}</strong>
       <ul>
-        {#each errorEntries as [field, messages] (field)}
-          <li>{fieldLabel(field)}: {(messages ?? []).map(translate).join(' · ')}</li>
+        {#each errorEntries as [field] (field)}
+          <li>
+            {field === 'clientOfficeId' ? clientOfficesText(locale, 'projectField') : fieldLabel(field)}: {fieldError(field)}
+          </li>
         {/each}
       </ul>
     </div>
@@ -146,6 +157,7 @@
         required
         bind:value={clientId}
         onchange={() => {
+          officeId = '';
           currencyOverride = null;
           timezoneOverride = null;
         }}
@@ -157,6 +169,23 @@
       </select>
       {#if errors.clientId?.length}<small class="field-error">{fieldError('clientId')}</small>{/if}
     </label>
+    {#if clientOffices.length || errors.clientOfficeId?.length}
+      <label data-project-office>
+        {clientOfficesText(locale, 'projectField')}
+        <select
+          name="clientOfficeId"
+          bind:value={officeId}
+          aria-invalid={Boolean(errors.clientOfficeId?.length)}
+        >
+          <option value="">{clientOfficesText(locale, 'projectNone')}</option>
+          {#each clientOffices as office (office.id)}
+            <option value={office.id}>{office.name}</option>
+          {/each}
+        </select>
+        <small>{clientOfficesText(locale, 'projectHelp')}</small>
+        {#if errors.clientOfficeId?.length}<small class="field-error">{fieldError('clientOfficeId')}</small>{/if}
+      </label>
+    {/if}
     <label
       >{c('name')} *
       <input

@@ -109,6 +109,27 @@ async function submitWorkedDay(
   await expect(dayForm.getByTestId('time-day-done')).toBeVisible();
 }
 
+async function openOctoberRecords(page: Page, projectId: string): Promise<Locator> {
+  await page.goto(portal('/projects/' + projectId + '?tab=invoices&group=advanced&lang=en'));
+  const composer = page.locator('[data-hub-invoice-advanced] [data-invoice-composer]');
+  const period = composer.locator('form.composer-fields');
+  await period.getByLabel('From', { exact: true }).fill('2026-10-01');
+  await period.getByLabel('Through (included)', { exact: true }).fill('2026-10-31');
+  const show = period.getByRole('button', { name: 'Show records', exact: true });
+  const [inventory] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        response.url().includes('/api/billing/composer?') &&
+        response.url().includes('2026-10-01'),
+    ),
+    show.click(),
+  ]);
+  expect(inventory.ok()).toBe(true);
+  await expect(show).toBeEnabled();
+  return composer;
+}
+
 function artifactWorker() {
   const pointer = readE2EFixturePointer();
   const previousDocumentRoot = process.env.JA_DOCUMENT_ROOT;
@@ -405,8 +426,7 @@ test('two people submit actual work, Owner selects and approves it, then issues 
       }
 
       await role(page, 'owner');
-      await page.goto(portal(`/projects/${projectId}?tab=invoices&group=advanced&lang=en`));
-      let composer = page.locator('[data-hub-invoice-advanced] [data-invoice-composer]');
+      let composer = await openOctoberRecords(page, projectId);
       await expect(composer.locator('.composer-records > .composer-record')).toHaveCount(4);
       for (const label of await composer.locator('.composer-select').all())
         await usable(page, label);
@@ -432,6 +452,7 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         for (const [field, value] of Object.entries({
           effectiveFrom: '2026-01-01',
           legalName: 'E2E J&A Issuer',
+          taxIdentifier: 'SYNTHETIC-E2E-USA',
           addressLine1: '1 Fixture Street',
           locality: 'Miami',
           postalCode: '33101',
@@ -444,8 +465,7 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         await action(page, 'createCanonicalLegalEntityRevision', () =>
           revision.locator('button[type="submit"]').click(),
         );
-        await page.goto(portal(`/projects/${projectId}?tab=invoices&group=advanced&lang=en`));
-        await composer.getByRole('button', { name: 'Show records', exact: true }).click();
+        await openOctoberRecords(page, projectId);
       }
       const authority = composer
         .locator('form')
@@ -480,22 +500,22 @@ test('two people submit actual work, Owner selects and approves it, then issues 
       await expect(
         composer.locator('.composer-records > .composer-record input:checked'),
       ).toHaveCount(4);
-      await composer.getByRole('button', { name: /Approve selected pending records/ }).click();
+      await composer.getByRole('button', { name: /^Approve & include \(\d+\)$/u }).click();
       await expect(
-        composer.getByRole('button', { name: /Approve selected pending records/ }),
+        composer.getByRole('button', { name: /^Approve & include \(\d+\)$/u }),
       ).toHaveCount(0);
-      for (let expenseIndex = 0; expenseIndex < 2; expenseIndex++) {
-        await composer
-          .getByRole('button', { name: 'Apply configured expense conditions', exact: true })
-          .first()
-          .click();
-        await expect(
-          composer.getByRole('button', {
-            name: 'Apply configured expense conditions',
-            exact: true,
-          }),
-        ).toHaveCount(1 - expenseIndex);
-      }
+      const approvedExpenses = db.prepare(
+        'SELECT approval_state,commercial_classification_state,billing_amount_minor FROM expense WHERE project_id=? ORDER BY worker_id',
+      );
+      await expect
+        .poll(() => approvedExpenses.all(projectId))
+        .toEqual(
+          workers.map(() => ({
+            approval_state: 'approved',
+            commercial_classification_state: 'classified',
+            billing_amount_minor: 2450,
+          })),
+        );
       await composer.getByRole('button', { name: 'Calculate invoice', exact: true }).click();
       await expect(
         composer.getByRole('button', { name: 'Save invoice draft', exact: true }),
@@ -586,8 +606,7 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         body: await page.screenshot(),
         contentType: 'image/png',
       });
-      await page.goto(portal(`/projects/${projectId}?tab=invoices&group=advanced&lang=en`));
-      composer = page.locator('[data-hub-invoice-advanced] [data-invoice-composer]');
+      composer = await openOctoberRecords(page, projectId);
       if (index === 0) {
         // Add fresh actual sources in the same period, then save disjoint selected drafts.
         for (const worker of workers) {
@@ -602,7 +621,7 @@ test('two people submit actual work, Owner selects and approves it, then issues 
           );
         }
         await role(page, 'owner');
-        await page.goto(portal(`/projects/${projectId}?tab=invoices&group=advanced&lang=en`));
+        await openOctoberRecords(page, projectId);
         await expect(composer.locator('.composer-records > .composer-record')).toHaveCount(6);
         for (const [workerIndex, worker] of workers.entries()) {
           await composer
@@ -614,9 +633,9 @@ test('two people submit actual work, Owner selects and approves it, then issues 
           await expect(
             composer.locator('.composer-records > .composer-record input:checked'),
           ).toHaveCount(1);
-          await composer.getByRole('button', { name: /Approve selected pending records/ }).click();
+          await composer.getByRole('button', { name: /^Approve & include \(\d+\)$/u }).click();
           await expect(
-            composer.getByRole('button', { name: /Approve selected pending records/ }),
+            composer.getByRole('button', { name: /^Approve & include \(\d+\)$/u }),
           ).toHaveCount(0);
           await composer.getByRole('button', { name: 'Calculate invoice', exact: true }).click();
           await expect(
@@ -654,7 +673,7 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         ).toEqual([]);
       }
       await role(page, 'finance');
-      await page.goto(portal(`/projects/${projectId}?tab=invoices&group=advanced&lang=en`));
+      await openOctoberRecords(page, projectId);
       await expect(
         page.locator('[data-invoice-composer] .composer-records > .composer-record'),
       ).toHaveCount(index === 0 ? 6 : 4);

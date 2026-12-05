@@ -59,6 +59,7 @@ function rootLoaderContext(role: string) {
     repository: {
       search,
       searchSuggestions,
+      pendingBackOfficeChanges: vi.fn(() => 0),
       dashboard: vi.fn(() => ({
         activeProjects: 1,
         actualMinutes: 120,

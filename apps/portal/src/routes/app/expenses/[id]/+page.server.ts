@@ -311,7 +311,9 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
         cookies.get('ja-portal-locale'),
       ),
       record,
-      waitingForOwner: context.repository.pendingBackOfficeChanges(context.principal, { type: 'expense', id: params.id }) > 0,
+      waitingForOwner:
+        (context.principal.role === 'owner_admin' || Boolean(context.principal.backOffice)) &&
+        context.repository.pendingBackOfficeChanges(context.principal, { type: 'expense', id: params.id }) > 0,
       correctionOrigin,
       linkedPairTimeId: status.linked_pair_time_id,
       crewRecorded: Boolean(status.crew_recorded_by),

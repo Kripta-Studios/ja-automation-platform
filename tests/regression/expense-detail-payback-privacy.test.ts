@@ -48,6 +48,7 @@ async function detail(role: string, userId: string) {
   openPortalRepository.mockReturnValue({
     principal: { userId, role, projectIds: new Set(['project']) },
     repository: {
+      pendingBackOfficeChanges: vi.fn(() => 0),
       expenseDetail: vi.fn(() => ({
         id: 'exp',
         project_id: 'project',

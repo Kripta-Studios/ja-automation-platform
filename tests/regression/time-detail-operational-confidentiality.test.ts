@@ -68,7 +68,11 @@ async function detail(role: string, profile?: string) {
   const userId = role === 'project_manager' ? 'pm' : 'worker';
   openPortalRepository.mockReturnValue({
     principal: { userId, role },
-    repository: { timeDetail: vi.fn(() => ({ ...rawSource })), canOpenProject: () => true },
+    repository: {
+      timeDetail: vi.fn(() => ({ ...rawSource })),
+      canOpenProject: () => true,
+      pendingBackOfficeChanges: vi.fn(() => 0),
+    },
     sqlite,
   });
   return await load({

@@ -1,5 +1,6 @@
 <script lang="ts" module>
   /** Session cache of calculation requests, keyed by the full URL (plan 08 11). */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request cache, not state
   const calculationCache = new Map<string, unknown>();
 </script>
 

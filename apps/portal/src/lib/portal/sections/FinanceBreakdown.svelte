@@ -58,6 +58,7 @@
     no_worker: 'rowNoWorker',
   };
 
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request cache, not state
   const cache = new Map<string, unknown>();
   let controller: AbortController | null = null;
   let breakdown = $state<FinanceBreakdownData | null>(null);

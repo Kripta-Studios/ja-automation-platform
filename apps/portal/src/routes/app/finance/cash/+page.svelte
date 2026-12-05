@@ -234,7 +234,7 @@
                       ? t.expectedBasis
                       : t.needs_confirmation}
                 </p>
-                {#if item.kind === 'customer_receipt' && item.invoiceCostMinor && item.invoiceProfitMinor}
+                {#if item.kind === 'customer_receipt' && item.invoiceCostMinor !== undefined && item.invoiceProfitMinor !== undefined}
                   <p class="receipt-cost" data-cash-receipt-cost={item.invoiceCostState ?? ''}>
                     {t.receiptCost
                       .replace('{cost}', paymentMoney(item.invoiceCostMinor, item.currency, locale))

@@ -126,7 +126,7 @@ function readCashMovementSnapshot(context: Context): CashMovement[] {
     // invented: nothing is added when the invoice has no complete cost.
     const ledgerRow = invoice as typeof invoice & { costBasis?: string | null };
     const invoiceCost =
-      invoice.directCostMinor !== null && BigInt(invoice.directCostMinor) !== 0n && invoice.contributionMinor !== null
+      invoice.directCostMinor !== null && invoice.contributionMinor !== null
         ? {
             invoiceCostMinor: invoice.directCostMinor,
             invoiceProfitMinor: invoice.contributionMinor,

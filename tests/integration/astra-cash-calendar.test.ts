@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   readCashMovements,
   groupCashMovements,
@@ -103,6 +103,29 @@ describe('source-backed cash and obligations calendar', () => {
     expect(cash.find((row) => row.id === 'receipt:cash-payment')).toMatchObject({
       amountMinor: '60000',
     });
+  });
+
+  it('shows a known zero cost on expected and actual receipts and omits an unknown cost', () => {
+    const f = fixture();
+    const ledger = f.v3.masterLedger(f.principal);
+    const getReceipts = () => readCashMovements(f).filter((row) => row.kind === 'customer_receipt');
+    const receipts = getReceipts();
+    expect(receipts.map((row) => row.basis).sort()).toEqual(['actual', 'expected']);
+    for (const receipt of receipts)
+      expect(receipt).toMatchObject({ invoiceCostMinor: '0', invoiceProfitMinor: '100000' });
+
+    vi.spyOn(f.v3, 'masterLedger').mockReturnValue(
+      ledger.map((row) => ({
+        ...row,
+        directCostComplete: false,
+        directCostMinor: null,
+        contributionMinor: null,
+      })),
+    );
+    for (const receipt of getReceipts()) {
+      expect(receipt).not.toHaveProperty('invoiceCostMinor');
+      expect(receipt).not.toHaveProperty('invoiceProfitMinor');
+    }
   });
 
   it('keeps expected dates separate from receipts, compensation finalization and expense FX cost', () => {

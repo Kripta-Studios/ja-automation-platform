@@ -1,3 +1,5 @@
+import { notCoveredByPerDiemSql } from './claim-cover-pay.ts';
+
 /**
  * Review 2026-11-29 item 7: the owner's Worker pay review showed $157.80 of reimbursements
  * in its card and then "No reimbursements" in its table, because the card (T13 estimate)
@@ -14,9 +16,12 @@
  */
 export function ownReimbursementSql(alias = 'e'): string {
   const a = alias;
+  // Plan 02 section 10: a claim the owner chose to cover by the per diem ("Pay the per diem")
+  // is not owed, even before finance classifies it or outside the expense policy.
   return `(COALESCE(${a}.reimbursement_state,'pending') NOT IN ('rejected','void')
     AND (${a}.expense_policy_required=0 OR ${a}.commercial_classification_state<>'classified'
-         OR ${a}.reimbursement_amount_minor>0))`;
+         OR ${a}.reimbursement_amount_minor>0)
+    AND (${a}.reimbursement_state='reimbursed' OR ${notCoveredByPerDiemSql(a)}))`;
 }
 
 /** The amount owed for such an expense: the classified amount, else the receipt (estimate). */

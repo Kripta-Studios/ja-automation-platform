@@ -813,16 +813,23 @@ export function accountingPackCsv(
 
 function withAccountingAmounts(
   rows: readonly Row[],
-  fields: readonly Readonly<{ amount: string; minor: string; currency?: string }>[],
+  fields: readonly Readonly<{
+    amount: string;
+    minor: string;
+    currency?: string;
+    /** Only when the row has the field (R4b columns: a pack stored before renders as before). */
+    optional?: boolean;
+  }>[],
 ): readonly Row[] {
   return rows.map((row) => {
     const output: Record<string, Cell> = { ...row };
     for (const field of fields)
-      output[field.amount] = majorAmountCell(
-        row[field.currency ?? 'currency'],
-        row[field.minor],
-        'en',
-      );
+      if (!field.optional || row[field.minor] !== undefined)
+        output[field.amount] = majorAmountCell(
+          row[field.currency ?? 'currency'],
+          row[field.minor],
+          'en',
+        );
     return output;
   });
 }
@@ -850,8 +857,17 @@ export function accountingPackXlsx(
   const workerCosts = withAccountingAmounts(snapshot.workerCosts, [
     { amount: 'approvedCompensation', minor: 'approvedCompensationMinor' },
     { amount: 'settledCompensation', minor: 'settledCompensationMinor' },
-    { amount: 'internalLoadedLaborCost', minor: 'internalLoadedLaborCostMinor' },
+    // Pre-R4b packs only (internal cost rule); a pack on the engine cost model has no such
+    // field and gets no empty column for it.
+    { amount: 'internalLoadedLaborCost', minor: 'internalLoadedLaborCostMinor', optional: true },
     { amount: 'reimbursement', minor: 'reimbursementMinor' },
+    // R4b (finance engine cost model); absent from packs stored before.
+    { amount: 'workerPay', minor: 'workerPayMinor', optional: true },
+    { amount: 'payRounding', minor: 'payRoundingMinor', optional: true },
+    { amount: 'workerExtras', minor: 'workerExtrasMinor', optional: true },
+    { amount: 'workerCost', minor: 'workerCostMinor', optional: true },
+    { amount: 'overhead', minor: 'overheadMinor', optional: true },
+    { amount: 'outsideCost', minor: 'outsideCostMinor', optional: true },
   ]);
   const workerHourRows = workerCosts.map((row) => {
     const output: Record<string, Cell> = {};
@@ -948,6 +964,23 @@ export function accountingPackXlsx(
         internalLoadedLaborCostMinor: 'Internal labor cost (minor units)',
         reimbursementMinor: 'Worker reimbursements (minor units)',
         missingCostRuleCount: 'Missing cost rules',
+        costModel: 'Cost model',
+        costBasis: 'Cost basis',
+        workerPay: 'Worker pay for hours',
+        payRounding: 'Pay rounding',
+        workerExtras: 'Worker extras',
+        workerCost: 'Worker cost (pay + rounding + extras)',
+        overhead: 'Overhead (not in direct cost)',
+        outsideCost: 'Cost of hours invoiced outside the system',
+        workerPayMinor: 'Worker pay (minor units)',
+        payRoundingMinor: 'Pay rounding (minor units)',
+        workerExtrasMinor: 'Worker extras (minor units)',
+        workerCostMinor: 'Worker cost (minor units)',
+        overheadMinor: 'Overhead (minor units)',
+        outsideCostMinor: 'Outside-invoiced cost (minor units)',
+        unconvertedCost: 'Cost without exchange rate',
+        costEstimate: 'Converted at an unconfirmed ECB rate',
+        missingPayCount: 'Pay lines without a pay rate',
       },
       numericColumns: [
         'actualApprovedHours',
@@ -956,16 +989,29 @@ export function accountingPackXlsx(
         'overtimeHours',
         'travelHours',
         'missingCostRuleCount',
+        'missingPayCount',
         'approvedCompensation',
         'settledCompensation',
         'internalLoadedLaborCost',
         'reimbursement',
+        'workerPay',
+        'payRounding',
+        'workerExtras',
+        'workerCost',
+        'overhead',
+        'outsideCost',
       ],
       moneyColumns: [
         'approvedCompensation',
         'settledCompensation',
         'internalLoadedLaborCost',
         'reimbursement',
+        'workerPay',
+        'payRounding',
+        'workerExtras',
+        'workerCost',
+        'overhead',
+        'outsideCost',
       ],
     },
     {

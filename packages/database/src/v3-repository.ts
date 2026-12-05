@@ -152,6 +152,12 @@ import { assertNoSupplierFinancialAccess } from './domains/workforce/supplier-ac
 import { validateEffectiveTimeEntry } from './domains/time/time-entry-repository.ts';
 import { ProjectCompensationAllocator } from './domains/compensation/project-compensation-allocator.ts';
 import { hasR4CostSnapshotSchema } from './domains/finance/finance-engine-schema.ts';
+import {
+  ACCOUNTING_PACK_COST_MODEL,
+  WORKER_COST_SOURCE_PREFIX,
+  accountingPackEngineCosts,
+  workerCostEvidence,
+} from './domains/finance/accounting-pack-cost-model.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from './domains/owner/owner-time-external-mark.ts';
 import { hasExternalIncomeSchema } from './domains/owner/external-income-sql.ts';
 import {
@@ -9985,7 +9991,7 @@ export class V3Repository {
               grossInvoicedMinor: '0',
               collectedMinor: '0',
               outstandingMinor: '0',
-              internalLaborCostMinor: '0',
+              workerCostMinor: '0',
               directCostMinor: '0',
               contributionMinor: '0',
             },
@@ -10125,13 +10131,19 @@ export class V3Repository {
         .digest('hex')
         .slice(0, 40)}`;
       const directCost = BigInt(String(totals.directCostMinor ?? '0'));
-      const workerCost = BigInt(String(totals.internalLaborCostMinor ?? '0'));
+      // R4b packs carry `workerCostMinor`; a pre-R4b caller still sends the old field.
+      const workerCost = BigInt(
+        String(totals.workerCostMinor ?? totals.internalLaborCostMinor ?? '0'),
+      );
       const result = this.accountingPackRevisions.createCanonicalRevision(principal, {
         periodStart,
         periodEnd,
         currency,
         timezone: canonicalEntity?.canonical_timezone ?? 'UTC',
         legacyLegalEntityId: entity.id,
+        ...(snapshot.costModel === ACCOUNTING_PACK_COST_MODEL
+          ? { costModel: ACCOUNTING_PACK_COST_MODEL }
+          : {}),
         sourceItems,
         invoiceRegister: scopedInvoices,
         collections: scopedCollections,
@@ -10544,6 +10556,29 @@ export class V3Repository {
       const expenseCostByCurrency = new Map<V3Currency, bigint>();
       const travelCostByCurrency = new Map<V3Currency, bigint>();
       const otherCostByCurrency = new Map<V3Currency, bigint>();
+      // R4b: the pack books the finance engine's cost (pay + pay rounding + worker extras;
+      // refunds + company-paid expenses; issued invoices at their frozen cost). The internal
+      // cost rule is only the optional overhead, reported apart. Packs stored before keep
+      // their own snapshot and are never recomputed.
+      const engineCosts = accountingPackEngineCosts(
+        this.sqlite,
+        periodStart,
+        periodEnd,
+        projectLegalEntityAt,
+      );
+      const expenseCategory = new Map(expenseRows.map((row) => [row.id, row.category]));
+      for (const cost of engineCosts.expenses.values()) {
+        if (cost.amountMinor === null || cost.amountMinor === 0n) continue;
+        const currency = cost.currency as V3Currency;
+        addAmount(expenseCostByCurrency, currency, cost.amountMinor);
+        addAmount(
+          travelCategories.has(expenseCategory.get(cost.expenseId) ?? '')
+            ? travelCostByCurrency
+            : otherCostByCurrency,
+          currency,
+          cost.amountMinor,
+        );
+      }
       const expenses = expenseRows.map((expense) => {
         // T14: a confirmed conversion (Money › Currency conversions) is the verified amount.
         const verifiedProjectMinor = verifiedExpenseProjectAmountMinor(this.sqlite, expense);
@@ -10586,14 +10621,7 @@ export class V3Repository {
                   : netProjectMinor
               : netProjectMinor;
         const taxMinor = BigInt(expense.tax_amount_minor ?? 0);
-        if (companyCostMinor > 0n) {
-          addAmount(expenseCostByCurrency, expense.project_currency, companyCostMinor);
-          addAmount(
-            travelCategories.has(expense.category) ? travelCostByCurrency : otherCostByCurrency,
-            expense.project_currency,
-            companyCostMinor,
-          );
-        }
+        const engineCost = engineCosts.expenses.get(expense.id);
         return {
           expenseId: expense.id,
           version: expense.version,
@@ -10616,6 +10644,10 @@ export class V3Repository {
           projectCurrency: expense.project_currency,
           projectCurrencyAmountMinor: netProjectMinor.toString(),
           companyCostMinor: companyCostMinor.toString(),
+          // R4b: the cost this pack books for the expense (finance engine), null = none.
+          directCostMinor:
+            engineCost && engineCost.amountMinor !== null ? engineCost.amountMinor.toString() : null,
+          costModel: ACCOUNTING_PACK_COST_MODEL,
           reimbursementAmountMinor: expense.reimbursement_amount_minor,
           reimbursedAmountMinor:
             expense.reimbursement_state === 'reimbursed'
@@ -10680,9 +10712,7 @@ export class V3Repository {
           compensationMinor: bigint;
           compensationRuleTypes: Set<string>;
           compensationBases: Set<string>;
-          internalLaborCostMinor: bigint;
           sourceTimeIds: string[];
-          missingCostRuleCount: number;
           dailyCompensationDays: Set<string>;
           fixedCompensationRules: Set<string>;
           guaranteeActualByRuleDay: Map<string, { rule: CompensationRuleRow; minutes: number }>;
@@ -10706,9 +10736,7 @@ export class V3Repository {
           compensationMinor: 0n,
           compensationRuleTypes: new Set<string>(),
           compensationBases: new Set<string>(),
-          internalLaborCostMinor: 0n,
           sourceTimeIds: [],
-          missingCostRuleCount: 0,
           dailyCompensationDays: new Set<string>(),
           fixedCompensationRules: new Set<string>(),
           guaranteeActualByRuleDay: new Map<
@@ -10793,20 +10821,6 @@ export class V3Repository {
             current.guaranteeActualByRuleDay.set(guaranteeKey, day);
           }
         }
-        const internalRate = this.internalCostFor(
-          row.project_id,
-          row.worker_id,
-          row.category,
-          row.work_date,
-          row.activity_code,
-        );
-        if (!internalRate || internalRate.currency !== row.project_currency)
-          current.missingCostRuleCount += 1;
-        else
-          current.internalLaborCostMinor += hourlyRateForMinutes(
-            money(row.project_currency, this.internalCostAmount(timeRow, internalRate)),
-            row.minutes,
-          ).minorUnits;
         timeByWorkerProject.set(key, current);
       }
       for (const current of timeByWorkerProject.values())
@@ -10914,39 +10928,60 @@ export class V3Repository {
           (settledByWorkerProject.get(key) ?? 0n) + BigInt(row.amount),
         );
       }
-      const workerCostSegments = [...timeByWorkerProject.values()].map((row) => ({
-        workerId: row.workerId,
-        worker: row.worker,
-        projectId: row.projectId,
-        project: row.project,
-        legalEntityId: row.legalEntityId,
-        currency: row.currency,
-        actualApprovedMinutes: row.actualMinutes,
-        regularMinutes: row.regularMinutes,
-        standbyMinutes: row.standbyMinutes,
-        overtimeMinutes: row.overtimeMinutes,
-        travelMinutes: row.travelMinutes,
-        compensationRuleType: [...row.compensationRuleTypes].join('|') || null,
-        compensationBasis: [...row.compensationBases].join('|') || null,
-        approvedCompensationMinor: row.compensationMinor.toString(),
-        settledCompensationMinor: (row.legalEntityId ===
-        projectLegalEntityAt(row.projectId, periodEnd)
-          ? (settledByWorkerProject.get(`${row.workerId}:${row.projectId}`) ?? 0n)
-          : 0n
-        ).toString(),
-        internalLoadedLaborCostMinor: row.internalLaborCostMinor.toString(),
-        reimbursementMinor: (
-          reimbursementByWorkerProject.get(
-            `${row.workerId}:${row.projectId}:${row.legalEntityId ?? 'unassigned'}`,
-          ) ?? 0n
-        ).toString(),
-        missingCostRuleCount: row.missingCostRuleCount,
-        sourceTimeIds: row.sourceTimeIds,
-      }));
+      const engineSegment = (id: string) => engineCosts.workers.get(id);
+      const engineWorkerFields = (id: string) => {
+        const segment = engineSegment(id);
+        return {
+          costModel: ACCOUNTING_PACK_COST_MODEL,
+          costBasis: segment?.costBasis ?? 'pay',
+          workerPayMinor: (segment?.payMinor ?? 0n).toString(),
+          payRoundingMinor: (segment?.payRoundingMinor ?? 0n).toString(),
+          workerExtrasMinor: (segment?.extrasMinor ?? 0n).toString(),
+          workerCostMinor: (segment?.workerCostMinor ?? 0n).toString(),
+          overheadMinor: (segment?.overheadMinor ?? 0n).toString(),
+          outsideCostMinor: (segment?.outsideCostMinor ?? 0n).toString(),
+          // Cost lines with no exchange rate, in their own currency ("BRL 12345"); never in a total.
+          unconvertedCost: [...(segment?.unconverted ?? new Map<string, bigint>()).entries()]
+            .sort(([left], [right]) => left.localeCompare(right))
+            .map(([currency, amount]) => `${currency} ${amount.toString()}`)
+            .join('; '),
+          costEstimate: segment?.estimate ?? false,
+          missingPayCount: segment?.noPayCount ?? 0,
+        };
+      };
+      const workerCostSegments = [...timeByWorkerProject.values()].map((row) => {
+        const segmentId = `${row.workerId}:${row.projectId}:${row.legalEntityId ?? 'unassigned'}`;
+        return {
+          workerId: row.workerId,
+          worker: row.worker,
+          projectId: row.projectId,
+          project: row.project,
+          legalEntityId: row.legalEntityId,
+          currency: row.currency,
+          actualApprovedMinutes: row.actualMinutes,
+          regularMinutes: row.regularMinutes,
+          standbyMinutes: row.standbyMinutes,
+          overtimeMinutes: row.overtimeMinutes,
+          travelMinutes: row.travelMinutes,
+          compensationRuleType: [...row.compensationRuleTypes].join('|') || null,
+          compensationBasis: [...row.compensationBases].join('|') || null,
+          approvedCompensationMinor: row.compensationMinor.toString(),
+          settledCompensationMinor: (row.legalEntityId ===
+          projectLegalEntityAt(row.projectId, periodEnd)
+            ? (settledByWorkerProject.get(`${row.workerId}:${row.projectId}`) ?? 0n)
+            : 0n
+          ).toString(),
+          ...engineWorkerFields(segmentId),
+          reimbursementMinor: (reimbursementByWorkerProject.get(segmentId) ?? 0n).toString(),
+          sourceTimeIds: row.sourceTimeIds,
+        };
+      });
       // The canonical Accounting Pack contract identifies one compensation and
       // one labor-cost source per worker/project.  Keep that stable aggregate
       // while exposing the effective-date legal-entity segments separately so
       // a project reassignment cannot hide the point-in-time attribution.
+      const sumText = (left: string, right: string): string =>
+        (BigInt(left) + BigInt(right)).toString();
       const aggregateWorkerCosts = new Map<
         string,
         Omit<(typeof workerCostSegments)[number], 'legalEntityId'> & {
@@ -10967,9 +11002,16 @@ export class V3Repository {
           travelMinutes: 0,
           approvedCompensationMinor: '0',
           settledCompensationMinor: '0',
-          internalLoadedLaborCostMinor: '0',
+          workerPayMinor: '0',
+          payRoundingMinor: '0',
+          workerExtrasMinor: '0',
+          workerCostMinor: '0',
+          overheadMinor: '0',
+          outsideCostMinor: '0',
+          unconvertedCost: '',
+          costEstimate: false,
+          missingPayCount: 0,
           reimbursementMinor: '0',
-          missingCostRuleCount: 0,
           sourceTimeIds: [],
           compensationRuleTypes: new Set<string>(),
           compensationBases: new Set<string>(),
@@ -10979,19 +11021,29 @@ export class V3Repository {
         current.standbyMinutes += row.standbyMinutes;
         current.overtimeMinutes += row.overtimeMinutes;
         current.travelMinutes += row.travelMinutes;
-        current.approvedCompensationMinor = (
-          BigInt(current.approvedCompensationMinor) + BigInt(row.approvedCompensationMinor)
-        ).toString();
-        current.settledCompensationMinor = (
-          BigInt(current.settledCompensationMinor) + BigInt(row.settledCompensationMinor)
-        ).toString();
-        current.internalLoadedLaborCostMinor = (
-          BigInt(current.internalLoadedLaborCostMinor) + BigInt(row.internalLoadedLaborCostMinor)
-        ).toString();
-        current.reimbursementMinor = (
-          BigInt(current.reimbursementMinor) + BigInt(row.reimbursementMinor)
-        ).toString();
-        current.missingCostRuleCount += row.missingCostRuleCount;
+        current.approvedCompensationMinor = sumText(
+          current.approvedCompensationMinor,
+          row.approvedCompensationMinor,
+        );
+        current.settledCompensationMinor = sumText(
+          current.settledCompensationMinor,
+          row.settledCompensationMinor,
+        );
+        current.workerPayMinor = sumText(current.workerPayMinor, row.workerPayMinor);
+        current.payRoundingMinor = sumText(current.payRoundingMinor, row.payRoundingMinor);
+        current.workerExtrasMinor = sumText(current.workerExtrasMinor, row.workerExtrasMinor);
+        current.workerCostMinor = sumText(current.workerCostMinor, row.workerCostMinor);
+        current.overheadMinor = sumText(current.overheadMinor, row.overheadMinor);
+        current.outsideCostMinor = sumText(current.outsideCostMinor, row.outsideCostMinor);
+        current.unconvertedCost = [current.unconvertedCost, row.unconvertedCost]
+          .filter(Boolean)
+          .join('; ');
+        current.costEstimate ||= row.costEstimate;
+        current.missingPayCount += row.missingPayCount;
+        if (current.costBasis !== row.costBasis && current.sourceTimeIds.length > 0)
+          current.costBasis = 'mixed';
+        else if (current.sourceTimeIds.length === 0) current.costBasis = row.costBasis;
+        current.reimbursementMinor = sumText(current.reimbursementMinor, row.reimbursementMinor);
         current.sourceTimeIds.push(...row.sourceTimeIds);
         for (const value of String(row.compensationRuleType ?? '').split('|'))
           if (value) current.compensationRuleTypes.add(value);
@@ -10999,20 +11051,37 @@ export class V3Repository {
           if (value) current.compensationBases.add(value);
         aggregateWorkerCosts.set(key, current);
       }
-      const workerCosts = [...aggregateWorkerCosts.values()].map((row) => ({
-        ...row,
-        compensationRuleType: [...row.compensationRuleTypes].join('|') || null,
-        compensationBasis: [...row.compensationBases].join('|') || null,
-      }));
+      const workerCosts = [...aggregateWorkerCosts.values()].map(
+        ({ compensationRuleTypes, compensationBases, ...row }) => ({
+          ...row,
+          compensationRuleType: [...compensationRuleTypes].join('|') || null,
+          compensationBasis: [...compensationBases].join('|') || null,
+        }),
+      );
       const workerCompensationByCurrency = new Map<V3Currency, bigint>();
-      const internalLaborByCurrency = new Map<V3Currency, bigint>();
-      for (const row of workerCosts) {
+      for (const row of workerCosts)
         addAmount(
           workerCompensationByCurrency,
           row.currency,
           BigInt(row.approvedCompensationMinor),
         );
-        addAmount(internalLaborByCurrency, row.currency, BigInt(row.internalLoadedLaborCostMinor));
+      // Engine worker cost per currency and per legal entity, including a segment with no
+      // approved hour row of its own in this cut (e.g. extras of a frozen invoice).
+      const engineWorkerSegments = [...engineCosts.workers.values()].filter(
+        (segment) => segment.workerCostMinor !== 0n || segment.sourceTimeIds.length > 0,
+      );
+      const workerCostByCurrency = new Map<V3Currency, bigint>();
+      const workerPayByCurrency = new Map<V3Currency, bigint>();
+      const workerExtrasByCurrency = new Map<V3Currency, bigint>();
+      const overheadByCurrency = new Map<V3Currency, bigint>();
+      const outsideCostByCurrency = new Map<V3Currency, bigint>();
+      for (const segment of engineCosts.workers.values()) {
+        const currency = segment.currency as V3Currency;
+        addAmount(workerCostByCurrency, currency, segment.workerCostMinor);
+        addAmount(workerPayByCurrency, currency, segment.payMinor + segment.payRoundingMinor);
+        addAmount(workerExtrasByCurrency, currency, segment.extrasMinor);
+        addAmount(overheadByCurrency, currency, segment.overheadMinor);
+        addAmount(outsideCostByCurrency, currency, segment.outsideCostMinor);
       }
       const invoiceNetByCurrency = new Map<V3Currency, bigint>();
       const invoiceTaxByCurrency = new Map<V3Currency, bigint>();
@@ -11027,7 +11096,7 @@ export class V3Repository {
       for (const row of collections)
         addAmount(collectedByCurrency, row.currency, BigInt(row.amountCollectedInMonthMinor));
       const directCostByCurrency = new Map<V3Currency, bigint>();
-      for (const [currency, amount] of internalLaborByCurrency)
+      for (const [currency, amount] of workerCostByCurrency)
         addAmount(directCostByCurrency, currency, amount);
       for (const [currency, amount] of expenseCostByCurrency)
         addAmount(directCostByCurrency, currency, amount);
@@ -11078,11 +11147,15 @@ export class V3Repository {
             .reduce((sum, row) => sum + BigInt(row.outstandingMinor), 0n)
             .toString(),
           workerCompensationMinor: (workerCompensationByCurrency.get(currency) ?? 0n).toString(),
-          internalLaborCostMinor: (internalLaborByCurrency.get(currency) ?? 0n).toString(),
+          workerPayMinor: (workerPayByCurrency.get(currency) ?? 0n).toString(),
+          workerExtrasMinor: (workerExtrasByCurrency.get(currency) ?? 0n).toString(),
+          workerCostMinor: (workerCostByCurrency.get(currency) ?? 0n).toString(),
           travelCostMinor: (travelCostByCurrency.get(currency) ?? 0n).toString(),
           otherDirectCostMinor: (otherCostByCurrency.get(currency) ?? 0n).toString(),
           directCostMinor: directCost.toString(),
           contributionMinor: contribution.toString(),
+          overheadMinor: (overheadByCurrency.get(currency) ?? 0n).toString(),
+          outsideCostMinor: (outsideCostByCurrency.get(currency) ?? 0n).toString(),
           contributionMarginBps:
             invoiceNet < 0n
               ? null
@@ -11103,6 +11176,12 @@ export class V3Repository {
           ...expenses
             .filter((row) => row.projectCurrency === currency)
             .map((row) => row.legalEntityId ?? null),
+          ...engineWorkerSegments
+            .filter((segment) => segment.currency === currency)
+            .map((segment) => segment.legalEntityId),
+          ...[...engineCosts.expenses.values()]
+            .filter((cost) => cost.currency === currency)
+            .map((cost) => cost.legalEntityId),
         ];
         const entityIds = [...new Set(sourceRows)];
         if (entityIds.length === 0) entityIds.push(null);
@@ -11112,35 +11191,44 @@ export class V3Repository {
               row.currency === currency &&
               (typeof row.legalEntityId === 'string' ? row.legalEntityId : null) === legalEntityId,
           );
-        const expensesForCurrency = (legalEntityId: string | null) =>
-          expenses.filter(
-            (row) => row.projectCurrency === currency && row.legalEntityId === legalEntityId,
+        const engineWorkersFor = (legalEntityId: string | null) =>
+          [...engineCosts.workers.values()].filter(
+            (segment) => segment.currency === currency && segment.legalEntityId === legalEntityId,
           );
-        const isDirectExpense = (row: (typeof expenses)[number]): boolean =>
-          row.whoPaid !== 'client' && row.billingTreatment !== 'client_direct';
+        const engineExpensesFor = (legalEntityId: string | null) =>
+          [...engineCosts.expenses.values()].filter(
+            (cost) =>
+              cost.currency === currency &&
+              cost.legalEntityId === legalEntityId &&
+              cost.amountMinor !== null,
+          );
         return entityIds.map((legalEntityId) => {
           const scopedLedger = ledger.filter(
             (row) => row.currency === currency && row.legalEntityId === legalEntityId,
           );
           const live = scopedLedger.filter((row) => row.billingStatus !== 'void');
           const workers = workersForCurrency(legalEntityId);
-          const scopedExpenses = expensesForCurrency(legalEntityId);
+          const engineWorkers = engineWorkersFor(legalEntityId);
+          const engineExpenses = engineExpensesFor(legalEntityId);
+          const sumOf = <T>(rows: readonly T[], value: (row: T) => bigint): bigint =>
+            rows.reduce((sum, row) => sum + value(row), 0n);
           const net = live.reduce((sum, row) => sum + BigInt(row.subtotalMinor), 0n);
           const workerCompensation = workers.reduce(
             (sum, row) => sum + BigInt(String(row.approvedCompensationMinor ?? '0')),
             0n,
           );
-          const internalLabor = workers.reduce(
-            (sum, row) => sum + BigInt(String(row.internalLoadedLaborCostMinor ?? '0')),
-            0n,
+          const workerCost = sumOf(engineWorkers, (segment) => segment.workerCostMinor);
+          const isTravel = (expenseId: string) =>
+            travelCategories.has(expenseCategory.get(expenseId) ?? '');
+          const travelCost = sumOf(
+            engineExpenses.filter((cost) => isTravel(cost.expenseId)),
+            (cost) => cost.amountMinor ?? 0n,
           );
-          const travelCost = scopedExpenses
-            .filter((row) => isDirectExpense(row) && travelCategories.has(row.category))
-            .reduce((sum, row) => sum + BigInt(row.companyCostMinor), 0n);
-          const otherDirectCost = scopedExpenses
-            .filter((row) => isDirectExpense(row) && !travelCategories.has(row.category))
-            .reduce((sum, row) => sum + BigInt(row.companyCostMinor), 0n);
-          const directCost = internalLabor + travelCost + otherDirectCost;
+          const otherDirectCost = sumOf(
+            engineExpenses.filter((cost) => !isTravel(cost.expenseId)),
+            (cost) => cost.amountMinor ?? 0n,
+          );
+          const directCost = workerCost + travelCost + otherDirectCost;
           const contribution = net - directCost;
           return {
             ...currencyTotals,
@@ -11163,11 +11251,21 @@ export class V3Repository {
               .reduce((sum, row) => sum + BigInt(row.totalMinor), 0n)
               .toString(),
             workerCompensationMinor: workerCompensation.toString(),
-            internalLaborCostMinor: internalLabor.toString(),
+            workerPayMinor: sumOf(
+              engineWorkers,
+              (segment) => segment.payMinor + segment.payRoundingMinor,
+            ).toString(),
+            workerExtrasMinor: sumOf(engineWorkers, (segment) => segment.extrasMinor).toString(),
+            workerCostMinor: workerCost.toString(),
             travelCostMinor: travelCost.toString(),
             otherDirectCostMinor: otherDirectCost.toString(),
             directCostMinor: directCost.toString(),
             contributionMinor: contribution.toString(),
+            overheadMinor: sumOf(engineWorkers, (segment) => segment.overheadMinor).toString(),
+            outsideCostMinor: sumOf(
+              engineWorkers,
+              (segment) => segment.outsideCostMinor,
+            ).toString(),
             collectedMinor: scopedLedger
               .reduce((sum, row) => sum + BigInt(row.collectedMinor), 0n)
               .toString(),
@@ -11197,11 +11295,15 @@ export class V3Repository {
               collectedMinor: null,
               outstandingMinor: null,
               workerCompensationMinor: null,
-              internalLaborCostMinor: null,
+              workerPayMinor: null,
+              workerExtrasMinor: null,
+              workerCostMinor: null,
               travelCostMinor: null,
               otherDirectCostMinor: null,
               directCostMinor: null,
               contributionMinor: null,
+              overheadMinor: null,
+              outsideCostMinor: null,
               contributionMarginBps: null,
             };
       const sourceMismatches: Array<Record<string, string>> = [];
@@ -11372,17 +11474,18 @@ export class V3Repository {
       const invoiceRegisterNetByCurrency = amountMap(invoiceNetByCurrency);
       const directCostByCurrencyJson = amountMap(directCostByCurrency);
       const workerCostSourceByCurrency = new Map<V3Currency, bigint>();
-      for (const row of workerCosts)
+      for (const segment of engineWorkerSegments)
         addAmount(
           workerCostSourceByCurrency,
-          row.currency,
-          BigInt(row.internalLoadedLaborCostMinor),
+          segment.currency as V3Currency,
+          segment.workerCostMinor,
         );
+      const engineExpenseSources = [...engineCosts.expenses.values()].filter(
+        (cost) => cost.amountMinor !== null,
+      );
       const expenseSourceCostByCurrency = new Map<V3Currency, bigint>();
-      for (const row of expenses) {
-        if (row.whoPaid === 'client' || row.billingTreatment === 'client_direct') continue;
-        addAmount(expenseSourceCostByCurrency, row.projectCurrency, BigInt(row.companyCostMinor));
-      }
+      for (const cost of engineExpenseSources)
+        addAmount(expenseSourceCostByCurrency, cost.currency as V3Currency, cost.amountMinor!);
       const paymentSourceByCurrency = new Map<V3Currency, bigint>();
       for (const payment of paymentRows)
         addAmount(paymentSourceByCurrency, payment.currency, BigInt(payment.amount_minor));
@@ -11414,14 +11517,25 @@ export class V3Repository {
           currency,
           amount - (directCostByCurrency.get(currency) ?? 0n),
         );
-      const missingCostRuleCount = workerCosts.reduce(
-        (sum, row) => sum + row.missingCostRuleCount,
+      // A pay line without a pay rate, or a cost line with no exchange rate, cannot be booked:
+      // the pack is blocked as it was for a missing cost rule before R4b.
+      const missingPayCount = [...engineCosts.workers.values()].reduce(
+        (sum, segment) => sum + segment.noPayCount,
         0,
       );
+      const unconvertedCostCount =
+        [...engineCosts.workers.values()].filter((segment) => segment.unconverted.size > 0)
+          .length +
+        [...engineCosts.expenses.values()].filter((cost) => cost.amountMinor === null).length;
+      // Kept under its old name for the review count of the pack screen.
+      const missingCostRuleCount = missingPayCount + unconvertedCostCount;
       const laborCostReconciles =
-        missingCostRuleCount === 0 &&
-        mapEquals(workerCostSourceByCurrency, internalLaborByCurrency);
-      const expenseCostReconciles = mapEquals(expenseSourceCostByCurrency, expenseCostByCurrency);
+        missingPayCount === 0 &&
+        [...engineCosts.workers.values()].every((segment) => segment.unconverted.size === 0) &&
+        mapEquals(workerCostSourceByCurrency, workerCostByCurrency);
+      const expenseCostReconciles =
+        engineExpenseSources.length === engineCosts.expenses.size &&
+        mapEquals(expenseSourceCostByCurrency, expenseCostByCurrency);
       const directCostReconciles = mapEquals(directCostSourceByCurrency, directCostByCurrency);
       const paymentReconciles = mapEquals(paymentSourceByCurrency, collectedByCurrency);
       const contributionReconciles = mapEquals(
@@ -11710,35 +11824,42 @@ export class V3Repository {
           legalEntityId,
           payload: row,
         });
-        addSourceItem({
-          itemKind: 'direct_cost',
-          sourceId: `labor:${aggregateSourceId}`,
-          effectiveAt: periodEnd,
-          amountMinor: row.internalLoadedLaborCostMinor,
-          currency: row.currency,
-          legalEntityId,
-          payload: {
-            workerId: row.workerId,
-            projectId: row.projectId,
-            sourceTimeIds: row.sourceTimeIds,
-          },
-        });
       }
-      for (const row of expenses) {
-        if (row.whoPaid === 'client' || row.billingTreatment === 'client_direct') continue;
+      // R4b: one worker-cost item per engine segment (pay + pay rounding + worker extras).
+      // The `worker-cost:` prefix tells the revision validator which cost model to check.
+      for (const segment of engineWorkerSegments)
         addSourceItem({
           itemKind: 'direct_cost',
-          sourceId: `expense:${row.expenseId}`,
-          effectiveAt: row.date,
-          amountMinor: row.companyCostMinor,
-          currency: row.projectCurrency,
-          legalEntityId: projectLegalEntityAt(row.projectId, row.date),
+          sourceId: `${WORKER_COST_SOURCE_PREFIX}${segment.id}`,
+          effectiveAt: periodEnd,
+          amountMinor: segment.workerCostMinor,
+          currency: segment.currency as V3Currency,
+          legalEntityId: segment.legalEntityId,
+          payload: workerCostEvidence(segment),
+        });
+      const expenseDates = new Map(expenseRows.map((row) => [row.id, row.spent_on]));
+      for (const cost of engineExpenseSources) {
+        const date =
+          expenseDates.get(cost.expenseId) ??
+          (
+            this.sqlite.prepare('SELECT spent_on FROM expense WHERE id=?').get(cost.expenseId) as
+              | { spent_on: string }
+              | undefined
+          )?.spent_on ??
+          periodEnd;
+        addSourceItem({
+          itemKind: 'direct_cost',
+          sourceId: `expense:${cost.expenseId}`,
+          effectiveAt: date,
+          amountMinor: cost.amountMinor,
+          currency: cost.currency as V3Currency,
+          legalEntityId: cost.legalEntityId,
           payload: {
-            expenseId: row.expenseId,
-            projectCurrency: row.projectCurrency,
-            projectCurrencyAmountMinor: row.projectCurrencyAmountMinor,
-            companyCostMinor: row.companyCostMinor,
-            billingTreatment: row.billingTreatment,
+            expenseId: cost.expenseId,
+            costModel: ACCOUNTING_PACK_COST_MODEL,
+            kind: cost.kind,
+            estimate: cost.estimate,
+            oldCostRule: cost.oldCostRule,
           },
         });
       }
@@ -11770,6 +11891,7 @@ export class V3Repository {
           })()
         : {};
       const snapshot = {
+        costModel: ACCOUNTING_PACK_COST_MODEL,
         periodStart,
         periodEnd,
         locale: normalizeReportLocale(reportLocale),
@@ -11805,6 +11927,8 @@ export class V3Repository {
           directCostByCurrency: directCostByCurrencyJson,
           contributionByCurrency: amountMap(contributionByCurrency),
           missingCostRuleCount,
+          missingPayCount,
+          unconvertedCostCount,
         },
       };
       const operationalReview = this.sqlite
@@ -11860,6 +11984,9 @@ export class V3Repository {
         approvedTimeEntryCount,
         approvedExpenseCount,
         missingCostRuleCount,
+        missingPayCount,
+        unconvertedCostCount,
+        costModel: ACCOUNTING_PACK_COST_MODEL,
         pendingRecordCount: operationalReview.pending_record_count,
         unclassifiedExpenseCount: operationalReview.unclassified_expense_count,
         missingDocumentCount: operationalReview.missing_document_count,

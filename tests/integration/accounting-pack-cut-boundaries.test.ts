@@ -218,7 +218,7 @@ function canonicalInput(
     grossMinor: t.grossInvoicedMinor ?? '0',
     collectedMinor: t.collectedMinor ?? '0',
     outstandingMinor: t.outstandingMinor ?? '0',
-    workerCostMinor: t.internalLaborCostMinor ?? '0',
+    workerCostMinor: t.workerCostMinor ?? '0',
     expenseCostMinor: '0',
     directCostMinor: t.directCostMinor ?? '0',
     contributionMinor: t.contributionMinor ?? '0',
@@ -234,13 +234,16 @@ describe('Accounting Pack issue-date cut and frozen operational provenance', () 
     const august = f.v3.createAccountingPack(f.owner, '2026-08-01', '2026-08-31')
       .snapshot as CutSnapshot;
     expect(august.invoiceRegister).toHaveLength(0);
-    expect(august.totals.internalLaborCostMinor).toBe('4000');
+    // R4b: the pack books the engine cost (the hour's pay frozen on its issued invoice, 30.00),
+    // no longer the internal cost rule (40.00).
+    expect(august.totals.workerCostMinor).toBe('3000');
+    expect(august.totals).not.toHaveProperty('internalLaborCostMinor');
     const october = f.v3.createAccountingPack(f.owner, '2026-10-01', '2026-10-05')
       .snapshot as CutSnapshot;
     expect(october.invoiceRegister.map((i) => i.invoiceId)).toEqual([f.invoice.id]);
     expect(october.totals).toMatchObject({
       totalInvoicedMinor: '10000',
-      internalLaborCostMinor: '0',
+      workerCostMinor: '0',
       directCostMinor: '0',
       contributionMinor: '10000',
     });

@@ -517,13 +517,17 @@ describe('V3 finance release hardening', () => {
           legalEntityId: value.legalEntity.id,
           sourceTimeIds: [first.id],
           approvedCompensationMinor: '4000',
-          internalLoadedLaborCostMinor: '5000',
+          // R4b: worker cost is the pay (40.00), not the internal cost rule (50.00).
+          workerCostMinor: '4000',
+          costModel: 'finance-engine-cost-v1',
         }),
         expect.objectContaining({
           legalEntityId: secondEntity.id,
           sourceTimeIds: [second.id],
           approvedCompensationMinor: '4000',
-          internalLoadedLaborCostMinor: '5000',
+          // R4b: worker cost is the pay (40.00), not the internal cost rule (50.00).
+          workerCostMinor: '4000',
+          costModel: 'finance-engine-cost-v1',
         }),
       ]),
     );

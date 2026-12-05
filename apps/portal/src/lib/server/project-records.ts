@@ -1,3 +1,4 @@
+import { projectHourBillingStateSql, liveProjectHourInvoiceIdSql } from './project-hour-billing';
 import {
   EXTERNALLY_INVOICED_TIME_SQL,
   projectWeekFor,
@@ -25,8 +26,9 @@ export const PROJECT_RECORD_STATES = [
   'rejected',
 ] as const;
 export const PROJECT_RECORD_FLAGS = ['outside', 'settled'] as const;
+const hourBillingFilters = ['hours_invoiced', 'hours_not_invoiced'] as const;
 export type ProjectRecordState = (typeof PROJECT_RECORD_STATES)[number];
-export type ProjectRecordFilter = ProjectRecordState | (typeof PROJECT_RECORD_FLAGS)[number];
+export type ProjectRecordFilter = ProjectRecordState | (typeof PROJECT_RECORD_FLAGS)[number] | (typeof hourBillingFilters)[number];
 export type ProjectRecordKind = 'hours' | 'expenses';
 export type ProjectRecordBlock = {
   code: string;
@@ -46,6 +48,7 @@ export type ProjectRecordRow = {
   minutes: number | null;
   amountMinor: number | null;
   currency: string | null;
+  invoiceId: string | null;
   linkedDraft: { id: string; version: number } | null;
   ops: Record<string, ProjectRecordBlock>;
 };
@@ -94,12 +97,12 @@ const EXPENSE_SETTLED = `(e.reimbursed_at IS NOT NULL OR e.reimbursement_state I
 
 function emptyCounts(): Record<ProjectRecordFilter, number> {
   return Object.fromEntries(
-    [...PROJECT_RECORD_STATES, ...PROJECT_RECORD_FLAGS].map((key) => [key, 0]),
+    [...PROJECT_RECORD_STATES, ...PROJECT_RECORD_FLAGS, ...hourBillingFilters].map((key) => [key, 0]),
   ) as Record<ProjectRecordFilter, number>;
 }
 
 export function parseProjectRecordFilter(value: string | null): ProjectRecordFilter | null {
-  return value && ([...PROJECT_RECORD_STATES, ...PROJECT_RECORD_FLAGS] as string[]).includes(value)
+  return value && ([...PROJECT_RECORD_STATES, ...PROJECT_RECORD_FLAGS, ...hourBillingFilters] as string[]).includes(value)
     ? (value as ProjectRecordFilter)
     : null;
 }
@@ -161,8 +164,10 @@ export function projectRecords(
   }
   const kind = input.kind;
   const source = sources[kind];
+  const selectedFilter = parseProjectRecordFilter(input.filter);
+  const billingHours = kind === 'hours' && hourBillingFilters.some(filter => filter === selectedFilter);
   const filter =
-    parseProjectRecordFilter(input.filter) ??
+    (billingHours || !hourBillingFilters.some(filter => filter === selectedFilter) ? selectedFilter : null) ??
     (counts[kind].submitted > 0 ? 'submitted' : 'approved');
   const person = input.person && /^[A-Za-z0-9:_.-]{1,200}$/u.test(input.person) ? input.person : '';
   const where = [
@@ -172,7 +177,7 @@ export function projectRecords(
       ? source.outside
       : filter === 'settled'
         ? source.settled
-        : `(${source.state})=?`,
+        : billingHours ? `(${projectHourBillingStateSql(sqlite)})=?` : `(${source.state})=?`,
     ...(person ? [`${source.alias}.worker_id=?`] : []),
   ].join(' AND ');
   const args = [
@@ -188,6 +193,7 @@ export function projectRecords(
       }
     ).count,
   );
+  if (billingHours) counts.hours[filter] = total;
   const pages = Math.max(1, Math.ceil(total / PROJECT_RECORDS_PAGE));
   const page = Math.min(Math.max(1, Math.floor(input.page) || 1), pages);
   const companion = kind === 'hours'
@@ -196,11 +202,11 @@ export function projectRecords(
   const base =
     kind === 'hours'
       ? `SELECT t.id,t.version,t.worker_id,u.name worker_name,t.work_date date,t.category,t.minutes,
-           NULL amount_minor,NULL currency,${TIME_STATE} state,${EXTERNALLY_INVOICED_TIME_SQL} outside,
+           NULL amount_minor,NULL currency,${billingHours ? liveProjectHourInvoiceIdSql() : 'NULL'} AS invoice_id,${TIME_STATE} state,${EXTERNALLY_INVOICED_TIME_SQL} outside,
            ${TIME_SETTLED} settled, (${companion}) linked
            FROM time_entry t LEFT JOIN user u ON u.id=t.worker_id WHERE ${where}`
       : `SELECT e.id,e.version,e.worker_id,u.name worker_name,e.spent_on date,e.category,NULL minutes,
-           e.amount_minor,e.currency,${EXPENSE_STATE} state,${EXPENSE_OUTSIDE} outside,
+           e.amount_minor,e.currency,NULL AS invoice_id,${EXPENSE_STATE} state,${EXPENSE_OUTSIDE} outside,
            ${EXPENSE_SETTLED} settled, (${companion}) linked
            FROM expense e LEFT JOIN user u ON u.id=e.worker_id WHERE ${where}`;
   const found = sqlite
@@ -215,6 +221,7 @@ export function projectRecords(
     minutes: number | null;
     amount_minor: number | null;
     currency: string | null;
+    invoice_id: string | null;
     state: ProjectRecordState;
     outside: number;
     settled: number;
@@ -266,6 +273,7 @@ export function projectRecords(
         state: row.state,
         outside: Boolean(row.outside),
         settled: Boolean(row.settled),
+        invoiceId: row.invoice_id,
         linkedDraft: row.state === 'draft' && row.linked ? JSON.parse(row.linked) : null,
         minutes: row.minutes === null ? null : Number(row.minutes),
         amountMinor: row.amount_minor === null ? null : Number(row.amount_minor),

@@ -37,6 +37,7 @@
     manuals: readonly Manual[];
     /** R5: from the app layout; the back office also gets the "Missing" topic. */
     backOffice?: { seesWorkerPay: boolean } | null;
+    crewChief?: boolean;
     ownerTutorial: {
       title: 'Owner tutorial';
       durationSeconds: 5253.7;
@@ -47,7 +48,7 @@
   };
 
   let { data }: { data: HelpData } = $props();
-  const guides = $derived(helpWorkflows(data.user.role ?? 'worker', data.user.workforceProfile, data.locale, { backOffice: Boolean(data.backOffice) }));
+  const guides = $derived(helpWorkflows(data.user.role ?? 'worker', data.user.workforceProfile, data.locale, { backOffice: Boolean(data.backOffice), crewChief: data.crewChief }));
   const correctionGuide = $derived(guides.find((guide) => guide.id === 'fixInvoice'));
   let busyManualId = $state<string | null>(null);
   let downloadFailure = $state<{ id: string; reason: ManualDownloadFailure } | null>(null);
@@ -718,6 +719,7 @@
     border-radius: 0.55rem;
     padding: 0.85rem;
   }
+  .task-grid h3 { scroll-margin-block-start: 5rem; }
   .task-grid p {
     color: #575650;
     font-size: 0.9rem;

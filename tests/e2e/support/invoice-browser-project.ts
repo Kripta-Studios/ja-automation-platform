@@ -59,8 +59,7 @@ function freshProject(info: TestInfo, tag: string, index: number) {
 }
 const dateAt = (d: number) => new Date(Date.UTC(2026, 6, 4 + d)).toISOString().slice(0, 10);
 
-export function seedInvoiceProject(info: TestInfo, tag: string) {
-  const index = tag === 'BCC' ? 0 : 1;
+export function seedInvoiceProject(info: TestInfo, tag: string, index = tag === 'BCC' ? 0 : 1) {
   const { db, repo, v3, owner, finance, workers, project } = freshProject(info, tag, index);
 
   db.sqlite

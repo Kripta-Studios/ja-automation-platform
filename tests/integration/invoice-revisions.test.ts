@@ -17,9 +17,11 @@ import {
 // version (v2, v3 ...). Version 1 (the issued row), its PDF and hash never change; totals,
 // balance and payments follow the current version. No credit note.
 const restores: (() => void)[] = [];
+const databases: ReturnType<typeof setupInvoiceNumbering>['sqlite'][] = [];
 beforeEach(() => restores.push(installB5TestDeploymentIdentity()));
 afterEach(() => {
   vi.useRealTimers();
+  for (const db of databases.splice(0)) db.close();
   for (const directory of invoiceNumberingDirectories.splice(0))
     rmSync(directory, { recursive: true, force: true });
   for (const restore of restores.splice(0).reverse()) restore();
@@ -29,6 +31,7 @@ type Row = Record<string, unknown>;
 
 function issued() {
   const f = setupInvoiceNumbering('client_project_sequence');
+  databases.push(f.sqlite);
   const p = f.project('001');
   const invoice = f.issue(p.ruleId, '2026-08-01', '2026-08-31');
   const row = () =>

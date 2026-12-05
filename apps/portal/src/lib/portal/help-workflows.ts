@@ -483,6 +483,62 @@ const topics: Record<
       'Abra uma pessoa do financeiro em {{Team}} e ligue "{{c:backOffice.switchRole}}". Ela pode editar horas e despesas, devolvê-las ao trabalhador e enviar mensagens aos trabalhadores. Não pode aprovar, cancelar faturas nem excluir para sempre. Com "{{c:backOffice.needApproval}}" ligado, você confirma cada mudança em um registro aprovado antes de valer. "{{c:backOffice.seePay}}" fica desligado, a menos que você ligue.',
     ],
   },
+  planning: {
+    roles: ['owner_admin', 'finance_admin', 'project_manager'],
+    route: 'planning',
+    en: ['Read the work plan', 'Choose the week and filter by project or worker. Open a shift to check its dates and assignment. Workers record the hours actually worked in Time.'],
+    es: ['Consultar la planificación', 'Elige la semana y filtra por proyecto o trabajador. Abre un turno para consultar sus fechas y su asignación. Las horas realmente trabajadas se registran en Horas.'],
+    pt: ['Consultar o planejamento', 'Escolha a semana e filtre por projeto ou trabalhador. Abra um turno para conferir as datas e a atribuição. As horas efetivamente trabalhadas são registradas em Horas.'],
+  },
+  crew: {
+    roles: ['owner_admin', 'chief', 'worker'],
+    route: 'crew',
+    en: ['Review a crew’s day', 'Choose the project and work date. Check the people listed for that shift before saving or submitting their hours. Review existing entries to avoid entering the same shift twice.'],
+    es: ['Revisar la jornada de un equipo', 'Elige el proyecto y la fecha de trabajo. Comprueba las personas que figuran en el turno antes de guardar o enviar sus horas. Revisa los registros existentes para evitar duplicar el turno.'],
+    pt: ['Revisar o dia de uma equipe', 'Escolha o projeto e a data de trabalho. Confira as pessoas listadas no turno antes de salvar ou enviar suas horas. Revise os registros existentes para evitar duplicar o turno.'],
+  },
+  projectHours: {
+    roles: ['owner_admin', 'finance_admin'],
+    route: 'projects',
+    en: ['Choose project hours for an invoice', 'Open a project and select Hours not yet invoiced. Check the entries to include and open the invoice for those hours. Review the selected records, calculate the invoice and save the draft. Hours held by another draft link to that invoice.'],
+    es: ['Elegir horas del proyecto para una factura', 'Abre el proyecto y selecciona las horas pendientes de facturar. Marca los registros que quieres incluir y abre la factura para esas horas. Revisa la selección, calcula la factura y guarda el borrador. Las horas reservadas por otro borrador enlazan a esa factura.'],
+    pt: ['Escolher horas do projeto para uma fatura', 'Abra o projeto e selecione as horas ainda não faturadas. Marque os registros que deseja incluir e abra a fatura dessas horas. Revise a seleção, calcule a fatura e salve o rascunho. Horas reservadas por outro rascunho têm um link para essa fatura.'],
+  },
+  documents: {
+    roles: ['owner_admin', 'finance_admin', 'project_manager', 'worker', 'auditor_read_only'],
+    route: 'documents',
+    en: ['Find a project document', 'Locate the document in the register and check its project and revision. Open the document to review its details before downloading the file.'],
+    es: ['Buscar un documento del proyecto', 'Localiza el documento en el registro y comprueba su proyecto y su revisión. Abre el documento para revisar los detalles antes de descargar el archivo.'],
+    pt: ['Encontrar um documento do projeto', 'Localize o documento no registro e confira o projeto e a revisão. Abra o documento para ver os detalhes antes de baixar o arquivo.'],
+  },
+  profile: {
+    roles: ['owner_admin', 'finance_admin', 'project_manager', 'worker', 'auditor_read_only', 'chief'],
+    route: 'profile',
+    en: ['Manage sign-in methods', 'Open your profile to review the sign-in methods registered to your account. In Passkeys, check the device name before adding or removing a key.'],
+    es: ['Gestionar los métodos de acceso', 'Abre tu perfil para revisar los métodos de acceso registrados en tu cuenta. En las claves de acceso, comprueba el nombre del dispositivo antes de añadir o eliminar una clave.'],
+    pt: ['Gerenciar os métodos de acesso', 'Abra seu perfil para conferir os métodos de acesso registrados na conta. Em chaves de acesso, confira o nome do dispositivo antes de adicionar ou remover uma chave.'],
+  },
+  notifications: {
+    roles: ['owner_admin', 'finance_admin', 'project_manager', 'worker', 'auditor_read_only', 'chief'],
+    route: 'notifications',
+    en: ['Find an unread notification', 'Open the bell and filter the list to unread notifications. Open the related record when a link is available. Mark a notification as read once you have reviewed it.'],
+    es: ['Buscar una notificación sin leer', 'Abre la campana y filtra la lista por notificaciones sin leer. Abre el registro relacionado si hay un enlace disponible. Marca la notificación como leída cuando la hayas revisado.'],
+    pt: ['Encontrar uma notificação não lida', 'Abra o sino e filtre a lista pelas notificações não lidas. Abra o registro relacionado quando houver um link. Marque a notificação como lida depois de revisá-la.'],
+  },
+  audit: {
+    roles: ['owner_admin', 'auditor_read_only'],
+    route: 'audit',
+    en: ['Trace a change in the audit log', 'Choose the date range. Narrow the results by record type, then expand an event to review its details.'],
+    es: ['Consultar un cambio en el registro de auditoría', 'Elige el intervalo de fechas. Filtra por tipo de registro y despliega un evento para revisar sus detalles.'],
+    pt: ['Consultar uma alteração no histórico de auditoria', 'Escolha o intervalo de datas. Filtre pelo tipo de registro e expanda um evento para ver os detalhes.'],
+  },
+  teamDirectory: {
+    roles: ['owner_admin', 'project_manager'],
+    route: 'projects?view=team',
+    en: ['Find a team member', 'Open Team and find the person by name. Open their record to review the assignments and settings available to your role.'],
+    es: ['Buscar a una persona del equipo', 'Abre Equipo y busca a la persona por su nombre. Abre su ficha para consultar las asignaciones y los ajustes disponibles para tu rol.'],
+    pt: ['Encontrar uma pessoa da equipe', 'Abra Equipe e procure a pessoa pelo nome. Abra o registro para conferir as atribuições e as configurações disponíveis para seu perfil.'],
+  },
   workerMessages: {
     roles: ['worker'],
     route: '',
@@ -587,7 +643,7 @@ export function helpWorkflows(
   role: string,
   profile: string | undefined,
   locale: PortalLocale,
-  options: { backOffice?: boolean } = {},
+  options: { backOffice?: boolean; crewChief?: boolean } = {},
 ): Topic[] {
   const effectiveRole = profile || role;
   // {{q:key}} = Approvals button label, {{s:key}} = supplier page label, so help names the
@@ -623,8 +679,9 @@ export function helpWorkflows(
   }
   return Object.entries(topics)
     .filter(
-      ([, topic]) =>
+      ([id, topic]) =>
         (topic.roles.includes(effectiveRole) &&
+          (id !== 'crew' || effectiveRole !== 'worker' || options.crewChief) &&
           !(
             topic.financeNeedsBackOffice &&
             effectiveRole === 'finance_admin' &&

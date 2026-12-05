@@ -158,6 +158,7 @@ export const sectionActions: Actions = {
   deactivateInternalCostRule: financeActions.deactivateInternalCostRule,
   createAssignmentRateOverride: financeActions.createAssignmentRateOverride,
   saveClientRate: ratesActions.saveClientRate,
+  saveWorkerCost: ratesActions.saveWorkerCost,
   saveWorkerPay: ratesActions.saveWorkerPay,
   markNotificationRead: notificationActions.markNotificationRead,
   markAllNotificationsRead: notificationActions.markAllNotificationsRead,

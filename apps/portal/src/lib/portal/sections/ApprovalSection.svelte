@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MetricExplanation from '$lib/portal/ui/MetricExplanation.svelte';
+  import { expenseExplanation } from '$lib/portal/expense-explanations';
   import { SvelteMap } from 'svelte/reactivity';
   /**
    * Approvals: one queue with Time / Expenses / Reports tabs.
@@ -1230,6 +1232,7 @@
               ]
                 .filter(Boolean)
                 .join(' · ')}
+          {#if activeTab === 'expenses'}<MetricExplanation {...expenseExplanation(locale, 'totals')} />{/if}
         {/if}
       </p>
     {/if}

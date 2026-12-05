@@ -9,7 +9,7 @@ import {
 } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { formObject, type PortalActionEvent } from '$lib/server/action-utils';
-import { RateSaveError, saveClientRate, saveWorkerPay, type RateSaveCode } from '../rates-core';
+import { RateSaveError, saveClientRate, saveWorkerPay, saveWorkerCost, type RateSaveCode } from '../rates-core';
 
 export type { RateSaveCode } from '../rates-core';
 
@@ -28,27 +28,25 @@ function rateFailure(error: unknown, kind: string, values: Record<string, string
   } else throw error;
   return fail(code === 'forbidden' ? 403 : code === 'failed' ? 409 : 400, {
     success: false,
-    rateSave: { kind, code, values },
+    rateSave: { kind, code, values, ...(error instanceof RateSaveError && error.assignment ? { assignment: error.assignment } : {}) },
   });
 }
 
-async function runRateSave(event: PortalActionEvent, kind: 'client' | 'pay') {
+async function runRateSave(event: PortalActionEvent, kind: 'client' | 'pay' | 'cost') {
   if (event.params.section !== 'finance') return fail(404, { success: false });
   if (!event.locals.user)
     return fail(401, { success: false, rateSave: { kind, code: 'forbidden', values: {} } });
   const object = await formObject(event.request);
   const values = Object.fromEntries(
-    ['projectId', 'workerId', 'amount', 'basis', 'effectiveFrom'].map((key) => [
+    ['projectId', 'workerId', 'amount', 'category', 'basis', 'effectiveFrom'].map((key) => [
       key,
       String(object[key] ?? '').slice(0, 200),
     ]),
   );
   const context = openPortalRepository(event.locals);
   try {
-    const result =
-      kind === 'client'
-        ? saveClientRate(context.sqlite, context.v3, context.principal, object)
-        : saveWorkerPay(context.sqlite, context.v3, context.principal, object);
+    const writer = { client: saveClientRate, pay: saveWorkerPay, cost: saveWorkerCost }[kind];
+    const result = writer(context.sqlite, context.v3, context.principal, object);
     return { success: true, rateSave: { kind, code: 'saved', changed: result.changed, values } };
   } catch (error) {
     return rateFailure(error, kind, values);
@@ -59,5 +57,6 @@ async function runRateSave(event: PortalActionEvent, kind: 'client' | 'pay') {
 
 export const ratesActions = {
   saveClientRate: (event: PortalActionEvent) => runRateSave(event, 'client'),
+  saveWorkerCost: (event: PortalActionEvent) => runRateSave(event, 'cost'),
   saveWorkerPay: (event: PortalActionEvent) => runRateSave(event, 'pay'),
 };

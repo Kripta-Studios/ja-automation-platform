@@ -3,6 +3,55 @@ import type { PortalLocale } from '$lib/portal-i18n';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  explainTotal: ['How is this total calculated?', '¿Cómo se calcula el total?', 'Como o total é calculado?'],
+  totalCalculation: [
+    '{subtotal} in invoice lines + {tax} in tax = {total}.',
+    '{subtotal} en líneas de factura + {tax} de impuestos = {total}.',
+    '{subtotal} em itens da fatura + {tax} de impostos = {total}.',
+  ],
+  pairedCalculation: [
+    '{main} in the main invoice or invoices + {expenses} in the separate expense invoice = {total}, including tax.',
+    '{main} en las facturas principales + {expenses} en la factura separada de gastos = {total}, impuestos incluidos.',
+    '{main} nas faturas principais + {expenses} na fatura separada de despesas = {total}, com impostos.',
+  ],
+  blockedScope: [
+    'The preview found an unresolved billing requirement. Review the items that need attention and recalculate after resolving them.',
+    'La vista previa encontró un requisito de facturación pendiente. Revisa los puntos que requieren atención y vuelve a calcular después de resolverlos.',
+    'A prévia encontrou um requisito de faturamento pendente. Revise os itens que precisam de atenção e recalcule após resolvê-los.',
+  ],
+  splitCalculation: [
+    'Totals including tax for each purchase order: {parts} = {total}.',
+    'Totales con impuestos de cada orden de compra: {parts} = {total}.',
+    'Totais com impostos de cada pedido de compra: {parts} = {total}.',
+  ],
+  explainStreamCounts: ['What do the tab counts include?', '¿Qué cuentan las pestañas?', 'O que os números nas abas incluem?'],
+  streamCountScope: [
+    'From {from} to {to}, Hours counts submitted or approved time entries still available for billing. Expenses counts submitted or approved expenses marked for client billing or awaiting classification. Select a tab to review that invoice.',
+    'Del {from} al {to}, Horas cuenta los registros enviados o aprobados disponibles para facturar. Gastos cuenta los gastos enviados o aprobados facturables al cliente o pendientes de clasificar. Selecciona una pestaña para revisar esa factura.',
+    'De {from} a {to}, Horas conta os registros enviados ou aprovados disponíveis para faturamento. Despesas conta as despesas enviadas ou aprovadas que serão cobradas do cliente ou aguardam classificação. Selecione uma aba para revisar essa fatura.',
+  ],
+  explainLate: ['Why are these hours shown?', '¿Por qué aparecen estas horas?', 'Por que estas horas aparecem?'],
+  lateScope: [
+    'These entries fall before the selected start date, within a previously invoiced period, and are still open. Review these dates changes the preview to the range shown. Entries awaiting approval need approval before billing.',
+    'Estos registros siguen abiertos y son anteriores a la fecha inicial, dentro de un período ya facturado. Revisar estas fechas cambia la vista previa al intervalo indicado. Para facturar registros pendientes, primero hay que aprobarlos.',
+    'Esses registros estão em aberto e são anteriores à data inicial, dentro de um período já faturado. Revisar estas datas muda a prévia para o intervalo indicado. Registros pendentes precisam de aprovação antes do faturamento.',
+  ],
+  explainStatus: ['What does this status mean?', '¿Qué significa este estado?', 'O que significa este status?'],
+  existingScope: [
+    'An invoice already exists for this billing stream and period. Open it to see its current status and the records it contains.',
+    'Ya existe una factura para este tipo de facturación y período. Ábrela para ver su estado y los registros que contiene.',
+    'Já existe uma fatura para este tipo de faturamento e período. Abra a fatura para ver seu status e os registros incluídos.',
+  ],
+  openDraftScope: [
+    'Shows up to five draft or approved invoices for this project, ordered by period start. Open an invoice to review its reserved records before issuing.',
+    'Muestra hasta cinco facturas del proyecto en borrador o aprobadas, ordenadas por fecha inicial. Abre una factura para revisar sus registros reservados antes de emitirla.',
+    'Mostra até cinco faturas do projeto em rascunho ou aprovadas, ordenadas pela data inicial. Abra uma fatura para revisar os registros reservados antes da emissão.',
+  ],
+  emptyScope: [
+    'The current stream, dates and selections produced no invoice lines. Review the project records to choose individual hours or expenses, or change the dates.',
+    'El tipo de facturación, las fechas y la selección actuales no generan líneas de factura. Revisa los registros del proyecto para elegir horas o gastos, o cambia las fechas.',
+    'O tipo de faturamento, as datas e a seleção atuais não geraram itens na fatura. Revise os registros do projeto para escolher horas ou despesas, ou altere as datas.',
+  ],
   newInvoice: ['New invoice', 'Nueva factura', 'Nova fatura'],
   intro: [
     'Pick a project and dates. You see the exact amount before anything is created.',
@@ -649,7 +698,7 @@ const copy = {
     '{hours} h de trabajo tardío del {dates} sin facturar',
     '{hours} h de trabalho atrasado de {dates} ainda não faturadas',
   ],
-  lateWorkInclude: ['Include', 'Incluir', 'Incluir'],
+  lateWorkInclude: ['Review these dates', 'Revisar estas fechas', 'Revisar estas datas'],
   expenseTermsLocked: [
     'Not saved: these expense terms would cover expenses already invoiced or reimbursed. Set them from a later date in Project → Rates, pay and invoicing.',
     'No se guardó: estas condiciones de gastos cubrirían gastos ya facturados o reembolsados. Ponlas desde una fecha posterior en Proyecto → Tarifas, pago y facturación.',

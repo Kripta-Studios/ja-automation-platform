@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { readyDetailHref, readyDetailCopy } from '$lib/portal/ready-detail';
   import DirectionIcon from '../ui/DirectionIcon.svelte';
   import { onMount } from 'svelte';
   import { page } from '$app/state';
@@ -427,6 +428,7 @@
             <span class="home-inbox-label">{row.label}</span>
             <strong class="home-inbox-value">{row.value}</strong>
             {#if row.detail}<span class="home-inbox-detail">{row.detail}</span>{/if}
+            {#if row.id === 'ready'}<a href={readyDetailHref(base, locale, { scope: 'home' })}>{readyDetailCopy[locale].link}</a>{/if}
           </div>
           {#if !row.items}
             <a

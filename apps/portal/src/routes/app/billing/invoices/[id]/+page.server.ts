@@ -14,6 +14,13 @@ import { quickInvoiceBillTo } from '$lib/server/quick-invoice-bill-to';
 import { invoiceExtrasMoveOffer, moveInvoiceExtrasFromDraft } from '$lib/server/invoice-extras-move';
 import type { Actions, PageServerLoad } from './$types';
 
+function invoiceLineMinor(value: string | undefined, currency: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const signed = value.startsWith('-');
+  const minor = decimalToMinor((signed ? value.slice(1) : value).replace(',', '.'), currency);
+  return minor === undefined ? undefined : signed ? `-${minor}` : minor;
+}
+
 export const load: PageServerLoad = ({ locals, params, url }) => {
   if (!locals.user) redirect(303, '/j-aautomation/app/login');
   const context = openPortalRepository(locals);
@@ -173,7 +180,7 @@ export const actions: Actions = {
    * draft unless "also update the record" is ticked; rate/hours change this invoice only.
    * Bank and payee fields are company-wide issuer settings (owner-only, audited, notified).
    */
-  editInvoiceField: async ({ locals, request, params, url }) => {
+  editInvoiceField: async ({ locals, request, params }) => {
     const extra = { actionName: 'editInvoiceField', correlationId: locals.correlationId };
     if (!locals.user)
       return actionFail(401, 'action.error.unauthenticated', {}, undefined, {
@@ -191,7 +198,6 @@ export const actions: Actions = {
         code: 'INVOICE_EDIT_INVALID',
       });
     const context = openPortalRepository(locals);
-    let target: string | null = null;
     try {
       const repository = context.repository;
       const principal = context.principal;
@@ -214,42 +220,23 @@ export const actions: Actions = {
           return next && next !== before ? next : undefined;
         };
         const rate = changed('rate');
-        const hours = changed('hours');
-        const rateMinor = rate ? decimalToMinor(rate) : undefined;
-        const billedMinutes =
-          hours && /^\d+([.,]\d{1,2})?$/u.test(hours)
-            ? Math.round(Number(hours.replace(',', '.')) * 60)
-            : undefined;
-        if ((rate && rateMinor === undefined) || (hours && billedMinutes === undefined))
-          return actionFail(400, 'action.error.validation', {}, 'Check the rate and hours.', {
-            ...extra,
-            code: 'INVOICE_EDIT_LINE_INVALID',
-            fieldErrors: {
-              ...(rate && rateMinor === undefined ? { rate: ['Enter an amount, for example 85.00'] } : {}),
-              ...(hours && billedMinutes === undefined ? { hours: ['Enter hours, for example 7.5'] } : {}),
-            },
+        const quantity = changed('quantity') ?? changed('hours');
+        const currency = rate
+          ? context.sqlite.prepare('SELECT currency FROM invoice WHERE id=?').get(params.id)?.currency
+          : undefined;
+        const rateMinor = invoiceLineMinor(rate, currency);
+        if (rate && rateMinor === undefined)
+          return actionFail(400, 'action.error.validation', {}, 'Enter a valid unit price.', {
+            ...extra, code: 'INVOICE_EDIT_LINE_INVALID',
+            fieldErrors: { rate: ['Enter an amount, for example 85.00'] },
           });
-        let expectedVersion = version;
-        const description = object.description?.trim();
-        if (description && description !== object.originalDescription?.trim())
-          expectedVersion = repository.updateInvoiceDraftPresentation(principal, params.id, {
-            expectedVersion,
-            field: 'lineDescription',
-            value: description,
-            lineKey: object.lineKey,
-          }).version;
-        if (rateMinor === undefined && billedMinutes === undefined)
-          return actionSuccess('action.billing.invoiceDraftDetailsSaved', {}, 'Invoice saved.');
-        const result = repository.updateInvoiceDraftLine(principal, params.id, {
-          expectedVersion,
+        repository.editDraftInvoiceLine(principal, params.id, {
+          expectedVersion: version,
           lineId: String(object.lineId ?? ''),
-          ...(rateMinor !== undefined ? { rateMinor } : {}),
-          ...(billedMinutes !== undefined ? { billedMinutes } : {}),
+          description: changed('description') ?? changed('value'),
+          quantity,
+          rateMinor,
         });
-        if (result.id !== params.id) {
-          const lang = url.searchParams.get('lang');
-          target = `${base}/app/billing/invoices/${encodeURIComponent(result.id)}?edited=1${lang ? `&lang=${encodeURIComponent(lang)}` : ''}`;
-        }
       } else if (
         [
           'bankSwiftNumber',
@@ -293,7 +280,6 @@ export const actions: Actions = {
     } finally {
       context.sqlite.close();
     }
-    if (target) redirect(303, target);
     return actionSuccess('action.billing.invoiceDraftDetailsSaved', {}, 'Invoice saved.');
   },
   /**
@@ -325,19 +311,22 @@ export const actions: Actions = {
     };
     const rate = field === 'line' ? changed('rate') : undefined;
     const amount = field === 'line' ? changed('amount') : undefined;
-    const rateMinor = rate ? decimalToMinor(rate) : undefined;
-    const amountMinor = amount ? decimalToMinor(amount) : undefined;
-    if ((rate && rateMinor === undefined) || (amount && amountMinor === undefined))
-      return fail(400, 'Enter an amount, for example 85.00.', 'INVOICE_CORRECTION_AMOUNT');
     const context = openPortalRepository(locals);
     try {
+      const currency = rate || amount
+        ? context.sqlite.prepare('SELECT currency FROM invoice WHERE id=?').get(params.id)?.currency
+        : undefined;
+      const rateMinor = invoiceLineMinor(rate, currency);
+      const amountMinor = invoiceLineMinor(amount, currency);
+      if ((rate && rateMinor === undefined) || (amount && amountMinor === undefined))
+        return fail(400, 'Enter a valid amount in the invoice currency.', 'INVOICE_CORRECTION_AMOUNT');
       const saved = context.repository.correctIssuedInvoice(context.principal, params.id, {
         expectedRevision: revision,
         field: field as never,
         value: object.value,
         lineId: object.lineId,
-        description: field === 'line' ? object.description : undefined,
-        quantity: field === 'line' ? changed('hours') : undefined,
+        description: field === 'line' ? changed('description') ?? changed('value') : undefined,
+        quantity: field === 'line' ? changed('quantity') ?? changed('hours') : undefined,
         unitPriceMinor: rateMinor === undefined ? undefined : BigInt(rateMinor),
         amountMinor: amountMinor === undefined ? undefined : BigInt(amountMinor),
         reason: object.reason,

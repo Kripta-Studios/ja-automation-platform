@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MetricExplanation from '$lib/portal/ui/MetricExplanation.svelte';
+  import { expenseExplanation } from '$lib/portal/expense-explanations';
   /**
    * R2 (plan 06 sections 5.5 and 8): one change for the ticked expenses of a project tab.
    * Invoiced outside and its undo (Owner, Finance), reopen, delete and "change category or
@@ -75,6 +77,9 @@
   );
   const canCount = (op: Op) => selected.filter((item) => item.ops.includes(op)).length;
 
+  const formId = $props.id();
+  const chargeId = `${formId}-charge`;
+  const refundId = `${formId}-refund`;
   let op = $state<Op | null>(null);
   let reason = $state('');
   let reference = $state('');
@@ -237,7 +242,7 @@
 {#if selected.length}
   <section class="ebb" aria-label={c('bulkWhat')} data-expense-bulk-bar>
     <p class="ebb-summary">
-      <strong>{c('bulkSelected', { count: selected.length, totals })}</strong>
+      <strong>{c('bulkSelected', { count: selected.length, totals })}</strong> <MetricExplanation {...expenseExplanation(locale, 'totals')} />
       <button type="button" class="secondary-button" onclick={onclear}>{c('bulkClear')}</button>
     </p>
     <div class="ebb-actions">
@@ -261,14 +266,16 @@
         {#if op === 'classify'}
           <fieldset class="ebb-choice">
             <legend>{c('classifySelected')}</legend>
-            <label>{c('chargeCustomer')}<select bind:value={chargeClient}>
+            <div><label for={chargeId}>{c('chargeCustomer')}</label> <MetricExplanation {...expenseExplanation(locale, 'charge')} />
+            <select id={chargeId} bind:value={chargeClient}>
               <option value="">{c('keepDecision')}</option>
               <option value="yes">{c('decisionYes')}</option><option value="no">{c('decisionNo')}</option>
-            </select></label>
-            <label>{c('refundWorker')}<select bind:value={reimburseWorker}>
+            </select></div>
+            <div><label for={refundId}>{c('refundWorker')}</label> <MetricExplanation {...expenseExplanation(locale, 'refund')} />
+            <select id={refundId} bind:value={reimburseWorker}>
               <option value="">{c('keepDecision')}</option>
               <option value="yes">{c('decisionYes')}</option><option value="no">{c('decisionNo')}</option>
-            </select></label>
+            </select></div>
           </fieldset>
         {/if}
         {#if op === 'edit'}
@@ -450,6 +457,14 @@
     display: flex;
     align-items: center;
     gap: 0.4rem;
+  }
+  .ebb-choice > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .ebb-choice > div > select {
+    grid-column: 1 / -1;
   }
   .ebb-help {
     margin: 0;

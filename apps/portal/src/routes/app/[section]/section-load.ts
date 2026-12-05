@@ -2292,6 +2292,8 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
                   projects as Array<Record<string, unknown>>,
                   {
                     openProjectId: requestedProject,
+                    workerId: url.searchParams.get('ratePerson') ?? '',
+                    workDate: url.searchParams.get('rateDate') ?? '',
                     search: financeSearch,
                     missingOnly: url.searchParams.get('missing') === '1',
                     limit: financeListLimit,

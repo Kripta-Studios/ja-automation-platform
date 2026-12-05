@@ -74,6 +74,9 @@ describe('independent expense recovery and worker refunds', () => {
     const invoiceId = f.issue('2026-11-09', '2026-11-10');
     const before = project();
     expect(before).toMatchObject({ paidMinor: '0', receivableMinor: before.invoicedGrossMinor });
+    expect(before.invoiceContributions).toEqual([
+      expect.objectContaining({ id: invoiceId, start: '2026-11-09', end: '2026-11-10', subtotal: before.invoicedMinor, paid: '0' }),
+    ]);
     expect(BigInt(before.receivableMinor)).toBeGreaterThan(0n);
     f.repository.recordPayment(f.finance, {
       invoiceId, amountMinor: 2000n, currency: 'EUR', receivedAt: new Date().toISOString(),
@@ -81,6 +84,7 @@ describe('independent expense recovery and worker refunds', () => {
     });
     expect(project()).toMatchObject({
       paidMinor: '2000', receivableMinor: (BigInt(before.receivableMinor) - 2000n).toString(),
+      invoiceContributions: [expect.objectContaining({ id: invoiceId, paid: '2000' })],
     });
     expect(economics()).toMatchObject(expected);
   });

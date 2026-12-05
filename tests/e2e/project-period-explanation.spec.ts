@@ -40,6 +40,15 @@ test('finance can open the canonical per-person calculation explanation at every
   await expect(page.getByRole('heading', { name: 'How this project is calculated' })).toBeVisible();
   await expect(page.locator('[data-calculation-canonical-note]')).toBeVisible();
   await expect(page.locator('[data-calculation-reconciliation]')).toBeVisible();
+  const cards = page.locator('details[data-calculation-total]');
+  await expect(cards).toHaveCount(10);
+  const invoiced = page.locator('#metric-invoiced');
+  await invoiced.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(invoiced).toHaveAttribute('open', '');
+  await expect(invoiced).toContainText('Subtotals before tax');
+  await invoiced.locator('a').click();
+  await expect(page.locator('#calculation-invoice-sources details')).toHaveAttribute('open', '');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     page.viewportSize()!.width + 1,
   );

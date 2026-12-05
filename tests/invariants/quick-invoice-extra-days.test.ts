@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { extrasFields } from '../../apps/portal/src/lib/portal/assignment-extras-copy.ts';
+import { saveAssignmentExtras } from '../../apps/portal/src/lib/server/assignment-extras-form.ts';
 import { AssignmentExtrasRepository } from '@ja/database';
 import {
   createB5LifecycleSecurityFixture,
@@ -9,6 +11,8 @@ import {
 import {
   quickInvoiceCreate,
   quickInvoicePreview,
+  quickInvoiceProjectExtras,
+  quickInvoiceAssignmentTerms,
 } from '../../apps/portal/src/lib/server/billing-quick-invoice.ts';
 
 /**
@@ -98,6 +102,51 @@ function extraLines(s: ReturnType<typeof setup>, invoiceId: string) {
 }
 
 describe('quick invoice: days of per diem / allowance on this invoice', () => {
+  it('updates the assignment per diem from the invoice editor, preserving the previous work date', () => {
+    const s = setup();
+    s.time('2026-08-03',60);
+    s.time('2026-08-04',60);
+    const agreement = quickInvoiceAssignmentTerms(s.context,s.f.project.id);
+    const worker = agreement.people.find(row => row.workerId === s.workerId)!;
+    const values = worker.values!;
+    const changed = { ...values, effectiveFrom:'2026-08-04', items: values.items!.map(item =>
+      item.kind === 'per_diem' ? {...item, client:'70', worker:'35'} : item) };
+    const saved = saveAssignmentExtras(s.context,s.f.project.id,{ ...extrasFields(changed),assignmentId:worker.id });
+    expect(saved).toMatchObject({ok:true});
+    const result = quickInvoiceProjectExtras(s.context,s.f.project.id).find(row => row.id === worker.id)!;
+    const perDiem = (day:string) => result.days.find(row => row.date === day)?.items.find(item => item.key === 'per_diem')?.clientMinor;
+    expect(perDiem('2026-08-03')).toBe('5000');
+    expect(perDiem('2026-08-04')).toBe('7000');
+    const refreshed = quickInvoiceAssignmentTerms(s.context,s.f.project.id).people.find(row => row.id === worker.id)!;
+    expect(refreshed.values?.items?.find(item => item.kind === 'per_diem')?.worker).toMatch(/^35(?:[.]0+)?$/);
+  });
+
+  it('picks an approved allowance and time outside the invoice dates at their actual service rates', () => {
+    const s = setup();
+    const id = s.time('2026-08-03', 60);
+    const workerDays = quickInvoiceProjectExtras(s.context, s.f.project.id).find((row) => row.workerId === s.workerId);
+    expect(workerDays?.days).toContainEqual(expect.objectContaining({
+      date: '2026-08-03', status: 'approved', items: expect.arrayContaining([expect.objectContaining({ key: 'per_diem', clientMinor: '5000' })]),
+    }));
+    const scope = { projectId: s.f.project.id, periodStart: '2026-08-10', periodEnd: '2026-08-12', customDates: true };
+    const ruleId = String(s.f.sqlite.prepare("SELECT id FROM billing_rule WHERE project_id=? AND stream_type='labor'").get(s.f.project.id)?.id);
+    const source = s.f.sqlite.prepare('SELECT version FROM time_entry WHERE id=?').get(id)!;
+    const time = s.f.repository.invoiceDraftDryRun(s.finance, ruleId, scope.periodStart, scope.periodEnd, [
+      { type: 'time', id, version: Number(source.version) },
+    ]);
+    expect(time).toMatchObject({ ok: true, totals: { subtotalMinor: '10000' } });
+    const input = {
+      ...scope, overrides: { extras: [{ workerId: s.workerId, itemKind: 'per_diem', addUnits: ['2026-08-03'], reason: 'Agreed day' }] },
+    };
+    const preview = quickInvoicePreview(s.context, input);
+    expect(preview).toMatchObject({ state: 'ready', subtotalMinor: '5000' });
+    const saved = quickInvoiceCreate(s.context, { ...input, expectedTotalMinor: preview.totalMinor, requestKey: 'dated-allowance' });
+    if (!saved.ok) throw new Error(saved.reason);
+    const line = s.f.sqlite.prepare("SELECT snapshot_json FROM invoice_line WHERE invoice_id=? AND source_type='billing_adjustment'").get(saved.invoiceId)!;
+    expect(JSON.parse(String(line.snapshot_json)).extraUnits).toEqual(['2026-08-03']);
+    expect(() => quickInvoicePreview(s.context, { ...input, periodStart: '2026-08-15', periodEnd: '2026-08-16' }))
+      .toThrow(/already billed/);
+  });
   it('bills an added safety day not backed by hours once and blocks it on the next invoice', () => {
     const s = setup();
     s.time('2026-08-03', 480);
@@ -220,7 +269,7 @@ describe('quick invoice: days of per diem / allowance on this invoice', () => {
     ]);
   });
 
-  it('requires a reason, real days of the period, and a per diem on the added day', () => {
+  it('requires a reason and a dated allowance, including when a chosen day is outside the invoice dates', () => {
     const s = setup();
     s.time('2026-08-03', 480);
     const run = (extra: Record<string, unknown>) => () =>
@@ -231,7 +280,7 @@ describe('quick invoice: days of per diem / allowance on this invoice', () => {
       });
     expect(run({ addUnits: ['2026-08-05'] })).toThrow(/why/iu);
     expect(run({ addUnits: ['2026-08-05'], reason: '  ' })).toThrow(/why/iu);
-    expect(run({ addUnits: ['2026-09-05'], reason: 'Agreed' })).toThrow(/period/iu);
+    expect(run({ addUnits: ['2026-09-05'], reason: 'Agreed' })).not.toThrow();
     expect(run({ addUnits: ['2026-08-05'], removeUnits: ['2026-08-05'], reason: 'Agreed' })).toThrow(
       /added and removed/iu,
     );

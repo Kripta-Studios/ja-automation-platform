@@ -34,7 +34,8 @@
   import FinanceConfigurationSection from './FinanceConfigurationSection.svelte';
   import MoneyOverview from './MoneyOverview.svelte';
   import RatesPanel from './RatesPanel.svelte';
-  import { moneyText } from '../money-copy';
+  import MetricExplanation from '../ui/MetricExplanation.svelte';
+  import { moneyText, type MoneyCopyKey } from '../money-copy';
   import {
     Field,
     ProblemNotice,
@@ -1886,6 +1887,13 @@
   let reimbursementPage = $state<Row[]>([]);
 </script>
 
+{#snippet projectMetricHelp(metric: string, key: MoneyCopyKey, currency: string, values: Record<string, string> = {})}
+  <MetricExplanation
+    label={moneyText(locale, 'explainMetric', { metric, currency })}
+    text={moneyText(locale, key, values)}
+  />
+{/snippet}
+
 {#if !authorizedFinance}
   <section class="finance-overview finance-overview--denied" data-ui="finance-overview-denied">
     <p class="finance-overview__eyebrow">{translate('Restricted surface')}</p>
@@ -2276,50 +2284,59 @@
     {#if finance}
       {#if showEconomics}
         <div class="finance-overview__hero" data-finance-actual>
-          <a
-            class="finance-overview__hero-card finance-overview__hero-card--accent"
-            data-metric="direct-project-result"
-            href={financeHref('economic', 'portfolio', '#finance-source-records')}
-          >
-            <span>{translate('Direct Project Result')}</span>
-            <strong>{displayMoney(finance.contributionMarginMinor, finance.currency)}</strong>
-            <span class="finance-overview__margin-tag" data-metric="contribution-margin-percent">
-              {translate('Margin')}: {displayContributionMarginBps(
-                finance.contributionMarginBps,
-              )}
-            </span>
-            <small
-              >{translate('Profit')} · {translate(
-                'Contribution after approved direct cost',
-              )}</small
+          <div class="finance-overview__explained-hero">
+            <a
+              class="finance-overview__hero-card finance-overview__hero-card--accent"
+              data-metric="direct-project-result"
+              href={financeHref('economic', 'portfolio', '#finance-source-records')}
             >
-          </a>
-          <a
-            class="finance-overview__hero-card"
-            data-metric="invoiced"
-            href={projectWorkflowHref('billing')}
-          >
-            <span>{translate('Invoiced (actual)')}</span>
-            <strong>{displayMoney(finance.invoicedMinor, finance.currency)}</strong>
-            <small>
-              {translate('Revenue candidate')}:
-              {displayMoney(finance.revenueCandidateMinor, finance.currency)}
-            </small>
-          </a>
-          <a
-            class="finance-overview__hero-card"
-            data-metric="direct-cost"
-            href={financeHref('economic', 'portfolio', '#finance-source-records')}
-          >
-            <span>{translate('Direct cost')}</span>
-            <strong>{displayMoney(finance.approvedCostMinor, finance.currency)}</strong>
-            <small>
-              {translate('Loaded labor')}:
-              {displayMoney(finance.directLaborCostMinor, finance.currency)}
-              · {translate('Expenses')}:
-              {displayMoney(finance.expenseCostMinor, finance.currency)}
-            </small>
-          </a>
+              <span>{translate('Direct Project Result')}</span>
+              <strong>{displayMoney(finance.contributionMarginMinor, finance.currency)}</strong>
+              <span class="finance-overview__margin-tag" data-metric="contribution-margin-percent">
+                {translate('Margin')}: {displayContributionMarginBps(
+                  finance.contributionMarginBps,
+                )}
+              </span>
+              <small
+                >{translate('Profit')} · {translate(
+                  'Contribution after approved direct cost',
+                )}</small
+              >
+            </a>
+            <span class="finance-overview__metric-help">{@render projectMetricHelp(translate('Direct Project Result'), 'projectProfitDetail', finance.currency, { value: displayMoney(finance.revenueCandidateMinor, finance.currency), cost: displayMoney(finance.approvedCostMinor, finance.currency) })}</span>
+          </div>
+          <div class="finance-overview__explained-hero">
+            <a
+              class="finance-overview__hero-card"
+              data-metric="invoiced"
+              href={projectWorkflowHref('billing')}
+            >
+              <span>{translate('Invoiced (actual)')}</span>
+              <strong>{displayMoney(finance.invoicedMinor, finance.currency)}</strong>
+              <small>
+                {translate('Revenue candidate')}:
+                {displayMoney(finance.revenueCandidateMinor, finance.currency)}
+              </small>
+            </a>
+            <span class="finance-overview__metric-help">{@render projectMetricHelp(translate('Invoiced (actual)'), 'projectInvoicedDetail', finance.currency)}</span>
+          </div>
+          <div class="finance-overview__explained-hero">
+            <a
+              class="finance-overview__hero-card"
+              data-metric="direct-cost"
+              href={financeHref('economic', 'portfolio', '#finance-source-records')}
+            >
+              <span>{translate('Direct cost')}</span>
+              <strong>{displayMoney(finance.approvedCostMinor, finance.currency)}</strong>
+              <small>
+                {translate('Loaded labor')}:
+                {displayMoney(finance.directLaborCostMinor, finance.currency)}
+                · {translate('Expenses')}:
+                {displayMoney(finance.expenseCostMinor, finance.currency)}
+              </small>
+            </a>
+            <span class="finance-overview__metric-help">{@render projectMetricHelp(translate('Direct cost'), 'projectCostDetail', finance.currency, { labor: displayMoney(finance.directLaborCostMinor, finance.currency), expenses: displayMoney(finance.expenseCostMinor, finance.currency) })}</span>
+          </div>
           <a
             class="finance-overview__hero-card"
             data-metric="hours-consumed"
@@ -2351,20 +2368,26 @@
         </div>
 
         <div class="finance-overview__cash" aria-label={translate('Cash and liquidity')}>
-          <a
-            class="finance-overview__cash-link"
-            href={ledgerHref('collected')}
-            data-metric="collected"
-            >{translate('Collected (actual)')}:
-            <strong>{displayMoney(finance.paidMinor, finance.currency)}</strong></a
-          >
-          <a
-            class="finance-overview__cash-link"
-            href={ledgerHref('outstanding')}
-            data-metric="outstanding"
-            >{translate('Net receivable / credit')}:
-            <strong>{displayMoney(finance.receivableMinor, finance.currency)}</strong></a
-          >
+          <span class="finance-overview__explained-cash">
+            <a
+              class="finance-overview__cash-link"
+              href={ledgerHref('collected')}
+              data-metric="collected"
+              >{translate('Collected (actual)')}:
+              <strong>{displayMoney(finance.paidMinor, finance.currency)}</strong></a
+            >
+            <span class="finance-overview__metric-help">{@render projectMetricHelp(translate('Collected (actual)'), 'projectCollectedDetail', finance.currency)}</span>
+          </span>
+          <span class="finance-overview__explained-cash">
+            <a
+              class="finance-overview__cash-link"
+              href={ledgerHref('outstanding')}
+              data-metric="outstanding"
+              >{translate('Net receivable / credit')}:
+              <strong>{displayMoney(finance.receivableMinor, finance.currency)}</strong></a
+            >
+            <span class="finance-overview__metric-help">{@render projectMetricHelp(translate('Net receivable / credit'), 'projectReceivableDetail', finance.currency, { paid: displayMoney(finance.paidMinor, finance.currency) })}</span>
+          </span>
           <a
             class="finance-overview__cash-link"
             href={canWriteFinance
@@ -2374,13 +2397,16 @@
             >{translate('Approved unbilled WIP')}:
             <strong>{displayMoney(finance.approvedUnbilledWipMinor, finance.currency)}</strong></a
           >
-          <a
-            class="finance-overview__cash-link"
-            href={financeHref('economic', 'portfolio', '#finance-source-records')}
-            data-metric="revenue-candidate"
-            >{translate('Revenue candidate')}:
-            <strong>{displayMoney(finance.revenueCandidateMinor, finance.currency)}</strong></a
-          >
+          <span class="finance-overview__explained-cash">
+            <a
+              class="finance-overview__cash-link"
+              href={financeHref('economic', 'portfolio', '#finance-source-records')}
+              data-metric="revenue-candidate"
+              >{translate('Revenue candidate')}:
+              <strong>{displayMoney(finance.revenueCandidateMinor, finance.currency)}</strong></a
+            >
+            <span class="finance-overview__metric-help">{@render projectMetricHelp(translate('Revenue candidate'), 'projectRevenueDetail', finance.currency)}</span>
+          </span>
         </div>
 
         <SectionCard
@@ -4166,6 +4192,24 @@
     gap: 0.85rem;
   }
 
+  .finance-overview__explained-hero {
+    display: grid;
+    min-inline-size: 0;
+    position: relative;
+  }
+  .finance-overview__explained-hero .finance-overview__metric-help {
+    position: absolute;
+    inset-block-start: 0.6rem;
+    inset-inline-end: 0.4rem;
+  }
+  .finance-overview__explained-hero .finance-overview__hero-card > span:first-child {
+    padding-inline-end: 1.65rem;
+  }
+  .finance-overview__explained-cash {
+    display: inline-flex;
+    align-items: center;
+    max-inline-size: 100%;
+  }
   .finance-overview__hero-card {
     display: grid;
     gap: 0.4rem;

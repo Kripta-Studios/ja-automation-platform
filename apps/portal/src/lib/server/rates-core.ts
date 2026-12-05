@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { payCurrencyForWorker, recordAuditEvent, type V3Repository } from '@ja/database';
-import type { Principal } from '@ja/domain';
+import { AccessDeniedError, assertActiveAccount, assertLiveSession, payCurrencyForWorker, recordAuditEvent, type V3Repository } from '@ja/database';
+import { canManageBilling, type Principal } from '@ja/domain';
+import type { RateAssignmentWindow } from '../portal/rate-assignment-window';
 import { currencyMinorDigits, isCurrency } from '@ja/billing-engine';
 import { withAssignmentFinanceTransaction } from './actions/assignment-finance';
 import { hidesWorkerPay } from './back-office-visibility';
@@ -25,7 +26,7 @@ export type RateSaveCode =
   | 'failed';
 
 export class RateSaveError extends Error {
-  constructor(readonly code: RateSaveCode) {
+  constructor(readonly code: RateSaveCode, readonly assignment?: RateAssignmentWindow) {
     super(code);
   }
 }
@@ -54,7 +55,8 @@ export function amountMinor(value: unknown, currency?: string): bigint {
 
 export function validDate(value: unknown): string {
   const text = String(value ?? '');
-  if (!datePattern.test(text) || new Date(`${text}T00:00:00Z`).toISOString().slice(0, 10) !== text)
+  const date = new Date(`${text}T00:00:00Z`);
+  if (!datePattern.test(text) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== text)
     throw new RateSaveError('invalid_date');
   return text;
 }
@@ -100,15 +102,31 @@ function carriedClientTerms(rule: ClientRuleRow | undefined) {
   };
 }
 
-function activeMember(sqlite: DatabaseSync, projectId: string, workerId: string, date: string) {
-  return sqlite
-    .prepare(
-      `SELECT pm.id,pm.ends_on FROM project_member pm JOIN user u ON u.id=pm.user_id
-        WHERE pm.project_id=? AND pm.user_id=? AND pm.status='active' AND u.status='active'
-          AND pm.starts_on<=? AND (pm.ends_on IS NULL OR pm.ends_on>=?)
-        ORDER BY pm.starts_on DESC,pm.id LIMIT 1`,
-    )
-    .get(projectId, workerId, date, date) as { id: string; ends_on: string | null } | undefined;
+function memberForRate(sqlite: DatabaseSync, principal: Principal, projectId: string, workerId: string, date: string) {
+  if (!canManageBilling(principal)) throw new RateSaveError('forbidden');
+  assertActiveAccount(sqlite, principal, AccessDeniedError);
+  assertLiveSession(sqlite, principal, AccessDeniedError);
+  // One person can have separate assignments on the project. Prefer a covering
+  // interval, then the nearest real boundary; never suggest a date in the gap.
+  const member = sqlite.prepare(
+    `SELECT pm.id, pm.starts_on, pm.ends_on, u.name AS person, p.name AS project
+     FROM project_member pm JOIN user u ON u.id=pm.user_id JOIN project p ON p.id=pm.project_id
+     WHERE pm.project_id=? AND pm.user_id=? AND u.status='active'
+       AND (pm.status='active' OR (pm.status='inactive' AND pm.ends_on IS NOT NULL))
+     ORDER BY CASE WHEN pm.starts_on>? THEN julianday(pm.starts_on)-julianday(?)
+                   WHEN pm.ends_on<? THEN julianday(?)-julianday(pm.ends_on)
+                   ELSE 0 END, pm.starts_on DESC, pm.id LIMIT 1`,
+  ).get(projectId, workerId, date, date, date, date) as
+    | { id: string; starts_on: string; ends_on: string | null; person: string; project: string }
+    | undefined;
+  if (!member) throw new RateSaveError('not_on_project');
+  const suggested = date < member.starts_on ? member.starts_on : member.ends_on && date > member.ends_on ? member.ends_on : null;
+  if (suggested) {
+    throw new RateSaveError('not_on_project', {
+      person: member.person, project: member.project, from: member.starts_on, through: member.ends_on, suggested,
+    });
+  }
+  return member;
 }
 
 export function assertNotInvoiced(sqlite: DatabaseSync, projectId: string, date: string) {
@@ -130,6 +148,7 @@ function issuedWorkFrom(
   projectId: string,
   date: string,
   workerId: string | null,
+  category?: string,
 ): boolean {
   return Boolean(
     sqlite
@@ -137,9 +156,9 @@ function issuedWorkFrom(
         `SELECT 1 FROM invoice_line l JOIN invoice i ON i.id=l.invoice_id JOIN time_entry t ON t.id=l.source_id
           WHERE i.project_id=? AND l.source_type='time' AND t.work_date>=?
             AND i.state NOT IN ('draft','void','cancelled','superseded')
-            ${workerId ? 'AND t.worker_id=?' : ''} LIMIT 1`,
+            ${workerId ? 'AND t.worker_id=?' : ''} ${category ? 'AND t.category=?' : ''} LIMIT 1`,
       )
-      .get(...(workerId ? [projectId, date, workerId] : [projectId, date])),
+      .get(projectId, date, ...(workerId ? [workerId] : []), ...(category ? [category] : [])),
   );
 }
 
@@ -162,14 +181,26 @@ function sameDayOverrideRule(
   memberId: string,
   date: string,
   column: 'client_labor_rate_id' | 'compensation_rule_id' | 'internal_cost_rule_id',
+  category: string | null = null,
 ): string | null {
   const existing = sqlite
     .prepare(
-      `SELECT ${column} rule_id FROM assignment_rate_override WHERE project_member_id=? AND effective_from=? AND ${column} IS NOT NULL
+      `SELECT ${column} rule_id FROM assignment_rate_override WHERE project_member_id=? AND effective_from=? AND time_category IS ? AND activity_code IS NULL AND ${column} IS NOT NULL
         ORDER BY created_at DESC,id DESC LIMIT 1`,
     )
-    .get(memberId, date) as { rule_id: string } | undefined;
+    .get(memberId, date, category) as { rule_id: string } | undefined;
   return existing?.rule_id ?? null;
+}
+
+/** Prevent a same-day personal edit from modifying an inherited rule in another period or scope. */
+function assertOwnLaborRule(
+  sqlite: DatabaseSync, kind: 'pay' | 'cost', ruleId: string, selectedId: string | undefined,
+  workerId: string, projectId: string, date: string, currency: string,
+) {
+  const table = kind === 'pay' ? 'compensation_rule' : 'internal_cost_rule';
+  if (selectedId !== ruleId || !sqlite.prepare(
+    `SELECT 1 FROM ${table} WHERE id=? AND worker_id=? AND project_id=? AND effective_from=? AND currency=?`,
+  ).get(ruleId, workerId, projectId, date, currency)) throw new RateSaveError('more_specific');
 }
 
 /**
@@ -241,24 +272,29 @@ function setPersonClientRate(
   sqlite: DatabaseSync,
   v3: V3Repository,
   principal: Principal,
-  input: { projectId: string; workerId: string; currency: string; minor: bigint; basis: 'hourly' | 'daily'; date: string },
+  input: { projectId: string; workerId: string; currency: string; minor: bigint; basis: 'hourly' | 'daily'; date: string; category?: string },
 ): boolean {
-  const member = activeMember(sqlite, input.projectId, input.workerId, input.date);
-  if (!member) throw new RateSaveError('not_on_project');
+  const member = memberForRate(sqlite, principal, input.projectId, input.workerId, input.date);
+
   const terms = v3.resolveAssignmentCommercialTerms(
     principal,
     input.projectId,
     input.workerId,
-    'regular',
+    input.category ?? 'regular',
     input.date,
   );
   const selected = clientRule(sqlite, terms.clientLaborRate?.id);
-  if (selected && selected.rate_basis === input.basis && clientAmount(selected) === input.minor)
+  if (selected && selected.rate_basis === input.basis && clientAmount(selected) === input.minor && (!input.category || (selected.category === input.category && selected.worker_id === input.workerId)))
     return false;
-  const sameDay = sameDayOverrideRule(sqlite, member.id, input.date, 'client_labor_rate_id');
+  const sameDay = sameDayOverrideRule(sqlite, member.id, input.date, 'client_labor_rate_id', input.category);
   if (sameDay) {
+    // An override can point at an inherited rule. Editing that shared rule would
+    // change other people or categories, and could reach work before this date.
+    const existing = clientRule(sqlite, sameDay);
+    if (!existing || existing.worker_id !== input.workerId || existing.category !== (input.category ?? null)
+      || existing.effective_from !== input.date) throw new RateSaveError('more_specific');
     replaceSameDay(sqlite, principal, 'client', sameDay, { minor: input.minor, basis: input.basis });
-    const replaced = v3.resolveAssignmentCommercialTerms(principal, input.projectId, input.workerId, 'regular', input.date);
+    const replaced = v3.resolveAssignmentCommercialTerms(principal, input.projectId, input.workerId, input.category ?? 'regular', input.date);
     if (replaced.clientLaborRate?.id !== sameDay) throw new RateSaveError('more_specific');
     return true;
   }
@@ -266,7 +302,7 @@ function setPersonClientRate(
     projectId: input.projectId,
     workerId: input.workerId,
     currency: input.currency as never,
-    ...carriedClientTerms(selected),
+    ...(input.category ? { category: input.category, eligibleForPercentage: selected?.eligible_for_percentage !== 0 } : carriedClientTerms(selected)),
     rateBasis: input.basis,
     hourlyRateMinor: input.basis === 'hourly' ? input.minor : 0n,
     unitRateMinor: input.basis === 'hourly' ? undefined : input.minor,
@@ -275,14 +311,16 @@ function setPersonClientRate(
   } as never);
   v3.createAssignmentRateOverride(principal, {
     projectMemberId: member.id,
+      effectiveTo: member.ends_on ?? undefined,
+    timeCategory: input.category,
     effectiveFrom: input.date,
     clientLaborRateId: created.id,
-  } as never);
+  } as never, { allowEndedAssignment: true });
   const resolved = v3.resolveAssignmentCommercialTerms(
     principal,
     input.projectId,
     input.workerId,
-    'regular',
+    input.category ?? 'regular',
     input.date,
   );
   if (resolved.clientLaborRate?.id !== created.id) throw new RateSaveError('more_specific');
@@ -300,6 +338,10 @@ export function saveClientRate(
   if (!idPattern.test(projectId)) throw new RateSaveError('invalid_project');
   if (workerId && !idPattern.test(workerId)) throw new RateSaveError('invalid_person');
   const basis = object.basis === 'daily' ? 'daily' : 'hourly';
+  const category = object.category ? String(object.category).trim() : undefined;
+  if (category && (!workerId || basis !== 'hourly' || category.length > 100 || /\p{Cc}/u.test(category))) {
+    throw new RateSaveError('failed');
+  }
   const date = validDate(object.effectiveFrom);
   const project = sqlite.prepare('SELECT currency FROM project WHERE id=?').get(projectId) as
     | { currency: string }
@@ -310,12 +352,13 @@ export function saveClientRate(
     // A person's rate only re-prices that person's issued hours; a project rate only re-prices
     // issued hours when a project rate already covered them (otherwise those hours were priced
     // by personal rates, which stay more specific).
-    if (workerId && issuedWorkFrom(sqlite, projectId, date, workerId)) throw new RateSaveError('already_invoiced');
+    if (workerId && issuedWorkFrom(sqlite, projectId, date, workerId, category)) throw new RateSaveError('already_invoiced');
     if (workerId) {
       const changed = setPersonClientRate(sqlite, v3, principal, {
         projectId,
         workerId,
         currency: project.currency,
+        category,
         minor,
         basis,
         date,
@@ -449,8 +492,7 @@ export function saveWorkerPay(
   const payCurrency = payCurrencyForWorker(sqlite, projectId, workerId) ?? project.currency;
   const minor = amountMinor(object.amount, payCurrency);
   return withAssignmentFinanceTransaction(sqlite, () => {
-    const member = activeMember(sqlite, projectId, workerId, date);
-    if (!member) throw new RateSaveError('not_on_project');
+    const member = memberForRate(sqlite, principal, projectId, workerId, date);
     const settled = sqlite
       .prepare(
         "SELECT 1 FROM compensation_settlement WHERE project_id=? AND worker_id=? AND period_end>=? AND state IN ('approved','settled') LIMIT 1",
@@ -471,19 +513,24 @@ export function saveWorkerPay(
     const ruleType = basis === 'daily' ? 'Daily' : 'Hourly';
     const payUnchanged =
       selected &&
+      terms.workerCompensation?.currency === payCurrency &&
       selected.rule_type === ruleType &&
       selected.rate_basis === basis &&
       BigInt(selected.rate_minor ?? '0') === minor;
     const costUnchanged =
       !alsoCost ||
-      (terms.internalCost !== null && BigInt(String(terms.internalCost.hourlyRateMinor)) === minor);
+      (terms.internalCost?.currency === payCurrency && BigInt(String(terms.internalCost.hourlyRateMinor)) === minor);
     if (payUnchanged && costUnchanged) return { changed: 0 };
     let payRuleId: string | undefined;
     let costRuleId: string | undefined;
     const samePay = payUnchanged ? null : sameDayOverrideRule(sqlite, member.id, date, 'compensation_rule_id');
     const sameCost = costUnchanged ? null : sameDayOverrideRule(sqlite, member.id, date, 'internal_cost_rule_id');
-    if (samePay) replaceSameDay(sqlite, principal, 'pay', samePay, { minor, basis });
+    if (samePay) {
+      assertOwnLaborRule(sqlite, 'pay', samePay, terms.workerCompensation?.id, workerId, projectId, date, payCurrency);
+      replaceSameDay(sqlite, principal, 'pay', samePay, { minor, basis });
+    }
     if (sameCost) {
+      assertOwnLaborRule(sqlite, 'cost', sameCost, terms.internalCost?.id, workerId, projectId, date, payCurrency);
       assertNotInvoiced(sqlite, projectId, date);
       replaceSameDay(sqlite, principal, 'cost', sameCost, { minor, basis: 'hourly' });
     }
@@ -528,10 +575,11 @@ export function saveWorkerPay(
     if (payRuleId || costRuleId)
       v3.createAssignmentRateOverride(principal, {
         projectMemberId: member.id,
+      effectiveTo: member.ends_on ?? undefined,
         effectiveFrom: date,
         compensationRuleId: payRuleId,
         internalCostRuleId: costRuleId,
-      } as never);
+      } as never, { allowEndedAssignment: true });
     const resolved = v3.resolveAssignmentCommercialTerms(principal, projectId, workerId, 'regular', date);
     if (
       (payRuleId && resolved.workerCompensation?.id !== payRuleId) ||
@@ -617,13 +665,14 @@ export function saveWorkerCost(
   const payCurrency = payCurrencyForWorker(sqlite, projectId, workerId) ?? project.currency;
   const minor = amountMinor(object.amount, payCurrency);
   return withAssignmentFinanceTransaction(sqlite, () => {
-    const member = activeMember(sqlite, projectId, workerId, date);
-    if (!member) throw new RateSaveError('not_on_project');
+    const member = memberForRate(sqlite, principal, projectId, workerId, date);
+
     const terms = v3.resolveAssignmentCommercialTerms(principal, projectId, workerId, 'regular', date);
-    if (terms.internalCost !== null && BigInt(String(terms.internalCost.hourlyRateMinor)) === minor)
+    if (terms.internalCost?.currency === payCurrency && BigInt(String(terms.internalCost.hourlyRateMinor)) === minor)
       return { changed: 0 };
     const sameCost = sameDayOverrideRule(sqlite, member.id, date, 'internal_cost_rule_id');
     if (sameCost) {
+      assertOwnLaborRule(sqlite, 'cost', sameCost, terms.internalCost?.id, workerId, projectId, date, payCurrency);
       assertNotInvoiced(sqlite, projectId, date);
       replaceSameDay(sqlite, principal, 'cost', sameCost, { minor, basis: 'hourly' });
       return { changed: 1 };
@@ -639,9 +688,10 @@ export function saveWorkerCost(
     } as never).id;
     v3.createAssignmentRateOverride(principal, {
       projectMemberId: member.id,
+      effectiveTo: member.ends_on ?? undefined,
       effectiveFrom: date,
       internalCostRuleId: costRuleId,
-    } as never);
+    } as never, { allowEndedAssignment: true });
     const resolved = v3.resolveAssignmentCommercialTerms(principal, projectId, workerId, 'regular', date);
     if (resolved.internalCost?.id !== costRuleId) throw new RateSaveError('more_specific');
     return { changed: 1 };

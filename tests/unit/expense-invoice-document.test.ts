@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderInvoiceDocument } from '../../packages/reporting/src/invoice-document.js';
+import { invoiceLineEditPricing, renderInvoiceDocument } from '../../packages/reporting/src/invoice-document.js';
 import {
   expenseInvoiceSummary,
   expenseInvoiceText,
@@ -22,6 +22,34 @@ const snapshot = (overrides: Record<string, unknown>) =>
   }) as never;
 
 describe('expense invoice document', () => {
+  it('exposes persisted allowance rows for editing and renders revised quantities or explicit descriptions', () => {
+    const line = {
+      id: 'safety', line_key: 'safety-key', source_type: 'billing_adjustment', source_id: 'safety:person',
+      description: 'Safety allowance · Worker · 11 days', quantity_numerator: 10, quantity_denominator: 1,
+      unit_price_minor: 10000, subtotal_minor: 100000, invoice_pricing_overridden: true,
+      snapshot_json: JSON.stringify({ extraKind: 'allowance', extraBasis: 'day', extraUnit: 'daily',
+        extraUnits: Array.from({ length: 11 }, (_, i) => '2026-09-' + String(i + 1).padStart(2, '0')) }),
+    };
+    const source = (edit: Record<string, unknown>) => snapshot({ lines: [{ ...line, ...edit }], template: 'expenses-detailed' });
+    const editable = renderInvoiceDocument(source({}), { editable: true }).bodyHtml;
+    expect(editable).toMatch(/data-invoice-line-id="safety"[^>]+data-invoice-edit="line"/u);
+    expect(editable).toContain('10 days');
+    expect(editable).not.toContain('11 days');
+    const pdf = renderInvoiceDocument(source({ description: 'My agreed fee', description_overridden: true })).bodyHtml;
+    expect(pdf).toContain('My agreed fee');
+    expect(pdf).not.toContain('data-invoice-edit="line"');
+    expect(invoiceLineEditPricing(line)).toMatchObject({ quantity: '10', unit: 'daily', unitPriceMinor: '10000' });
+  });
+
+  it('uses the displayed quantity of a legacy receipt and the corrected price after an explicit edit', () => {
+    const receipt = { source_type: 'expense', quantity_numerator: 1, quantity_denominator: 1,
+      subtotal_minor: 600, unit_price_minor: 600, snapshot_json: JSON.stringify({ billedExpenseUnits: 3 }) };
+    expect(invoiceLineEditPricing(receipt)).toMatchObject({ quantity: '3', unitPriceMinor: '200', subtotalMinor: '600' });
+    const edited = { ...receipt, quantity_numerator: 2, unit_price_minor: 250, subtotal_minor: 500,
+      snapshot_json: JSON.stringify({ billedExpenseUnits: 3, invoicePricingOverridden: true }) };
+    expect(invoiceLineEditPricing(edited)).toMatchObject({ quantity: '2', unitPriceMinor: '250', subtotalMinor: '500' });
+  });
+
   it('a draft of an expense stream is titled as an expense invoice with project and period', () => {
     const html = renderInvoiceDocument(snapshot({})).bodyHtml;
     expect(html).toContain('DRAFT EXPENSE INVOICE');

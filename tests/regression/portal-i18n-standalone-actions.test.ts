@@ -85,7 +85,7 @@ describe('localized portal action contracts', () => {
   it('keeps rate responses keyed by outcome and localizes the known failure codes', () => {
     const source = readFileSync(resolve(actionRoot, 'rates-actions.ts'), 'utf8');
     expect(source).toContain("rateSave: { kind, code: 'saved', changed: result.changed, values }");
-    expect(source).toContain('rateSave: { kind, code, values }');
+    expect(source).toMatch(/rateSave:\s*\{\s*kind,\s*code,\s*values\s*[,}]/u);
     expect(source).not.toMatch(/rateSave:.*(?:error\.message|message:)/u);
 
     const panel = readFileSync(

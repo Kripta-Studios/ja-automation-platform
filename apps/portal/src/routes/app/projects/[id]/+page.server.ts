@@ -2738,6 +2738,7 @@ export const actions: Actions = {
         });
       } catch (error) {
         if (!(error instanceof RateSaveError)) throw error;
+        if (error.assignment) return fail(400, { success: false, actionName: 'setClientRate', rateAssignment: error.assignment, values });
         throw error.code === 'already_invoiced' || error.code === 'same_day'
           ? new ConflictError(`Client rate not saved: ${error.code}`)
           : new ValidationError(`Client rate not saved: ${error.code}`);

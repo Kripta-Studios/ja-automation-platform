@@ -1,3 +1,4 @@
+import { projectExtrasValues } from './assignment-extras-form';
 /**
  * One-screen invoice creation ("pick project + period, see the amount, create").
  *
@@ -11,6 +12,9 @@ import {
   AccessDeniedError,
   AssignmentExpensePolicyRepository,
   AssignmentExtrasResolver,
+  assignmentExtrasCheck,
+  assignmentExtrasVersions,
+  extraItemKey,
   ConflictError,
   ExpenseInvoiceSettingsRepository,
   ValidationError,
@@ -217,6 +221,7 @@ export type QuickInvoicePreview = {
   /** Invoice-only changes in force for this preview (none: null). */
   overrides: QuickInvoiceOverrides | null;
   /** Per-person parts of this invoice (hours, overtime, per diem, allowance, expenses). */
+  rateSources?: { workerId:string; name:string; date:string; category?:string }[];
   components?: QuickInvoicePersonComponents[];
   /** People whose hours / expenses are left out (echoed). */
   leaveOut?: { hours: string[]; expenses: string[] } | null;
@@ -557,6 +562,58 @@ function unbilledExtrasFrom(context: Context): Map<string, string> {
   }
   return result;
 }
+
+export function quickInvoiceAssignmentTerms(context: Context, projectId: string) {
+  authorize(context);
+  const project = context.repository.listFinanceProjects(context.principal).find((row) => row.id === projectId);
+  if (!project) throw new ValidationError('Project not found');
+  const currency = String(project.currency);
+  const values = projectExtrasValues(context, projectId, currency);
+  const people = context.sqlite.prepare(
+    `SELECT m.id,u.name,m.user_id workerId,m.starts_on startsOn,m.ends_on endsOn,m.bill_to_client billable
+       FROM project_member m JOIN user u ON u.id=m.user_id WHERE m.project_id=? AND m.status='active' ORDER BY u.name,m.starts_on,m.id`,
+  ).all(projectId) as { id:string; name:string; workerId:string; startsOn:string; endsOn:string|null; billable:number }[];
+  return { currency, people: people.map((row) => ({...row, values: values[row.id] ?? null})) };
+}
+export type InvoiceAssignmentTerms = ReturnType<typeof quickInvoiceAssignmentTerms>;
+
+export function quickInvoiceProjectExtras(context: Context, projectId: string) {
+  authorize(context);
+  const project = context.repository.listFinanceProjects(context.principal)
+    .find((row) => row.id === projectId);
+  if (!project) throw new ValidationError('Project not found');
+  const members = context.sqlite.prepare(
+    `SELECT m.id,m.user_id workerId,m.bill_to_client billable,u.name
+       FROM project_member m JOIN user u ON u.id=m.user_id WHERE m.project_id=?
+       ORDER BY u.name,m.starts_on,m.id`,
+  ).all(projectId) as { id: string; workerId: string; billable: number; name: string }[];
+  return members.map((member) => {
+    const check = assignmentExtrasCheck(context.sqlite, member.id);
+    const terms = new Map<string, { key: string; kind: string; name: string | null; counted: string }>();
+    for (const version of assignmentExtrasVersions(context.sqlite, member.id))
+      for (const item of version.items) {
+        const key = extraItemKey(item);
+        if (!terms.has(key + ':' + item.counted)) terms.set(key + ':' + item.counted, {
+          key, kind: item.kind, name: item.name, counted: item.counted,
+        });
+      }
+    return {
+      id: member.id, workerId: member.workerId, name: member.name, billable: Boolean(member.billable),
+      from: check.startsOn, to: check.endsOn, currency: String(project.currency),
+      terms: [...terms.values()],
+      days: check.days.map((day) => ({
+        date: day.date, status: day.status, items: day.items.map((item) => ({
+          key: item.key, counted: item.counted, clientMinor: item.clientMinor, invoiced: item.invoiced,
+        })),
+      })),
+      nights: (check.nights ?? []).map((item) => ({
+        date: item.date, id: item.expenseId, key: item.key, quantity: item.nights,
+        unitMinor: item.clientUnitMinor, invoiced: item.invoiced,
+      })),
+    };
+  });
+}
+export type InvoiceProjectExtras = ReturnType<typeof quickInvoiceProjectExtras>;
 
 export function quickInvoiceProjects(context: Context): QuickInvoiceProject[] {
   authorize(context);
@@ -2481,6 +2538,12 @@ function compute(context: Context, input: QuickInvoiceInput): Computed {
           ? null
           : lateWork(context, input.projectId, preview.periodStart),
       overrides: normalizedOverrides(input),
+      rateSources: [...new Map(inventory.filter((source) => source.type === 'time' && !source.containingInvoice
+        && !['void','rejected','cancelled'].includes(source.approvalState)
+        && !input.leaveOut?.hours.includes(source.workerId)).map((source) => [
+          JSON.stringify([source.workerId,source.date,source.category]),
+          { workerId:source.workerId,name:source.workerName,date:source.date,category:source.category },
+        ])).values()],
       components: personComponents(input, preview, inventory),
       leaveOut: input.leaveOut
         ? { hours: [...input.leaveOut.hours], expenses: [...input.leaveOut.expenses] }
@@ -2786,11 +2849,12 @@ function companionInput(input: QuickInvoiceInput, main: QuickInvoicePreview, bil
     billingRuleId,
     customDates: input.customDates,
     overrides:
-      purchaseNo || tax || extras.length
+      purchaseNo || tax || extras.length || input.overrides?.extras?.length
         ? {
             ...(purchaseNo ? { purchaseNo } : {}),
             ...(tax ? { tax } : {}),
             ...(extras.length ? { people: extras } : {}),
+            ...(input.overrides?.extras?.length ? { extras: input.overrides.extras } : {}),
           }
         : null,
     excludedExpenseIds: input.excludedExpenseIds ?? [],

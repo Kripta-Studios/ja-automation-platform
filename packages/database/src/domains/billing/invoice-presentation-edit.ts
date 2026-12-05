@@ -81,7 +81,7 @@ export function withLineDescriptions<T extends Row>(
   if (!Object.keys(descriptions).length) return [...lines];
   return lines.map((line) => {
     const text = descriptions[invoiceLineKey(line)];
-    return text ? { ...line, description: text } : line;
+    return text ? { ...line, description: text, description_overridden: true } : line;
   });
 }
 

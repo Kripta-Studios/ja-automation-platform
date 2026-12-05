@@ -15,6 +15,7 @@
     type NavItem,
   } from './portal-navigation';
   import SectionNavigator from './portal/ui/SectionNavigator.svelte';
+  import PortalPageHelp from './portal/ui/PortalPageHelp.svelte';
   import { workspaceRecordSearchHref } from './portal/ui/section-search';
   import PortalNavIcon from './PortalNavIcon.svelte';
   import { navIconPath, navIconPaths } from './portal/nav-icons';
@@ -554,6 +555,12 @@
     }}
     {translate}
   />
+  {#key $page.url.pathname + $page.url.search + locale}
+    <PortalPageHelp {base} {locale} path={$page.url.pathname.slice((base + '/app').length).replace(/^\//, '')}
+      view={$page.url.searchParams.get('view')} tab={$page.url.searchParams.get('tab')}
+      role={data.user.role} profile={data.user.workforceProfile} crewChief={data.crewChief === true}
+      backOffice={Boolean($page.data.backOffice)} />
+  {/key}
   {#if notificationsItem}
     <a
       class="portal-notifications-link"

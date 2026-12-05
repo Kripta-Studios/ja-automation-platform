@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { timeCategoryOptions as categories } from '../time-category-options';
   let {
     id,
     name = 'category',
@@ -12,17 +13,6 @@
     required?: boolean;
     translate?: (text: string) => string;
   } = $props();
-  const categories = [
-    ['regular', 'Work'],
-    ['overtime', 'Overtime'],
-    ['travel', 'Travel'],
-    ['standby', 'Standby / waiting'],
-    ['commissioning', 'Commissioning'],
-    ['weekend_holiday', 'Weekend / holiday'],
-    ['remote_support', 'Remote support'],
-    ['training', 'Training'],
-    ['internal', 'Internal'],
-  ] as const;
   let customSelected = $state(false);
   const custom = $derived(
     customSelected || Boolean(value && !categories.some(([code]) => code === value)),

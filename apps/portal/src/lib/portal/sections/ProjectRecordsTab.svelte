@@ -47,6 +47,7 @@
     minutes: number | null;
     amountMinor: number | null;
     currency: string | null;
+    invoiceId?: string | null;
     linkedDraft: { id: string; version: number } | null;
     ops: Record<string, Block>;
   };
@@ -92,6 +93,8 @@
     rejected: 'stRejected',
     outside: 'stOutside',
     settled: 'stSettled',
+    hours_invoiced: 'hoursInvoiced',
+    hours_not_invoiced: 'hoursNotInvoiced',
   };
   const mainStates = [
     'submitted',
@@ -172,6 +175,31 @@
   const workers = $derived(Object.fromEntries(records.rows.map((row) => [row.id, row.workerId])));
   $effect(() => {
     if (kind === 'hours' && visible) selection.refresh(records.rows.map(selectable), false);
+  });
+
+  const billingHours = $derived(kind === 'hours' && ['hours_invoiced', 'hours_not_invoiced'].includes(records.filter));
+  const hourInvoiceScope = $derived([String($page.params.id), records.filter, records.person, records.week?.weekStart ?? ''].join('/'));
+  let pickedHourScope = $state('');
+  let hourPicks = $state<Record<string, Row>>({});
+  const pickedHours = $derived(pickedHourScope === hourInvoiceScope ? Object.values(hourPicks) : []);
+  const canInvoice = (row: Row) => records.filter === 'hours_not_invoiced' && row.state === 'approved' && !row.invoiceId && !row.outside;
+  const selectableHours = $derived(records.rows.filter(canInvoice));
+  function pickHours(rows: Row[], checked: boolean) {
+    const next = pickedHourScope === hourInvoiceScope ? { ...hourPicks } : {};
+    for (const row of rows) {
+      if (checked) next[row.id] = row;
+      else delete next[row.id];
+    }
+    hourPicks = next;
+    pickedHourScope = hourInvoiceScope;
+  }
+  const pickedHourInvoiceHref = $derived.by(() => {
+    if (!pickedHours.length) return '';
+    const dates = pickedHours.map(row => row.date).sort();
+    const params = new URLSearchParams({ project: String($page.params.id), mode: 'selected-hours',
+      periodStart: dates[0]!, periodEnd: dates[dates.length - 1]!, lang: locale });
+    const selection = pickedHours.map(row => row.id + ':' + row.version).join(',');
+    return `${base}/app/billing?${params}#hours=${encodeURIComponent(selection)}`;
   });
 
   // Expenses: a local selection for ExpenseBulkBar.
@@ -301,6 +329,14 @@
         </p>
       {/if}
 
+      {#if billingHours}
+        <h3>{rc(stateLabels[records.filter]!)}</h3>
+        {#if pickedHours.length > 1000}
+          <p role="status">{locale === 'es' ? 'Selecciona un máximo de 1000 registros por factura.' : locale === 'pt' ? 'Selecione até 1000 registros por fatura.' : 'Select up to 1000 records per invoice.'}</p>
+        {:else if pickedHours.length}
+          <a class="primary-button" data-invoice-selected-hours href={pickedHourInvoiceHref}>{rc('invoiceHours', { count: pickedHours.length })}</a>
+        {/if}
+      {/if}
       {#if records.rows.length === 0}
         <p class="empty-state">
           {rc('listEmpty', { state: rc(stateLabels[records.filter] ?? 'stApproved') })}
@@ -311,7 +347,13 @@
             <thead>
               <tr>
                 <th scope="col" class="prt-tick">
-                  {#if selectableRows.length}
+                  {#if billingHours}
+                    {#if selectableHours.length}
+                      <input type="checkbox" aria-label={rc('selectPage')}
+                        checked={selectableHours.every(row => pickedHours.some(pick => pick.id === row.id))}
+                        onchange={(event) => pickHours(selectableHours, event.currentTarget.checked)} />
+                    {/if}
+                  {:else if selectableRows.length}
                     <input
                       type="checkbox"
                       aria-label={rc('selectPage')}
@@ -332,9 +374,16 @@
               {#each records.rows as row (row.id)}
                 {@const block = reasonOf(row)}
                 {@const canTick = selectableRows.includes(row)}
-                <tr class:is-blocked={!canTick} data-project-record-row={row.id}>
+                <tr class:is-blocked={!billingHours && !canTick} data-project-record-row={row.id}>
                   <td class="prt-tick">
-                    {#if canTick}
+                    {#if billingHours}
+                      {#if canInvoice(row)}
+                        <input type="checkbox" data-project-hour-invoice-select={row.id}
+                          aria-label={rc('selectRow', { name: row.workerName, date: row.date })}
+                          checked={pickedHours.some(pick => pick.id === row.id)}
+                          onchange={(event) => pickHours([row], event.currentTarget.checked)} />
+                      {/if}
+                    {:else if canTick}
                       <input
                         type="checkbox"
                         aria-label={rc('selectRow', { name: row.workerName, date: row.date })}
@@ -363,6 +412,9 @@
                     {#if row.settled}<span class="prt-flag">{rc('stSettled')}</span>{/if}
                   </td>
                   <td data-label={rc('colActions')} class="prt-actions">
+                    {#if billingHours && row.invoiceId}
+                      <a data-project-hour-invoice href={`${base}/app/billing/invoices/${encodeURIComponent(row.invoiceId)}?lang=${locale}`}>{rc('viewInvoice')}</a>
+                    {/if}
                     {#if opensSheet(row)}
                       <button
                         type="button"

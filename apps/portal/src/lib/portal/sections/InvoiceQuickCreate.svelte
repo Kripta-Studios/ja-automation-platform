@@ -9,6 +9,7 @@
 </script>
 
 <script lang="ts">
+  import MetricExplanation from '$lib/portal/ui/MetricExplanation.svelte';
   import { SvelteDate, SvelteMap } from 'svelte/reactivity';
   /**
    * One screen to create an invoice: project → dates → amount → Create invoice.
@@ -48,6 +49,9 @@
     quickInvoiceWarningText,
     type QuickInvoiceCopyKey,
   } from '../billing-quick-invoice-copy';
+  import InvoiceAssignmentExtrasEditor from './InvoiceAssignmentExtrasEditor.svelte';
+  import InvoiceWorkerRates from './InvoiceWorkerRates.svelte';
+  import ProjectInvoiceExtraPicker from './ProjectInvoiceExtraPicker.svelte';
   import QuickInvoiceAttention, {
     type AttentionClient,
     type AttentionItem,
@@ -213,6 +217,7 @@
   };
   type Entry = { ref: { type: 'time'; id: string; version: number }; date: string; minutes: number; state: string; summary: string };
   type Preview = {
+    rateSources?: { workerId:string; name:string; date:string; category?:string }[];
     /** R3 "Bill to" options (offices, contacts, default recipients); null before migration 0104. */
     billTo?: BillToOptions | null;
     state: 'ready' | 'blocked' | 'empty' | 'existing';
@@ -358,6 +363,8 @@
   let previewLoading = $state(false);
   let previewFailed = $state(false);
   let creating = $state(false);
+  let termsRevision = $state(0);
+  let termsSaving = $state(false);
   let createMessage = $state('');
   let requestKey = $state(newKey());
   let issueOpen = $state(false);
@@ -828,8 +835,13 @@
     autoFallback = null;
   }
 
+  async function refreshAssignmentPreview() {
+    termsRevision++;
+    await loadPreview();
+    if (previewFailed) throw new Error(t('previewFailed'));
+  }
   async function createInvoice(): Promise<void> {
-    if (!preview || preview.state !== 'ready' || creating) return;
+    if (!preview || preview.state !== 'ready' || termsSaving || creating) return;
     creating = true;
     createMessage = '';
     try {
@@ -1010,7 +1022,7 @@
   }
 
   async function issueInvoice(): Promise<void> {
-    if (!preview || preview.state !== 'ready' || issuing) return;
+    if (!preview || preview.state !== 'ready' || termsSaving || issuing) return;
     issuing = true;
     issueMessage = '';
     issueFailedInvoice = '';
@@ -1998,22 +2010,6 @@
             {#if currentStream(project)}<span>{cadenceText(currentStream(project)!.cadence)}</span>{/if}
             {@render streamSettingsLink()}
           </p>
-        </section>
-        <section class="quick-invoice__step quick-invoice__step--advanced" aria-label={t('advanced')}>
-          <details class="quick-invoice__advanced" data-quick-invoice-advanced>
-            <summary>{t('advanced')}</summary>
-            <p class="quick-invoice__muted">{t('advancedHelp')}</p>
-            {#if project.streams.length > 1}
-              <label class="quick-invoice__field">
-                <span>{t('stream')}</span>
-                <select bind:value={streamOverride} onchange={() => schedulePreview(0)}>
-                  <option value="">{t('streamAuto')}</option>
-                  {#each project.streams as stream (stream.id)}
-                    <option value={stream.id}>{streamLabel(stream)}</option>
-                  {/each}
-                </select>
-              </label>
-            {/if}
             <div class="quick-invoice__advanced-actions">
               {#if onAdvancedRecords && preview?.stream && ['labor', 'expense'].includes(preview.stream.streamType)}
                 <button
@@ -2029,6 +2025,50 @@
                 >
               {/if}
             </div>
+        </section>
+        {#if preview && preview.state !== 'existing' && preview.stream?.streamType !== 'milestone'}
+          {#key projectId}
+            <InvoiceWorkerRates {projectId} {locale} workers={preview.rateSources ?? []}
+              disabled={previewLoading || creating || issuing || termsSaving} onSaving={value => termsSaving = value} onSaved={refreshAssignmentPreview} />
+            <InvoiceAssignmentExtrasEditor {projectId} {locale} {periodStart} disabled={previewLoading || creating || issuing || termsSaving}
+              onSaving={value => termsSaving = value} onSaved={refreshAssignmentPreview} />
+            <ProjectInvoiceExtraPicker {projectId} {locale} {termsRevision} busy={previewLoading || creating || issuing}
+              includedUnits={(workerId, key) => [...(shown?.groups ?? []), ...(preview?.companion?.groups ?? [])]
+                .filter((group) => group.workerId === workerId && groupItemKey(group) === key)
+                .flatMap((group) => group.unitList ?? [])}
+              adjustment={extraAdjustment}
+              applyDays={async (workerId, item, change) => {
+                await setExtraDays(workerId, item, change);
+                return extraEdit.error;
+              }}
+              receipt={(id) => {
+                const row = preview?.expenseRows.find((candidate) => candidate.ref.id === id);
+                return row ? { selected: Boolean(row.selected), eligible: !row.locked && !row.rechargedToSupplier &&
+                  (row.billingTreatment.startsWith('reimbursable') || row.billingTreatment === 'allowance_per_diem') } : null;
+              }}
+              applyNights={async (workerId, change, reason) => {
+                await setNights(workerId, change, reason);
+                return nightsEdit.error;
+              }}
+              chooseReceipt={setExcluded} applyLabel={t('apply')}
+            />
+          {/key}
+        {/if}
+        <section class="quick-invoice__step quick-invoice__step--advanced" aria-label={t('advanced')}>
+          <details class="quick-invoice__advanced" data-quick-invoice-advanced>
+            <summary>{t('advanced')}</summary>
+            <p class="quick-invoice__muted">{t('advancedHelp')}</p>
+            {#if project.streams.length > 1}
+              <label class="quick-invoice__field">
+                <span>{t('stream')}</span>
+                <select bind:value={streamOverride} onchange={() => schedulePreview(0)}>
+                  <option value="">{t('streamAuto')}</option>
+                  {#each project.streams as stream (stream.id)}
+                    <option value={stream.id}>{streamLabel(stream)}</option>
+                  {/each}
+                </select>
+              </label>
+            {/if}
           </details>
         </section>
       {/if}
@@ -2107,6 +2147,9 @@
                     ></button
                   >
                 {/each}
+                <MetricExplanation label={t('explainStreamCounts')} text={quickInvoiceFormat(locale, 'streamCountScope', {
+                  from: dateText(preview.periodStart), to: dateText(preview.periodEnd),
+                })} />
               </div>
             {/if}
             {#if datesAdjusted}
@@ -2123,6 +2166,9 @@
               >
                 <span>{preview.projected && shown === preview.projected ? t('ifApproved') : split ? t('amountHeadingSplit') : t('amountHeading')}</span>
                 <strong>{money(split ? split.totalMinor : shown.totalMinor)}</strong>
+                <MetricExplanation label={t('explainTotal')} text={split
+                  ? quickInvoiceFormat(locale, 'splitCalculation', { parts: split.parts.map(part => money(part.totalMinor)).join(' + '), total: money(split.totalMinor) })
+                  : quickInvoiceFormat(locale, 'totalCalculation', { subtotal: money(shown.subtotalMinor), tax: money(shown.taxMinor), total: money(shown.totalMinor) })} />
                 {#if preview.projected && BigInt(preview.projected.includedPendingMinor) > 0n}
                   <small data-quick-invoice-projected
                     >{shown === preview.projected
@@ -2571,8 +2617,6 @@
                                   <label class="quick-invoice__field"
                                     ><span>{dx('addDay')}</span><input
                                       type="date"
-                                      min={periodStart}
-                                      max={periodEnd}
                                       bind:value={extraEdit.newDay}
                                       data-quick-invoice-day-new
                                     /></label
@@ -2976,6 +3020,7 @@
               {/if}
             {:else if preview.state === 'existing' && preview.existingInvoice}
               <p class="quick-invoice__plain" role="status">{t('existing')}</p>
+              <MetricExplanation label={t('explainStatus')} text={t('existingScope')} />
               <a
                 class="primary-button"
                 href={`${base}/app/billing/invoices/${encodeURIComponent(preview.existingInvoice.id)}?lang=${locale}`}
@@ -2986,6 +3031,7 @@
               <p class="quick-invoice__plain" role="status" data-quick-invoice-nothing>
                 {t('nothing')}
               </p>
+              <MetricExplanation label={t('explainStatus')} text={t('emptyScope')} />
               {#if preview.suggestedPeriod}
                 <div class="quick-invoice__suggestion">
                   <span
@@ -3004,6 +3050,7 @@
               {/if}
             {:else if !preview.attention.length}
               <p class="quick-invoice__plain" role="alert">{t('blocked')}</p>
+              <MetricExplanation label={t('explainStatus')} text={t('blockedScope')} />
             {/if}
             {#if preview.state === 'blocked' && preview.suggestedPeriod}
               <div class="quick-invoice__suggestion" data-quick-invoice-suggested>
@@ -3022,6 +3069,7 @@
                     dates: late.from === late.to ? dateText(late.from) : rangeText(late.from, late.to),
                   })}</span
                 >
+                <MetricExplanation label={t('explainLate')} text={t('lateScope')} />
                 <button type="button" class="secondary-button" onclick={() => useSuggested({ start: late.from, end: late.to })}
                   >{t('lateWorkInclude')}</button
                 >
@@ -3031,6 +3079,7 @@
             {#if preview.openDrafts.length}
               <div class="quick-invoice__warnings quick-invoice__warnings--info">
                 <h4>{t('openDrafts')}</h4>
+                <MetricExplanation label={t('explainStatus')} text={t('openDraftScope')} />
                 <ul>
                   {#each preview.openDrafts as draft (draft.id)}
                     <li>
@@ -3092,7 +3141,7 @@
             <button
               type="button"
               class="primary-button quick-invoice__create"
-              disabled={issuing || previewLoading}
+              disabled={termsSaving || issuing || previewLoading}
               onclick={issueInvoice}
               data-quick-invoice-issue-confirm>{issuing ? t('issuing') : t('issueConfirm')}</button
             >
@@ -3105,6 +3154,9 @@
           {#if shown && pairTotal}
             <span>{t('total')} · {e('twoTotal')}</span>
             <strong data-quick-invoice-pair-total>{money(pairTotal)}</strong>
+            <MetricExplanation label={t('explainTotal')} text={quickInvoiceFormat(locale, 'pairedCalculation', {
+              main: money(split?.totalMinor ?? shown.totalMinor), expenses: money(preview!.companion!.totalMinor), total: money(pairTotal),
+            })} />
           {:else if shown}
             <span>{t('total')}</span>
             <strong>{money(split ? split.totalMinor : canIssue || canSaveDraft ? preview!.totalMinor : shown.totalMinor)}</strong>
@@ -3117,7 +3169,7 @@
             <button
               type="button"
               class="quick-invoice__secondary"
-              disabled={previewLoading || creating || issuing || fixing}
+              disabled={termsSaving || previewLoading || creating || issuing || fixing}
               onclick={createInvoice}
               data-quick-invoice-create
               >{creating
@@ -3133,7 +3185,7 @@
             <button
               type="button"
               class="primary-button quick-invoice__create"
-              disabled={previewLoading || creating || issuing || fixing}
+              disabled={termsSaving || previewLoading || creating || issuing || fixing}
               aria-expanded={issueOpen}
               onclick={() => (issueOpen = !issueOpen)}
               data-quick-invoice-issue

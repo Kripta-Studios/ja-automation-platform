@@ -7,7 +7,6 @@ import {
   stepUpB5Principal,
   type B5LifecycleSecurityFixture,
 } from '../fixtures/b5-lifecycle-security-fixture.ts';
-import { applyR5Schema } from '../fixtures/r5-schema.ts';
 
 /**
  * R5 "Missing" list (plan 10 section 6; plan 16 ML1 = L2-L4). Built on expectedWorkDays, the
@@ -23,7 +22,6 @@ const TODAY = '2026-11-19';
 function setup() {
   const f = createB5LifecycleSecurityFixture();
   fixtures.push(f);
-  applyR5Schema(f.sqlite);
   const owner = stepUpB5Principal(f.sqlite, f.owner, 'missing-owner');
   const list = (principal = owner, extra: { projectId?: string | null; reports?: boolean } = {}) =>
     buildMissingList(f.sqlite, principal, {

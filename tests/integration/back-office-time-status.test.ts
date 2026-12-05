@@ -6,7 +6,6 @@ import {
   stepUpB5Principal,
   type B5LifecycleSecurityFixture,
 } from '../fixtures/b5-lifecycle-security-fixture.ts';
-import { applyR5Schema } from '../fixtures/r5-schema.ts';
 
 /** R5: the hours panel offers the back office "Edit" (never invoiced outside), B2/B4 via UI path. */
 vi.setConfig({ testTimeout: 180_000 });
@@ -17,7 +16,6 @@ describe('time entry panel for the back office', () => {
   it('can edit (proposal with the switch on), cannot mark invoiced outside; plain finance cannot edit', () => {
     const f = createB5LifecycleSecurityFixture();
     fixtures.push(f);
-    applyR5Schema(f.sqlite);
     const owner = stepUpB5Principal(f.sqlite, f.owner, 'bo-status-owner');
     const financeSession = stepUpB5Principal(f.sqlite, f.finance, 'bo-status-finance');
     const entry = f.repository.createTimeEntry(f.worker, {

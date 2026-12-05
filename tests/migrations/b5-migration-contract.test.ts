@@ -398,7 +398,7 @@ const EXPECTED_PROJECTIONS: Record<string, { rowCount: number; sha256: string }>
     sha256: '1b4d05f536d30146c62eaeb83cd3a3f4d698c829fa11675f0c80aeeb0600a0e2',
   },
 };
-const EXPECTED_MANIFEST_SHA256 = '3ad20d515d5a2b7974929be9979ff57b53e5716f834152c7b1b111375fd525da';
+const EXPECTED_MANIFEST_SHA256 = '9b41721dba391c9e87b2a521fc7001e2d0138a144c5f70138ffa930d3507f9e1';
 const EXPECTED_MIGRATION_HASHES: Record<string, string> = {
   '0019_lifecycle_security.sql': '93a56b070237e6be436ff1b0b2ae3bf3a78767bdef58f03619f634520dac1b8c',
   '0020_finance_v2.sql': '21c8e230e98c71d96dbf790284ed56fa6d417638443d17e0ccd9b580655824db',
@@ -557,6 +557,8 @@ const EXPECTED_MIGRATION_HASHES: Record<string, string> = {
     'c82d28f08db8c6a07ca06efbfec0df100fb9611921b0deaccbad1ce6c2647090',
   '0105_finance_engine_cost_lines.sql':
     '7fbdb36968e62071aa825b82b8e9d292f9634558dba65cbf956d5645a132753c',
+  '0106_back_office_messages.sql':
+    '59b8981812bd71cae5b2951e0eef2eb639f1e4b71ce54b69ef5ceb915814b932',
 };
 const EXPECTED_METADATA = Object.keys(EXPECTED_MIGRATION_HASHES)
   .sort()
@@ -833,7 +835,7 @@ describe('frozen B5 migration contract', () => {
         data_classification: 'confidential',
       });
       expect(sqlite.prepare('SELECT MAX(version) AS version FROM schema_migration').get()).toEqual({
-        version: 105,
+        version: 106,
       });
       expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
       expect(integrityCheck(sqlite)).toBe('ok');
@@ -938,7 +940,7 @@ describe('frozen B5 migration contract', () => {
         },
       ]);
       expect(sqlite.prepare('SELECT MAX(version) AS version FROM schema_migration').get()).toEqual({
-        version: 105,
+        version: 106,
       });
       expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
       expect(integrityCheck(sqlite)).toBe('ok');
@@ -972,7 +974,7 @@ describe('frozen B5 migration contract', () => {
     try {
       expect(
         upgraded.sqlite.prepare('SELECT MAX(version) version FROM schema_migration').get(),
-      ).toEqual({ version: 105 });
+      ).toEqual({ version: 106 });
       expect(
         upgraded.sqlite
           .prepare(
@@ -1047,7 +1049,7 @@ describe('frozen B5 migration contract', () => {
     try {
       expect(
         upgraded.sqlite.prepare('SELECT MAX(version) version FROM schema_migration').get(),
-      ).toEqual({ version: 105 });
+      ).toEqual({ version: 106 });
       expect(
         upgraded.sqlite
           .prepare('SELECT id,state,snapshot_json,calculation_hash FROM invoice ORDER BY id')
@@ -1076,7 +1078,7 @@ describe('frozen B5 migration contract', () => {
       upgraded.sqlite.close();
     }
   });
-  it('upgrades a populated schema-18 copy transactionally through migration 105', () => {
+  it('upgrades a populated schema-18 copy transactionally through migration 106', () => {
     process.env.JA_TENANT_ID = 'test-tenant';
     process.env.JA_DEPLOYMENT_ID = 'test-deployment';
     const directory = mkdtempSync(join(tmpdir(), 'ja-b5-populated-upgrade-'));
@@ -1095,7 +1097,7 @@ describe('frozen B5 migration contract', () => {
         sqlite
           .prepare('SELECT MIN(version) min,MAX(version) max,COUNT(*) count FROM schema_migration')
           .get(),
-      ).toEqual({ min: 1, max: 105, count: 100 });
+      ).toEqual({ min: 1, max: 106, count: 101 });
       expect(
         sqlite.prepare('SELECT tenant_id,deployment_id FROM deployment_identity').get(),
       ).toEqual({
@@ -1104,7 +1106,7 @@ describe('frozen B5 migration contract', () => {
       });
       expect(
         sqlite.prepare('SELECT COUNT(*) count FROM migration_contract_metadata').get(),
-      ).toEqual({ count: 82 });
+      ).toEqual({ count: 83 });
       for (const [table, columns] of Object.entries(TABLES))
         expect(projection(sqlite, table, columns), table).toEqual(beforeProjections[table]);
       expect(
@@ -1185,10 +1187,10 @@ describe('frozen B5 migration contract', () => {
         upgraded.sqlite
           .prepare('SELECT MAX(version) max,COUNT(*) count FROM schema_migration')
           .get(),
-      ).toEqual({ max: 105, count: 100 });
+      ).toEqual({ max: 106, count: 101 });
       expect(
         upgraded.sqlite.prepare('SELECT COUNT(*) count FROM migration_contract_metadata').get(),
-      ).toEqual({ count: 82 });
+      ).toEqual({ count: 83 });
       expect(migrationMetadata(upgraded.sqlite)).toEqual(EXPECTED_METADATA);
       for (const [table, columns] of Object.entries(TABLES))
         expect(projection(upgraded.sqlite, table, columns), table).toEqual(
@@ -1250,10 +1252,10 @@ describe('frozen B5 migration contract', () => {
         retried.sqlite
           .prepare('SELECT MAX(version) max,COUNT(*) count FROM schema_migration')
           .get(),
-      ).toEqual({ max: 105, count: 100 });
+      ).toEqual({ max: 106, count: 101 });
       expect(
         retried.sqlite.prepare('SELECT COUNT(*) count FROM migration_contract_metadata').get(),
-      ).toEqual({ count: 82 });
+      ).toEqual({ count: 83 });
       expect(migrationMetadata(retried.sqlite)).toEqual(EXPECTED_METADATA);
       expect(retried.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
       expect(integrityCheck(retried.sqlite)).toBe('ok');
@@ -1262,7 +1264,7 @@ describe('frozen B5 migration contract', () => {
     }
   });
 
-  it('upgrades a populated v22 copy with the historical metadata CHECK through 105', () => {
+  it('upgrades a populated v22 copy with the historical metadata CHECK through 106', () => {
     process.env.JA_TENANT_ID = 'test-tenant';
     process.env.JA_DEPLOYMENT_ID = 'test-deployment';
     const v22Migrations = copyMigrationTree(22);
@@ -1301,9 +1303,9 @@ describe('frozen B5 migration contract', () => {
         upgraded.sqlite
           .prepare('SELECT MAX(version) max,COUNT(*) count FROM schema_migration')
           .get(),
-      ).toEqual({ max: 105, count: 100 });
+      ).toEqual({ max: 106, count: 101 });
       expect(quotedMetadataRows(upgraded.sqlite).slice(0, 4)).toEqual(beforeMetadata);
-      expect(quotedMetadataRows(upgraded.sqlite)).toHaveLength(82);
+      expect(quotedMetadataRows(upgraded.sqlite)).toHaveLength(83);
       expect(
         upgraded.sqlite
           .prepare(

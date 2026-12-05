@@ -182,9 +182,9 @@ describe('pay currency and named extras migration102', { timeout: 180_000 }, () 
   it('upgrades a populated schema 101 additively and keeps every row (U1, U7)', () => {
     const { f, before, metadata101 } = upgradedFrom101();
     const s = f.sqlite;
-    // 0103 (owner R2 fixes) and 0105 (finance engine) run after 0102 on a full upgrade.
+    // 0103 (owner R2 fixes), 0105 (finance engine) and 0106 (back office) run after 0102 on a full upgrade.
     expect(s.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
-      version: 105,
+      version: 106,
     });
     expect(
       s

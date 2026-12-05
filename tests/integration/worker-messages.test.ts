@@ -20,7 +20,6 @@ import {
   stepUpB5Principal,
   type B5LifecycleSecurityFixture,
 } from '../fixtures/b5-lifecycle-security-fixture.ts';
-import { applyR5Schema } from '../fixtures/r5-schema.ts';
 
 /**
  * R5 typed messages to workers (plan 10 section 5; plan 16 R5-MS and R5-EM).
@@ -35,10 +34,17 @@ afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
 let sequence = 0;
 const requestId = () => `request-${Date.now()}-${(sequence += 1)}`;
 
+/** A database from before migration 0106: the R5 tables and the role guard are not there yet. */
+function withoutR5Schema(sqlite: { exec(sql: string): void }) {
+  sqlite.exec(
+    'DROP TRIGGER user_role_back_office_guard; DROP TABLE user_capability; DROP TABLE worker_message;',
+  );
+}
+
 function setup(options: { schema?: boolean } = {}) {
   const f = createB5LifecycleSecurityFixture();
   fixtures.push(f);
-  if (options.schema !== false) applyR5Schema(f.sqlite);
+  if (options.schema === false) withoutR5Schema(f.sqlite);
   seedB5User(f.sqlite, 'b5-back-office-b', 'finance_admin');
   seedB5User(f.sqlite, 'b5-worker-two', 'worker');
   seedB5User(f.sqlite, 'b5-suspended', 'worker');

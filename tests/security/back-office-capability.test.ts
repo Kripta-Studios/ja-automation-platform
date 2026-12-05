@@ -31,7 +31,6 @@ import {
   stepUpB5Principal,
   type B5LifecycleSecurityFixture,
 } from '../fixtures/b5-lifecycle-security-fixture.ts';
-import { applyR5Schema } from '../fixtures/r5-schema.ts';
 
 /**
  * R5 back office (plan 10 sections 2-4, plan 16 R5-CM): a finance_admin with one capability row.
@@ -42,10 +41,17 @@ vi.setConfig({ testTimeout: 180_000 });
 const fixtures: B5LifecycleSecurityFixture[] = [];
 afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
 
+/** A database from before migration 0106: the R5 tables and the role guard are not there yet. */
+function withoutR5Schema(sqlite: { exec(sql: string): void }) {
+  sqlite.exec(
+    'DROP TRIGGER user_role_back_office_guard; DROP TABLE user_capability; DROP TABLE worker_message;',
+  );
+}
+
 function setup(options: { schema?: boolean } = {}) {
   const base = createB5LifecycleSecurityFixture();
   fixtures.push(base);
-  if (options.schema !== false) applyR5Schema(base.sqlite);
+  if (options.schema === false) withoutR5Schema(base.sqlite);
   seedB5User(base.sqlite, 'b5-plain-finance', 'finance_admin');
   const owner = stepUpB5Principal(base.sqlite, base.owner, 'r5-owner');
   const financeSession = stepUpB5Principal(base.sqlite, base.finance, 'r5-back-office');

@@ -412,6 +412,11 @@ function decorator(context: PortalContext, labels: Labels) {
     return {
       ...row,
       ...resubmission,
+      ...(isOwner && resubmission.resubmitted === 'correction_of_approved'
+        ? { back_office_proposal: context.repository.backOfficeProposalForReview(
+            context.principal, row.type === 'time' ? 'time_entry' : 'expense', keys[0],
+          ) }
+        : {}),
       ...(time
         ? {
             time_category: time.category,

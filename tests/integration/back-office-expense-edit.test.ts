@@ -271,6 +271,12 @@ describe('back-office expense editing (R5 on R2)', () => {
       correctionId: result.correctionId,
       changedFields: ['amount_minor'],
     });
+    expect(f.repository.backOfficeProposalForReview(f.owner, 'expense', result.correctionId)?.changes).toEqual([
+      { key: 'amount_minor', before: before.amount_minor, after: 13_000 },
+    ]);
+    expect(() => f.repository.operationalApproveExpense(f.manager, result.correctionId, 'approved')).toThrow(AccessDeniedError);
+    expect(() => f.repository.backOfficeProposalForReview(f.manager, 'expense', result.correctionId)).toThrow(AccessDeniedError);
+    expect(f.repository.listApprovalQueue(f.manager, {view:'pending'}).map(row => row.id)).not.toContain(result.correctionId);
     // The open proposal blocks a second change until the owner decides.
     expect(f.controls.status(f.backOffice(), id).blocks.edit?.code).toBe('correction_open');
   });

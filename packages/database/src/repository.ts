@@ -5,6 +5,7 @@ import {
   type ProjectSiteInput,
 } from './domains/projects/project-site-settings.ts';
 import { releaseVoidInvoiceSources } from './domains/billing/invoice-void-release.ts';
+import { backOfficeProposalDetails, isBackOfficeProposal } from './core/back-office-proposal.ts';
 import { assertNotBackOffice, readBackOffice } from './core/back-office-read.ts';
 import {
   effectiveSupplierExpenseRule,
@@ -3239,6 +3240,17 @@ export class PortalRepository {
     throw new AccessDeniedError('Owner or project manager approval required');
   }
 
+  backOfficeProposalForReview(principal: Principal, type: 'time_entry' | 'expense', id: string) {
+    this.assertActive(principal);
+    if (principal.role !== 'owner_admin') throw new AccessDeniedError('Owner access required');
+    return backOfficeProposalDetails(this.sqlite, type, id);
+  }
+
+  private assertProposalReviewer(principal: Principal, type: 'time_entry' | 'expense', id: string) {
+    if (principal.role !== 'owner_admin' && isBackOfficeProposal(this.sqlite, type, id))
+      throw new AccessDeniedError('Only the owner can decide a back office proposal');
+  }
+
   private decideOperationalTime(
     principal: Principal,
     id: string,
@@ -3248,6 +3260,7 @@ export class PortalRepository {
     return this.transaction(() => {
       if (principal.role === 'owner_admin' && decision === 'approved')
         this.assertCombinedApprovalOwner(principal);
+      this.assertProposalReviewer(principal, 'time_entry', id);
       this.time.operationalApproveTime(principal, id, decision, reason);
       this.notifyPmApproval(principal, decision, 'time_entry', id);
       if (
@@ -6689,6 +6702,7 @@ export class PortalRepository {
       if (!row) throw new ValidationError('Expense not found');
       this.assertOperationalReviewer(principal, row.project_id);
       if (row.approval_state !== 'submitted') throw new ConflictError('Expense is not submitted');
+      this.assertProposalReviewer(principal, 'expense', id);
       const timestamp = now();
       const changed = this.sqlite
         .prepare(
@@ -17522,6 +17536,7 @@ export class PortalRepository {
           )
           .all(...ids);
     return [...queued, ...retryableTime, ...retryableExpense]
+      .filter((row) => row.review_stage !== 'operational' || !isBackOfficeProposal(this.sqlite, row.type === 'time' ? 'time_entry' : 'expense', String(row.id)))
       .filter(
         (row) => String(row.type) !== 'time' || !isSupplierTimeEntry(this.sqlite, String(row.id)),
       )

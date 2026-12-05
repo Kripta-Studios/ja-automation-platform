@@ -19,6 +19,8 @@
   import { notificationTargetPath } from '$lib/notifications/target';
   import { personDisplayName } from '$lib/portal/display-name';
   import { ownerChangeLines, ownerChangeWord } from '$lib/notifications/owner-change-copy';
+  import { pmApprovalTitle, type PmApprovalNoticeView } from '$lib/notifications/pm-approval-copy';
+  import PmApprovalLines from '$lib/portal/sections/PmApprovalLines.svelte';
 
   type Value = string | number | boolean | string[] | null | undefined;
   type Notification = Record<string, Value>;
@@ -38,6 +40,12 @@
     Array.isArray(notification.changed_fields) ? notification.changed_fields : [],
   );
   const target = $derived(notificationTargetPath(notification.target));
+  // Open point 22: every record a project manager approved in this batch, each with its link.
+  const pmNotice = $derived(
+    notification.kind === 'pm_approval'
+      ? ((notification as Record<string, unknown>).pm_approval as PmApprovalNoticeView | null)
+      : null,
+  );
   // R2 follow-up: "Edit and approve" tells the worker what changed (in-app notice only).
   const ownerLines = $derived(
     ownerChangeLines(
@@ -213,6 +221,10 @@
     {:else if changedFields.length > 0}<p class="change-summary">
         {t('Changed fields')}: {changedFields.map((field) => fieldWord(String(field))).join(', ')}
       </p>{/if}
+    {#if pmNotice && !removed}
+      <h3 class="owner-change-title" data-pm-approval-title>{pmApprovalTitle(locale, pmNotice)}</h3>
+      <PmApprovalLines notice={pmNotice} {locale} {base} />
+    {/if}
   </section>
   <form method="POST" action="?/markRead" class="notification-read-form">
     <input type="hidden" name="notificationId" value={notification.id} />

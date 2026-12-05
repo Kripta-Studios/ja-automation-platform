@@ -30,6 +30,7 @@ import { quickInvoiceText } from '../../apps/portal/src/lib/portal/billing-quick
 import { contactsText } from '../../apps/portal/src/lib/portal/client-contacts-copy';
 import { invoiceActionsText } from '../../apps/portal/src/lib/portal/invoice-actions-copy';
 import { conversionText } from '../../apps/portal/src/lib/portal/currency/conversion-copy';
+import { costRecalcText } from '../../apps/portal/src/lib/portal/cost-recalc-copy';
 import { moneyText } from '../../apps/portal/src/lib/portal/money-copy';
 import { hubText } from '../../apps/portal/src/lib/portal/project-hub-copy';
 import { approvalQueueText } from '../../apps/portal/src/lib/portal/sections/approval-queue-copy';
@@ -65,6 +66,7 @@ const featureTranslators: Readonly<Record<string, FeatureTranslator>> = {
   contactsText,
   conversionsText,
   conversionText,
+  costRecalcText,
   extrasText,
   hoursTaxText,
   hubText,

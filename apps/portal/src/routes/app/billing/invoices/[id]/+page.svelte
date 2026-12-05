@@ -51,6 +51,7 @@
     type InvoiceActionsCopyKey,
   } from '$lib/portal/invoice-actions-copy';
   import InvoiceAfterIssueActions from '$lib/portal/invoice-actions/InvoiceAfterIssueActions.svelte';
+  import CostRecalcAction from '$lib/portal/invoice-actions/CostRecalcAction.svelte';
   import InvoiceTitleField from '$lib/portal/invoice-actions/InvoiceTitleField.svelte';
   import InvoiceSendPanel from '$lib/portal/invoice-actions/InvoiceSendPanel.svelte';
   import { snapshotInvoiceTitle } from '$lib/portal/invoice-actions/invoice-actions-logic';
@@ -1887,6 +1888,15 @@
         onfix={() => void openFixInvoice()}
         oncancelled={(message) => (lifecycleNotice = message)}
       />
+      {#if (data as { costRecalc?: Record<string, unknown> | null }).costRecalc}
+        <CostRecalcAction
+          {invoiceId}
+          invoiceNumber={String(invoice.invoice_number ?? '')}
+          ledger={(data as { costRecalc?: Record<string, unknown> | null }).costRecalc}
+          {locale}
+          money={(minor, code) => paymentFormat(minor, code ?? String(invoice.currency ?? ''))}
+        />
+      {/if}
     </section>
   {/if}
   {#if !canManageInvoice && invoiceBalance && ['issued', 'sent', 'partially_paid', 'overdue', 'paid'].includes(invoiceState)}

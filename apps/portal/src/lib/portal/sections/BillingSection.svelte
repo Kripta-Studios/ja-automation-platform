@@ -60,6 +60,8 @@
   import { financePercent } from '../finance-line-text';
   import { draftFinanceCell, invoiceCalculationQuery, invoiceFinanceCell } from '../invoice-finance';
   import FinanceCalculation from './FinanceCalculation.svelte';
+  import CostRecalcAction from '../invoice-actions/CostRecalcAction.svelte';
+  import CostRecalcBulk from '../invoice-actions/CostRecalcBulk.svelte';
 
   const draftPeriodWarning: ProblemData = {
     code: 'WARNING_BILLING_DRAFT_PERIOD_SCOPE',
@@ -7352,6 +7354,13 @@
         filtersEnabled={false}
         showEmpty={false}
       />
+      {#if showInvoiceFinance && canManageBilling}
+        <CostRecalcBulk
+          ledger={ledgerRows as ReadonlyArray<Record<string, unknown>>}
+          {locale}
+          money={(minor, code) => formatMoney(minor, code)}
+        />
+      {/if}
       {#if visibleInvoices.length > 0 || selectedInvoice}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -7634,6 +7643,15 @@
                         <span class="billing-section__finance-tag">{moneyText(locale, 'costOld')}</span>
                         {moneyText(locale, 'costOldHelp')}
                       </p>{/if}
+                    {#if canManageBilling && ledger}
+                      <CostRecalcAction
+                        {invoiceId}
+                        invoiceNumber={invoiceTitle(invoice)}
+                        ledger={ledger as Record<string, unknown>}
+                        {locale}
+                        money={(minor, code) => formatMoney(minor, code ?? currency)}
+                      />
+                    {/if}
                     {#if calculationQuery}
                       <button
                         type="button"

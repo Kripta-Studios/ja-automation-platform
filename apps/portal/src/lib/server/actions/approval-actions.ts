@@ -490,34 +490,38 @@ export const approvalActions = {
       context = openPortalRepository(locals);
       const opened = context;
       let minutes = 0;
-      withAssignmentFinanceTransaction(opened.sqlite, () => {
-        for (const item of items) {
-          current = item;
-          const row = opened.sqlite
-            .prepare(
-              item.type === 'time'
-                ? 'SELECT version,minutes FROM time_entry WHERE id=?'
-                : 'SELECT version,0 minutes FROM expense WHERE id=?',
-            )
-            .get(item.id) as { version: number; minutes: number } | undefined;
-          if (!row)
-            throw new ValidationError(
-              item.type === 'time' ? 'Time entry not found' : 'Expense not found',
-            );
-          // Optimistic concurrency: approve exactly the version the reviewer saw.
-          if (Number(row.version) !== item.version)
-            throw new ConflictError(
-              item.type === 'time'
-                ? 'Time entry changed or is not submitted'
-                : 'Expense changed before approval',
-            );
-          assertNotOwnRecord(opened, item.type, item.id);
-          if (item.type === 'time') {
-            opened.repository.operationalApproveTime(opened.principal, item.id, 'approved');
-            minutes += Number(row.minutes) || 0;
-          } else opened.repository.operationalApproveExpense(opened.principal, item.id, 'approved');
-        }
-      });
+      // Open point 22: a project manager's batch is one notice for the owner.
+      opened.repository.withPmApprovalBatch(() =>
+        withAssignmentFinanceTransaction(opened.sqlite, () => {
+          for (const item of items) {
+            current = item;
+            const row = opened.sqlite
+              .prepare(
+                item.type === 'time'
+                  ? 'SELECT version,minutes FROM time_entry WHERE id=?'
+                  : 'SELECT version,0 minutes FROM expense WHERE id=?',
+              )
+              .get(item.id) as { version: number; minutes: number } | undefined;
+            if (!row)
+              throw new ValidationError(
+                item.type === 'time' ? 'Time entry not found' : 'Expense not found',
+              );
+            // Optimistic concurrency: approve exactly the version the reviewer saw.
+            if (Number(row.version) !== item.version)
+              throw new ConflictError(
+                item.type === 'time'
+                  ? 'Time entry changed or is not submitted'
+                  : 'Expense changed before approval',
+              );
+            assertNotOwnRecord(opened, item.type, item.id);
+            if (item.type === 'time') {
+              opened.repository.operationalApproveTime(opened.principal, item.id, 'approved');
+              minutes += Number(row.minutes) || 0;
+            } else
+              opened.repository.operationalApproveExpense(opened.principal, item.id, 'approved');
+          }
+        }),
+      );
       const timeOnly = items.every((item) => item.type === 'time');
       const hours = clockHoursFromMinutes(minutes);
       const one = items.length === 1;

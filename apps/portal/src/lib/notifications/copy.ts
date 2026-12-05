@@ -42,6 +42,22 @@ const copy: Readonly<Record<string, Readonly<Record<NotificationLocale, CopyPair
       body: 'Abra o registro para ver o que mudou, quem mudou e por quê.',
     },
   },
+  // Open point 22 (plan 10, 3.1): owner only; a project manager approved hours or expenses.
+  // In-app only, one notice per batch. Lines and the Home card: pm-approval-copy.ts.
+  pm_approval: {
+    en: {
+      subject: 'A project manager approved records',
+      body: 'Open it to see who approved what, on which project and date.',
+    },
+    es: {
+      subject: 'Un jefe de proyecto aprobó registros',
+      body: 'Ábrelo para ver quién aprobó qué, en qué proyecto y fecha.',
+    },
+    pt: {
+      subject: 'Um gerente de projeto aprovou registros',
+      body: 'Abra para ver quem aprovou o quê, em qual projeto e data.',
+    },
+  },
   digital_work_followup: {
     en: {
       subject: 'Work item follow-up due',

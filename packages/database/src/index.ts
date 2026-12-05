@@ -1448,6 +1448,12 @@ export {
 } from './domains/notifications/worker-message-repository.ts';
 export { resolveWorkerMessages } from './domains/notifications/worker-message-resolve.ts';
 export {
+  PM_APPROVAL_KIND,
+  listOwnerPmApprovalNotices,
+  type PmApprovalNotice,
+  type PmApprovalNoticeRecord,
+} from './domains/notifications/pm-approval-notice.ts';
+export {
   expectedWorkDays,
   type ExpectedWorkDay,
   type ExpectedWorkQuery,
@@ -1495,3 +1501,4 @@ export * from './domains/finance/finance-reports.ts';
 export * from './domains/finance/finance-engine-schema.ts';
 export * from './domains/finance/pay-terms-adapter.ts';
 export * from './domains/finance/finance-cost-freeze.ts';
+export * from './domains/finance/finance-cost-recalc.ts';

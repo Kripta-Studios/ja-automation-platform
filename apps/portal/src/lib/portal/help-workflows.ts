@@ -134,15 +134,15 @@ const topics: Record<
     route: 'pay',
     en: [
       'Your hours and payment dates',
-      '{{My Pay}} shows only your own hours and their approval, your expense refunds, and for each pay period whether it is scheduled or paid and on which day. Your hourly rate is private. The owner sends your pay statement separately.',
+      '{{My Pay}} shows your own hours and their approval, your expense refunds, and for each pay period whether it is scheduled or paid and on which day. Your hourly rate is private. The owner sends your pay statement separately.',
     ],
     es: [
       'Tus horas y fechas de pago',
-      '{{My Pay}} muestra solo tus propias horas y su aprobación, tus reembolsos de gastos y, para cada periodo de pago, si está programado o pagado y en qué día. Tu tarifa por hora es privada. El propietario te envía la liquidación por separado.',
+      '{{My Pay}} muestra tus propias horas y su aprobación, tus reembolsos de gastos y, para cada periodo de pago, si está programado o pagado y en qué día. Tu tarifa por hora es privada. El propietario te envía la liquidación por separado.',
     ],
     pt: [
       'Suas horas e datas de pagamento',
-      '{{My Pay}} mostra apenas as suas horas e a aprovação delas, os reembolsos das suas despesas e, para cada período de pagamento, se está programado ou pago e em que dia. Sua tarifa por hora é privada. O proprietário envia seu demonstrativo separadamente.',
+      '{{My Pay}} mostra as suas horas e a aprovação delas, os reembolsos das suas despesas e, para cada período de pagamento, se está programado ou pago e em que dia. Sua tarifa por hora é privada. O proprietário envia seu demonstrativo separadamente.',
     ],
   },
   reports: {

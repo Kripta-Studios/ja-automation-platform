@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { helpWorkflows } from '../../apps/portal/src/lib/portal/help-workflows';
+import { extrasText } from '../../apps/portal/src/lib/portal/assignment-extras-copy';
 import { translate } from '../../apps/portal/src/lib/i18n/catalog';
 import { pluralKey } from '../../apps/portal/src/lib/portal/plural';
 import { expenseCopy } from '../../apps/portal/src/lib/portal/sections/expense-copy';
@@ -41,10 +42,16 @@ describe('manual review 2026-11-30: screen copy', () => {
     expect(translate('pt', 'Choose a saved receipt')).toBe('Escolha um recibo salvo');
   });
 
-  it('Help tells workers My Pay has no pay amounts', () => {
-    const help = readFileSync('apps/portal/src/lib/portal/help-workflows.ts', 'utf8');
-    expect(help).toContain('It shows no pay amounts');
-    expect(help).not.toContain('Your own compensation and payments');
+  it.each([
+    ['en', 'Your hourly rate is private.'],
+    ['es', 'Tu tarifa por hora es privada.'],
+    ['pt', 'Sua tarifa por hora é privada.'],
+  ] as const)('explains private hourly rates and visible worker allowances in %s', (locale, rateNote) => {
+    const topics = helpWorkflows('worker', undefined, locale);
+    expect(topics.find(({ id }) => id === 'pay')?.body).toContain(rateNote);
+    const extras = topics.find(({ id }) => id === 'workerExtras');
+    expect(extras?.route).toBe('pay');
+    expect(extras?.body).toContain(extrasText(locale, 'payExtras'));
   });
 
   it('field sweep wording: replaced records, standby, existing correction', () => {

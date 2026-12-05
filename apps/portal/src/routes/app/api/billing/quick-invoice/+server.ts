@@ -19,6 +19,7 @@ import {
   quickInvoiceCreate,
   quickInvoicePreview,
   quickInvoiceProjects,
+  quickInvoiceProjectExtras,
 } from '$lib/server/billing-quick-invoice';
 import {
   quickInvoiceApplyExpenseConditions,
@@ -421,6 +422,11 @@ export const GET: RequestHandler = async ({ locals, url }) => {
   let context: ReturnType<typeof openPortalRepository> | undefined;
   try {
     context = openPortalRepository(locals);
+    if (url.searchParams.get('inventory') === 'extras') {
+      const projectId = idSchema.safeParse(url.searchParams.get('projectId'));
+      if (!projectId.success) return denied(400, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
+      return json({ success: true, people: quickInvoiceProjectExtras(context, projectId.data) }, { headers });
+    }
     if (!url.searchParams.has('projectId'))
       return json({ success: true, projects: quickInvoiceProjects(context) }, { headers });
     const raw: Record<string, string> = Object.fromEntries(url.searchParams);

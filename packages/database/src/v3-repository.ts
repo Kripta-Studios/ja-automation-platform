@@ -2301,7 +2301,9 @@ export class V3Repository {
     });
   }
 
-  createAssignmentRateOverride(principal: Principal, input: OverrideInput): { id: string } {
+  createAssignmentRateOverride(
+    principal: Principal, input: OverrideInput, options: { allowEndedAssignment?: boolean } = {},
+  ): { id: string } {
     this.assertFinance(principal);
     this.assertLiveSession(principal);
     // Select controls submit '' for an unused optional rule. Keep malformed
@@ -2309,9 +2311,11 @@ export class V3Repository {
     const compensationRuleId = input.compensationRuleId === '' ? null : input.compensationRuleId;
     const internalCostRuleId = input.internalCostRuleId === '' ? null : input.internalCostRuleId;
     const clientLaborRateId = input.clientLaborRateId === '' ? null : input.clientLaborRateId;
-    const assignment = this.sqlite
-      .prepare("SELECT project_id,user_id FROM project_member WHERE id=? AND status='active'")
-      .get(input.projectMemberId) as { project_id: string; user_id: string } | undefined;
+    const assignment = this.sqlite.prepare(
+      `SELECT project_id,user_id FROM project_member WHERE id=? AND
+         (status='active' OR (?=1 AND status='inactive' AND starts_on<=? AND ends_on>=? AND ends_on>=?))`,
+    ).get(input.projectMemberId, options.allowEndedAssignment ? 1 : 0, input.effectiveFrom,
+      input.effectiveFrom, input.effectiveTo ?? null) as { project_id: string; user_id: string } | undefined;
     if (!assignment) throw new V3ValidationError('Active project assignment not found');
     this.assertProjectAccess(principal, assignment.project_id);
     const compensation = compensationRuleId

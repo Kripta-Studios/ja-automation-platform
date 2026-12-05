@@ -2923,8 +2923,17 @@
       } : null,
     };
   })();
+  let projectHourSelection = $state<Array<{ id: string; version: number }>>([]);
   onMount(() => {
-    if (quickInvoicePrefill && canManageBilling) openQuickInvoice();
+    if (!canManageBilling) return;
+    if ($page.url.searchParams.get('mode') === 'selected-hours') {
+      const encoded = new URLSearchParams(window.location.hash.slice(1)).get('hours') ?? '';
+      const entries = encoded.split(',');
+      if (!entries.length || entries.length > 1000) return;
+      const refs = entries.map(entry => /^([a-zA-Z0-9_-]{1,200}):([1-9]\d{0,8})$/u.exec(entry));
+      if (refs.some(ref => !ref)) return;
+      startInvoiceWizard(false, undefined, refs.map(ref => ({ id: ref![1]!, version: Number(ref![2]) })));
+    } else if (quickInvoicePrefill) openQuickInvoice();
   });
   /** Advanced: the record-by-record composer, pre-set to the quick screen's scope. */
   function openAdvancedComposer(scope: AdvancedScope): void {
@@ -3002,6 +3011,7 @@
   }
 
   function openInvoiceForRule(ruleId: string, mode: InvoiceCreationMode = 'records'): void {
+    projectHourSelection = [];
     const selectedRule = activeWizardRules.find(
       (candidate) => rowValue(candidate, 'id') === ruleId,
     );
@@ -3268,14 +3278,15 @@
     void showSetupAction('stream');
   }
 
-  function startInvoiceWizard(departureConfirmed = false, scope?: AdvancedScope): void {
+  function startInvoiceWizard(departureConfirmed = false, scope?: AdvancedScope, hourRefs: typeof projectHourSelection = []): void {
+    projectHourSelection = hourRefs;
     const scopeProjectId = scope?.projectId ?? projectFilter;
     invoiceScopeProjectId = scopeProjectId;
+    const hourHandoff = projectHourSelection.length > 0;
+    const availableRules = hourHandoff ? activeWizardRules.filter(rule => rowValue(rule, 'stream_type', 'streamType') === 'labor') : activeWizardRules;
     const eligibleRules = scopeProjectId
-      ? activeWizardRules.filter(
-          (rule) => rowValue(rule, 'project_id', 'projectId') === scopeProjectId,
-        )
-      : activeWizardRules;
+      ? availableRules.filter(rule => rowValue(rule, 'project_id', 'projectId') === scopeProjectId)
+      : availableRules;
     if (eligibleRules.length === 0) {
       invoiceSetupSelectedProject = availableProjects.some(
         (project) => rowValue(project, 'id') === projectFilter,
@@ -3292,9 +3303,13 @@
     const requestedRuleIsEligible = eligibleRules.some(
       (rule) => rowValue(rule, 'id') === requestedRule,
     );
-    const selectedRuleId = requestedRuleIsEligible
-      ? requestedRule!
-      : rowValue(eligibleRules[0], 'id');
+    const from = $page.url.searchParams.get('periodStart') ?? '';
+    const to = $page.url.searchParams.get('periodEnd') ?? '';
+    const covering = hourHandoff ? eligibleRules.filter(rule =>
+      rowValue(rule, 'effective_from', 'effectiveFrom') <= from &&
+      (!rowValue(rule, 'effective_to', 'effectiveTo') || rowValue(rule, 'effective_to', 'effectiveTo') >= to),
+    ).sort((a, b) => rowValue(b, 'effective_from', 'effectiveFrom').localeCompare(rowValue(a, 'effective_from', 'effectiveFrom'))) : [];
+    const selectedRuleId = requestedRuleIsEligible ? requestedRule! : rowValue(covering[0] ?? eligibleRules[0], 'id');
     chooseWizardRule(selectedRuleId);
     const selectedRule = eligibleRules.find((rule) => rowValue(rule, 'id') === selectedRuleId);
     const selectedRuleSupportsRecords = ['labor', 'expense'].includes(
@@ -4410,6 +4425,7 @@
           projectTimezone={rowValue(wizardContextProject, 'timezone')}
           {locale}
           role={String(data.user.role)}
+          initialTimeRefs={projectHourSelection}
           initialRuleId={wizardRuleId}
           initialPeriodStart={wizardPeriodStart}
           initialPeriodEnd={wizardPeriodEnd}

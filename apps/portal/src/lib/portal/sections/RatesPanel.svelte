@@ -9,10 +9,13 @@
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
+  import RateAssignmentDateHelp from './RateAssignmentDateHelp.svelte';
+  import type { RateAssignmentWindow } from '../rate-assignment-window';
   import type { SubmitFunction } from '@sveltejs/kit';
   import type { Snippet } from 'svelte';
   import type { PortalLocale } from '../../portal-i18n';
   import type { RatePersonRow, RatesOverview } from '../money-overview-types';
+  import { translateControlledValue } from '../../i18n/controlled-values';
   import { moneyText, type MoneyCopyKey } from '../money-copy';
   import { minorDigitsFor, minorToInputText } from '../payment-money';
 
@@ -35,6 +38,7 @@
 
   // Scale: the server sends one page of projects with counts; people and history
   // arrive only for the project opened through the URL (?project=…).
+  const selectedRates = $derived(rates.personRates);
   const openId = $derived(rates.openProjectId);
   const list = $derived(rates.projectList);
   // Missing rates first, then by name; long teams show 25 people until asked.
@@ -107,11 +111,11 @@
   /** Which inline form is open: `${kind}:${projectId}:${workerId}` */
   let editing = $state('');
   let busy = $state(false);
-  let feedback = $state<{ key: string; ok: boolean; text: string } | null>(null);
-  const formKey = (kind: 'client' | 'pay', projectId: string, workerId: string) =>
-    `${kind}:${projectId}:${workerId}`;
-  function open(kind: 'client' | 'pay', projectId: string, workerId: string) {
-    const key = formKey(kind, projectId, workerId);
+  let feedback = $state<{ key: string; ok: boolean; text: string; assignment?: RateAssignmentWindow } | null>(null);
+  const formKey = (kind: 'client' | 'pay', projectId: string, workerId: string, category = '') =>
+    `${kind}:${projectId}:${workerId}${category ? ':' + category : ''}`;
+  function open(kind: 'client' | 'pay', projectId: string, workerId: string, category = '') {
+    const key = formKey(kind, projectId, workerId, category);
     editing = editing === key ? '' : key;
     feedback = null;
     replacePersonal = false;
@@ -151,7 +155,7 @@
         busy = false;
         const data = (
           result.type === 'success' || result.type === 'failure' ? result.data : null
-        ) as { rateSave?: { code: string; changed?: number } } | null;
+        ) as { rateSave?: { code: string; changed?: number; assignment?: RateAssignmentWindow } } | null;
         const save = data?.rateSave;
         if (result.type === 'success' && save?.code === 'saved') {
           await update({ reset: false });
@@ -167,6 +171,7 @@
           feedback = {
             key,
             ok: false,
+            assignment: save?.assignment,
             text: t((save ? `err_${save.code}` : 'err_failed') as MoneyCopyKey),
           };
         }
@@ -182,8 +187,9 @@
   currentMinor: string | null,
   currentBasis: string | null,
   title: string,
+  category = '',
 )}
-  {@const key = formKey(kind, projectId, workerId)}
+  {@const key = formKey(kind, projectId, workerId, category)}
   <form
     method="POST"
     action={kind === 'client' ? '?/saveClientRate' : '?/saveWorkerPay'}
@@ -192,6 +198,7 @@
     data-rate-form={key}
   >
     <p class="rates__form-title">{title}</p>
+    {#if category}<input type="hidden" name="category" value={category} />{/if}
     <input type="hidden" name="projectId" value={projectId} />
     <input type="hidden" name="workerId" value={workerId} />
     <div class="rates__fields">
@@ -210,12 +217,12 @@
         >{t('unit')}
         <select name="basis" value={currentBasis === 'daily' ? 'daily' : 'hourly'}>
           <option value="hourly">{t('hour')}</option>
-          <option value="daily">{t('day')}</option>
+          {#if !category}<option value="daily">{t('day')}</option>{/if}
         </select></label
       >
       <label
         >{t('startsOn')}
-        <input type="date" name="effectiveFrom" required value={rates.today} /></label
+        <input type="date" name="effectiveFrom" required value={category ? selectedRates?.date : rates.today} /></label
       >
     </div>
     {#if kind === 'client' && !workerId && personalCount(projectId) > 0}
@@ -243,7 +250,18 @@
       >
     {/if}
     {#if feedback && feedback.key === key && !feedback.ok}
-      <p class="rates__error" role="alert">{feedback.text}</p>
+      {#if feedback.assignment}
+        <RateAssignmentDateHelp {locale} assignment={feedback.assignment} onuse={(date, button) => {
+          const field = button.form?.elements.namedItem('effectiveFrom');
+          if (field instanceof HTMLInputElement) {
+            field.value = date;
+            field.focus();
+            feedback = null;
+          }
+        }} />
+      {:else}
+        <p class="rates__error" role="alert">{feedback.text}</p>
+      {/if}
     {/if}
     <div class="rates__form-actions">
       <button type="button" class="secondary-button" onclick={() => (editing = '')}
@@ -263,6 +281,61 @@
     {#if !canEdit}<p class="rates__note" data-rates-read-only>{t('readOnly')}</p>{/if}
   </header>
 
+  {#if selectedRates}
+    <section aria-labelledby="by-person" data-rates-by-person>
+      <h3 id="by-person">{t('byPerson')}</h3>
+      <form class="rates__toolbar" method="GET">
+        <input type="hidden" name="view" value="commercial" />
+        {#if lang}<input type="hidden" name="lang" value={lang} />{/if}
+        <label>{t('person')}
+          <select name="ratePerson" required value={selectedRates.workerId}>
+            <option value="">—</option>
+            {#each selectedRates.options as person (person.id)}<option value={person.id}>{person.name}</option>{/each}
+          </select>
+        </label>
+        <label>{t('workDateRates')} <input type="date" name="rateDate" required value={selectedRates.date} /></label>
+        <button class="primary-button">{t('showRates')}</button>
+      </form>
+      {#each selectedRates.projects as project (project.id)}
+        <h4>{project.label}</h4>
+        <p>{t('assignmentDates')} · {project.spans.map(span => shortDate(span.from) + ' – ' + (span.to ? shortDate(span.to) : '…')).join(', ')}</p>
+        {#if project.rows.length}
+          <div class="rates__table-wrap"><table class="rates__table">
+            <thead><tr><th>{t('workRateCategory')}</th><th>{t('clientBaseRate')}</th>
+              {#if selectedRates.payVisible}<th>{t('wePay')}</th><th>{t('laborCost')}</th>{/if}
+            </tr></thead>
+            <tbody>{#each project.rows as row (row.category)}
+              {@const title = translateControlledValue(locale, 'timeCategory', row.category)}
+              {@const workerId = selectedRates.workerId}
+              <tr><th scope="row">{title}</th>
+                <td data-label={t('clientBaseRate')}>
+                  {#if row.client}
+                    <strong>{money(row.client.amount, project.currency)}{unit(row.client.basis)}</strong>
+                    <small>{sourceLabel(row.client.source)} · {t('startsOn')} {shortDate(row.client.from)}</small>
+                  {:else}{t('missing')}{/if}
+                  {#if canEdit}
+                    <button class="link-button" onclick={() => open('client',project.id,workerId,row.category)}
+                      aria-expanded={editing === formKey('client', project.id, workerId, row.category)}>{t('edit')}</button>
+                  {/if}
+                </td>
+                {#if selectedRates.payVisible}
+                  <td data-label={t('wePay')}>{#if !row.pay}—{:else if row.pay.type === 'PercentageOfEligibleClientLabor'}{t('payPercent')}{:else}{money(row.pay.amount,row.pay.currency)}{row.pay.type === 'FixedPerBillingPeriod' ? t('perPeriod') : row.pay.type === 'FixedProjectAmount' ? t('fixedProject') : unit(row.pay.basis)}{/if}</td>
+                  <td data-label={t('laborCost')}>{row.cost ? money(row.cost.amount,row.cost.currency) + t('perHour') : '—'}</td>
+                {/if}
+              </tr>
+              {#if editing === formKey('client', project.id, workerId, row.category)}
+                <tr class="rates__form-row"><td colspan={selectedRates.payVisible ? 4 : 2}>
+                  {@render rateForm('client', project.id, workerId, project.currency, row.client?.basis === 'hourly' ? row.client.amount : null, 'hourly', project.label + ' · ' + title, row.category)}
+                </td></tr>
+              {/if}
+            {/each}</tbody>
+          </table></div>
+        {/if}
+      {/each}
+    </section>
+  {/if}
+  {#if selectedRates?.workerId}<a href={listHref({})}>{t('projectDefaults')}</a>{/if}
+  {#if !selectedRates?.workerId}
   <aside class="rates__explain" aria-label={t('whichRate')}>
     <strong>{t('whichRate')}</strong>
     <ol>
@@ -508,6 +581,7 @@
     {:else}
       <p class="rates__muted" data-rates-advanced-hint>{t('openForAdvanced')}</p>
     {/if}
+  {/if}
   {/if}
   {#if advanced}
     <details

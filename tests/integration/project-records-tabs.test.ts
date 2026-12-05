@@ -83,6 +83,12 @@ describe('Project Hours tab by state (R2 section 10)', () => {
       person: null,
       page: 1,
     })!;
+    const hourFilter = (filter: string) => projectRecords(context, f.project.id, {
+      kind: 'hours', filter, person: null, page: 1,
+    })!;
+    expect(hourFilter('hours_invoiced').rows.map(row => row.id)).toEqual([approved[0]!.id]);
+    expect(hourFilter('hours_not_invoiced').rows.map(row => row.id).sort()).toEqual(approved.slice(1).map(row => row.id).sort());
+    expect(hourFilter('hours_not_invoiced').totals).toEqual([{ key: 'regular', value: 120 }]);
     expect(approvedList.rows).toHaveLength(3);
     expect(approvedList.totals).toEqual([{ key: 'regular', value: 180 }]);
     expect(projectRecords({ sqlite: f.sqlite, principal: worker } as never, f.project.id, {

@@ -1501,20 +1501,35 @@
   </header>
 
   <section class="hub-figures" aria-label={t('Project status summary')} data-hub-figures>
-    <!-- T75: a worker has no Hours tab; his own month links to Time. -->
-    <a
-      class="hub-figure"
-      href={isWorker
-        ? `${base}/app/time?project=${encodeURIComponent(String(project.id))}&lang=${encodeURIComponent(locale)}`
-        : tabHref('hours')}
-      onclick={(event) => {
-        if (!isWorker) tabLink(event, 'hours');
-      }}
-    >
-      <span>{isWorker ? h('figHoursMonthOwn') : h('figHoursMonth')}</span>
-      <strong data-hub-fig-hours>{hours(hub.hours.monthMinutes)}</strong>
-      <small>{h('figHoursTotal', { hours: hours(hub.hours.totalMinutes) })}</small>
-    </a>
+    {#if hub.finance}
+      <svelte:element this={isAuditor ? 'div' : 'a'} class="hub-figure"
+        href={isAuditor ? undefined : `${projectHref}?tab=hours&state=hours_invoiced&lang=${locale}`}
+        data-hub-fig-hours-invoiced>
+        <span>{h('figHoursInvoiced')}</span>
+        <strong>{hours(hub.finance.invoicedMinutes)}</strong>
+      </svelte:element>
+      <svelte:element this={isAuditor ? 'div' : 'a'} class="hub-figure"
+        href={isAuditor ? undefined : `${projectHref}?tab=hours&state=hours_not_invoiced&lang=${locale}`}
+        data-hub-fig-hours-not-invoiced>
+        <span>{h('figHoursNotInvoiced')}</span>
+        <strong>{hours(hub.finance.notYetInvoicedMinutes)}</strong>
+      </svelte:element>
+    {:else}
+      <!-- T75: a worker has no Hours tab; his own month links to Time. -->
+      <a
+        class="hub-figure"
+        href={isWorker
+          ? `${base}/app/time?project=${encodeURIComponent(String(project.id))}&lang=${encodeURIComponent(locale)}`
+          : tabHref('hours')}
+        onclick={(event) => {
+          if (!isWorker) tabLink(event, 'hours');
+        }}
+      >
+        <span>{isWorker ? h('figHoursMonthOwn') : h('figHoursMonth')}</span>
+        <strong data-hub-fig-hours>{hours(hub.hours.monthMinutes)}</strong>
+        <small>{h('figHoursTotal', { hours: hours(hub.hours.totalMinutes) })}</small>
+      </a>
+    {/if}
     {#if hub.finance}
       <a
         class="hub-figure"

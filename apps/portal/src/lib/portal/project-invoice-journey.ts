@@ -321,6 +321,16 @@ const copy = {
     'Vigencia de este flujo',
     'Vigência deste fluxo',
   ],
+  allProjectRecords: [
+    'Show records from all project dates',
+    'Mostrar los registros de todo el proyecto',
+    'Mostrar os registros de todo o projeto',
+  ],
+  allProjectPeriodHelp: [
+    'Both dates appear on the invoice. Each selected record retains its original service date.',
+    'Ambas fechas aparecen en la factura. Cada registro seleccionado conserva su fecha de servicio.',
+    'As duas datas aparecem na fatura. Cada registro selecionado conserva a data do serviço.',
+  ],
   inclusivePeriodHelp: [
     'The end date is included. Dates are aligned to the selected stream cadence before records are loaded.',
     'La fecha final está incluida. Las fechas se ajustan a la frecuencia seleccionada antes de cargar los registros.',

@@ -85,8 +85,8 @@ describe('digital work coordination migration77', () => {
               delete copy.pay_currency;
             }
             if (name === 'expense') {
-              // 0102 quantity x unit and extras item link start empty.
-              for (const column of ['quantity', 'unit_amount_minor', 'assignment_extra_item_id']) {
+              // 0102 quantity fields and 0109 reimbursement decisions start empty.
+              for (const column of ['quantity', 'unit_amount_minor', 'assignment_extra_item_id', 'reimbursement_override']) {
                 expect(copy[column]).toBeNull();
                 delete copy[column];
               }

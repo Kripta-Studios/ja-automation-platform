@@ -1,3 +1,4 @@
+import { buildPersonRates } from './person-rates';
 import type { DatabaseSync } from 'node:sqlite';
 import { payCurrencyForWorker, withCommercialRuleSnapshot, type V3Repository } from '@ja/database';
 import type { Principal } from '@ja/domain';
@@ -75,6 +76,8 @@ export function isNegativeMargin(
 
 export type RatesOverviewOptions = Readonly<{
   /** The project whose people and rate history are loaded; empty = list only. */
+  workerId?: string;
+  workDate?: string;
   openProjectId?: string;
   search?: string;
   missingOnly?: boolean;
@@ -373,6 +376,7 @@ export function buildRatesOverview(
   }
   return {
     today,
+    personRates: buildPersonRates(sqlite, v3, principal, visible, projectLabel, options, today),
     projects: page.map(({ searchText: _searchText, ...row }) => row),
     projectList: {
       total: allRows.length,

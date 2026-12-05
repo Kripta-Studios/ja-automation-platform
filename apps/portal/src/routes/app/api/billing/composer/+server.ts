@@ -133,10 +133,14 @@ export const GET: RequestHandler = ({ locals, url }) => {
     }
     if ([...url.searchParams.keys()].some((key) => url.searchParams.getAll(key).length !== 1))
       return denied(400, 'INVOICE_COMPOSER_SELECTION_INVALID', correlationId);
-    const parsed = scopeSchema.safeParse(Object.fromEntries(url.searchParams));
+    const parsed = scopeSchema.extend({ inventory: z.literal('project').optional() }).safeParse(Object.fromEntries(url.searchParams));
     if (!parsed.success) return denied(400, 'INVOICE_COMPOSER_SELECTION_INVALID', correlationId);
     const input = parsed.data;
-    const inventory = context.repository.invoiceCompositionSources(context.principal, input);
+    const inventory = context.repository.invoiceCompositionSources(context.principal, {
+      ...input,
+      includeAllProjectTime: input.inventory === 'project',
+      includeAllProjectExpenses: input.inventory === 'project',
+    });
     const rule = context.repository
       .listBillingRules(context.principal)
       .find(

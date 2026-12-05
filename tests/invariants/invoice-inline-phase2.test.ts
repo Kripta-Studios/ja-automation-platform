@@ -396,6 +396,33 @@ describe('Client tax ID and same-day rates', () => {
     expect(snapshot.client.taxId).toBe('B12345678');
   });
 
+  it('reports the real assignment window and accepts the boundary date with the original daily rate', () => {
+    const { f, owner } = setup(false);
+    const base = { projectId: f.project.id, workerId: f.worker.userId, amount: '320.50', basis: 'daily' };
+    const project = f.sqlite.prepare('SELECT name FROM project WHERE id=?').get(f.project.id)!.name;
+    const person = f.sqlite.prepare('SELECT name FROM user WHERE id=?').get(f.worker.userId)!.name;
+    f.sqlite.prepare('UPDATE project_member SET starts_on=?,ends_on=NULL WHERE project_id=? AND user_id=?')
+      .run('2026-11-27', base.projectId, base.workerId);
+    const save = (effectiveFrom: string, principal = owner) =>
+      saveClientRate(f.sqlite, f.v3, principal, { ...base, effectiveFrom });
+    expect(() => save('2026-11-26')).toThrowError(expect.objectContaining({
+      code: 'not_on_project', assignment: { person, project, from: '2026-11-27', through: null, suggested: '2026-11-27' },
+    }));
+    expect(() => save('2026-11-26', f.worker)).toThrowError(expect.objectContaining({ code: 'forbidden' }));
+    expect(save('2026-11-27')).toEqual({ changed: 1 });
+    expect(f.sqlite.prepare('SELECT rate_basis,unit_rate_minor FROM client_labor_rate WHERE project_id=? AND worker_id=? AND effective_from=?')
+      .get(base.projectId, base.workerId, '2026-11-27')).toMatchObject({ rate_basis: 'daily', unit_rate_minor: 32050 });
+    f.sqlite.prepare("UPDATE project_member SET status='inactive',ends_on=? WHERE project_id=? AND user_id=?")
+      .run('2026-12-01', base.projectId, base.workerId);
+    expect(() => save('2026-12-02')).toThrowError(expect.objectContaining({
+      code: 'not_on_project', assignment: { person, project, from: '2026-11-27', through: '2026-12-01', suggested: '2026-12-01' },
+    }));
+    const ended = saveClientRate(f.sqlite, f.v3, owner, { ...base, effectiveFrom: '2026-12-01', amount: '321' });
+    expect(ended).toEqual({ changed: 1 });
+    expect(f.sqlite.prepare('SELECT effective_to FROM assignment_rate_override WHERE effective_from=? AND project_member_id IN (SELECT id FROM project_member WHERE project_id=? AND user_id=?)')
+      .get('2026-12-01', base.projectId, base.workerId)).toMatchObject({ effective_to: '2026-12-01' });
+  });
+
   it('replaces a client rate that starts the same day instead of refusing', () => {
     const { f, owner } = setup(false);
     const save = (amount: string) =>

@@ -48,6 +48,7 @@
     quickInvoiceWarningText,
     type QuickInvoiceCopyKey,
   } from '../billing-quick-invoice-copy';
+  import ProjectInvoiceExtraPicker from './ProjectInvoiceExtraPicker.svelte';
   import QuickInvoiceAttention, {
     type AttentionClient,
     type AttentionItem,
@@ -1998,22 +1999,6 @@
             {#if currentStream(project)}<span>{cadenceText(currentStream(project)!.cadence)}</span>{/if}
             {@render streamSettingsLink()}
           </p>
-        </section>
-        <section class="quick-invoice__step quick-invoice__step--advanced" aria-label={t('advanced')}>
-          <details class="quick-invoice__advanced" data-quick-invoice-advanced>
-            <summary>{t('advanced')}</summary>
-            <p class="quick-invoice__muted">{t('advancedHelp')}</p>
-            {#if project.streams.length > 1}
-              <label class="quick-invoice__field">
-                <span>{t('stream')}</span>
-                <select bind:value={streamOverride} onchange={() => schedulePreview(0)}>
-                  <option value="">{t('streamAuto')}</option>
-                  {#each project.streams as stream (stream.id)}
-                    <option value={stream.id}>{streamLabel(stream)}</option>
-                  {/each}
-                </select>
-              </label>
-            {/if}
             <div class="quick-invoice__advanced-actions">
               {#if onAdvancedRecords && preview?.stream && ['labor', 'expense'].includes(preview.stream.streamType)}
                 <button
@@ -2029,6 +2014,46 @@
                 >
               {/if}
             </div>
+        </section>
+        {#if preview && preview.stream?.streamType !== 'milestone'}
+          {#key projectId}
+            <ProjectInvoiceExtraPicker {projectId} {locale} busy={previewLoading || creating || issuing}
+              includedUnits={(workerId, key) => [...(shown?.groups ?? []), ...(preview?.companion?.groups ?? [])]
+                .filter((group) => group.workerId === workerId && groupItemKey(group) === key)
+                .flatMap((group) => group.unitList ?? [])}
+              adjustment={extraAdjustment}
+              applyDays={async (workerId, item, change) => {
+                await setExtraDays(workerId, item, change);
+                return extraEdit.error;
+              }}
+              receipt={(id) => {
+                const row = preview?.expenseRows.find((candidate) => candidate.ref.id === id);
+                return row ? { selected: Boolean(row.selected), eligible: !row.locked && !row.rechargedToSupplier &&
+                  (row.billingTreatment.startsWith('reimbursable') || row.billingTreatment === 'allowance_per_diem') } : null;
+              }}
+              applyNights={async (workerId, change, reason) => {
+                await setNights(workerId, change, reason);
+                return nightsEdit.error;
+              }}
+              chooseReceipt={setExcluded} applyLabel={t('apply')}
+            />
+          {/key}
+        {/if}
+        <section class="quick-invoice__step quick-invoice__step--advanced" aria-label={t('advanced')}>
+          <details class="quick-invoice__advanced" data-quick-invoice-advanced>
+            <summary>{t('advanced')}</summary>
+            <p class="quick-invoice__muted">{t('advancedHelp')}</p>
+            {#if project.streams.length > 1}
+              <label class="quick-invoice__field">
+                <span>{t('stream')}</span>
+                <select bind:value={streamOverride} onchange={() => schedulePreview(0)}>
+                  <option value="">{t('streamAuto')}</option>
+                  {#each project.streams as stream (stream.id)}
+                    <option value={stream.id}>{streamLabel(stream)}</option>
+                  {/each}
+                </select>
+              </label>
+            {/if}
           </details>
         </section>
       {/if}
@@ -2571,8 +2596,6 @@
                                   <label class="quick-invoice__field"
                                     ><span>{dx('addDay')}</span><input
                                       type="date"
-                                      min={periodStart}
-                                      max={periodEnd}
                                       bind:value={extraEdit.newDay}
                                       data-quick-invoice-day-new
                                     /></label

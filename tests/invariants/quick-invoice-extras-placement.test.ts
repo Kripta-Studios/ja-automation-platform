@@ -371,6 +371,23 @@ describe('duplicate-billing guard across the two invoices (plan 04 §6.4)', () =
     expect(perDiemDays(expenses)).toHaveLength(3);
   });
 
+  it('carries a separately chosen historical allowance day to the expenses invoice', () => {
+    const env = setup();
+    const { f, owner, context, perDiemDays } = env;
+    env.time('2026-08-08', 60);
+    const input = {
+      projectId: f.project.id, periodStart: '2026-08-08', periodEnd: '2026-08-09',
+      customDates: true, expenseInvoice: 'setting' as const,
+      overrides: { extras: [{ workerId: f.worker.userId, itemKind: 'per_diem', addUnits: ['2026-08-02'], reason: 'Agreed day' }] },
+    };
+    const preview = quickInvoicePreview(context(owner), input);
+    expect(preview.companion).toMatchObject({ state: 'ready', subtotalMinor: '10000' });
+    const saved = quickInvoiceCreate(context(owner), { ...input, expectedTotalMinor: preview.totalMinor,
+      expectedCompanionTotalMinor: preview.companion!.totalMinor, requestKey: 'dated-allowance-companion' });
+    if (!saved.ok) throw new Error(saved.reason);
+    expect(perDiemDays(saved.invoiceId)).toEqual([]);
+    expect(perDiemDays(saved.companion!.invoiceId)).toEqual(['2026-08-02','2026-08-08']);
+  });
   it('per diem left out of the expenses invoice stays open for a later invoice', () => {
     const env = setup();
     const { f, owner, context, perDiemDays } = env;

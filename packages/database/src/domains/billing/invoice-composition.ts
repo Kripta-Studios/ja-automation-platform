@@ -22,6 +22,7 @@ export type InvoiceCompositionSourceRef = Readonly<{
 export type InvoiceCompositionScope = Readonly<{
   projectId: string;
   includeAllProjectExpenses?: boolean;
+  includeAllProjectTime?: boolean;
   billingRuleId: string;
   periodStart: string;
   periodEnd: string;
@@ -194,16 +195,16 @@ export class InvoiceCompositionService {
     type: 'time' | 'expense',
     start?: string,
     end?: string,
-    pickedExpenses?: readonly string[],
+    pickedIds?: readonly string[],
   ): SourceRow[] {
     const time = type === 'time';
     const table = time ? 'time_entry' : 'expense';
     const date = time ? 'work_date' : 'spent_on';
     const periodFilter = start ? `AND r.${date} BETWEEN ? AND ?` : '';
-    const pickedFilter = pickedExpenses?.length ? 'OR r.id IN (SELECT value FROM json_each(?))' : '';
+    const pickedFilter = pickedIds?.length ? 'OR r.id IN (SELECT value FROM json_each(?))' : '';
     const where = start && pickedFilter ? `AND (r.${date} BETWEEN ? AND ? ${pickedFilter})` : periodFilter;
     const params = start ? [projectId, start, end!] : [projectId];
-    if (start && pickedFilter) params.push(JSON.stringify(pickedExpenses));
+    if (start && pickedFilter) params.push(JSON.stringify(pickedIds));
     return this.sqlite
       .prepare(
         `SELECT r.*,u.name worker_name,r.${date} date,
@@ -438,7 +439,7 @@ export class InvoiceCompositionService {
     };
   }
 
-  sources(principal: Principal, input: InvoiceCompositionScope, pickedExpenses?: readonly string[]) {
+  sources(principal: Principal, input: InvoiceCompositionScope, pickedExpenses?: readonly string[], pickedTime?: readonly string[]) {
     this.adapter.authorize(principal);
     const rule = this.scope(input);
     const allTime = this.rows(input.projectId, 'time');
@@ -451,8 +452,8 @@ export class InvoiceCompositionService {
     const rows = types.flatMap((type) =>
       this.rows(
         input.projectId, type,
-        type === 'expense' && input.includeAllProjectExpenses ? undefined : input.periodStart,
-        input.periodEnd, type === 'expense' ? pickedExpenses : undefined,
+        (type === 'expense' ? input.includeAllProjectExpenses : input.includeAllProjectTime) ? undefined : input.periodStart,
+        input.periodEnd, type === 'expense' ? pickedExpenses : pickedTime,
       ).map((row) => ({
         type,
         row,
@@ -498,7 +499,10 @@ export class InvoiceCompositionService {
 
   private validate(principal: Principal, input: InvoiceCompositionInput, allowEmpty = false) {
     const refs = this.refs(input.sources, allowEmpty);
-    const inventory = this.sources(principal, input, refs.filter((ref) => ref.type === 'expense').map((ref) => ref.id));
+    const inventory = this.sources(principal, input,
+      refs.filter((ref) => ref.type === 'expense').map((ref) => ref.id),
+      refs.filter((ref) => ref.type === 'time').map((ref) => ref.id),
+    );
     const selected = refs.map((ref) => {
       const source = inventory.sources.find((row) => row.type === ref.type && row.id === ref.id);
       if (!source)

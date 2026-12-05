@@ -13,6 +13,7 @@ import {
   projectCalendarDate,
   projectWeekFor,
 } from '@ja/database';
+import { projectHourBillingStateSql } from './project-hour-billing';
 import { buildMissingList, missingPeopleCount } from './missing-list';
 import { personDisplayName } from '$lib/portal/display-name';
 import type { openPortalRepository } from './portal-repository';
@@ -144,6 +145,8 @@ export type ProjectHubData = {
     currency: string;
     approvedUnbilledMinor: string;
     unbilledMinutes: number;
+    invoicedMinutes: number;
+    notYetInvoicedMinutes: number;
     receivableMinor: string;
     budgetMinor: string | null;
     budgetConsumedBps: string | null;
@@ -422,11 +425,20 @@ export function projectHubData(
                      AND replacement.approval_state IN ('approved','locked'))`,
       )
       .get(projectId) as { minutes: number };
+    const billedHours = sqlite
+      .prepare(`
+        SELECT bucket,SUM(minutes) minutes FROM (
+          SELECT t.minutes,${projectHourBillingStateSql(sqlite)} bucket FROM time_entry t WHERE t.project_id=?
+        ) GROUP BY bucket
+      `)
+      .all(projectId) as Array<{ bucket: string | null; minutes: number }>;
     const outstanding = invoices.reduce((sum, row) => sum + BigInt(row.outstandingMinor), 0n);
     finance = {
       currency: String(allTime.currency ?? ''),
       approvedUnbilledMinor: String(allTime.approvedUnbilledWipMinor ?? '0'),
       unbilledMinutes: Number(unbilled.minutes ?? 0),
+      invoicedMinutes: billedHours.find((row) => row.bucket === 'hours_invoiced')?.minutes ?? 0,
+      notYetInvoicedMinutes: billedHours.find((row) => row.bucket === 'hours_not_invoiced')?.minutes ?? 0,
       receivableMinor: outstanding.toString(),
       budgetMinor: allTime.budgetMinor == null ? null : String(allTime.budgetMinor),
       budgetConsumedBps:

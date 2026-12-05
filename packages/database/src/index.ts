@@ -1288,6 +1288,7 @@ export * from './domains/commercial/assignment-extras.ts';
 export * from './domains/commercial/assignment-extras-check.ts';
 export * from './domains/commercial/extra-items.ts';
 export * from './domains/commercial/project-extra-defaults.ts';
+export { datedPolicyTable } from './domains/commercial/policy-dates.ts';
 export * from './domains/commercial/bill-to-client.ts';
 export * from './domains/commercial/pay-billing-intervals.ts';
 export * from './domains/commercial/pay-currency.ts';
@@ -1303,7 +1304,7 @@ export {
 export * from './v3-repository.ts';
 export { recordAuditEvent } from './core/audit.ts';
 export { isDatabaseBusyError, logDatabaseBusyRetry } from './core/busy-retry.ts';
-export { assertLiveSession } from './core/authorization.ts';
+export { assertActiveAccount, assertLiveSession } from './core/authorization.ts';
 export * from './domains/localized-artifacts/index.ts';
 export * from './domains/accounting-pack/index.ts';
 export * from './domains/expenses/assignment-expense-policy-repository.ts';

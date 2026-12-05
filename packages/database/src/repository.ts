@@ -7620,6 +7620,22 @@ export class PortalRepository {
    * original row remains the invoice source even when threshold derivation
    * creates two invoice-line slices.
    */
+  /** Selected hours keep their actual work dates, including their original weekly overtime context. */
+  private selectedTimeRange(
+    projectId: string, periodStart: string, periodEnd: string, selection?: readonly InvoiceCompositionSourceRef[],
+  ) {
+    if (selection) {
+      const ids = selection.filter((ref) => ref.type === 'time').map((ref) => ref.id);
+      if (ids.length) {
+        const dates = this.sqlite.prepare(
+          'SELECT MIN(work_date) first,MAX(work_date) last FROM time_entry WHERE project_id=? AND id IN (SELECT value FROM json_each(?))',
+        ).get(projectId, JSON.stringify(ids)) as { first: string | null; last: string | null };
+        if (dates.first && dates.last) return { start: dates.first, end: dates.last };
+      }
+    }
+    return { start: periodStart, end: periodEnd };
+  }
+
   private billingTimeSlices(
     projectId: string,
     periodStart: string,
@@ -7627,6 +7643,8 @@ export class PortalRepository {
     selection?: readonly InvoiceCompositionSourceRef[],
     options: Readonly<{ includeNotBilled?: boolean }> = {},
   ): readonly BillingTimeSlice[] {
+    if (selection && !selection.some((ref) => ref.type === 'time')) return [];
+    ({ start: periodStart, end: periodEnd } = this.selectedTimeRange(projectId, periodStart, periodEnd, selection));
     const rows = this.sqlite
       .prepare(
         `SELECT id,project_id,worker_id,work_date,category,activity_code,minutes,
@@ -8718,12 +8736,13 @@ export class PortalRepository {
       );
       const candidateSourceIds = new Set(slices.map((slice) => slice.row.id));
       const eligibleSourceIds = new Set<string>();
+      const workRange = this.selectedTimeRange(rule.project_id, periodStart, periodEnd, selection);
       const pending = this.sqlite
         .prepare(
           // Unsent hours of a person "Not billed to the client" never block an invoice.
           `SELECT id,approval_state FROM time_entry WHERE project_id=? AND work_date BETWEEN ? AND ? AND approval_state NOT IN ('approved','locked','rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl WHERE rcl.record_type='time_entry' AND rcl.original_id=time_entry.id) AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}`,
         )
-        .all(rule.project_id, periodStart, periodEnd) as Array<{
+        .all(rule.project_id, workRange.start, workRange.end) as Array<{
         id: string;
         approval_state: string;
       }>;
@@ -8830,7 +8849,7 @@ export class PortalRepository {
         ).map((row) => [row.sourceId, row.state]),
       );
       timeReadiness = summarizeTimeReadiness(
-        billingTimeReadinessRecords(this.sqlite, rule.project_id, periodStart, periodEnd)
+        billingTimeReadinessRecords(this.sqlite, rule.project_id, workRange.start, workRange.end)
           .filter((row) => invoiceSourceSelected(selection, 'time', row.id))
           .map((row) => {
             const parts = sourceSlices.get(row.id) ?? [];
@@ -11394,6 +11413,7 @@ export class PortalRepository {
             paymentTermsDays: rule.payment_terms_days,
             invoiceDate: timestamp.slice(0, 10),
             billingRuleVersion: rule.version,
+            billingRuleEffectiveTo: rule.effective_to,
             includeExpenses: rule.include_expenses === 1,
             billingCalculationFingerprint: provenance.fingerprint,
             calculationSelections: provenance.selectedRules,
@@ -12193,15 +12213,6 @@ export class PortalRepository {
     const adjustments = (overrides?.extras ?? []).filter(
       (item) => !componentLeftOut(overrides, item.workerId, extraAdjustmentComponent(item.itemKind)),
     );
-    for (const item of adjustments)
-      for (const unit of item.addUnits) {
-        const inPeriod =
-          unit.length === 7
-            ? unit >= periodStart.slice(0, 7) && unit <= periodEnd.slice(0, 7)
-            : unit >= periodStart && unit <= periodEnd;
-        if (!inPeriod)
-          throw new ValidationError(`Days added to this invoice must be in its period (${unit})`);
-      }
     try {
       return clientExtraCharges(this.sqlite, {
         projectId,
@@ -13036,8 +13047,15 @@ export class PortalRepository {
       current.enabled !== 1 ||
       current.version < Number(configuration.billingRuleVersion) ||
       (current.include_expenses === 1) !== configuration.includeExpenses ||
-      invoice.period_start < current.effective_from ||
-      (current.effective_to !== null && invoice.period_end > current.effective_to)
+      // Manual service dates may extend beyond the rule's original window. A change to
+      // effective_from is part of the calculation fingerprint. A later cutoff matters
+      // only when it shortens the original window and touches this invoice.
+      (current.effective_to !== null && invoice.period_end > current.effective_to &&
+        (configuration.billingRuleEffectiveTo === undefined
+          ? current.version !== Number(configuration.billingRuleVersion)
+          : configuration.billingRuleEffectiveTo === null ||
+            (typeof configuration.billingRuleEffectiveTo === 'string' &&
+              current.effective_to < configuration.billingRuleEffectiveTo)))
     )
       throw stale();
     try {

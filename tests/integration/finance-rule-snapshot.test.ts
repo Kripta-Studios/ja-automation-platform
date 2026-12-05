@@ -1,3 +1,4 @@
+import { saveClientRate } from '../../apps/portal/src/lib/server/rates-core';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,11 +24,13 @@ import {
 } from '../fixtures/b5-test-environment.js';
 
 const directories: string[] = [];
+const openedDatabases: Sqlite[] = [];
 const restores: Array<() => void> = [];
 beforeEach(() => {
   restores.push(installB5TestDeploymentIdentity());
 });
 afterEach(() => {
+  for (const sqlite of openedDatabases.splice(0)) sqlite.close();
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
   for (const restore of restores.splice(0).reverse()) restore();
@@ -84,6 +87,7 @@ function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'ja-finance-snapshot-'));
   directories.push(directory);
   const { sqlite } = createDatabase(join(directory, 'app.db'));
+  openedDatabases.push(sqlite);
   const repository = new PortalRepository(sqlite);
   const v3 = new V3Repository(sqlite);
   for (const [id, role] of [
@@ -278,6 +282,30 @@ function fixture() {
 }
 
 describe('finance rule snapshot', () => {
+  it('shows dated person rates across their projects and isolates edits to one work category', () => {
+    const {sqlite, v3, owner, usd, eur} = fixture();
+    const projects = sqlite.prepare('SELECT * FROM project').all();
+    const workerId = 'worker-a';
+    const overview = (workDate: string) => buildRatesOverview(sqlite,v3,owner,projects,{workerId,workDate}).personRates!;
+    expect(overview('2026-07-01').projects.every(project => project.rows.length === 0)).toBe(true);
+    const before = overview('2026-08-03');
+    expect(before.projects.map(project => project.id).sort()).toEqual([usd.id,eur.id].sort());
+    const rows = (date: string) => overview(date).projects.find(project => project.id === usd.id)!.rows;
+    const original = rows('2026-08-03');
+    const edit = (category: string, effectiveFrom: string, amount: string) =>
+      saveClientRate(sqlite,v3,owner,{projectId:usd.id,workerId,category,effectiveFrom,amount});
+    edit('travel','2026-08-10','56');
+    edit('travel','2026-08-03','50');
+    edit('standby','2026-08-03','40');
+    edit('travel','2026-08-03','52');
+    const updated = rows('2026-08-03');
+    expect(updated.find(row => row.category === 'travel')!.client?.amount).toBe('5200');
+    expect(updated.find(row => row.category === 'standby')!.client?.amount).toBe('4000');
+    expect(updated.find(row => row.category === 'regular')).toEqual(original.find(row => row.category === 'regular'));
+    expect(updated.map(row => [row.pay,row.cost])).toEqual(original.map(row => [row.pay,row.cost]));
+    expect(rows('2026-08-02').find(row => row.category === 'travel')!.client?.amount).toBe('7000');
+    expect(rows('2026-08-10').find(row => row.category === 'travel')!.client?.amount).toBe('5600');
+  });
   it('resolves exactly the same rules with and without the in-memory snapshot', () => {
     const { sqlite, usd, eur, days } = fixture();
     const contexts = [usd.id, eur.id].flatMap((projectId) =>

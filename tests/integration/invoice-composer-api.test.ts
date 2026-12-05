@@ -139,6 +139,33 @@ describe('invoice composer HTTP lifecycle and boundaries', () => {
     });
     expect(fixture.sqlite.prepare('SELECT COUNT(*) n FROM invoice').get()!.n).toBe(0);
   });
+  it('shows all project dates and saves exactly the checked out-of-period hours', async () => {
+    const chosen = time(60);
+    const omitted = time(30);
+    const invoiceScope = { ...scope, periodStart: '2026-09-10', periodEnd: '2026-09-11' };
+    const load = async (all: boolean) => {
+      const query = new URLSearchParams(invoiceScope);
+      if (all) query.set('inventory', 'project');
+      const response = await GET({ locals: locals(), url: new URL('http://localhost/app/api/billing/composer?' + query) } as never);
+      expect(response.status).toBe(200);
+      return (await response.json()).sources;
+    };
+    expect(await load(false)).toHaveLength(0);
+    expect(await load(true)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: chosen.id, date: '2026-08-20' }),
+      expect.objectContaining({ id: omitted.id }),
+    ]));
+    const approval = await post({ operation: 'approveSources', projectId: scope.projectId, sources: [chosen] });
+    expect(approval.status).toBe(200);
+    const [approved] = (await approval.json()).sources;
+    const selection = { ...invoiceScope, sources: [{ type: 'time', id: chosen.id, version: approved.version }] };
+    const preview = await post({ operation: 'preview', ...selection });
+    expect(await preview.json()).toMatchObject({ success: true, state: 'ready', subtotalMinor: '6000' });
+    const create = await post({ operation: 'create', ...selection, requestKey: 'composer-api-manual-outside-period' });
+    const result = await create.json();
+    expect(result).toMatchObject({ success: true, invoice: { id: expect.any(String) } });
+    expect(fixture.sqlite.prepare('SELECT source_id FROM invoice_source WHERE invoice_id=? AND source_type=?').all(result.invoice.id, 'time')).toEqual([{ source_id: chosen.id }]);
+  });
   it('approves only selected pending hours and preserves exact preview/retry identity', async () => {
     const chosen = time(60);
     const unchosen = time(30);

@@ -81,8 +81,9 @@ const NEW_COLUMNS: Record<string, string[]> = {
   assignment_extra: ['worker_currency'],
   expense: ['quantity', 'unit_amount_minor', 'assignment_extra_item_id'],
 };
-// Columns later migrations add on a full upgrade, with the value an existing row gets (0104).
+// Columns later migrations add on a full upgrade, with their defaults for existing rows.
 const LATER_COLUMNS: Record<string, Record<string, unknown>> = {
+  expense: { reimbursement_override: null },
   project: { client_office_id: null },
   project_member: { bill_to_client: 1 },
   client_contact: { office_id: null, archived_at: null },

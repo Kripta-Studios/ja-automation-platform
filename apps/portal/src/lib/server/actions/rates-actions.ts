@@ -28,7 +28,7 @@ function rateFailure(error: unknown, kind: string, values: Record<string, string
   } else throw error;
   return fail(code === 'forbidden' ? 403 : code === 'failed' ? 409 : 400, {
     success: false,
-    rateSave: { kind, code, values },
+    rateSave: { kind, code, values, ...(error instanceof RateSaveError && error.assignment ? { assignment: error.assignment } : {}) },
   });
 }
 
@@ -38,7 +38,7 @@ async function runRateSave(event: PortalActionEvent, kind: 'client' | 'pay') {
     return fail(401, { success: false, rateSave: { kind, code: 'forbidden', values: {} } });
   const object = await formObject(event.request);
   const values = Object.fromEntries(
-    ['projectId', 'workerId', 'amount', 'basis', 'effectiveFrom'].map((key) => [
+    ['projectId', 'workerId', 'amount', 'category', 'basis', 'effectiveFrom'].map((key) => [
       key,
       String(object[key] ?? '').slice(0, 200),
     ]),

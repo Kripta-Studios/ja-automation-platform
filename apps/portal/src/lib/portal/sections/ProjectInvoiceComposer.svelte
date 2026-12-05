@@ -85,6 +85,7 @@
     role,
     userId,
     initialRuleId = '',
+    initialTimeRefs = [],
     initialDate = '',
     initialPeriodStart = '',
     initialPeriodEnd = '',
@@ -100,6 +101,7 @@
     role: string;
     userId: string;
     initialRuleId?: string;
+    initialTimeRefs?: Array<{ id: string; version: number }>;
     initialDate?: string;
     initialPeriodStart?: string;
     initialPeriodEnd?: string;
@@ -166,6 +168,7 @@
   let busy = $state(false);
   let worker = $state('');
   let stateFilter = $state('all');
+  let allProjectRecords = $state(true);
   let preserveSelectionOnReload = $state(false);
   let feedback = $state<Feedback | null>(null);
   let notice = $state('');
@@ -267,6 +270,7 @@
   const currentScope = $derived(
     JSON.stringify({
       projectId: currentProjectId,
+      allProjectRecords,
       billingRuleId: ruleId,
       periodStart: start,
       periodEnd: end,
@@ -473,9 +477,9 @@
     }
     return result;
   }
-  async function loadRecords(preserve = false, align = true): Promise<boolean> {
+  async function loadRecords(preserve = false, align = true, timeRefs: typeof initialTimeRefs = []): Promise<boolean> {
     if (!rule || busy || uncertainCreate) return false;
-    if (align) {
+    if (align && !allProjectRecords) {
       const adjusted = compatibleBillingPeriod(periodStream(rule), { start, end });
       if (!adjusted) {
         feedback = { code: 'INVOICE_COMPOSER_SELECTION_INVALID' };
@@ -494,7 +498,7 @@
     preview = null;
     let loaded = false;
     try {
-      const response = await fetch(`${endpoint}?${new URLSearchParams(requestInput)}`);
+      const response = await fetch(`${endpoint}?${new URLSearchParams(allProjectRecords ? { ...requestInput, inventory: 'project' } : requestInput)}`);
       const result = await readResponse(response, requestIdentity);
       if (loadIdentity() !== requestIdentity) {
         if (preserve) preserveSelectionOnReload = true;
@@ -508,6 +512,15 @@
               inventory!.sources.some((source) => key(source) === value && !reserved(source)),
             )
           : [];
+        if (timeRefs.length) {
+          const inventoryById = new Map(inventory.sources.filter(source => source.type === 'time').map(source => [source.id, source]));
+          const valid = timeRefs.every(ref => {
+            const source = inventoryById.get(ref.id);
+            return source && !source.containingInvoice && !reserved(source) && source.version === ref.version;
+          });
+          selected = valid ? timeRefs.map(ref => 'time:' + ref.id) : [];
+          if (!valid) feedback = { code: 'INVOICE_COMPOSER_SELECTION_INVALID' };
+        }
         if (!preserve) {
           assignmentFrom = start;
           assignmentTo = '';
@@ -727,7 +740,8 @@
     if (polling) clearTimeout(polling);
   });
   let initialized = '';
-  const storageKey = $derived(`ja-invoice-composer:${userId}:${projectId ?? 'standalone'}`);
+  const storageKey = $derived(`ja-invoice-composer:${userId}:${projectId ?? 'standalone'}` +
+    (initialTimeRefs.length ? ':hours:' + initialTimeRefs.map(ref => ref.id + ':' + ref.version).join(',') : ''));
   let restored: {
     ruleId: string;
     start: string;
@@ -782,7 +796,7 @@
     const compatiblePeriod = rule
       ? compatibleBillingPeriod(periodStream(rule), { start, end })
       : null;
-    if (!compatiblePeriod || compatiblePeriod.start !== start || compatiblePeriod.end !== end) {
+    if (!allProjectRecords && (!compatiblePeriod || compatiblePeriod.start !== start || compatiblePeriod.end !== end)) {
       feedback = {
         code: 'INVOICE_COMPOSER_SELECTION_INVALID',
         reasons: [{ code: 'invalid_period' }],
@@ -943,7 +957,7 @@
       invoice = { ...restoreState.invoice, state: 'loading' };
       void refreshInvoice().then(schedulePoll);
     }
-    void loadRecords(Boolean(restoreState));
+    void loadRecords(Boolean(restoreState), initialTimeRefs.length === 0, restoreState ? [] : initialTimeRefs);
     restored = null;
   });
   $effect(() => {
@@ -1060,7 +1074,7 @@
             bind:value={start}
             onchange={() => {
               preview = null;
-              preserveSelectionOnReload = false;
+              preserveSelectionOnReload = allProjectRecords;
             }}
             required
             disabled={busy || formBusy || !!invoice || uncertainCreate}
@@ -1072,13 +1086,19 @@
             bind:value={end}
             onchange={() => {
               preview = null;
-              preserveSelectionOnReload = false;
+              preserveSelectionOnReload = allProjectRecords;
             }}
             required
             disabled={busy || formBusy || !!invoice || uncertainCreate}
           /></label
         >
-        <p class="composer-field-help composer-period-help">{text('inclusivePeriodHelp')}</p>
+        <label>
+          <input type="checkbox" data-composer-project-inventory checked={allProjectRecords}
+            disabled={busy || formBusy || !!invoice || uncertainCreate}
+            onchange={(event) => { allProjectRecords = event.currentTarget.checked; void loadRecords(true, false); }} />
+          {text('allProjectRecords')}
+        </label>
+        <p class="composer-field-help composer-period-help">{text(allProjectRecords ? 'allProjectPeriodHelp' : 'inclusivePeriodHelp')}</p>
         {#if rule && ['weekly', 'every_14_days', 'semi_monthly', 'monthly'].includes(String(rule.cadence_type))}
           <div class="composer-period-presets" aria-label={text('currentBillingPeriod')}>
             <button

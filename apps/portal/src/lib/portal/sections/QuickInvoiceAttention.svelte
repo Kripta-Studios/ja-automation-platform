@@ -1054,7 +1054,7 @@
       <label class="qa__check">
         <input type="checkbox" checked={Boolean(row.selected)} disabled={disabled || Boolean(busy) || row.approvalState !== 'approved'}
           onchange={(event) => pickExpense(row, event.currentTarget)} />
-        {t(needsCharge(row) ? 'expenseClassifyAndInclude' : 'selectExpense')}<span class="sr-only"> · {rowTitle(row)} · {dateText(row.date)}</span>
+        {t(needsCharge(row) ? 'expenseClassifyAndInclude' : 'selectExpense')}<span class="sr-only">{' '}· {rowTitle(row)} · {dateText(row.date)}</span>
       </label>
     {/if}
     <div class="qa__person-main">

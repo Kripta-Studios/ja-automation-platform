@@ -1,4 +1,6 @@
 <script lang="ts">
+  import RateAssignmentDateHelp from './RateAssignmentDateHelp.svelte';
+  import type { RateAssignmentWindow } from '../rate-assignment-window';
   import { SvelteDate, SvelteMap } from 'svelte/reactivity';
   /**
    * Project hub Team tab (owner round 2026-11-16): who is on the project, their
@@ -764,7 +766,9 @@
   let rateFormFor = $state<string | null>(null); // workerId, or '' for the whole project
   let rateValue = $state('');
   let rateFrom = $state('');
+  let rateAssignment = $state<RateAssignmentWindow | undefined>();
   function openRate(workerId: string, from: string) {
+    rateAssignment = undefined;
     rateFormFor = workerId;
     rateValue = '';
     rateFrom = from || projectStart || today;
@@ -772,6 +776,7 @@
   async function saveRate(event: SubmitEvent) {
     event.preventDefault();
     if (busy || rateFormFor === null) return;
+    rateAssignment = undefined;
     busy = true;
     try {
       const result = await post(`${projectHref}?/setClientRate`, {
@@ -783,7 +788,11 @@
         notify(h('rateSaved'), 'success');
         rateFormFor = null;
         await invalidateAll();
-      } else notify(describe(result.type === 'failure' ? result.data : null), 'danger');
+      } else {
+        const data = result.type === 'failure' ? result.data : null;
+        rateAssignment = data?.rateAssignment as RateAssignmentWindow | undefined;
+        if (!rateAssignment) notify(describe(data), 'danger');
+      }
     } catch {
       notify(describe(null), 'danger');
     } finally {
@@ -804,7 +813,15 @@
         bind:value={rateValue}
       /></label
     >
-    <label>{h('rateFrom')}<input type="date" required bind:value={rateFrom} /></label>
+    <label>{h('rateFrom')}<input type="date" name="effectiveFrom" required bind:value={rateFrom} /></label>
+    {#if rateAssignment}
+      <RateAssignmentDateHelp {locale} assignment={rateAssignment} onuse={(date, button) => {
+        rateFrom = date;
+        rateAssignment = undefined;
+        const field = button.form?.elements.namedItem('effectiveFrom');
+        if (field instanceof HTMLInputElement) field.focus();
+      }} />
+    {/if}
     <div class="hub-inline-actions">
       <button type="button" class="secondary-button" onclick={() => (rateFormFor = null)}
         >{h('cancel')}</button

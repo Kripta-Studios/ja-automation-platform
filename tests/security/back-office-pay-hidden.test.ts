@@ -202,6 +202,11 @@ describe('pay routes and pay-writing actions (B11)', () => {
   it('refuses the cost calculation, worked examples and pay-writing form actions with pay off', () => {
     expect(blocked('/projects/p1/calculation')).toBe(true);
     expect(blocked('/finance/preview')).toBe(true);
+    // R4 finance engine: Income / Cost / Profit API and the overhead switch.
+    for (const route of ['/api/finance/summary', '/api/finance/breakdown', '/api/finance/lines'])
+      expect({ route, blocked: blocked(route) }).toEqual({ route, blocked: true });
+    expect(blocked('/api/projects/p1/overhead', 'POST')).toBe(true);
+    expect(blocked('/api/finance/summary', 'GET', on)).toBe(false);
     for (const action of [
       'savePersonTerms',
       'savePeopleTerms',

@@ -134,7 +134,7 @@ function artifactWorker() {
 
 // One test, one browser, one page: every required viewport is exercised sequentially.
 // The users/client come from the disposable E2E fixture; project rows are created through UI.
-test('new project opens from the dashboard and lands in its project workspace', async ({
+test('new project opens from the project directory and lands in its project workspace', async ({
   page,
 }, info) => {
   const unexpectedErrors: string[] = [];
@@ -150,20 +150,20 @@ test('new project opens from the dashboard and lands in its project workspace', 
   await signIn(page, 'owner');
   for (const viewport of widths) {
     await page.setViewportSize(viewport);
-    await page.goto(portal('/?lang=en'));
-    await page.getByRole('link', { name: 'New project', exact: true }).click();
+    await page.goto(portal('/projects?lang=en'));
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
     const form = page.locator('form[action="?/createProject"]');
     await expect(form).toBeVisible();
     for (const [field, label] of [
       ['clientId', 'Client'],
-      ['name', 'Name'],
+      ['name', 'Project name'],
       ['costCenterCode', 'Cost center code'],
     ] as const) {
       const control = form.locator(`[name="${field}"]`);
       await expect(
         form.getByRole(field === 'clientId' ? 'combobox' : 'textbox', {
           name: label,
-          exact: field !== 'costCenterCode',
+          exact: false,
         }),
       ).toBeVisible();
       await control.scrollIntoViewIfNeeded();
@@ -234,19 +234,17 @@ test('two people submit actual work, Owner selects and approves it, then issues 
       const workDate = `2026-10-${String(index + 1).padStart(2, '0')}`;
       const name = `Invoice journey ${viewport.width} ${randomUUID()}`;
       await role(page, 'owner');
-      await page.goto(portal('/?lang=en'));
-      await page.getByRole('link', { name: 'New project', exact: true }).click();
+      await page.goto(portal('/projects?lang=en'));
+      await page.getByRole('button', { name: 'New project', exact: true }).click();
       const creation = page.locator('form[action="?/createProject"]');
       await creation
         .locator('[name="clientId"]')
         .selectOption('00000000-0000-4000-8000-000000000107');
-      await creation.getByRole('textbox', { name: /^Name\b/u }).fill(name);
-      await creation.locator('#project-create-context > summary').click();
+      await creation.getByRole('textbox', { name: /^Project name\b/u }).fill(name);
       await creation.locator('[name="projectManagerId"]').selectOption(manager.id);
       await creation.locator('[name="costCenterCode"]').fill(`JNY-${Date.now()}${index}`);
       await creation.locator('[name="startDate"]').fill('2026-10-01');
       const people = creation.locator('#project-create-people');
-      await people.locator(':scope > summary').click();
       await people.getByText('Project defaults for people (optional)', { exact: true }).click();
       await people.getByLabel('Save default rates, pay and expense terms for this project').check();
       await people.getByLabel('Terms effective from', { exact: true }).fill('2026-10-01');
@@ -294,25 +292,16 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         name: 'Invoice issuer (J&A Automation)',
         exact: true,
       });
-      const issuerOption = await issuer
-        .locator('option')
-        .evaluateAll((items) =>
-          items
-            .find((item) => item.textContent?.includes('J&A Automation LLC (USD)'))
-            ?.getAttribute('value'),
-        );
-      expect(issuerOption, 'USD issuer must be available').toBeTruthy();
-      await issuer.selectOption(issuerOption!);
+      const issuerOption = 'legal-entity-ja-usa';
+      await expect(issuer.locator('option[value="legal-entity-ja-usa"]')).toHaveText(/J&A Automation LLC.*USD/u);
+      await issuer.selectOption(issuerOption);
+      const legacyTax = setup.locator('details.hours-tax__advanced');
+      if (!(await legacyTax.evaluate((element) => (element as HTMLDetailsElement).open))) {
+        await legacyTax.locator('summary').click();
+      }
       const tax = setup.getByRole('combobox', { name: 'Labor tax profile', exact: true });
-      const zeroTax = await tax
-        .locator('option')
-        .evaluateAll((items) =>
-          items
-            .find((item) => item.textContent?.includes('Zero Tax Profile'))
-            ?.getAttribute('value'),
-        );
-      expect(zeroTax).toBeTruthy();
-      await tax.selectOption(zeroTax!);
+      await expect(tax.locator('option[value="tax-profile-zero-usd"]')).toContainText('Zero Tax Profile');
+      await tax.selectOption('tax-profile-zero-usd');
       await setup.getByRole('button', { name: 'Continue', exact: true }).click();
       for (const worker of workers)
         await expect(

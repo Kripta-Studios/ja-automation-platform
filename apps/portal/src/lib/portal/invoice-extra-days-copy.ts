@@ -35,6 +35,32 @@ const copy = {
     '{item}, {name}: {count} días en lugar de {before}',
     '{item}, {name}: {count} dias em vez de {before}',
   ],
+  // Hotel allowance counted by nights (owner decision 2026-12-05).
+  hotelNights: ['Hotel nights', 'Noches de hotel', 'Noites de hotel'],
+  nightsHelp: [
+    'Add or remove hotel nights for this invoice only, at the client price per night. A reason is needed.',
+    'Añade o quita noches de hotel solo en esta factura, al precio por noche del cliente. Hace falta un motivo.',
+    'Adicione ou retire noites de hotel só nesta fatura, pelo preço por noite do cliente. É preciso um motivo.',
+  ],
+  nightsPerson: ['Person', 'Persona', 'Pessoa'],
+  nightsChange: ['Nights to add (+) or remove (−)', 'Noches a añadir (+) o quitar (−)', 'Noites a adicionar (+) ou retirar (−)'],
+  addNight: ['Add a night', 'Añadir una noche', 'Adicionar uma noite'],
+  removeNight: ['Remove a night', 'Quitar una noche', 'Retirar uma noite'],
+  nightsRemovedNote: [
+    'Removed nights stay open for a later invoice.',
+    'Las noches quitadas quedan pendientes para otra factura.',
+    'As noites retiradas ficam em aberto para outra fatura.',
+  ],
+  reasonNeededNights: [
+    'Say why the nights change.',
+    'Indica por qué cambian las noches.',
+    'Diga por que as noites mudam.',
+  ],
+  nightsRow: [
+    '{item}, {name}: {change} nights on this invoice',
+    '{item}, {name}: {change} noches en esta factura',
+    '{item}, {name}: {change} noites nesta fatura',
+  ],
   footer: [
     'Rates, hours and pay are not changed.',
     'Tarifas, horas y pagos no cambian.',

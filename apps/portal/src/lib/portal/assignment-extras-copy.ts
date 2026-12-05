@@ -131,6 +131,9 @@ const copy = {
     'Días aprobados: {days} · Cliente {client} {currency} (en facturas {invoiced}, pendiente {open}) · Trabajador {worker} {currency}',
     'Dias aprovados: {days} · Cliente {client} {currency} (em faturas {invoiced}, pendente {open}) · Trabalhador {worker} {currency}',
   ],
+  checkNights: ['{date} · {item} · {n} nights', '{date} · {item} · {n} noches', '{date} · {item} · {n} noites'],
+  checkNightOne: ['{date} · {item} · 1 night', '{date} · {item} · 1 noche', '{date} · {item} · 1 noite'],
+  checkUnits: ['{date} · {item} · {n} x', '{date} · {item} · {n} x', '{date} · {item} · {n} x'],
   checkWaitingTotals: [
     'Waiting for approval: {days} days · client {client} · worker {worker} {currency}',
     'Pendientes de aprobar: {days} días · cliente {client} · trabajador {worker} {currency}',
@@ -169,6 +172,8 @@ const copy = {
   shortBoth: ['worker + client', 'trabajador + cliente', 'trabalhador + cliente'],
   day: ['day', 'día', 'dia'],
   month: ['month', 'mes', 'mês'],
+  night: ['night', 'noche', 'noite'],
+  nights: ['nights', 'noches', 'noites'],
   // Invoice component switches
   includeTitle: [
     'What to bill for each person',
@@ -307,7 +312,11 @@ export function extrasSummary(locale: string, values: ExtrasValues | undefined):
       if (!item.client.trim() && !item.worker.trim()) continue;
       const amount = item.client.trim() || item.worker.trim();
       const per =
-        item.counted === 'quantity' ? '' : `/${t(item.counted === 'month' ? 'month' : 'day')}`;
+        item.counted === 'quantity'
+          ? item.kind === 'hotel'
+            ? `/${t('night')}`
+            : ''
+          : `/${t(item.counted === 'month' ? 'month' : 'day')}`;
       parts.push(`${extraItemDisplayName(locale, item.kind, item.name)} ${amount}${per}`);
     }
   else if (values.perDiemClient || values.perDiemWorker)
@@ -382,9 +391,20 @@ export function payExtraText(
   locale: string,
   row: Readonly<{ kind: string; itemKind?: string | null; itemName?: string | null; basis: string; units: number }>,
 ): string {
+  // A hotel counted by quantity is counted in nights ("Hotel · 5 nights"), never a client price.
   const unit = extrasText(
     locale,
-    row.basis === 'month' ? (row.units === 1 ? 'month' : 'months') : row.units === 1 ? 'day' : 'days',
+    row.basis === 'quantity' && row.itemKind === 'hotel'
+      ? row.units === 1
+        ? 'night'
+        : 'nights'
+      : row.basis === 'month'
+        ? row.units === 1
+          ? 'month'
+          : 'months'
+        : row.units === 1
+          ? 'day'
+          : 'days',
   );
   if (row.itemKind && row.itemKind !== 'per_diem' && row.itemKind !== 'safety')
     return `${extraItemDisplayName(locale, row.itemKind, row.itemName)} · ${row.units} ${unit}`;

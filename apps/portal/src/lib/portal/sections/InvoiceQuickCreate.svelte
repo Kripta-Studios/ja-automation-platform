@@ -193,6 +193,9 @@
     itemName?: string;
     addDays: string[];
     removeDays: string[];
+    /** Nights of an item counted by quantity (the hotel), instead of days. */
+    addNights?: number;
+    removeNights?: number;
     reason: string;
   };
   type Overrides = {
@@ -1447,9 +1450,75 @@
     else editing = '';
   }
 
+  // Hotel nights on this invoice (owner decision 2026-12-05): + / − nights, reason required.
+  let nightsEdit = $state({ workerId: '', change: 0, reason: '', error: '' });
+  function openNights(): void {
+    if (editing === 'nights') {
+      editing = '';
+      return;
+    }
+    const people = preview?.components ?? [];
+    const workerId = people[0]?.workerId ?? '';
+    const current = extraAdjustment(workerId, 'hotel');
+    editing = 'nights';
+    nightsEdit = {
+      workerId,
+      change: (current?.addNights ?? 0) - (current?.removeNights ?? 0),
+      reason: current?.reason ?? '',
+      error: '',
+    };
+  }
+  function pickNightsPerson(workerId: string): void {
+    const current = extraAdjustment(workerId, 'hotel');
+    nightsEdit = {
+      workerId,
+      change: (current?.addNights ?? 0) - (current?.removeNights ?? 0),
+      reason: current?.reason ?? nightsEdit.reason,
+      error: '',
+    };
+  }
+  async function setNights(workerId: string, change: number, reason: string): Promise<void> {
+    nightsEdit.error = '';
+    if (!workerId) return;
+    const others = (overrides.extras ?? []).filter(
+      (candidate) => !(candidate.workerId === workerId && itemKeyOf(candidate) === 'hotel'),
+    );
+    if (change !== 0 && reason.trim().length < 3) {
+      nightsEdit.error = dx('reasonNeededNights');
+      return;
+    }
+    const next =
+      change !== 0
+        ? [
+            ...others,
+            {
+              workerId,
+              itemKind: 'hotel',
+              addDays: [],
+              removeDays: [],
+              ...(change > 0 ? { addNights: change } : { removeNights: -change }),
+              reason: reason.trim(),
+            },
+          ]
+        : others;
+    overrides = { ...overrides, extras: next.length ? next : undefined };
+    await loadPreview();
+    if (overrideError) nightsEdit.error = overrideError;
+    else if (editing === 'nights') editing = '';
+  }
+
   /** "Per diem, Ana: 7 days instead of 6" rows of the "changed for this invoice" box. */
   const extraRows = $derived(
     (overrides.extras ?? []).map((item) => {
+      if (item.addNights || item.removeNights)
+        return {
+          item,
+          text: dx('nightsRow', {
+            item: extraItemDisplayName(locale, item.itemKind, item.itemName),
+            name: preview?.components?.find((person) => person.workerId === item.workerId)?.name ?? '',
+            change: item.addNights ? `+${item.addNights}` : `−${item.removeNights}`,
+          }),
+        };
       const group = shown?.groups.find(
         (candidate) => candidate.workerId === item.workerId && groupItemKey(candidate) === itemKeyOf(item),
       );
@@ -2470,6 +2539,100 @@
                         <td class="quick-invoice__money">{money(group.amountMinor)}</td>
                       </tr>
                     {/each}
+                  {/if}
+                  {#if shown === preview && preview.components?.length && (expenses.length || (overrides.extras ?? []).some((item) => item.addNights || item.removeNights))}
+                    <tr data-quick-invoice-nights>
+                      <td>
+                        <span class="quick-invoice__line-label">{dx('hotelNights')}</span>
+                      </td>
+                      <td class="quick-invoice__money">
+                        <button
+                          type="button"
+                          class="quick-invoice__change"
+                          aria-expanded={editing === 'nights'}
+                          aria-controls="quick-invoice-nights-edit"
+                          disabled={previewLoading || fixing}
+                          onclick={openNights}
+                          data-quick-invoice-nights-change>{t('lineChange')}</button
+                        >
+                      </td>
+                    </tr>
+                    {#if editing === 'nights'}
+                      <tr class="quick-invoice__edit-row">
+                        <td colspan="2">
+                          <div class="quick-invoice__edit" id="quick-invoice-nights-edit" role="group" data-quick-invoice-nights-edit>
+                            <p class="quick-invoice__muted">{dx('nightsHelp')}</p>
+                            {#if (preview.components?.length ?? 0) > 1}
+                              <label class="quick-invoice__field"
+                                ><span>{dx('nightsPerson')}</span><select
+                                  value={nightsEdit.workerId}
+                                  onchange={(event) => pickNightsPerson(event.currentTarget.value)}
+                                  data-quick-invoice-nights-person
+                                >
+                                  {#each preview.components ?? [] as person (person.workerId)}
+                                    <option value={person.workerId}>{person.name}</option>
+                                  {/each}
+                                </select></label
+                              >
+                            {/if}
+                            <fieldset class="quick-invoice__days">
+                              <legend>{dx('nightsChange')}</legend>
+                              <div class="quick-invoice__days-add">
+                                <button
+                                  type="button"
+                                  class="secondary-button"
+                                  aria-label={dx('removeNight')}
+                                  disabled={nightsEdit.change <= -99}
+                                  onclick={() => (nightsEdit.change -= 1)}
+                                  data-quick-invoice-nights-minus>−</button
+                                >
+                                <output data-quick-invoice-nights-value
+                                  >{nightsEdit.change > 0 ? `+${nightsEdit.change}` : nightsEdit.change < 0 ? `−${-nightsEdit.change}` : '0'}</output
+                                >
+                                <button
+                                  type="button"
+                                  class="secondary-button"
+                                  aria-label={dx('addNight')}
+                                  disabled={nightsEdit.change >= 99}
+                                  onclick={() => (nightsEdit.change += 1)}
+                                  data-quick-invoice-nights-plus>+</button
+                                >
+                              </div>
+                              {#if nightsEdit.change < 0}<p class="quick-invoice__muted">{dx('nightsRemovedNote')}</p>{/if}
+                            </fieldset>
+                            <label class="quick-invoice__field"
+                              ><span>{dx('reason')}</span><textarea
+                                rows="2"
+                                maxlength="2000"
+                                bind:value={nightsEdit.reason}
+                                aria-invalid={nightsEdit.error ? 'true' : undefined}
+                                data-quick-invoice-nights-reason
+                              ></textarea></label
+                            >
+                            {#if nightsEdit.error}<p class="quick-invoice__error" role="alert">{nightsEdit.error}</p>{/if}
+                            <div class="quick-invoice__edit-actions">
+                              <button
+                                type="button"
+                                class="primary-button"
+                                disabled={previewLoading}
+                                onclick={() => setNights(nightsEdit.workerId, nightsEdit.change, nightsEdit.reason)}
+                                data-quick-invoice-nights-apply>{t('apply')}</button
+                              >
+                              <button type="button" class="secondary-button" onclick={() => (editing = '')}>{t('cancel')}</button>
+                              {#if extraAdjustment(nightsEdit.workerId, 'hotel')}
+                                <button
+                                  type="button"
+                                  class="quick-invoice__linkbtn"
+                                  onclick={() => setNights(nightsEdit.workerId, 0, '')}
+                                  data-quick-invoice-nights-undo>{t('undoInvoiceChange')}</button
+                                >
+                              {/if}
+                            </div>
+                            <p class="quick-invoice__muted">{dx('footer')}</p>
+                          </div>
+                        </td>
+                      </tr>
+                    {/if}
                   {/if}
                 </tbody>
                 <tfoot>

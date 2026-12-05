@@ -19,6 +19,7 @@
     termsText,
     typedMinor,
     workerExtraLine,
+    isNightsItem,
     type ClientWorkerTermsCopyKey,
     type ExtraItemKind,
   } from '$lib/portal/client-worker-terms-copy';
@@ -288,7 +289,9 @@
             >{t('counted')}<select bind:value={item.counted} data-sheet-item-counted>
               <option value="day">{t('countedDay')}</option>
               <option value="month">{t('countedMonth')}</option>
-              <option value="quantity">{t('countedQty')}</option>
+              <option value="quantity"
+                >{t(item.kind === 'hotel' ? 'countedNights' : 'countedQty')}</option
+              >
             </select></label
           >
         </div>
@@ -302,7 +305,9 @@
             /><small>{t('itemNameHelp')}</small></label
           >
         {/if}
-        {#if item.counted === 'quantity'}<small>{t('countedQtyHelp')}</small>{/if}
+        {#if item.counted === 'quantity'}<small
+            >{t(isNightsItem(item) ? 'countedNightsHelp' : 'countedQtyHelp')}</small
+          >{/if}
         <div class="cpwg-pair">
           <label
             >{t('clientUnit', { currency })}<input

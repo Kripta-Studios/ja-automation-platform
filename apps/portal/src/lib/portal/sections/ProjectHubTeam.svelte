@@ -155,6 +155,17 @@
           invoice: string;
           items?: Record<string, { client: string; worker: string; invoice: string }>;
         }>;
+        /** Nights of an item counted by quantity (the hotel), one row per approved expense. */
+        nights?: Array<{
+          date: string;
+          kind: string;
+          name: string | null;
+          nights: number;
+          client: string;
+          worker: string;
+          workerCurrency: string;
+          invoice: string;
+        }>;
         totals: {
           approvedDays: number;
           waitingDays: number;
@@ -1266,6 +1277,19 @@
                       currency: check.currency,
                     })}{/if}
                 </p>
+                {#if check.nights?.length}
+                  <ul class="hub-extras-from" data-hub-extras-nights={row.workerId}>
+                    {#each check.nights as night, nightIndex (nightIndex)}
+                      <li>
+                        {x(night.kind === 'hotel' ? (night.nights === 1 ? 'checkNightOne' : 'checkNights') : 'checkUnits', {
+                          date: formatDate(night.date),
+                          item: extraItemDisplayName(locale, night.kind, night.name),
+                          n: night.nights,
+                        })}{#if night.client}{` · ${termsText(locale, 'colClient', { currency: check.currency })} ${night.client}`}{/if}{#if night.worker}{` · ${termsText(locale, 'colWorker', { currency: night.workerCurrency })} ${night.worker}`}{/if}{#if night.invoice}{` · ${night.invoice}`}{/if}
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
                 {#if check.days.length}
                   <div class="hub-extras-check-scroll">
                     <table class="hub-extras-check-table">

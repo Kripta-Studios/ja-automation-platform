@@ -781,7 +781,7 @@
         {locale}
       />
     {/if}
-    {#if data.ownerControls && record.version && (record.approval_state === 'approved' || $page.url.searchParams.get('status') === 'reopened' || (data.ownerControls.backOffice && ['draft', 'submitted', 'needs_changes'].includes(String(record.approval_state))))}
+    {#if data.ownerControls && record.version && (data.user?.role === 'owner_admin' || record.approval_state === 'approved' || $page.url.searchParams.get('status') === 'reopened' || (data.ownerControls.backOffice && ['draft', 'submitted', 'needs_changes'].includes(String(record.approval_state))))}
       <TimeOwnerControls
         id={String(record.id)}
         version={Number(record.version)}
@@ -789,25 +789,7 @@
         role={String(data.user?.role)}
         {locale}
         approved={record.approval_state === 'approved'}
-        record={{
-          work_date: String(record.work_date),
-          category: String(record.category),
-          minutes: Number(record.minutes),
-          start_time: record.start_time ? String(record.start_time) : null,
-          end_time: record.end_time ? String(record.end_time) : null,
-          break_minutes: record.break_minutes == null ? null : Number(record.break_minutes),
-          activity_summary: String(record.activity_summary ?? ''),
-        }}
-      />
-    {:else if data.ownerControls && record.version && record.approval_state === 'submitted' && data.user?.role === 'owner_admin'}
-      <!-- R2 (plan 06, 5.5): the Owner fixes waiting hours and approves them in one step. -->
-      <TimeOwnerControls
-        id={String(record.id)}
-        version={Number(record.version)}
-        status={data.ownerControls}
-        role={String(data.user?.role)}
-        {locale}
-        waiting
+        waiting={data.user?.role === 'owner_admin' && record.approval_state === 'submitted'}
         record={{
           work_date: String(record.work_date),
           category: String(record.category),

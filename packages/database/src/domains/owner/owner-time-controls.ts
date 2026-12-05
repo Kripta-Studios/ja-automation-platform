@@ -382,7 +382,7 @@ const BATCH_LIMITS: Readonly<Record<OwnerTimeBatchOperation, number>> = {
   reopen: 50,
   edit: 50,
 };
-const EDITABLE_STATES = ['approved', 'submitted', 'needs_changes'];
+const EDITABLE_STATES = ['approved', 'submitted', 'needs_changes', 'draft'];
 const CHUNK = 400;
 const STATUS_MANY_LIMIT = 200;
 
@@ -944,10 +944,10 @@ export class OwnerTimeControls {
     releaseDraft = false,
   ): OwnerTimeBlock | null {
     if (row.approval_state === 'void') return block('void_entry', MESSAGES.voidEntry);
-    if (!EDITABLE_STATES.includes(row.approval_state))
-      return block('not_editable', MESSAGES.notEditable);
     const invoice = this.invoiceBlockInfo(row, facts, releaseDraft);
     if (invoice) return invoice;
+    if (!EDITABLE_STATES.includes(row.approval_state))
+      return block('not_editable', MESSAGES.notEditable);
     if (facts.openCorrection) return block('correction_open', MESSAGES.correctionOpen);
     if (facts.finalReportId) return block('final_report', MESSAGES.finalReport);
     if (facts.settlement) return block('settled_pay', MESSAGES.settledPay);
@@ -1667,7 +1667,7 @@ export class OwnerTimeControls {
         `UPDATE time_entry SET work_date=?,category=?,minutes=?,start_time=?,end_time=?,break_minutes=?,
             activity_summary=?,billable_minutes=NULL,client_rate_minor=NULL,compensation_amount_minor=NULL,
             internal_cost_minor=NULL,updated_at=?,version=version+1
-          WHERE id=? AND version=? AND approval_state IN ('approved','submitted','needs_changes')
+          WHERE id=? AND version=? AND approval_state IN ('approved','submitted','needs_changes','draft')
             AND invoice_id IS NULL
             AND billing_status='unlocked' AND billing_lock_id IS NULL AND locked_at IS NULL`,
       )
@@ -1775,6 +1775,8 @@ export class OwnerTimeControls {
       if (row.version !== input.version) throw this.staleError();
       let facts = this.factsOf(row);
       const releaseDraft = input.releaseDraft === true;
+      if (row.approval_state === 'draft' && principal.role !== 'owner_admin')
+        throw new AccessDeniedError(BACK_OFFICE_CANNOT);
       const blocked = this.ownerEditBlockInfo(row, facts, releaseDraft);
       if (blocked) throw this.blockedError(blocked, row, facts, principal);
       if (!isStrictIsoCalendarDate(input.workDate)) throw new ValidationError('Enter a valid date');

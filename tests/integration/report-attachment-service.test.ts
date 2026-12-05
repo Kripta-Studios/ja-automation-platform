@@ -602,6 +602,39 @@ describe('CORE-07 report attachment repository service', () => {
     ).toThrow(V3ConflictError);
   });
 
+  it('lets the owner replace a registered project file while preserving the original and its audit trail', () => {
+    const f = fixture();
+    const stamp = new Date().toISOString();
+    f.sqlite.prepare('INSERT INTO session(id,token,user_id,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?)')
+      .run('doc-session','doc-session-token',f.owner.userId,new Date(Date.now()+3600000).toISOString(),stamp,stamp);
+    const owner = { ...f.owner, sessionId: 'doc-session' };
+    const register = (name: string, projectId = f.projectId, finance = false) => {
+      const row = f.v3.reserveUpload(owner, { projectId, originalFilename: name+'.pdf', artifactType: 'drawing',
+        artifactClassification: finance ? 'finance' : 'standard' });
+      f.v3.finalizeUpload(owner, row.reservationId, { sha256: pdfHash(name), mediaType: 'application/pdf', byteLength: 100 });
+      return row.reservationId;
+    };
+    const original = register('a');
+    const corrected = register('b');
+    const otherProject = register('c', f.alternateProjectId);
+    const restricted = register('d', f.projectId, true);
+    expect(() => f.v3.projectDocumentCorrections(f.owner, original)).toThrow(V3AccessDeniedError);
+    const options = f.v3.projectDocumentCorrections(owner, original)!;
+    expect(options.candidates.map((row) => row.id)).toEqual([corrected]);
+    for (const id of [original, otherProject, restricted])
+      expect(() => f.v3.replaceProjectDocument(owner, original, id, options.version, 'Wrong file')).toThrow(V3ConflictError);
+    expect(() => f.v3.replaceProjectDocument(owner, original, corrected, options.version + 1, 'Wrong version')).toThrow(V3ConflictError);
+    f.v3.replaceProjectDocument(owner, original, corrected, options.version, 'Updated drawing');
+    expect(f.sqlite.prepare('SELECT archived_at,sha256 FROM document WHERE id=?').get(original))
+      .toMatchObject({ archived_at: expect.any(String), sha256: pdfHash('a') });
+    expect(f.sqlite.prepare('SELECT supersedes_id,archived_at FROM document WHERE id=?').get(corrected))
+      .toEqual({ supersedes_id: original, archived_at: null });
+    expect(f.sqlite.prepare("SELECT json_extract(details_json,'$.replacementId') replacement FROM audit_event WHERE entity_id=? AND action='document.delete'").get(original))
+      .toEqual({ replacement: corrected });
+    expect(() => f.v3.replaceProjectDocument(owner, original, corrected, options.version, 'Repeat')).toThrow(V3ConflictError);
+    expect(f.v3.authorizeDocument(owner, original).sha256).toBe(pdfHash('a'));
+  });
+
   it.each(scannerPolicyCases)(
     'uses the same fail-closed scanner policy for generic and report finalize/authorize: $name',
     (testCase) => {

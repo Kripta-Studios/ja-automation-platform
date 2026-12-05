@@ -8845,6 +8845,7 @@ const actionExact: Record<string, readonly [string, string]> = {
     'O relatório não pode ser editado.',
   ],
   'action.documents.deleted': ['Documento eliminado.', 'Documento excluído.'],
+  'action.documents.replaced': ['Versión corregida registrada.', 'Versão corrigida registrada.'],
   'action.documents.archived': ['Documento archivado.', 'Documento arquivado.'],
   'action.documents.restored': ['Documento restaurado.', 'Documento restaurado.'],
   'action.validation.documentArchive': [
@@ -9499,6 +9500,7 @@ function englishActionMessage(key: string): string {
     'action.documents.uploaded': 'Private document uploaded and hash-registered.',
     'action.validation.documentIdRequired': 'Document ID required.',
     'action.documents.deleted': 'Document deleted.',
+    'action.documents.replaced': 'Corrected version registered.',
     'action.documents.archived': 'Document archived.',
     'action.documents.restored': 'Document restored.',
     'action.validation.documentArchive': 'Enter an archive reason of 3–500 characters.',

@@ -6,6 +6,17 @@
 type CopyValue = readonly [string, string, string];
 
 const copy = {
+  correctDocument: ['Replace file', 'Sustituir archivo', 'Substituir arquivo'],
+  previousFile: ['Previous file', 'Archivo anterior', 'Arquivo anterior'],
+  correctedDocument: ['Corrected file', 'Archivo corregido', 'Arquivo corrigido'],
+  correctionReason: ['Reason for correction', 'Motivo de la corrección', 'Motivo da correção'],
+  chooseCorrection: ['Choose a registered file', 'Elige un archivo registrado', 'Escolha um arquivo registrado'],
+  documentCorrectionHelp: [
+    'Upload the corrected file to this project with the same type and access settings. Once it is available, choose it here. The original will be archived with your reason.',
+    'Sube el archivo corregido a este proyecto con el mismo tipo y permisos. Cuando esté disponible, selecciónalo aquí. El original se archivará junto con el motivo.',
+    'Envie o arquivo corrigido a este projeto com o mesmo tipo e permissões. Quando estiver disponível, selecione-o aqui. O original será arquivado com o motivo.',
+  ],
+  correctionUnavailable: ['This file is unavailable for replacement here. Manage linked evidence from its original record.', 'Este archivo no está disponible para su sustitución aquí. Gestiona las pruebas vinculadas desde su registro de origen.', 'Este arquivo não está disponível para substituição aqui. Gerencie as evidências vinculadas no registro de origem.'],
   timezoneSearch: ['Search time zone', 'Buscar zona horaria', 'Buscar fuso horário'],
   timezoneChoose: ['Choose a time zone', 'Elige una zona horaria', 'Escolha um fuso horário'],
   timezoneCommon: ['Most used', 'Más usadas', 'Mais usados'],

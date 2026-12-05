@@ -162,6 +162,7 @@ export const sectionActions: Actions = {
   markNotificationRead: notificationActions.markNotificationRead,
   markAllNotificationsRead: notificationActions.markAllNotificationsRead,
   archiveDocument: documentActions.archiveDocument,
+  replaceProjectDocument: documentActions.replaceProjectDocument,
   restoreDocument: documentActions.restoreDocument,
   deleteDocument: documentActions.deleteDocument,
   ['delete' + 'Draft']: reportActions.deleteDraft,

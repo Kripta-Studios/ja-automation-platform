@@ -981,6 +981,9 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           ...common,
           projects,
           selectedDocumentProject,
+          documentCorrection: context.principal.role === 'owner_admin' && url.searchParams.get('correct')
+            ? context.v3.projectDocumentCorrections(context.principal, url.searchParams.get('correct')!)
+            : null,
           ...pageDocuments(
             context.repository
               .listDocuments(

@@ -59,13 +59,6 @@ test('Worker and crew permissions retain project scope and cannot approve submit
           .get(assigned.id, chief.id, worker.id).n,
     )
     .toBe(1);
-  repo.createTimeEntry(repo.principalFor(worker.id), {
-    projectId: assigned.id,
-    workDate: day,
-    category: 'regular',
-    minutes: 60,
-    summary: 'Draft before the worker corrects its hours',
-  });
   for (const role of ['worker2', 'worker']) {
     const c = await browser.newContext();
     try {
@@ -84,6 +77,9 @@ test('Worker and crew permissions retain project scope and cannot approve submit
         await form.locator('input[name="dayProject"][value="' + assigned.id + '"]').check();
       }
       if (role === 'worker2') {
+        await form.getByTestId('time-day-hours').fill('1:00');
+        await form.getByTestId('time-day-save').click();
+        await expect(form.getByTestId('time-day-done')).toBeVisible();
         await form.getByTestId('time-detail-toggle').click();
         await form.getByTestId('time-detail-start').fill('07:18');
         await form.getByTestId('time-detail-end').fill('09:18');

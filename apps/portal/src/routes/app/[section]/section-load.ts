@@ -11,6 +11,7 @@ import { approvedExpensesWaiting } from '$lib/server/approved-expenses-waiting';
 import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
+  clientOfficesAvailable,
   AssignmentExpensePolicyRepository,
   supplierExpenseRulesForViewer,
   supplierExpensePaybackForViewer,
@@ -18,6 +19,7 @@ import {
   MailIdentityRepository,
   listInvoiceEmailDeliveries,
 } from '@ja/database';
+import { canManageClients } from '@ja/domain';
 import { error, redirect } from '@sveltejs/kit';
 import { defaultLookbackPeriod, isRealIsoDate } from '$lib/server/iso-date';
 import type { ProblemData } from '$lib/problem/contract';
@@ -1457,6 +1459,14 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             context.principal.role === 'worker' || teamView || !projectPeopleLoaded
               ? []
               : context.repository.listAllClientContacts(context.principal),
+          projectOfficeChoices:
+            projectWorkflowFrom(url) === 'new-project' &&
+            canManageClients(context.principal) &&
+            clientOfficesAvailable(context.sqlite)
+              ? context.repository.listAllClientOffices(context.principal)
+                  .filter((office) => !office.archived_at)
+                  .map(({ id, client_id, name }) => ({ id, client_id, name }))
+              : [],
           workers: shippedWorkers,
           calendarEntries: teamView ? [] : calendarEntries,
           calendarMonth,

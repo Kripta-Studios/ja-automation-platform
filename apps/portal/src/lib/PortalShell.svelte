@@ -5902,6 +5902,7 @@
               {#if !createdProject}
                 <ProjectCreateForm
                   clients={activeClients}
+                  offices={data.projectOfficeChoices ?? []}
                   contacts={data.contacts ?? []}
                   workers={data.workers ?? []}
                   values={projectFormValues}

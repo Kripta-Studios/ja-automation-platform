@@ -11,6 +11,7 @@ import {
   createDatabase,
 } from '@ja/database';
 import type { Principal } from '@ja/domain';
+import { projectInputSchema } from '@ja/schemas';
 import { invoiceDocumentHtml } from '@ja/reporting';
 import { invoiceDocumentSnapshot } from '../../apps/portal/src/lib/server/invoice-draft-preview.ts';
 import { installB5TestDeploymentIdentity } from '../fixtures/b5-test-environment.js';
@@ -174,6 +175,30 @@ function setup() {
 }
 
 describe('client offices', () => {
+  it('creates projects with an optional office from the posted form and rejects mismatched offices atomically', () => {
+    const f = setup();
+    const office = f.repository.saveClientOffice(f.owner, {
+      clientId: f.client.id, name: 'Regional office', billingAddress: 'North Street',
+    });
+    const fields = {
+      clientId: f.client.id, costCenterCode: 'QA-OFFICE', name: 'Project with office',
+      timezone: 'UTC', billingModel: 'tm', currency: 'USD',
+    };
+    const create = (clientId: string, clientOfficeId?: string) =>
+      f.repository.createProject(f.owner, projectInputSchema.parse({ ...fields, clientId, clientOfficeId }));
+    const officeOf = (id: string) => f.sqlite.prepare('SELECT client_office_id FROM project WHERE id=?').get(id);
+    expect(officeOf(create(f.client.id, office.id).id)).toEqual({ client_office_id: office.id });
+    expect(officeOf(create(f.client.id, '').id)).toEqual({ client_office_id: null });
+    expect(officeOf(create(f.client.id).id)).toEqual({ client_office_id: null });
+    const count = () => f.sqlite.prepare('SELECT count(*) AS total FROM project').get();
+    const before = count();
+    expect(() => create(f.other.id, office.id)).toThrow(/belong/);
+    f.repository.archiveClientOffice(f.owner, office.id);
+    expect(() => create(f.client.id, office.id)).toThrow(/archived/);
+    expect(count()).toEqual(before);
+    f.sqlite.close();
+  }, 180_000);
+
   it('creates, edits, archives (never deletes) and restores offices', () => {
     const f = setup();
     const clarissa = f.repository.createClientContact(f.owner, {

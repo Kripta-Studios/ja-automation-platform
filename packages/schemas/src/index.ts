@@ -199,6 +199,7 @@ export const projectInputSchema = z
     siteName: z.string().trim().max(200).optional(),
     onsiteManager: z.string().trim().max(200).optional(),
     siteLocation: z.string().trim().max(500).optional(),
+    clientOfficeId: z.union([z.literal(''), clientRecordIdSchema]).optional(),
     onsiteContactId: z.union([z.literal(''), clientRecordIdSchema]).optional(),
     onsiteContactName: z.string().trim().max(160).optional(),
     onsiteContactEmail: z.union([z.literal(''), z.email().max(254)]).optional(),

@@ -1431,6 +1431,18 @@ export const projectActions = {
         `Created ${result.projectNumber}`,
       );
     } catch (error) {
+      if (
+        error instanceof ValidationError &&
+        (error.message === 'Office must belong to this client' ||
+          error.message === 'This office is archived. Restore it first.')
+      )
+        return inputFailure(
+          'PROJECT_OFFICE_UNAVAILABLE',
+          'problem.project.fieldsInvalid',
+          error.message,
+          { clientOfficeId: ['problem.project.fieldsInvalid'] },
+          { values: retainedValues, actionName: 'createProject', correlationId: locals.correlationId },
+        );
       if (error instanceof Error && /^Selected worker \d+ is duplicated$/u.test(error.message))
         return actionFail(
           400,

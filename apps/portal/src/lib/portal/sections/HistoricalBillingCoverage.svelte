@@ -125,8 +125,7 @@
               : copy('Hours', 'Horas', 'Horas')} · {t(stream.cadence)} · {stream.currency} ·
           {copy('Payment terms (days)', 'Plazo de pago (días)', 'Prazo de pagamento (dias)')}
           {stream.terms}
-          {#if stream.cutoff}
-            · {copy('Cutoff day', 'Día de corte', 'Dia de corte')} {stream.cutoff}{/if}
+          {#if stream.cutoff}{' · '}{copy('Cutoff day', 'Día de corte', 'Dia de corte')} {stream.cutoff}{/if}
         </li>
       {/each}
     </ul>

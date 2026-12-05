@@ -33,9 +33,9 @@ export function invoicePresentationObject(value: unknown): Row {
  * Time lines printed one row per worker ('worker') or one row per time entry ('detailed');
  * null when the snapshot does not say (older drafts and issued invoices).
  */
-export function invoiceLineGroupingOf(value: unknown): 'worker' | 'detailed' | null {
+export function invoiceLineGroupingOf(value: unknown): 'worker' | 'detailed' | 'hour_type' | null {
   const grouping = invoicePresentationObject(value).lineGrouping;
-  return grouping === 'worker' || grouping === 'detailed' ? grouping : null;
+  return grouping === 'worker' || grouping === 'detailed' || grouping === 'hour_type' ? grouping : null;
 }
 
 export function invoiceBusinessDates(snapshot: Row, createdAt: unknown, paymentTermsDays: unknown) {

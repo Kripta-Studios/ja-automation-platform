@@ -33,6 +33,7 @@ import {
   type InvoiceOverrideInput,
   type ReadinessReason,
 } from '@ja/database';
+import { groupInvoiceLinesByHourType } from '@ja/reporting';
 import { periodForCadence, type BillingCadence } from '@ja/billing-engine';
 import type { openPortalRepository } from './portal-repository';
 import { personDisplayName } from '../portal/display-name';
@@ -172,6 +173,8 @@ export type QuickInvoicePreview = {
   periodEnd: string;
   mode: 'period' | 'selection';
   currency: string;
+  hourTypeRows?: { label: string; hoursLabel?: string; quantity: number; unit: string; rate: string; amount: string }[];
+  defaultLineGrouping?: 'worker' | 'detailed' | 'hour_type';
   groups: QuickInvoiceGroup[];
   subtotalMinor: string;
   taxMinor: string;
@@ -305,6 +308,8 @@ export type QuickInvoiceSplit = {
 
 export type QuickInvoiceProjection = {
   state: 'ready' | 'blocked' | 'empty' | 'existing';
+  hourTypeRows?: { label: string; hoursLabel?: string; quantity: number; unit: string; rate: string; amount: string }[];
+  defaultLineGrouping?: 'worker' | 'detailed' | 'hour_type';
   groups: QuickInvoiceGroup[];
   subtotalMinor: string;
   taxMinor: string;
@@ -1664,6 +1669,16 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
       state: 'ready',
       mode,
       currency: dryRun.totals.currency,
+      defaultLineGrouping: invoice.line_grouping === 'hour_type' || invoice.line_grouping === 'detailed'
+        ? invoice.line_grouping : 'worker',
+      hourTypeRows: groupInvoiceLinesByHourType(dryRun.lines.filter(line => line.sourceType === 'time')).map(line => ({
+        label: String(line.description),
+        hoursLabel: typeof line.hoursLabel === 'string' ? line.hoursLabel : undefined,
+        quantity: Number(line.quantity_numerator ?? line.quantityNumerator) / Number(line.quantity_denominator ?? line.quantityDenominator),
+        unit: String(line.customerBillingUnit ?? parseSnapshot(line.snapshotJson).customerBillingUnit ?? 'hourly'),
+        rate: String(line.unit_price_minor ?? line.unitPriceMinor),
+        amount: String(line.subtotal_minor ?? line.subtotalMinor),
+      })),
       groups: withWorkedMinutes(groupLines(context, dryRun.lines), dryRun.overrides),
       subtotalMinor: dryRun.totals.subtotalMinor,
       taxMinor: dryRun.totals.taxMinor,
@@ -2394,6 +2409,8 @@ function compute(context: Context, input: QuickInvoiceInput): Computed {
           ? {
               state: projectedPreview.state,
               groups: projectedPreview.groups,
+              defaultLineGrouping: projectedPreview.defaultLineGrouping,
+              hourTypeRows: projectedPreview.hourTypeRows,
               subtotalMinor: projectedPreview.subtotalMinor,
               taxMinor: projectedPreview.taxMinor,
               totalMinor: projectedPreview.totalMinor,
@@ -2967,7 +2984,7 @@ type CreateInput = QuickInvoiceInput & {
   /** The separate expense invoice total the user saw (absent: no expense invoice). */
   expectedCompanionTotalMinor?: string | null;
   /** Time lines one row per worker (default) or one row per time entry ('detailed'). */
-  lineGrouping?: 'worker' | 'detailed';
+  lineGrouping?: 'worker' | 'detailed' | 'hour_type';
   /** R2: title on the invoice (snapshot only, max 120, one line). Empty = no title. */
   title?: string | null;
   /** R3 "Bill to" for this invoice only: an office, or null = no office (client address). */
@@ -3039,8 +3056,9 @@ function createWithPlacement(context: Context, input: CreateInput): QuickInvoice
     }
     const ids = [...(main.result.invoiceIds ?? [main.result.invoiceId]), ...(companion ? [companion.invoiceId] : [])];
     // The line layout chosen on New invoice is saved on every draft of this action.
-    for (const invoiceId of ids)
-      context.repository.setInvoiceDraftLineGrouping(context.principal, invoiceId, input.lineGrouping ?? 'worker');
+    if (input.lineGrouping)
+      for (const invoiceId of ids)
+        context.repository.setInvoiceDraftLineGrouping(context.principal, invoiceId, input.lineGrouping);
     // The "Bill to" office and the recipients chosen there go on every draft of this action, in
     // the same transaction (frozen at issue). Absent values add no snapshot key.
     if (input.officeId !== undefined || input.recipients)

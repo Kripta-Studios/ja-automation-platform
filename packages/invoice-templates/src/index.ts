@@ -1518,7 +1518,7 @@ export type RenderedInvoiceTemplate = Readonly<{
 }>;
 
 /** How time lines are printed: one row per worker (default for new invoices) or one per entry. */
-export type InvoiceLineGrouping = 'worker' | 'detailed';
+export type InvoiceLineGrouping = 'worker' | 'detailed' | 'hour_type';
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
@@ -1564,6 +1564,26 @@ export function groupInvoiceLinesByWorker(
   lines: readonly Readonly<Record<string, unknown>>[],
   locale: InvoiceLocale = 'en',
 ): Readonly<Record<string, unknown>>[] {
+  return groupInvoiceTimeLines(lines, locale, 'worker');
+}
+
+export function groupInvoiceLinesByHourType(
+  lines: readonly Readonly<Record<string, unknown>>[],
+  locale: InvoiceLocale = 'en',
+): Readonly<Record<string, unknown>>[] {
+  return groupInvoiceTimeLines(lines, locale, 'hour_type');
+}
+
+const hoursLabels: Readonly<Record<string, string>> = {
+  regular: 'Regular Hours', overtime: 'OT Hours', double_time: 'DT Hours',
+  travel: 'Travel Hours', standby: 'Standby Hours',
+};
+
+function groupInvoiceTimeLines(
+  lines: readonly Readonly<Record<string, unknown>>[],
+  locale: InvoiceLocale,
+  layout: 'worker' | 'hour_type',
+): Readonly<Record<string, unknown>>[] {
   const language = normalizeInvoiceLocale(locale);
   type Group = {
     index: number;
@@ -1573,6 +1593,7 @@ export function groupInvoiceLinesByWorker(
     unit: string;
     unitPrice: unknown;
     kind: 'time' | 'minimum';
+    hoursLabel?: string;
   };
   const groups = new Map<string, Group>();
   const names = new Map<string, string>();
@@ -1596,14 +1617,25 @@ export function groupInvoiceLinesByWorker(
       if (parts.length > 1 && ISO_DAY.test(parts[0]!)) parts.shift();
       const summary = String(nested.activity_summary ?? line.activity_summary ?? '').trim();
       if (summary && parts.length > 1 && parts.at(-1)!.trim() === summary) parts.pop();
-      const label = parts.join(' · ');
+      const hoursLabel = String(lineValue(line, 'hoursLabel') ?? '');
+      const english = hoursLabels[hoursLabel];
+      if (layout === 'hour_type' && (!english || !description.split(' · ').includes(english))) {
+        // A custom description or an older line keeps the exact wording chosen on the draft.
+        output.push(line);
+        continue;
+      }
+      const label = layout === 'hour_type'
+        ? (language === 'en' ? english! : HOURS_LABEL_WORDS[english!]![language === 'es' ? 0 : 1])
+        : parts.join(' · ');
       if (label && !names.has(String(worker))) names.set(String(worker), parts[0]!);
       const category = String(lineValue(line, 'commercialCategory', 'category') ?? 'regular');
       const unit = billedUnit(line) ?? 'hourly';
-      const key = `time|${String(worker)}|${category}|${unit}|${String(price)}|${label}`;
+      const key = layout === 'hour_type'
+        ? JSON.stringify([hoursLabel, unit, String(price)])
+        : `time|${String(worker)}|${category}|${unit}|${String(price)}|${label}`;
       let group = groups.get(key);
       if (!group) {
-        group = { index: output.length, members: [], label, days: [], unit, unitPrice: price, kind: 'time' };
+        group = { index: output.length, members: [], label, days: [], unit, unitPrice: price, kind: 'time', hoursLabel };
         groups.set(key, group);
         output.push(group);
       }
@@ -1613,7 +1645,7 @@ export function groupInvoiceLinesByWorker(
     }
     // Contractual daily-minimum top-ups of the same worker and rate become one row too.
     if (
-      type === 'billing_adjustment' &&
+      layout === 'worker' && type === 'billing_adjustment' &&
       groupable &&
       nested.minimumMinutes !== undefined &&
       nested.extraKind === undefined
@@ -1643,7 +1675,7 @@ export function groupInvoiceLinesByWorker(
   return output.map((entry) => {
     if (!('members' in entry && 'kind' in entry && Array.isArray(entry.members))) return entry;
     const group = entry as Group;
-    if (group.members.length === 1) return group.members[0]!;
+    if (layout === 'worker' && group.members.length === 1) return group.members[0]!;
     let num = 0n;
     let den = 1n;
     let subtotal = 0n;
@@ -1672,7 +1704,7 @@ export function groupInvoiceLinesByWorker(
       unit_price_minor: String(group.unitPrice),
       subtotal_minor: subtotal.toString(),
       customerBillingUnit: group.kind === 'time' ? group.unit : undefined,
-      worker_id: worker,
+      ...(layout === 'worker' ? { worker_id: worker } : { hoursLabel: group.hoursLabel }),
       groupedLineCount: group.members.length,
     };
   });
@@ -1697,8 +1729,9 @@ export function renderInvoiceTemplate(snapshot: InvoiceTemplateSnapshot): Render
     (line) => line.source_type === 'expense' || line.sourceType === 'expense',
   );
   // Only snapshots that ask for it are grouped: older issued invoices keep their rows.
-  const byWorker = snapshot.lineGrouping === 'worker';
-  const shownLabor = byWorker ? groupInvoiceLinesByWorker(laborLines, locale) : laborLines;
+  const groupLines = snapshot.lineGrouping === 'hour_type' ? groupInvoiceLinesByHourType
+    : snapshot.lineGrouping === 'worker' ? groupInvoiceLinesByWorker : null;
+  const shownLabor = groupLines ? groupLines(laborLines, locale) : laborLines;
   const combined =
     (definition.id === 'labor-detailed' || definition.id === 'labor-summary') &&
     laborLines.length > 0 &&
@@ -1710,8 +1743,8 @@ export function renderInvoiceTemplate(snapshot: InvoiceTemplateSnapshot): Render
        ${renderExpensesDetailed({ ...snapshot, lines: expenseLines }, localized, locale)}
        <div class="invoice-section-subtotal"><strong>${escape(localized.expenseSubtotal)}</strong> ${escape(formatMinorUnits(currency, lineSubtotalMinorSum(expenseLines, snapshot), locale))}</div>`
     : renderers[definition.id](
-        byWorker && laborLines.length
-          ? { ...snapshot, lines: groupInvoiceLinesByWorker(lines, locale) }
+        groupLines && laborLines.length
+          ? { ...snapshot, lines: groupLines(lines, locale) }
           : snapshot,
         localized,
         locale,

@@ -183,7 +183,7 @@ const splitGuard = z.string().max(8000).nullable().optional();
 const companionGuard = z.string().regex(/^\d{1,18}$/u).nullable().optional();
 const requestKey = z.string().trim().min(8).max(200);
 /** Time lines one row per worker (default) or one row per time entry. */
-const lineGrouping = z.enum(['worker', 'detailed']).optional();
+const lineGrouping = z.enum(['worker', 'detailed', 'hour_type']).optional();
 /** R2: title on the invoice (the domain checks 120 characters, one line). */
 const title = z.string().max(500).nullable().optional();
 /** R3 "Bill to": another office (null = no office, the client address) for this invoice only. */

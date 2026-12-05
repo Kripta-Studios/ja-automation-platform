@@ -7,6 +7,14 @@ import type { PortalLocale } from '$lib/portal-i18n';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  autoLayout: ['Project default', 'Predeterminado del proyecto', 'Padrão do projeto'],
+  byType: ['One line per hour type', 'Una línea por tipo de hora', 'Uma linha por tipo de hora'],
+  byDay: ['One line per day and worker', 'Una línea por día y trabajador', 'Uma linha por dia e trabalhador'],
+  regular: ['Regular Hours', 'Horas normales', 'Horas normais'],
+  overtime: ['OT Hours', 'Horas extra', 'Horas extras'],
+  double_time: ['DT Hours', 'Horas dobles', 'Horas em dobro'],
+  travel: ['Travel Hours', 'Horas de viaje', 'Horas de viagem'],
+  standby: ['Standby Hours', 'Horas de espera', 'Horas de espera'],
   title: ['Invoice lines', 'Líneas de la factura', 'Linhas da fatura'],
   label: ['Group hours by worker', 'Agrupar horas por trabajador', 'Agrupar horas por trabalhador'],
   groupedHelp: [

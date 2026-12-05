@@ -128,6 +128,8 @@
     taxMinor: string;
     totalMinor: string;
     sourceCount: number;
+  hourTypeRows?: { label: string; hoursLabel?: string; quantity: number; unit: string; rate: string; amount: string }[];
+  defaultLineGrouping?: 'worker' | 'detailed' | 'hour_type';
     groups: Group[];
     warnings: Warning[];
     provisionalNumber: string | null;
@@ -215,6 +217,8 @@
     periodEnd: string;
     mode: 'period' | 'selection';
     currency: string;
+  hourTypeRows?: { label: string; hoursLabel?: string; quantity: number; unit: string; rate: string; amount: string }[];
+  defaultLineGrouping?: 'worker' | 'detailed' | 'hour_type';
     groups: Group[];
     subtotalMinor: string;
     taxMinor: string;
@@ -265,7 +269,9 @@
     };
     projected: {
       state: string;
-      groups: Group[];
+    hourTypeRows?: { label: string; hoursLabel?: string; quantity: number; unit: string; rate: string; amount: string }[];
+  defaultLineGrouping?: 'worker' | 'detailed' | 'hour_type';
+    groups: Group[];
       subtotalMinor: string;
       taxMinor: string;
       totalMinor: string;
@@ -371,7 +377,8 @@
   const e = (key: ExpenseInvoiceCopyKey, params: Record<string, string | number> = {}) =>
     expenseInvoiceText(locale, key, params);
   /** Time lines one row per worker (default) or one row per day and worker. */
-  let groupByWorker = $state(true);
+  let chosenLayout = $state<'worker' | 'detailed' | 'hour_type' | null>(null);
+  const lineGrouping = $derived(chosenLayout ?? shown?.defaultLineGrouping ?? 'worker');
   /**
    * The stream's grouping setting is the checkbox default: "detail" and "by_day" print one row
    * per day and worker; any other setting (or none) one row per worker. Applied once per stream,
@@ -382,7 +389,7 @@
     const stream = preview?.stream;
     if (!stream || stream.id === groupingDefaultFor) return;
     groupingDefaultFor = stream.id;
-    groupByWorker = !['detail', 'by_day'].includes(stream.groupingMode ?? '');
+    chosenLayout = null;
   });
   const lg = (key: InvoiceLineGroupingCopyKey) => invoiceLineGroupingText(locale, key);
   /** R3 "Bill to" for this invoice only; reset when the project changes. */
@@ -799,7 +806,7 @@
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
           ...splitGuard(),
           ...(replacesInvoiceId ? { replacesInvoiceId } : {}),
-          lineGrouping: groupByWorker ? 'worker' : 'detailed',
+          lineGrouping,
           ...billToPayload(),
           requestKey,
         }),
@@ -966,7 +973,7 @@
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
           ...splitGuard(),
           ...(replacesInvoiceId ? { replacesInvoiceId } : {}),
-          lineGrouping: groupByWorker ? 'worker' : 'detailed',
+          lineGrouping,
           ...billToPayload(),
           requestKey,
           locale: locale === 'es' ? 'es' : locale === 'pt' ? 'pt' : 'en',
@@ -2239,12 +2246,13 @@
             {/if}
             {#if shown && labor.length}
               <fieldset class="quick-invoice__expchoice" data-quick-invoice-line-grouping disabled={creating || issuing}>
-                <legend>{lg('title')}</legend>
-                <label class="quick-invoice__expchoice-toggle"
-                  ><input type="checkbox" bind:checked={groupByWorker} data-quick-invoice-group-by-worker /><span
-                    ><strong>{lg('label')}</strong><small>{lg(groupByWorker ? 'groupedHelp' : 'detailedHelp')}</small></span
-                  ></label
-                >
+                <label>{lg('title')}
+                  <select value={lineGrouping} onchange={(e) => chosenLayout = e.currentTarget.value as typeof lineGrouping} data-quick-invoice-line-layout>
+                    <option value="hour_type">{lg('byType')}</option>
+                    <option value="worker">{lg('label')}</option>
+                    <option value="detailed">{lg('byDay')}</option>
+                  </select>
+                </label>
               </fieldset>
             {/if}
             {#if companionReady && shown}
@@ -2257,7 +2265,15 @@
                 <tbody>
                   {#if labor.length}
                     <tr class="quick-invoice__group-row"><th colspan="2">{t('hours')}</th></tr>
-                    {#each labor as group, index (index)}
+                    {#each lineGrouping === 'hour_type' ? (shown.hourTypeRows ?? []) : [] as row}
+                      <tr data-quick-invoice-hour-type-row>
+                        <td><span class="quick-invoice__line-label">{row.hoursLabel ? lg(row.hoursLabel as InvoiceLineGroupingCopyKey) : row.label}</span>
+                          <small>{row.unit === 'hourly' ? hours(Math.round(row.quantity * 60)) + ' h' : row.quantity + ' ' + translateControlledValue(locale, 'billingStream', row.unit)} × {money(row.rate)}</small>
+                        </td>
+                        <td class="quick-invoice__money">{money(row.amount)}</td>
+                      </tr>
+                    {/each}
+                    {#each lineGrouping === 'hour_type' && shown.hourTypeRows ? [] : labor as group, index (index)}
                       {@const key = lineKey(group)}
                       <tr data-quick-invoice-line={key}>
                         <td>

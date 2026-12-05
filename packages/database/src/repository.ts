@@ -10125,12 +10125,12 @@ export class PortalRepository {
   setInvoiceDraftLineGrouping(
     principal: Principal,
     invoiceId: string,
-    grouping: 'worker' | 'detailed',
-  ): { id: string; lineGrouping: 'worker' | 'detailed'; changed: boolean } {
+    grouping: 'worker' | 'detailed' | 'hour_type',
+  ): { id: string; lineGrouping: 'worker' | 'detailed' | 'hour_type'; changed: boolean } {
     this.assertActive(principal);
     if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
-    if (grouping !== 'worker' && grouping !== 'detailed')
-      throw new ValidationError('Line grouping must be worker or detailed');
+    if (grouping !== 'worker' && grouping !== 'detailed' && grouping !== 'hour_type')
+      throw new ValidationError('Choose a valid invoice hours layout');
     return this.transaction(() => {
       const invoice = this.sqlite
         .prepare('SELECT id,state,project_id,snapshot_json FROM invoice WHERE id=?')
@@ -10560,6 +10560,7 @@ export class PortalRepository {
         include_expenses: number;
         version: number;
         currency: Currency;
+        grouping_mode: string | null;
         tax_profile_id: string | null;
         cadence_type: string;
         anchor_date: string | null;
@@ -11254,7 +11255,8 @@ export class PortalRepository {
             ...(overrides && hasInvoiceOverrides(overrides)
               ? { invoiceOverrides: describeInvoiceOverrides(overrides) }
               : {}),
-            lineGrouping: keptLineGrouping ?? 'worker',
+            lineGrouping: keptLineGrouping ?? (keptSnapshot || rule.stream_type !== 'labor' ? 'worker' :
+              this.newInvoiceLineGrouping(rule.project_id, rule.grouping_mode, periodStart, periodEnd)),
             ...this.extrasPlacementSnapshot(rule.project_id, rule.stream_type, periodStart, periodEnd),
             ...keptPresentation,
             ...keptBillTo,
@@ -12273,6 +12275,21 @@ export class PortalRepository {
       ? []
       : clientExtraCharges(this.sqlite, { projectId, invoiceId: '', workedDays });
     return { hours, rounding, missingRate, extras };
+  }
+
+  private newInvoiceLineGrouping(projectId: string, grouping: string | null, from: string, to: string) {
+    const saved = this.sqlite.prepare(
+      "SELECT json_extract(config_json,'$.lineLayout') layout FROM project_billing_setup_revision WHERE project_id=? ORDER BY version DESC LIMIT 1",
+    ).get(projectId) as { layout: string | null } | undefined;
+    if (saved?.layout === 'worker' || saved?.layout === 'detailed' || saved?.layout === 'hour_type')
+      return saved.layout;
+    const overtime = this.sqlite.prepare(
+      `SELECT 1 FROM project_commercial_policy WHERE project_id=?
+        AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)
+        AND (overtime_enabled=1 OR weekly_overtime_threshold_minutes IS NOT NULL OR double_time_weekdays<>0) LIMIT 1`,
+    ).get(projectId, to, from);
+    if (overtime) return 'hour_type';
+    return grouping === 'detail' || grouping === 'by_day' ? 'detailed' : 'worker';
   }
 
   /** "Round hours up on invoices" of the project's billing setup (owner decision 2026-12-04). */

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { renderInvoiceTemplate, groupInvoiceLinesByWorker } from '../../packages/invoice-templates/src/index.ts';
+import { renderInvoiceTemplate, groupInvoiceLinesByHourType, groupInvoiceLinesByWorker } from '../../packages/invoice-templates/src/index.ts';
 import {
   createB5LifecycleSecurityFixture,
   closeB5LifecycleSecurityFixture,
@@ -159,6 +159,47 @@ describe('invoice time lines grouped by worker', () => {
     // A snapshot without the field (issued before this change) renders per entry.
     const { lineGrouping: _drop, ...legacy } = frozen;
     expect((renderInvoiceTemplate(legacy).lineBody.match(/<tr data-invoice-source-type="time"/gu) ?? []).length).toBe(3);
+  });
+
+
+  it('uses the hour-type layout for a new overtime project and freezes the choice on issue', () => {
+    const env = setup();
+    env.f.repository.createProjectCommercialPolicy(env.owner, {
+      projectId: env.f.project.id, effectiveFrom: '2026-07-01',
+      overtimeEnabled: false, overtimeThresholdMinutes: null, travelClientBillable: true,
+      customerSignoffRequired: false, weeklyThresholdMinutes: 40 * 60, weekStartDay: 6,
+      doubleTimeWeekdays: [5], doubleTimeMultiplierBps: 20000,
+      clientOvertimeMethod: 'multiplier', clientOvertimeMultiplierBps: 15000,
+    });
+    const input = { projectId: env.f.project.id, ...period };
+    const preview = quickInvoicePreview(env.context, input);
+    expect(preview.defaultLineGrouping).toBe('hour_type');
+    expect(preview.hourTypeRows).toMatchObject([{ hoursLabel: 'regular', quantity: 24, amount: '240000' }]);
+    const issued = quickInvoiceIssue(env.context, {
+      ...input, expectedTotalMinor: preview.totalMinor, requestKey: 'grouping-overtime', locale: 'es',
+    });
+    if (!issued.ok) throw new Error(issued.reason);
+    const snapshot = documentRows(env, issued.invoiceId).snapshot;
+    expect(snapshot.lineGrouping).toBe('hour_type');
+    expect(renderInvoiceTemplate({ ...snapshot, locale: 'es' }).lineBody).toContain('Horas normales');
+  });
+
+  it('combines compatible time across workers, preserves separate rates and capped lines, and localises the PDF', () => {
+    const time = (worker: string, rate: string, label = 'regular', capped = false) => ({
+      source_type: 'time', worker_id: worker, description: '2026-12-01 · ' + worker + ' · ' + (label === 'regular' ? 'Regular Hours' : 'Travel Hours'),
+      hoursLabel: label, quantity_numerator: 45, quantity_denominator: 60,
+      unit_price_minor: rate, subtotal_minor: (BigInt(rate) * 3n / 4n).toString(),
+      customerBillingUnit: 'hourly', capApplied: capped,
+    });
+    const capped = time('A', '10000', 'regular', true);
+    const lines = [time('A','10000'), time('B','10000'), time('B','12000'), time('A','10000','travel'), capped];
+    const grouped = groupInvoiceLinesByHourType(lines, 'pt');
+    expect(grouped).toHaveLength(4);
+    expect(grouped[0]).toMatchObject({ description: 'Horas normais', quantity_numerator: '3', quantity_denominator: '2', subtotal_minor: '15000' });
+    expect(grouped[1]).toMatchObject({ unit_price_minor: '12000', subtotal_minor: '9000' });
+    expect(grouped[2]).toMatchObject({ description: 'Horas de viagem' });
+    expect(grouped[3]).toBe(capped);
+    expect(groupInvoiceLinesByWorker(lines, 'pt')).toHaveLength(5);
   });
 
   it('adds quantities exactly and keeps different rates on separate rows', () => {

@@ -67,6 +67,9 @@
     role === 'finance_admin' &&
       Boolean(($page.data as { backOffice?: unknown }).backOffice),
   );
+  // R5 (plan 10, section 3 and 8.4): the back office sends waiting hours and expenses back to
+  // the worker (with a reason) but never approves or rejects; the server allows exactly that.
+  const canSendBack = $derived(canDecide || isBackOfficeViewer);
 
   type Item = {
     row: Row;
@@ -1642,7 +1645,7 @@
                             >
                           </form>
                         {/if}
-                        {#if canDecide && !item.own}
+                        {#if canSendBack && !item.own}
                           <button
                             type="button"
                             class="aq-secondary"
@@ -1686,7 +1689,9 @@
                               class="aq-secondary"
                               onclick={() => (sendBackFor = null)}>{t('cancel')}</button
                             >
-                            {#if confirmRejectFor === item.id}
+                            {#if !canDecide}
+                              <!-- Back office: send back only, never reject (plan 10, 8.4). -->
+                            {:else if confirmRejectFor === item.id}
                               <span class="aq-reject-confirm" role="alert">
                                 <span>{t('rejectConfirm')}</span>
                                 <button

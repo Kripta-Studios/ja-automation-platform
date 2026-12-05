@@ -35,6 +35,8 @@
     revision: string;
     user: { name: string; role: string | null; persona: Persona | null; workforceProfile?: string };
     manuals: readonly Manual[];
+    /** R5: from the app layout; the back office also gets the "Missing" topic. */
+    backOffice?: { seesWorkerPay: boolean } | null;
     ownerTutorial: {
       title: 'Owner tutorial';
       durationSeconds: 5253.7;
@@ -463,7 +465,7 @@
   <section class="tasks" aria-labelledby="tasks-heading">
     <h2 id="tasks-heading">{text('tasksHeading')}</h2>
     <div class="task-grid">
-      {#each helpWorkflows(data.user.role ?? 'worker', data.user.workforceProfile, data.locale) as topic}
+      {#each helpWorkflows(data.user.role ?? 'worker', data.user.workforceProfile, data.locale, { backOffice: Boolean(data.backOffice) }) as topic}
         <article>
           <h3><a href={`${base}/app/${topic.route}`}>{topic.title} <DirectionIcon /></a></h3>
           <p>{topic.body}</p>

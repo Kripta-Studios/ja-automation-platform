@@ -3168,7 +3168,7 @@ export class PortalRepository {
     decision: 'approved' | 'needs_changes' | 'rejected',
     reason?: string,
   ) {
-    this.assertOperationalApprovalRole(principal);
+    this.assertOperationalApprovalRole(principal, decision);
     return this.decideOperationalTime(principal, id, decision, reason);
   }
 
@@ -3180,10 +3180,19 @@ export class PortalRepository {
    * assertOperationalReviewer. Invoice preparation ("Approve & include",
    * approveSourceForInvoice) follows the same rule for Finance.
    */
-  private assertOperationalApprovalRole(principal: Principal): void {
+  private assertOperationalApprovalRole(
+    principal: Principal,
+    decision: 'approved' | 'needs_changes' | 'rejected',
+  ): void {
     this.assertActive(principal);
-    if (!canDecideOperationalApproval(principal))
-      throw new AccessDeniedError('Owner or project manager approval required');
+    if (canDecideOperationalApproval(principal)) return;
+    // R5 (plan 10, section 3 "Send back a record to the worker"; 8.4): the back office returns
+    // waiting hours or expenses to the worker with a reason. It never approves or rejects.
+    if (decision === 'needs_changes' && this.recordsForAsBackOffice(principal)) {
+      this.assertLiveSession(principal);
+      return;
+    }
+    throw new AccessDeniedError('Owner or project manager approval required');
   }
 
   private decideOperationalTime(
@@ -6587,7 +6596,7 @@ export class PortalRepository {
     reason?: string,
     options: OwnerExpenseApprovalOptions = {},
   ): { ownerClassification: OwnerApprovalClassificationOutcome | null } {
-    this.assertOperationalApprovalRole(principal);
+    this.assertOperationalApprovalRole(principal, decision);
     return this.decideOperationalExpense(principal, id, decision, reason, options);
   }
 

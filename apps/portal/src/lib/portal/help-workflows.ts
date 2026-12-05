@@ -1,6 +1,26 @@
 import { portalText, type PortalLocale } from '../portal-i18n';
 import { approvalQueueText, type ApprovalQueueCopyKey } from './sections/approval-queue-copy';
 import { supplierCopy, supplierDraftCopy } from '../../routes/app/supplier/copy';
+import { workerMessageText, type WorkerMessageCopyKey } from '@ja/domain';
+import { backOfficeText, type BackOfficeCopyKey } from './back-office-copy';
+import { workerMessagesText, type WorkerMessagesCopyKey } from './worker-messages-copy';
+
+/**
+ * `{{c:module.key}}` (plan 12, section 7): a label from a tuple copy module, so a help text
+ * always shows the same words as the button. Only the modules listed here resolve.
+ */
+const copyModules: Record<string, (locale: PortalLocale, key: string) => string> = {
+  backOffice: (locale, key) => backOfficeText(locale, key as BackOfficeCopyKey),
+  workerMessages: (locale, key) => workerMessagesText(locale, key as WorkerMessagesCopyKey),
+  workerMessage: (locale, key) => workerMessageText(locale, key as WorkerMessageCopyKey),
+};
+
+function copyLabel(locale: PortalLocale, token: string): string {
+  const [module, key] = token.split('.', 2);
+  const text = module && key ? copyModules[module]?.(locale, key) : undefined;
+  if (!text) throw new Error(`Unknown help label {{c:${token}}}`);
+  return text;
+}
 
 /** A supplier page label as the coordinator sees it ("{count}" shown as N). */
 function supplierLabel(locale: PortalLocale, key: string): string {
@@ -17,6 +37,8 @@ const topics: Record<
   string,
   {
     roles: string[];
+    /** A finance_admin sees the topic only as the back office (R5, plan 10 section 2). */
+    financeNeedsBackOffice?: true;
     route: string;
     en: [string, string];
     es: [string, string];
@@ -242,6 +264,56 @@ const topics: Record<
       'O {{Owner}} autoriza o fornecedor e seu coordenador por projeto e datas, e somente o {{Owner}} aprova as horas de fornecedor; o coordenador pode devolver ao seu técnico as horas enviadas, com uma nota. {{Operational report}} mostra as horas e os relatórios dos projetos autorizados; não contém pagamentos, tarifas ou resultados financeiros. Contas externas não podem abrir {{My Pay}} ou demonstrativos.',
     ],
   },
+  // R5 help topics (plan 12, section 7). Words in {{c:...}} are the labels of the buttons.
+  messagesMissing: {
+    roles: ['owner_admin', 'finance_admin'],
+    financeNeedsBackOffice: true,
+    route: 'time?view=missing',
+    en: [
+      'Tell a worker what is missing',
+      '"{{c:workerMessages.missing}}" lists the people who were planned to work and have not sent hours or a daily report. Press "{{c:workerMessages.send}}" on a row, or tick several rows. Choose what it is about: the worker reads the request in his own language, and you can add your own text. Tick "{{c:workerMessages.alsoEmail}}" to send a copy. "{{c:workerMessages.next}}" shows who gets it and, with the copy, the exact e-mail; nothing goes until you confirm. The worker sees the message on {{Home}}. When the hours or the report arrive, the message is marked "{{c:workerMessages.stDone}}" by itself.',
+    ],
+    es: [
+      'Avisar a un trabajador de lo que falta',
+      '«{{c:workerMessages.missing}}» muestra a las personas que tenían trabajo previsto y no han enviado horas o informe diario. Pulsa «{{c:workerMessages.send}}» en una fila o marca varias filas. Elige el asunto: el trabajador lee la petición en su idioma y tú puedes añadir tu propio texto. Marca «{{c:workerMessages.alsoEmail}}» para mandar una copia. «{{c:workerMessages.next}}» muestra quién lo recibe y, con la copia, el correo exacto; no sale nada hasta que confirmas. El trabajador ve el mensaje en {{Home}}. Cuando llegan las horas o el informe, el mensaje pasa a «{{c:workerMessages.stDone}}» por sí solo.',
+    ],
+    pt: [
+      'Avisar um trabalhador do que falta',
+      '"{{c:workerMessages.missing}}" lista as pessoas que tinham trabalho previsto e não enviaram horas ou relatório diário. Clique em "{{c:workerMessages.send}}" em uma linha ou marque várias linhas. Escolha o assunto: o trabalhador lê o pedido no idioma dele, e você pode acrescentar seu próprio texto. Marque "{{c:workerMessages.alsoEmail}}" para mandar uma cópia. "{{c:workerMessages.next}}" mostra quem recebe e, com a cópia, o e-mail exato; nada sai até você confirmar. O trabalhador vê a mensagem em {{Home}}. Quando as horas ou o relatório chegam, a mensagem passa para "{{c:workerMessages.stDone}}" sozinha.',
+    ],
+  },
+  backOffice: {
+    roles: ['owner_admin'],
+    route: 'projects?view=team',
+    en: [
+      'Give someone back-office access',
+      'Open a finance person in {{Team}} and switch on "{{c:backOffice.switchRole}}". They can edit hours and expenses, send them back to the worker and message workers. They cannot approve, cancel invoices or delete for good. With "{{c:backOffice.needApproval}}" on, you confirm each change to an approved record before it counts. "{{c:backOffice.seePay}}" is off unless you switch it on.',
+    ],
+    es: [
+      'Dar acceso de back office a alguien',
+      'Abre a una persona de finanzas en {{Team}} y activa «{{c:backOffice.switchRole}}». Puede editar horas y gastos, devolverlos al trabajador y enviar mensajes a los trabajadores. No puede aprobar, anular facturas ni eliminar para siempre. Con «{{c:backOffice.needApproval}}» activado, confirmas cada cambio en un registro aprobado antes de que cuente. «{{c:backOffice.seePay}}» está desactivado salvo que lo actives.',
+    ],
+    pt: [
+      'Dar acesso de back office a alguém',
+      'Abra uma pessoa do financeiro em {{Team}} e ligue "{{c:backOffice.switchRole}}". Ela pode editar horas e despesas, devolvê-las ao trabalhador e enviar mensagens aos trabalhadores. Não pode aprovar, cancelar faturas nem excluir para sempre. Com "{{c:backOffice.needApproval}}" ligado, você confirma cada mudança em um registro aprovado antes de valer. "{{c:backOffice.seePay}}" fica desligado, a menos que você ligue.',
+    ],
+  },
+  workerMessages: {
+    roles: ['worker'],
+    route: '',
+    en: [
+      'Messages from the office',
+      'When hours, an expense or a daily report is missing, the office can send you a message. It appears on {{Home}} with a button that opens the right form. Send what is missing and the message closes by itself, or press "{{c:workerMessage.markDone}}".',
+    ],
+    es: [
+      'Mensajes de la oficina',
+      'Cuando faltan horas, un gasto o un informe diario, la oficina puede enviarte un mensaje. Aparece en {{Home}} con un botón que abre el formulario correcto. Envía lo que falta y el mensaje se cierra solo, o pulsa «{{c:workerMessage.markDone}}».',
+    ],
+    pt: [
+      'Mensagens do escritório',
+      'Quando faltam horas, uma despesa ou um relatório diário, o escritório pode enviar uma mensagem para você. Ela aparece em {{Home}} com um botão que abre o formulário certo. Envie o que falta e a mensagem fecha sozinha, ou clique em "{{c:workerMessage.markDone}}".',
+    ],
+  },
 };
 // Supplier accounts (T81): their own wording instead of the J&A worker
 // topics, which promised a project-manager review, a worker reimbursement
@@ -330,6 +402,7 @@ export function helpWorkflows(
   role: string,
   profile: string | undefined,
   locale: PortalLocale,
+  options: { backOffice?: boolean } = {},
 ): Topic[] {
   const effectiveRole = profile || role;
   // {{q:key}} = Approvals button label, {{s:key}} = supplier page label, so help names the
@@ -341,6 +414,7 @@ export function helpWorkflows(
           .replace(/\s*\(N\)$/u, '')
           .trim();
       if (key.startsWith('s:')) return supplierLabel(locale, key.slice(2));
+      if (key.startsWith('c:')) return copyLabel(locale, key.slice(2));
       return portalText(locale, key);
     });
   const toTopic = (topic: {
@@ -360,7 +434,12 @@ export function helpWorkflows(
   return Object.values(topics)
     .filter(
       (topic) =>
-        topic.roles.includes(effectiveRole) ||
+        (topic.roles.includes(effectiveRole) &&
+          !(
+            topic.financeNeedsBackOffice &&
+            effectiveRole === 'finance_admin' &&
+            !options.backOffice
+          )) ||
         (profile && ['time', 'expenses', 'reports'].includes(topic.route)),
     )
     .map(toTopic);

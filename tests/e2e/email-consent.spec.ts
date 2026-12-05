@@ -9,7 +9,11 @@ test('owner chooses separately whether each invitation is emailed', async ({ pag
   try {
     for (const choice of ['no', 'yes']) {
       await page.goto(portal('/projects?view=team'));
-      await page.getByRole('button', { name: 'Create user', exact: true }).click();
+      // Team "Add person" opens the local-account form; the invitation is the alternative.
+      await page.getByRole('button', { name: 'Add person', exact: true }).click();
+      await page
+        .getByRole('button', { name: 'Send an invitation link instead', exact: true })
+        .click();
       const form = page.locator('form[action="?view=team&/createInvitation"]');
       const email = `consent-${choice}-${testInfo.project.name}@example.test`;
       await form.locator('input[name="email"]').fill(email);

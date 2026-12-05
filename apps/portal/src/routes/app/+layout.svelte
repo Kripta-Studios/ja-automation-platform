@@ -167,8 +167,17 @@
     // After a full-page form post the address bar shows the action URL (`?/submitTime&…`).
     // Keep the page and its form result, but show the clean URL so a reload or a shared link
     // does not carry the internal action name.
+    // On the first load (a full-page post lands here) afterNavigate runs just before the router
+    // accepts replaceState, so wait a microtask; a router that still refuses keeps the URL.
     const clean = to?.url ? urlWithoutFormAction(to.url) : null;
-    if (clean) replaceState(clean, $page.state);
+    if (clean)
+      queueMicrotask(() => {
+        try {
+          replaceState(clean, $page.state);
+        } catch {
+          /* The page and its form result stay; only the address bar keeps the action name. */
+        }
+      });
   });
   onMount(() => {
     if (!origin) {

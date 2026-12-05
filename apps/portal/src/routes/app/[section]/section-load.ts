@@ -810,10 +810,19 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           'project_manager',
           'auditor_read_only',
         ].includes(context.principal.role);
+        // A link that opens one expense or the add form (`?edit=`, `?action=record…`,
+        // `?timeEntry=`, e.g. "Open record" in Data management) is a capture request: the
+        // overview has no form, so an Owner without a current assignment saw nothing open.
+        const entryRequested =
+          !url.searchParams.get('view') &&
+          (url.searchParams.has('edit') ||
+            url.searchParams.has('timeEntry') ||
+            /^record/u.test(url.searchParams.get('action') ?? ''));
         const expenseView =
           canReviewExpenses &&
           (context.principal.role === 'auditor_read_only' ||
-            reviewViewRequested(context, url, ['owner_admin', 'finance_admin']))
+            (!entryRequested &&
+              reviewViewRequested(context, url, ['owner_admin', 'finance_admin'])))
             ? 'overview'
             : 'capture';
         if (expenseView === 'overview') {

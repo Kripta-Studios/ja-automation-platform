@@ -90,7 +90,11 @@ function isolatedIssuedInvoice(viewport: string) {
 
 async function openInvoice(page: Page, id: string, viewport: string) {
   if (viewport === 'phone-390') {
-    await page.locator(`[data-billing-invoice-list] a[href="#invoice-${id}"]`).click();
+    // Phone cards: the "Open invoice" link goes to the invoice page; tapping the card body opens
+    // the management sheet.
+    await page
+      .locator(`[data-billing-invoice-list] [data-row="${id}"] [data-label="Invoice"]`)
+      .click();
   } else {
     const row = page.locator(`tr[data-invoice-row="${id}"]`);
     await expect(row).toBeVisible();
@@ -115,9 +119,12 @@ async function expectNativeFailure(
   submit: () => Promise<void>,
   code: string,
 ) {
+  // The portal keeps the page's query on form posts, so the action can arrive encoded and after
+  // other parameters (`?%2FdeleteInvoice=&view=invoices`).
   const pending = page.waitForResponse(
     (candidate) =>
-      candidate.request().method() === 'POST' && candidate.url().includes(`?/${action}`),
+      candidate.request().method() === 'POST' &&
+      new URL(candidate.url()).searchParams.has(`/${action}`),
   );
   await submit();
   const response = await pending;
@@ -200,7 +207,13 @@ for (const viewport of ['phone-390', 'desktop'] as const) {
     await expect(reasonNotice).toBeVisible();
     await expect(reasonNotice).toContainText('3 to 2,000 characters');
     await expect(page.locator('form[action="?/deleteInvoice"] [name="reason"]')).toHaveValue('  ');
-    await expect(page.locator('form[action="?/deleteInvoice"] [name="reason"]')).toBeFocused();
+    // Field errors move focus to the form's summary, whose link leads to the reason field.
+    const summary = page.locator('form[action="?/deleteInvoice"] [data-billing-recovery-summary]');
+    await expect(summary).toBeFocused();
+    const reasonId = await page
+      .locator('form[action="?/deleteInvoice"] [name="reason"]')
+      .getAttribute('id');
+    await expect(summary.locator(`a[href="#${reasonId}"]`)).toHaveCount(1);
     await saveNotice(reasonNotice, 'BILLING_DELETE_REASON_INVALID', viewport, invalidReason);
 
     // The issued record has no discard control. Submit an isolated invalid command
@@ -293,7 +306,7 @@ for (const viewport of ['phone-390', 'desktop'] as const) {
         }
       }
       await page.goto(portal('/billing?view=invoices&lang=en'));
-      await page.getByRole('searchbox', { name: 'Search: Billing' }).fill(original.number);
+      await page.getByRole('searchbox', { name: 'Search invoices' }).fill(original.number);
       await openInvoice(page, original.id, viewport);
       const sheet = page.locator('[data-ui="responsive-sheet"]');
       // R2 send form: "Send" only loads the exact email for EmailConfirmDialog. A refused
@@ -382,8 +395,9 @@ for (const viewport of ['phone-390', 'desktop'] as const) {
       },
       'MANAGEMENT_OPERATION_INVALID',
     );
+    // The refusal is shown inside the record's own form (the page-level copy is hidden then).
     const notice = page.locator(
-      '[data-management-problem] [data-problem-code="MANAGEMENT_OPERATION_INVALID"]',
+      `form[data-management-record-id="${recordId}"] [data-management-inline-problem] [data-problem-code="MANAGEMENT_OPERATION_INVALID"]`,
     );
     await expect(notice).toBeVisible();
     await expect(notice).toContainText('Esta operación no está disponible');

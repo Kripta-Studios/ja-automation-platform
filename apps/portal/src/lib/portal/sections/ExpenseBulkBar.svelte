@@ -1,14 +1,5 @@
 <script lang="ts" module>
-  export type ExpenseBulkOp = 'mark_external' | 'revert_external' | 'reopen' | 'delete' | 'edit';
-  export type ExpenseSelectable = {
-    id: string;
-    version: number;
-    amountMinor: number;
-    currency: string;
-    date: string;
-    workerName: string;
-    ops: ExpenseBulkOp[];
-  };
+  export type { ExpenseBulkOp, ExpenseSelectable } from '../expense-overview-types';
 </script>
 
 <script lang="ts">
@@ -24,7 +15,7 @@
   import { invalidateAll } from '$app/navigation';
   import type { PortalLocale } from '$lib/portal-i18n';
   import { paymentMoney } from '$lib/portal/payment-money';
-  type Op = ExpenseBulkOp;
+  import type { ExpenseBulkOp as Op, ExpenseSelectable } from '../expense-overview-types';
   import {
     expenseOwnerBlockText,
     expenseOwnerControlsReason,
@@ -124,6 +115,10 @@
   async function apply(releaseDraft = false) {
     if (!op || saving) return;
     failure = '';
+    if (selected.length > (op === 'mark_external' || op === 'revert_external' ? 200 : 50)) {
+      failure = c('bulkSizeLimit', { count: op === 'mark_external' || op === 'revert_external' ? 200 : 50 });
+      return;
+    }
     if (reason.trim().length < 3) {
       failure = c('reasonRequired');
       return;

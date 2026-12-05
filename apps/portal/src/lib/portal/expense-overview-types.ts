@@ -2,6 +2,23 @@
 import type { PortalRow } from './portal-data';
 import type { ExpenseStatus } from './sections/expense-status';
 
+export type ExpenseBulkOp = 'mark_external' | 'revert_external' | 'reopen' | 'delete' | 'edit';
+export type ExpenseSelectable = {
+  id: string;
+  version: number;
+  amountMinor: number;
+  currency: string;
+  date: string;
+  workerName: string;
+  ops: ExpenseBulkOp[];
+};
+
+export type ExpenseOverviewBulk = {
+  owner: boolean;
+  fullGroup: boolean;
+  rows: ExpenseSelectable[];
+};
+
 export type ExpenseOverviewPeriod = 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'custom';
 export type ExpenseOverviewGroup = 'worker' | 'project';
 /** One exact total per currency: [currency, minor units as a decimal string]. */
@@ -37,5 +54,6 @@ export type ExpenseOverviewData = {
     pageSize: number;
     count: number;
     items: PortalRow[];
+    bulk?: ExpenseOverviewBulk;
   } | null;
 };

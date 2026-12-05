@@ -11,6 +11,10 @@
    */
   import { base } from '$app/paths';
   import { page } from '$app/stores';
+  import ExpenseBulkBar from './ExpenseBulkBar.svelte';
+  import { timeBulkText } from '../time-bulk-copy';
+  import { expenseOwnerControlsText } from '../expense-owner-controls-copy';
+  import type { ExpenseSelectable } from '../expense-overview-types';
   import { StatusBadge } from '../ui';
   import type { PortalRow as Row } from '../portal-data';
   import type { ExpenseOverviewData, ExpenseSums } from '../expense-overview-types';
@@ -29,12 +33,14 @@
 
   let {
     overview,
+    isOwner,
     projects,
     people,
     locale,
     translate,
   }: {
     overview: ExpenseOverviewData;
+    isOwner: boolean;
     projects: Row[];
     people: Array<{ id: string; name: string }>;
     locale: PortalLocale;
@@ -108,6 +114,31 @@
     `${base}/app/expenses/${encodeURIComponent(text(row, 'id'))}`;
   const periods = ['thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'custom'] as const;
   const open = $derived(overview.open);
+  let selection = $state<Record<string, ExpenseSelectable>>({});
+  let selectedScope = $state('');
+  const scope = $derived(JSON.stringify([overview.from, overview.to, overview.project, overview.worker,
+    overview.status, overview.category, overview.receipt, overview.find, overview.group,
+    $page.url.searchParams.get('includeArchived')]));
+  const chosen = $derived(selectedScope === scope ? selection : {});
+  const available = $derived(new Map(open?.bulk?.rows.map(row => [row.id, row]) ?? []));
+  const pageChoices = $derived((open?.items ?? []).flatMap(row => {
+    const item = available.get(String(row.id));
+    return item?.ops.length ? [item] : [];
+  }));
+  function toggleExpenses(rows: ExpenseSelectable[], checked: boolean) {
+    const next = { ...chosen };
+    for (const row of rows) {
+      if (checked) next[row.id] = row;
+      else delete next[row.id];
+    }
+    selectedScope = scope;
+    selection = next;
+  }
+  function removeExpenses(ids: string[]) {
+    const next = { ...chosen };
+    for (const id of ids) delete next[id];
+    selection = next;
+  }
   const openPages = $derived(open ? Math.ceil(open.count / open.pageSize) : 0);
   const nextShow = $derived(Math.min(overview.others?.count ?? 0, 15));
   const hasFilters = $derived(
@@ -321,10 +352,35 @@
             </a>
             {#if isOpen && open}
               <div use:reveal>
+                {#if open.bulk && pageChoices.length}
+                  <div class="ov-bulk-options">
+                    <label>
+                      <input type="checkbox" checked={pageChoices.every(row => Object.hasOwn(chosen, row.id))}
+                        onchange={event => toggleExpenses(pageChoices, event.currentTarget.checked)} />
+                      {timeBulkText(locale, 'selectPage', { count: pageChoices.length })}
+                    </label>
+                    {#if open.count > open.pageSize}
+                      {#if open.bulk.fullGroup}
+                        {@const matches = open.bulk.rows.filter(row => row.ops.length)}
+                        <button class="secondary-button" type="button" onclick={() => toggleExpenses(matches, true)}>
+                          {timeBulkText(locale, 'selectAllMatching', { count: matches.length })}
+                        </button>
+                      {:else}
+                        <span class="ov-muted">{timeBulkText(locale, 'tooMany')}</span>
+                      {/if}
+                    {/if}
+                  </div>
+                {/if}
                 <ul class="ov-items">
                   {#each open.items as row (text(row, 'id'))}
                     {@const status = expenseStatusOf(row)}
+                    {@const option = available.get(String(row.id))}
                     <li class:ov-replaced={!counts(row)}>
+                      {#if option}
+                        <input type="checkbox" checked={Object.hasOwn(chosen, option.id)} disabled={!option.ops.length}
+                          aria-label={expenseOwnerControlsText(locale, 'bulkSelectExpense', { date: option.date, worker: option.workerName, amount: money(String(option.amountMinor), option.currency, tag) })}
+                          onchange={event => toggleExpenses([option], event.currentTarget.checked)} />
+                      {/if}
                       <span class="ov-item-main">
                         <a href={detailHref(row)}>{categoryLabel(text(row, 'category'))}</a>
                         <span class="ov-muted">
@@ -427,9 +483,15 @@
       </aside>
     </div>
   {/if}
+  {#if open?.bulk || Object.keys(chosen).length}
+    <ExpenseBulkBar {locale} selected={Object.values(chosen)} canOwner={isOwner}
+      onremove={removeExpenses} onclear={() => (selection = {})} />
+  {/if}
 </section>
 
 <style>
+  .ov-bulk-options { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+  .ov-bulk-options label { display: inline-flex; gap: .4rem; align-items: center; min-height: 44px; }
   .ov {
     display: grid;
     gap: 1rem;

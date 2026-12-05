@@ -19,6 +19,7 @@ import type { PortalRow } from '$lib/portal/portal-data';
 import { personDisplayName } from '$lib/portal/display-name';
 import type {
   ExpenseOverviewData,
+  ExpenseOverviewBulk,
   ExpenseOverviewGroup,
   ExpenseOverviewPeriod,
   ExpenseSums,
@@ -150,7 +151,12 @@ const itemFields = [
 const project = (row: Row): Row =>
   Object.fromEntries(itemFields.filter((key) => key in row).map((key) => [key, row[key]]));
 
-export function buildExpenseOverview(rows: Row[], params: URLSearchParams, today?: string): ExpenseOverviewData {
+export function buildExpenseOverview(
+  rows: Row[],
+  params: URLSearchParams,
+  today?: string,
+  bulk?: (rows: Row[], fullGroup: boolean) => ExpenseOverviewBulk,
+): ExpenseOverviewData {
   const window = expensePeriod(params, today);
   const filters = {
     project: params.get('project')?.trim() ?? '',
@@ -267,13 +273,15 @@ export function buildExpenseOverview(rows: Row[], params: URLSearchParams, today
     );
     const pages = Math.max(1, Math.ceil(items.length / EXPENSE_PAGE));
     const page = Math.min(pages, Math.max(1, Math.floor(Number(params.get('opage')) || 1)));
+    const pageRows = items.slice((page - 1) * EXPENSE_PAGE, page * EXPENSE_PAGE);
     open = {
       id: opened.id,
       name: opened.name,
       page,
       pageSize: EXPENSE_PAGE,
       count: items.length,
-      items: items.slice((page - 1) * EXPENSE_PAGE, page * EXPENSE_PAGE).map(project) as PortalRow[],
+      items: pageRows.map(project) as PortalRow[],
+      ...(bulk ? { bulk: bulk(items.length <= 200 ? items : pageRows, items.length <= 200) } : {}),
     };
   }
 

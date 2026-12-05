@@ -1148,6 +1148,7 @@
   {#if data.expenseOverview}
     <ExpenseOverview
       overview={data.expenseOverview}
+      {isOwner}
       projects={availableProjects}
       {people}
       {locale}

@@ -164,6 +164,8 @@ const copy = {
     'O e-mail mudou desde que você conferiu. Confira de novo antes de enviar.',
   ],
   // Plan 12, 4.19 `add for him`: opens the hours entry for that person, project and day.
+  reviewSchedule: ['Review project schedule', 'Revisar el horario del proyecto', 'Rever o horário do projeto'],
+  reviewAssignment: ['Review assignment dates', 'Revisar las fechas de asignación', 'Rever as datas da atribuição'],
   addHours: [
     'Add hours for this person',
     'Añadir horas por esta persona',

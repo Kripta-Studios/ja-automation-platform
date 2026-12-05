@@ -18,6 +18,7 @@
     locale = 'en',
     hoursCount = 0,
     expensesCount = 0,
+    missingCount = 0,
     people = [],
     newInvoiceHref,
     tabHref,
@@ -28,6 +29,7 @@
     locale?: string;
     hoursCount?: number;
     expensesCount?: number;
+    missingCount?: number;
     people?: Array<{ id: string; name: string }>;
     /** The project's existing "New invoice" target (quick invoice, or billing setup first). */
     newInvoiceHref: string;
@@ -71,7 +73,7 @@
       ? [
           {
             act: 'missing',
-            label: h('actMissing'),
+            label: label(h('actMissing'), missingCount),
             href: `${base}/app/time?view=missing&project=${encodeURIComponent(projectId)}&lang=${locale}`,
           },
           ...(people.length

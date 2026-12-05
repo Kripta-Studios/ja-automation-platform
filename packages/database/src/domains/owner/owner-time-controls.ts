@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { isStrictIsoCalendarDate } from '@ja/billing-engine';
 import { PERIOD_REPORT_TEMPLATE_VERSION, newId, type Principal } from '@ja/domain';
@@ -332,7 +333,7 @@ type EntryFacts = {
   replaced: boolean;
   correctionHistory: boolean;
   finalReportId: string | null;
-  settlement: { periodStart: string; periodEnd: string } | null;
+  settlement: { id: string; periodStart: string; periodEnd: string } | null;
   receiptExpenseId: string | null;
   /** The expense sent together with these hours in one time + meal request. */
   linkedRequestExpenseId: string | null;
@@ -363,8 +364,10 @@ const MESSAGES = {
   ownerOnly: 'Owner administration required',
   nothingChanged: 'Nothing changed',
   hoursRange: 'Enter hours greater than 0 and no more than 24',
-  linkedRequest: 'These hours were sent together with an expense. Withdraw or change the expense first.',
-  reimbursed: 'An expense of these hours was already refunded to the worker. Change the refund first.',
+  linkedRequest:
+    'These hours were sent together with an expense. Withdraw or change the expense first.',
+  reimbursed:
+    'An expense of these hours was already refunded to the worker. Change the refund first.',
 } as const;
 
 const LIVE_INVOICE_EXCLUDED = new Set(['void', 'cancelled', 'superseded']);
@@ -697,7 +700,7 @@ export class OwnerTimeControls {
     );
     const settled = this.idMap(
       (placeholders) =>
-        `SELECT t.id,cs.period_start,cs.period_end FROM time_entry t JOIN compensation_settlement cs
+        `SELECT t.id,cs.id settlement_id,cs.period_start,cs.period_end FROM time_entry t JOIN compensation_settlement cs
             ON cs.worker_id=t.worker_id AND cs.project_id=t.project_id
            AND cs.period_start<=t.work_date AND cs.period_end>=t.work_date
            AND cs.state IN ('settled','paid')
@@ -740,7 +743,11 @@ export class OwnerTimeControls {
         correctionHistory: corrections.history.has(row.id),
         finalReportId: finalReports.get(row.id)?.report_id ?? null,
         settlement: settlement
-          ? { periodStart: settlement.period_start!, periodEnd: settlement.period_end! }
+          ? {
+              id: settlement.settlement_id!,
+              periodStart: settlement.period_start!,
+              periodEnd: settlement.period_end!,
+            }
           : null,
         receiptExpenseId: receipts.get(row.id)?.expense_id ?? null,
         linkedRequestExpenseId: linkedRequests.get(row.id)?.expense_id ?? null,
@@ -783,15 +790,12 @@ export class OwnerTimeControls {
           ? { action: 'open_report', href: `/app/reports/period/${enc(facts.finalReportId)}` }
           : null;
       case 'settled_pay':
-        if (!isOwner || !row) return null;
-        return {
-          action: 'open_payment',
-          href:
-            `/app/manage/worker-pay?worker=${enc(row.worker_id)}` +
-            (facts?.settlement
-              ? `&start=${enc(facts.settlement.periodStart)}&end=${enc(facts.settlement.periodEnd)}`
-              : ''),
-        };
+        return isOwner && facts?.settlement
+          ? {
+              action: 'open_payment',
+              href: `/app/finance/settlements/${enc(facts.settlement.id)}${row ? `?time=${enc(row.id)}` : ''}`,
+            }
+          : null;
       case 'correction_open':
         return facts?.openCorrectionId
           ? { action: 'open_correction', href: `/app/time/${enc(facts.openCorrectionId)}` }
@@ -1059,6 +1063,129 @@ export class OwnerTimeControls {
     const holder = facts.holder;
     if (!holder || holder.state !== 'draft') return null;
     return { invoiceId: holder.invoiceId, label: holder.label, releasable: holder.releasable };
+  }
+
+  /** The finance screen previews every rule covering this person's exact settlement period. */
+  settlementReopenPreview(principal: Principal, settlementId: string) {
+    this.records.assertOwner(principal);
+    const target = this.sqlite
+      .prepare(
+        'SELECT worker_id,project_id,period_start,period_end,state FROM compensation_settlement WHERE id=?',
+      )
+      .get(settlementId) as
+      | {
+          worker_id: string;
+          project_id: string;
+          period_start: string;
+          period_end: string;
+          state: string;
+        }
+      | undefined;
+    if (!target) throw new ValidationError('Settlement not found');
+    const args = [target.worker_id, target.project_id, target.period_start, target.period_end];
+    const rows = this.sqlite
+      .prepare(
+        `
+      SELECT s.id,s.compensation_rule_id,s.state,s.currency,s.source_basis,s.percentage_bps,
+             CAST(s.amount_minor AS TEXT) amount,CAST(s.source_amount_minor AS TEXT) source,
+             s.settled_at,s.updated_at,s.expected_payment_on,
+             (SELECT count(*) FROM worker_compensation_payment_event e WHERE e.settlement_id=s.id) event_count,
+             CAST(COALESCE((SELECT SUM(CASE WHEN e.event_type='payment' THEN e.amount_minor ELSE -e.amount_minor END)
+                   FROM worker_compensation_payment_event e WHERE e.settlement_id=s.id),0) AS TEXT) paid
+      FROM compensation_settlement s WHERE s.worker_id=? AND s.project_id=? AND s.period_start=? AND s.period_end=?
+        AND s.state IN ('settled','paid') ORDER BY s.id`,
+      )
+      .all(...args) as Array<{
+      id: string;
+      amount: string;
+      paid: string;
+      currency: string;
+      event_count: number;
+    }>;
+    const finalizedRevision =
+      Boolean(
+        this.sqlite
+          .prepare(
+            `
+      SELECT 1 FROM compensation_settlement_revision_v2 r
+      JOIN compensation_settlement_authority_event_v2 a ON a.revision_id=r.id
+      WHERE r.worker_id=? AND r.project_id=? AND r.period_end>=? AND r.period_start<=? LIMIT 1`,
+          )
+          .get(...args),
+      ) ||
+      rows.some((row) =>
+        Boolean(
+          this.sqlite
+            .prepare(
+              `
+      SELECT 1 FROM finance_source_cut_item i
+      JOIN accounting_pack_source_cut_item pi ON pi.source_cut_item_id=i.id
+      JOIN accounting_pack_source_cut_batch b ON b.id=pi.batch_id
+      JOIN accounting_pack_authority_event a ON a.revision_id=b.revision_id
+      WHERE i.item_kind='compensation_settlement' AND i.item_id=? LIMIT 1`,
+            )
+            .get(row.id),
+        ),
+      );
+    const paid = rows.some((row) => BigInt(row.paid) !== 0n);
+    const blocked =
+      target.state !== 'settled'
+        ? 'inactive'
+        : finalizedRevision
+          ? 'finalized'
+          : paid
+            ? 'paid'
+            : null;
+    const person = this.sqlite.prepare('SELECT name FROM user WHERE id=?').get(target.worker_id);
+    const project = this.sqlite
+      .prepare('SELECT name FROM project WHERE id=?')
+      .get(target.project_id);
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([target, rows, finalizedRevision]))
+      .digest('hex');
+    return {
+      target,
+      rows,
+      blocked,
+      fingerprint,
+      workerName: String(person?.name ?? ''),
+      projectName: String(project?.name ?? ''),
+    };
+  }
+
+  reopenSettlement(
+    principal: Principal,
+    input: { settlementId: string; fingerprint: string; reason: string; confirmed: boolean },
+  ) {
+    return runImmediateTransaction(this.sqlite, 'owner-settlement-reopen', () => {
+      const current = this.settlementReopenPreview(principal, input.settlementId);
+      const reason = cleanReason(input.reason);
+      if (!input.confirmed) throw new ValidationError('Confirmation required');
+      if (current.fingerprint !== input.fingerprint || current.blocked)
+        throw new ConflictError('Settlement changed or cannot be reopened');
+      const now = new Date().toISOString();
+      const cancel = this.sqlite
+        .prepare(`UPDATE compensation_settlement SET state='cancelled',expected_payment_on=NULL,updated_at=?
+          WHERE id=? AND state='settled'`);
+      for (const row of current.rows) {
+        if (cancel.run(now, row.id).changes !== 1) throw new ConflictError('Settlement changed');
+      }
+      recordAuditEvent(
+        this.sqlite,
+        principal,
+        'compensation.settle',
+        'project',
+        current.target.project_id,
+        {
+          projectId: current.target.project_id,
+          operation: 'reopen',
+          reason,
+          before: { period: current.target, settlements: current.rows },
+          after: { state: 'cancelled', settlementIds: current.rows.map((row) => row.id) },
+        },
+      );
+      return { count: current.rows.length };
+    });
   }
 
   status(principal: Principal, timeEntryId: string): OwnerTimeControlStatus {
@@ -1348,9 +1475,10 @@ export class OwnerTimeControls {
           workerId: row.worker_id,
           reason,
           expectedVersion: null,
-          batch: extra?.income && extra.batch.size > 1
-            ? { batchId: extra.batch.batchId, totalMinor: extra.income.totalMinor }
-            : null,
+          batch:
+            extra?.income && extra.batch.size > 1
+              ? { batchId: extra.batch.batchId, totalMinor: extra.income.totalMinor }
+              : null,
           extra: this.batchAudit(principal, extra),
         });
       return release.released.length
@@ -1454,7 +1582,8 @@ export class OwnerTimeControls {
       const row = this.row(input.timeEntryId);
       const facts = this.factsOf(row);
       const mark = this.externalMark(row, facts);
-      if (!mark) throw this.blockedError(block('not_external', MESSAGES.notExternal), row, facts, principal);
+      if (!mark)
+        throw this.blockedError(block('not_external', MESSAGES.notExternal), row, facts, principal);
       const context = {
         projectId: row.project_id,
         workerId: row.worker_id,

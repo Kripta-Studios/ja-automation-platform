@@ -552,11 +552,7 @@ describe('Owner time batch: list status and billing facts', () => {
       ownerEditCode: null,
       ownerManageCode: null,
     });
-    for (const code of [
-      marked.markExternalCode,
-      fresh.revertExternalCode,
-      fresh.ownerEditCode,
-    ])
+    for (const code of [marked.markExternalCode, fresh.revertExternalCode, fresh.ownerEditCode])
       expect(OWNER_TIME_BLOCK_CODES).toContain(code);
   });
 });
@@ -601,7 +597,11 @@ describe('Owner time batch R2: all-or-nothing, every state, edit', () => {
       controls.applyBatch(f.owner, { operation: 'delete', reason: 'Duplicate import', items }),
     );
     expect(error.blocked).toEqual([
-      expect.objectContaining({ id: ids[37], code: 'stale', fix: { action: 'reload', href: null } }),
+      expect.objectContaining({
+        id: ids[37],
+        code: 'stale',
+        fix: { action: 'reload', href: null },
+      }),
     ]);
     expect(snapshot()).toEqual(before);
     expect(auditCount()).toBe(audits);
@@ -660,7 +660,12 @@ describe('Owner time batch R2: all-or-nothing, every state, edit', () => {
       change: { category: 'travel' },
       items: [...ids, waiting].map(item),
     });
-    expect(result).toMatchObject({ operation: 'edit', count: 4, minutes: 1740, minutesAfter: 1740 });
+    expect(result).toMatchObject({
+      operation: 'edit',
+      count: 4,
+      minutes: 1740,
+      minutesAfter: 1740,
+    });
     const rows = f.sqlite
       .prepare(
         `SELECT id,category,approval_state FROM time_entry WHERE id IN (?,?,?,?) ORDER BY id`,
@@ -672,11 +677,9 @@ describe('Owner time batch R2: all-or-nothing, every state, edit', () => {
     expect(events).toHaveLength(4);
     expect(events.every((event) => event.reason === 'All travel, not regular')).toBe(true);
     expect(
-      events.map((event) => JSON.parse(event.metadata_json)).map((value) => [
-        value.batch.batchId,
-        value.changedFields,
-        value.actorRole,
-      ]),
+      events
+        .map((event) => JSON.parse(event.metadata_json))
+        .map((value) => [value.batch.batchId, value.changedFields, value.actorRole]),
     ).toEqual(Array.from({ length: 4 }, () => [result.batchId, ['category'], 'owner_admin']));
   });
 
@@ -780,9 +783,11 @@ describe('Owner time batch R2: all-or-nothing, every state, edit', () => {
         timeEntryId: id,
         version: row(id)!.version,
         reason: 'Worker forgot one hour',
-        workDate: (f.sqlite.prepare('SELECT work_date FROM time_entry WHERE id=?').get(id) as {
-          work_date: string;
-        }).work_date,
+        workDate: (
+          f.sqlite.prepare('SELECT work_date FROM time_entry WHERE id=?').get(id) as {
+            work_date: string;
+          }
+        ).work_date,
         category: 'regular',
         minutes,
         startTime: null,
@@ -801,6 +806,86 @@ describe('Owner time batch R2: all-or-nothing, every state, edit', () => {
       caught = error;
     }
     expect((caught as OwnerTimeBlockedError).block.code).toBe('not_editable');
+  });
+
+  it('reopens unpaid settlement for corrected hours, preserving reversed payment evidence and refusing stale requests', () => {
+    const { f, controls, approvedTime, row } = setup();
+    const scope = { projectId: f.project.id, workerId: f.worker.userId };
+    f.v3.createCompensationRule(f.finance, {
+      ...scope,
+      ruleType: 'Hourly',
+      rateMinor: 6000n,
+      rateBasis: 'hourly',
+      currency: 'EUR',
+      effectiveFrom: '2026-01-01',
+    });
+    const id = approvedTime('2026-11-07', 60);
+    const period = { ...scope, periodStart: '2026-11-01', periodEnd: '2026-11-07' };
+    const [settled] = f.v3.settleCompensation(f.finance, period);
+    expect(settled?.amountMinor).toBe('6000');
+    const settlementId = settled!.id;
+    const initial = controls.settlementReopenPreview(f.owner, settlementId);
+    const command = {
+      settlementId,
+      fingerprint: initial.fingerprint,
+      reason: 'Correct the recorded hours',
+      confirmed: true,
+    };
+    expect(() => controls.reopenSettlement(f.finance, command)).toThrow(AccessDeniedError);
+    expect(() => controls.reopenSettlement(f.owner, { ...command, confirmed: false })).toThrow();
+    const payment = f.v3.recordCompensationPayment(f.finance, {
+      settlementId,
+      payeeKind: 'person',
+      payeeId: f.worker.userId,
+      amountMinor: 100n,
+      currency: 'EUR',
+      paidOn: '2026-11-09',
+      reference: 'SYNTHETIC TRANSFER',
+      idempotencyKey: 'owner-time-settlement-payment-1',
+    });
+    expect(controls.settlementReopenPreview(f.owner, settlementId).blocked).toBe('paid');
+    expect(() => controls.reopenSettlement(f.owner, command)).toThrow();
+    f.v3.reverseCompensationPayment(f.finance, {
+      paymentEventId: payment.id,
+      reversedOn: '2026-11-10',
+      reason: 'Transfer returned',
+      idempotencyKey: 'owner-time-settlement-reversal-1',
+    });
+    expect(() => controls.reopenSettlement(f.owner, command)).toThrow();
+    const refreshed = controls.settlementReopenPreview(f.owner, settlementId);
+    expect(refreshed).toMatchObject({ blocked: null, rows: [{ paid: '0', event_count: 2 }] });
+    controls.reopenSettlement(f.owner, { ...command, fingerprint: refreshed.fingerprint });
+    expect(() =>
+      controls.reopenSettlement(f.owner, { ...command, fingerprint: refreshed.fingerprint }),
+    ).toThrow();
+    expect(controls.status(f.owner, id).canOwnerEdit).toBe(true);
+    controls.editApprovedTime(f.owner, {
+      timeEntryId: id,
+      version: row(id)!.version,
+      reason: command.reason,
+      workDate: '2026-11-07',
+      minutes: 90,
+      category: 'regular',
+      startTime: null,
+      endTime: null,
+      breakMinutes: null,
+      summary: 'Updated duration',
+    });
+    expect(f.v3.settleCompensation(f.finance, period)).toMatchObject([
+      { id: settlementId, amountMinor: '9000' },
+    ]);
+    expect(
+      f.sqlite
+        .prepare('SELECT count(*) n FROM worker_compensation_payment_event WHERE settlement_id=?')
+        .get(settlementId)?.n,
+    ).toBe(2);
+    expect(
+      f.sqlite
+        .prepare(
+          "SELECT reason FROM audit_event WHERE action='compensation.settle' AND json_extract(metadata_json,'$.operation')='reopen'",
+        )
+        .get()?.reason,
+    ).toBe(command.reason);
   });
 
   it('blocked rows carry their fix button; Finance never gets the Owner-only pay target (section 7)', () => {
@@ -836,7 +921,7 @@ describe('Owner time batch R2: all-or-nothing, every state, edit', () => {
         code: 'settled_pay',
         fix: {
           action: 'open_payment',
-          href: `/app/manage/worker-pay?worker=${f.worker.userId}&start=2026-11-01&end=2026-11-07`,
+          href: `/app/finance/settlements/cs-batch?time=${settledId}`,
         },
       }),
       expect.objectContaining({

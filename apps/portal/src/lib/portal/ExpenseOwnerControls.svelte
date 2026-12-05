@@ -436,7 +436,7 @@
   }
 
   const outsideBlock = $derived(
-    status.externalInvoice ? status.blocks.revert_external : status.blocks.mark_external,
+    status.externalInvoice ? status.blocks.revert_external : afterDraftConsent(status.blocks.mark_external),
   );
   const showOutside = $derived(
     !status.backOffice &&
@@ -619,7 +619,7 @@
           <p class="eoc-help">{c('helpOutside')}</p>
         {/if}
         {#if outsideBlock}
-          <p class="eoc-help">{c('unavailable', { reason: blockText(outsideBlock) })}</p>
+          {@render blockedAction(outsideBlock)}
         {:else}
           <form class="eoc-form" novalidate onsubmit={submitOutside}>
             {#if !status.externalInvoice}

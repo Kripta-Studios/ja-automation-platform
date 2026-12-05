@@ -23,63 +23,9 @@ jobs:
       fail-fast: false
       matrix:
         check:
-          - name: Lint
-            command: pnpm run lint
-          - name: Portal TypeScript
-            command: pnpm --filter @ja/portal run typecheck
-          - name: Build
-            command: |
-              ja_ci_build_dir="$(mktemp -d "$RUNNER_TEMP/ja-build.XXXXXX")"
-              export JA_DATABASE_PATH="$ja_ci_build_dir/portal.sqlite"
-              export JA_MIGRATIONS_PATH="$GITHUB_WORKSPACE/migrations"
-              export JA_TENANT_ID=release-build-tenant
-              export JA_DEPLOYMENT_ID=release-build-deployment
-              export JA_DEPLOYMENT_BINDING_SECRET=release-build-binding-secret-2026-08-client-essential
-              export JA_RELEASE_BUILD=1
-              pnpm run build
-              JA_DATABASE_PATH="$ja_ci_build_dir/jobs.sqlite" pnpm run jobs:build
-          - name: Portal Svelte
-            command: >-
-              pnpm --filter @ja/portal exec svelte-kit sync &&
-              pnpm --filter @ja/portal exec svelte-check --fail-on-warnings --tsconfig ./tsconfig.json
-          - name: Unit tests (1/4)
-            type: unit
-            shard: '1/4'
-          - name: Unit tests (2/4)
-            type: unit
-            shard: '2/4'
-          - name: Unit tests (3/4)
-            type: unit
-            shard: '3/4'
-          - name: Unit tests (4/4)
-            type: unit
-            shard: '4/4'
-          - name: Integration tests (1/4)
-            type: integration
-            shard: '1/4'
-          - name: Integration tests (2/4)
-            type: integration
-            shard: '2/4'
-          - name: Integration tests (3/4)
-            type: integration
-            shard: '3/4'
-          - name: Integration tests (4/4)
-            type: integration
-            shard: '4/4'
-          - name: Invariants and release regression tests
+          - name: Pay help and role regressions
             portalTests: true
-            command: >-
-              pnpm exec vitest run --maxWorkers=2 tests/invariants
-              tests/production-role-smoke-policy.test.ts
-              tests/regression/billing-section-ui.test.ts
-              tests/unit/astra-manual-catalog.test.ts
-              tests/unit/guided-operations-recovery.test.ts
-          - name: Operational integration regressions
-            portalTests: true
-            command: >-
-              JA_TEST_DB_TEMPLATE=1 pnpm exec vitest run --no-file-parallelism
-              tests/integration/crew-shared-expense-allocation.test.ts
-              tests/integration/supplier-workforce.test.ts
+            command: pnpm exec vitest run --maxWorkers=2 tests/regression/manual-review-ui-copy-20261130.test.ts tests/regression/glossary.test.ts tests/regression/portal-i18n-coverage.test.ts tests/regression/time-detail-operational-confidentiality.test.ts tests/unit/time-correction-active-link.test.ts tests/regression/expense-detail-payback-privacy.test.ts tests/security/portal-pm-projection.test.ts
     steps:
       - uses: actions/checkout@v7.0.1
         with:

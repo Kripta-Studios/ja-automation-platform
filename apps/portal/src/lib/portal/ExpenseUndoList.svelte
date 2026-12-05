@@ -59,8 +59,7 @@
 </script>
 
 {#if items.length || message}
-  <section class="detail-panel" aria-label={c('undoTitle')} id="expense-undo-list" data-expense-undo>
-    <h2>{c('undoTitle')}</h2>
+  <section class="detail-panel" aria-label={c('undoDelete')} id="expense-undo-list" data-expense-undo>
     {#if message}<p role="status">{message}</p>{/if}
     {#if remedy}<a href={`${base}${remedy.href}`}>{expenseOwnerFixLabel(locale, remedy.action)}</a
       >{/if}

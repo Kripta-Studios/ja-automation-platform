@@ -26,13 +26,15 @@ const change = z.union([
   z.object({ category: z.string().trim().min(1).max(80) }).strict(),
   z.object({ clientTreatment: z.enum(['reimbursable', 'non_billable']) }).strict(),
 ]);
-const LIMITS = { mark_external: 200, revert_external: 200, delete: 50, reopen: 50, edit: 50 };
+const LIMITS = { classify: 50, mark_external: 200, revert_external: 200, delete: 50, reopen: 50, edit: 50 };
 const bodySchema = z
   .object({
-    operation: z.enum(['mark_external', 'revert_external', 'delete', 'reopen', 'edit']),
+    operation: z.enum(['classify', 'mark_external', 'revert_external', 'delete', 'reopen', 'edit']),
     reason: z.string().trim().min(3).max(2000),
     reference: z.string().trim().max(200).optional(),
     change: change.optional(),
+    fillMissingRefundOnly: z.boolean().optional(),
+    classification: z.object({ chargeClient: z.boolean().optional(), reimburseWorker: z.boolean().optional() }).strict().refine(value => value.chargeClient !== undefined || value.reimburseWorker !== undefined).optional(),
     releaseDraft: z.boolean().optional(),
     items: z
       .array(z.object({ id, version: z.number().int().min(1), draftInvoiceId: id.nullable().optional() }).strict())
@@ -40,6 +42,7 @@ const bodySchema = z
       .max(200),
   })
   .strict()
+  .refine((body) => (body.operation === 'classify') === (body.classification !== undefined), { path: ['classification'] })
   .refine((body) => body.reference === undefined || body.operation === 'mark_external', {
     path: ['reference'],
   })
@@ -76,7 +79,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return invalid();
   const input = parsed.data;
-  if (role !== 'owner_admin' && !['mark_external', 'revert_external'].includes(input.operation))
+  if (role !== 'owner_admin' && !['classify', 'mark_external', 'revert_external'].includes(input.operation))
     return forbidden();
   let context: ReturnType<typeof openPortalRepository> | undefined;
   try {
@@ -85,6 +88,8 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
       operation: input.operation,
       reason: input.reason,
       reference: input.operation === 'mark_external' ? (input.reference ?? null) : undefined,
+      classification: input.classification,
+      fillMissingRefundOnly: input.fillMissingRefundOnly,
       change: input.operation === 'edit' ? input.change : undefined,
       releaseDraft: input.releaseDraft === true,
       items: input.items,
@@ -96,6 +101,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
         batchId: result.batchId,
         applied: result.applied,
         count: result.count,
+        skipped: result.skipped,
         totals: result.totals,
         releasedDrafts: result.releasedDrafts,
       },

@@ -261,6 +261,7 @@ export type QuickInvoiceExpenseChoice = {
   streams: ExpenseStreamsState;
   /** Sent expenses of these dates no live invoice holds yet. */
   openCount: number;
+  hasProjectExpenses: boolean;
   /** Creating saves this choice as the project's setting, from this day on. */
   changesSetting: boolean;
   changeFrom: string | null;
@@ -364,6 +365,8 @@ export type QuickInvoiceExpenseRow = {
   conversion?: { rate: string; amountMinor: string; rateSource: string } | null;
   /** Left out of this invoice by the user (stays unclassified, no longer blocks). */
   excluded: boolean;
+  outsidePeriod: boolean;
+  selected: boolean;
   /**
    * Recovered from the supplier (owner decision 2026-11-29): shown locked with
    * "Recharged to supplier (<invoice number>)", never added to the client invoice.
@@ -736,6 +739,7 @@ const FIX_FOR: Record<string, QuickInvoiceWarning['fix']> = {
   missing_internal_cost: 'finance',
   missing_compensation_rule: 'finance',
   source_already_reserved: 'invoice',
+  fixed_fee_already_billed: 'invoice',
   canonical_legal_entity_revision_required: 'issuer_authority',
   missing_accountant_approved_number_policy: 'numbering',
   customer_signoff_required: 'signoff',
@@ -788,12 +792,23 @@ function eligibleSelection(
   context: Context,
   scope: { projectId: string; billingRuleId: string; periodStart: string; periodEnd: string },
   leaveOut: ((source: InvoiceCompositionSource) => boolean) | null = null,
+  includedExpenseIds: readonly string[] = [],
 ): InvoiceCompositionSourceRef[] {
-  const inventory = context.repository.invoiceCompositionSources(context.principal, scope);
+  const included = new Set(includedExpenseIds);
+  const inventory = context.repository.invoiceCompositionSources(context.principal, {
+    ...scope,
+    includeAllProjectExpenses: included.size > 0,
+  });
   const candidates = inventory.sources.filter(
     (source) =>
-      source.blockers.length === 0 && source.containingInvoice === null && !leaveOut?.(source),
+      source.blockers.length === 0 && source.containingInvoice === null && !leaveOut?.(source) &&
+      (source.type !== 'expense' || (source.date >= scope.periodStart && source.date <= scope.periodEnd) || included.has(source.id)),
   );
+  if (included.size && inventory.mode !== 'labor') {
+    const eligibleExpenses = new Set(candidates.filter(source => source.type === 'expense').map(source => source.id));
+    if ([...included].some(id => !eligibleExpenses.has(id)))
+      throw new ConflictError('A selected expense is no longer available. Review the project expenses again.');
+  }
   let eligible = new Set(candidates.map((source) => `${source.type}:${source.id}`));
   for (let changed = true; changed; ) {
     changed = false;
@@ -1044,10 +1059,13 @@ export type QuickInvoiceInput = {
   periodStart: string;
   periodEnd: string;
   billingRuleId?: string;
+  customDates?: boolean;
   /** "Change for this invoice only": applied inside the draft engine, persisted on the draft. */
   overrides?: InvoiceOverrideInput | null;
   /** Unclassified expenses the user left out of this invoice (they no longer block it). */
   excludedExpenseIds?: readonly string[];
+  /** Project receipts explicitly picked even though their expense date falls outside the invoice dates. */
+  includedExpenseIds?: readonly string[];
   /** Internal: price only records no invoice holds yet (never rebuild a same-dates draft). */
   forceSelection?: boolean;
   /**
@@ -1073,10 +1091,11 @@ export type QuickInvoiceInput = {
 function leftOutSource(input: QuickInvoiceInput) {
   const hours = new Set(input.leaveOut?.hours ?? []);
   const expenses = new Set(input.leaveOut?.expenses ?? []);
-  if (!hours.size && !expenses.size) return null;
+  const excluded = new Set(input.excludedExpenseIds ?? []);
+  if (!hours.size && !expenses.size && !excluded.size) return null;
   return (source: InvoiceCompositionSource) =>
     (source.type === 'time' && hours.has(source.workerId)) ||
-    (source.type === 'expense' && expenses.has(source.workerId));
+    (source.type === 'expense' && (expenses.has(source.workerId) || excluded.has(source.id)));
 }
 
 function hasOverrides(input: QuickInvoiceInput): boolean {
@@ -1201,6 +1220,11 @@ function nearbyApprovedDates(
 const ownDraftsOf = (context: Context) =>
   context.principal.role === 'owner_admin' ? context.principal.userId : '';
 
+// Undecided expenses still need a billing decision. Once classified, only customer charges
+// belong in the invoice setup, date suggestions and open expense count.
+const OPEN_CUSTOMER_EXPENSE_SQL = `(e.commercial_classification_state='unclassified'
+  OR e.billing_treatment LIKE 'reimbursable%' OR e.billing_treatment='allowance_per_diem')`;
+
 /** Same as {@link nearbyApprovedDates} for the expenses an expense stream bills. */
 function nearbyApprovedExpenseDates(
   context: Context,
@@ -1210,12 +1234,13 @@ function nearbyApprovedExpenseDates(
 ): Array<{ workDate: string }> {
   return context.sqlite
     .prepare(
-      `SELECT DISTINCT spent_on workDate FROM expense
+      `SELECT DISTINCT spent_on workDate FROM expense e
         WHERE project_id=? AND (spent_on<? OR spent_on>?)
           AND (approval_state IN ('submitted','approved','locked')
             OR (approval_state IN ('draft','needs_changes') AND worker_id=?)) AND invoice_id IS NULL
+          AND ${OPEN_CUSTOMER_EXPENSE_SQL}
           AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
-                 WHERE source.source_type='expense' AND source.source_id=expense.id
+                 WHERE source.source_type='expense' AND source.source_id=e.id
                    AND invoice.state NOT IN ('void','cancelled','superseded'))
         ORDER BY spent_on`,
     )
@@ -1239,9 +1264,9 @@ function openStreamCounts(
          (SELECT COUNT(*) FROM time_entry WHERE project_id=? AND work_date BETWEEN ? AND ?
             AND approval_state IN ('submitted','approved') AND invoice_id IS NULL
             AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL} AND ${live('time', 'time_entry')}) time,
-         (SELECT COUNT(*) FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ?
+         (SELECT COUNT(*) FROM expense e WHERE project_id=? AND spent_on BETWEEN ? AND ?
             AND approval_state IN ('submitted','approved') AND invoice_id IS NULL
-            AND ${live('expense', 'expense')}) expense`,
+            AND ${OPEN_CUSTOMER_EXPENSE_SQL} AND ${live('expense', 'e')}) expense`,
     )
     .get(projectId, periodStart, periodEnd, projectId, periodStart, periodEnd) as { time: number; expense: number };
   return { time: Number(row.time), expense: Number(row.expense) };
@@ -1377,7 +1402,8 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
   const collected: ReadinessReason[] = [];
   // A stream's terms apply only inside its effective window: bill the part of the
   // requested period the stream covers and show the dates actually used.
-  if (stream) {
+  const manualDatesAllowed = stream?.streamType === 'expense' || input.customDates === true;
+  if (stream && !manualDatesAllowed) {
     const periodStart =
       input.periodStart < stream.effectiveFrom ? stream.effectiveFrom : input.periodStart;
     const periodEnd =
@@ -1398,7 +1424,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
     ).map((row) => ({ ...row })),
   };
   if (
-    stream &&
+    stream && !manualDatesAllowed &&
     (input.periodEnd < stream.effectiveFrom || (stream.effectiveTo !== null && input.periodStart > stream.effectiveTo))
   ) {
     // The dates lie outside the stream (e.g. "Last month" for a stream that starts mid-month):
@@ -1428,6 +1454,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
     stream.id,
     input.periodStart,
     input.periodEnd,
+    manualDatesAllowed,
   );
   const readinessReasons = readiness.reasons as readonly ReadinessReason[];
   collected.push(...readinessReasons);
@@ -1440,6 +1467,8 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
   const globalReasons = readinessReasons.filter(
     (reason) => !reason.sourceId || !RECORD_LEVEL_CODES.has(reason.code),
   );
+  const carriesExpenses = stream.streamType === 'expense' || stream.streamType === 'labor' && stream.includeExpenses;
+  const includedExpenseIds = carriesExpenses ? input.includedExpenseIds : undefined;
   const leaveOut = stream.streamType === 'milestone' ? null : leftOutSource(input);
   // Owner request 2026-11-25: per diem / allowance days not on any invoice yet can make an
   // invoice on their own (no hours or expenses selected).
@@ -1447,7 +1476,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
     stream.streamType !== 'milestone' &&
     ((readiness as { assignmentExtras?: readonly unknown[] }).assignmentExtras?.length ?? 0) > 0;
   let forceSelection =
-    (Boolean(input.forceSelection) || leaveOut !== null) && stream.streamType !== 'milestone';
+    (Boolean(input.forceSelection) || Boolean(includedExpenseIds?.length) || leaveOut !== null) && stream.streamType !== 'milestone';
   if (readiness.existingInvoiceId && readiness.existingInvoiceState && readiness.existingInvoiceState !== 'draft') {
     // Work logged later inside an already invoiced period (late entries, new people) is still
     // billable: price only what no invoice holds yet instead of pointing at the old invoice.
@@ -1527,6 +1556,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
         periodEnd: input.periodEnd,
       },
       leaveOut,
+      includedExpenseIds,
     );
     mode = 'selection';
     if (!selection.length && !openExtras)
@@ -1554,6 +1584,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
         periodEnd: input.periodEnd,
       },
       leaveOut,
+      includedExpenseIds,
     );
     mode = 'selection';
     if (!selection.length && !openExtras)
@@ -1911,6 +1942,7 @@ function buildAttention(
   client: QuickInvoiceClient | null,
   unsent: readonly InvoiceCompositionSource[] = [],
   awaitingReview: readonly InvoiceCompositionSource[] = [],
+  projectExpenses: readonly InvoiceCompositionSource[] = [],
 ): { attention: QuickInvoiceAttention[]; expenseRows: QuickInvoiceExpenseRow[]; expenseRowsTotal: number } {
   const items: QuickInvoiceAttention[] = [];
   const byId = new Map(inventory.map((source) => [`${source.id}`, source]));
@@ -2088,12 +2120,13 @@ function buildAttention(
   );
   const expenses = inventory.filter((source) => source.type === 'expense' && !unsentIds.has(source.id));
   const expenseRows: QuickInvoiceExpenseRow[] = [];
-  if (expenses.length) {
+  const picked = new Set(input.includedExpenseIds ?? []);
+  if (projectExpenses.length) {
     const detail = context.sqlite.prepare(
       'SELECT client_treatment,billing_treatment,markup_bps,category FROM expense WHERE id=?',
     );
     const policies = new AssignmentExpensePolicyRepository(context.sqlite);
-    for (const source of expenses.slice(0, 50)) {
+    for (const source of projectExpenses) {
       const row = (detail.get(source.id) ?? {}) as Row;
       let policyAvailable = false;
       if (source.classificationState === 'unclassified')
@@ -2109,10 +2142,16 @@ function buildAttention(
         ? currentCurrencyConversion(context.sqlite, 'expense', source.id, base.preview.currency)
         : null;
       const confirmed =
-        current && current.sourceAmountMinor === String(source.originalAmountMinor ?? source.amountMinor ?? '')
+        current?.sourceCurrency === String(source.originalCurrency ?? source.currency) &&
+        current.documentDate === source.date &&
+        current.sourceAmountMinor === String(source.originalAmountMinor ?? source.amountMinor ?? '')
           ? current
           : null;
+      const outsidePeriod = source.date < input.periodStart || source.date > input.periodEnd;
       expenseRows.push({
+        outsidePeriod,
+        selected: !excluded.has(source.id) && !leaveOut?.(source) && (!outsidePeriod || picked.has(source.id)) &&
+          source.blockers.length === 0 && source.containingInvoice === null,
         ref: { type: 'expense', id: source.id, version: source.version },
         // The screen puts the category in words (localized); never the stored code.
         label: source.summary ?? '',
@@ -2247,7 +2286,7 @@ function buildAttention(
       });
   }
   items.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
-  return { attention: items, expenseRows, expenseRowsTotal: expenses.length };
+  return { attention: items, expenseRows, expenseRowsTotal: expenseRows.length };
 }
 
 /**
@@ -2299,8 +2338,7 @@ export function expenseStreamGap(context: Context, projectId: string): ExpenseSt
          FROM expense e
         WHERE e.project_id=? AND e.approval_state IN ('submitted','approved') AND e.invoice_id IS NULL
           AND e.spent_on>=?
-          AND (e.commercial_classification_state='unclassified'
-            OR e.billing_treatment LIKE 'reimbursable%' OR e.billing_treatment='allowance_per_diem')
+          AND ${OPEN_CUSTOMER_EXPENSE_SQL}
           AND NOT EXISTS(SELECT 1 FROM invoice_source s JOIN invoice i ON i.id=s.invoice_id
                 WHERE s.source_type='expense' AND s.source_id=e.id
                   AND i.state NOT IN ('void','cancelled','superseded'))
@@ -2329,20 +2367,26 @@ function compute(context: Context, input: QuickInvoiceInput): Computed {
     role: context.principal.role,
   };
   let inventory: InvoiceCompositionSource[] = [];
+  let projectExpenses: InvoiceCompositionSource[] = [];
   let pending: InvoiceCompositionSource[] = [];
   let unsent: InvoiceCompositionSource[] = [];
   let awaitingReview: InvoiceCompositionSource[] = [];
   let projected: Computed | null = null;
   const stream = preview.stream;
-  if (stream && ['labor', 'expense'].includes(stream.streamType) && preview.state !== 'existing') {
-    inventory = [
+  if (stream && ['labor', 'expense'].includes(stream.streamType)) {
+    const allSources = [
       ...context.repository.invoiceCompositionSources(context.principal, {
         projectId: input.projectId,
         billingRuleId: stream.id,
         periodStart: preview.periodStart,
         periodEnd: preview.periodEnd,
+        includeAllProjectExpenses: true,
       }).sources,
     ];
+    projectExpenses = allSources.filter(source => source.type === 'expense' && ['submitted', 'approved'].includes(source.approvalState));
+    const picked = new Set(input.includedExpenseIds ?? []);
+    inventory = preview.state === 'existing' ? [] : allSources.filter(source =>
+      source.type !== 'expense' || (source.date >= preview.periodStart && source.date <= preview.periodEnd) || picked.has(source.id));
     pending = pendingInvoiceSources(inventory, context.principal);
     unsent = unsentInvoiceSources(inventory, context.principal);
     awaitingReview = awaitingReviewInvoiceSources(inventory, context.principal);
@@ -2386,6 +2430,7 @@ function compute(context: Context, input: QuickInvoiceInput): Computed {
     client,
     unsent,
     awaitingReview,
+    projectExpenses,
   );
   // Expenses that no stream would ever bill (labor-only project): offer the one-step setup,
   // whatever the state of these dates (also "already on an invoice").
@@ -2682,6 +2727,9 @@ function expensePlan(context: Context, input: QuickInvoiceInput): ExpensePlan {
       source: arrangement.source,
       streams: arrangement.streams,
       openCount: openStreamCounts(context, input.projectId, input.periodStart, input.periodEnd).expense,
+      hasProjectExpenses: Boolean(context.sqlite.prepare(
+        "SELECT 1 FROM expense WHERE project_id=? AND approval_state IN ('submitted','approved') AND invoice_id IS NULL LIMIT 1",
+      ).get(input.projectId)),
       changesSetting: convert !== null,
       changeFrom: convert ? startFor(convert) : null,
       blockedFrom: usable(other) ? null : (startFor(other) ?? input.periodEnd),
@@ -2710,17 +2758,14 @@ function rearrange(context: Context, projectId: string, mode: ExpenseInvoiceMode
 }
 
 /** The separate expense stream that covers the end of these dates, if any. */
-function companionStream(context: Context, projectId: string, periodStart: string, periodEnd: string) {
-  return (
-    enabledStreams(context, projectId)
-      .filter(
-        (stream) =>
-          stream.streamType === 'expense' &&
-          stream.effectiveFrom <= periodEnd &&
-          (!stream.effectiveTo || stream.effectiveTo >= periodStart),
-      )
-      .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0] ?? null
-  );
+function companionStream(
+  context: Context, projectId: string, periodStart: string, periodEnd: string, customDates = false,
+) {
+  const streams = enabledStreams(context, projectId).filter((stream) => stream.streamType === 'expense');
+  if (customDates) return chooseQuickInvoiceStream(streams, periodStart, periodEnd);
+  return streams.filter((stream) =>
+    stream.effectiveFrom <= periodEnd && (!stream.effectiveTo || stream.effectiveTo >= periodStart),
+  ).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0] ?? null;
 }
 
 /** Input of the expense invoice priced next to the hours invoice (its own PO only). */
@@ -2739,6 +2784,7 @@ function companionInput(input: QuickInvoiceInput, main: QuickInvoicePreview, bil
     periodStart: main.periodStart,
     periodEnd: main.periodEnd,
     billingRuleId,
+    customDates: input.customDates,
     overrides:
       purchaseNo || tax || extras.length
         ? {
@@ -2748,6 +2794,7 @@ function companionInput(input: QuickInvoiceInput, main: QuickInvoicePreview, bil
           }
         : null,
     excludedExpenseIds: input.excludedExpenseIds ?? [],
+    includedExpenseIds: input.includedExpenseIds ?? [],
     leaveOut: input.leaveOut ?? null,
   };
 }
@@ -2764,7 +2811,7 @@ function previewProfit(context: Context, computed: Computed): QuickInvoiceProfit
 
 function companionPreview(context: Context, input: QuickInvoiceInput, main: QuickInvoicePreview, simulated: boolean) {
   if (main.stream?.streamType !== 'labor') return null;
-  const stream = companionStream(context, input.projectId, main.periodStart, main.periodEnd);
+  const stream = companionStream(context, input.projectId, main.periodStart, main.periodEnd, input.customDates);
   if (!stream) return null;
   const scoped = companionInput(input, main, stream.id);
   // The full preview: its approvals and expense decisions are offered on this screen too.
@@ -3047,7 +3094,7 @@ function createWithPlacement(context: Context, input: CreateInput): QuickInvoice
     let companion: { invoiceId: string; totalMinor: string } | null = null;
     const wantsCompanion = input.expectedCompanionTotalMinor != null;
     const stream = plan.separate && main.stream.streamType === 'labor'
-      ? companionStream(context, input.projectId, main.periodStart, main.periodEnd)
+      ? companionStream(context, input.projectId, main.periodStart, main.periodEnd, input.customDates)
       : null;
     if (wantsCompanion) {
       if (!stream) return fail('amount_changed');
@@ -3140,6 +3187,7 @@ function createInTransaction(context: Context, input: CreateInput): InnerCreate 
         billingRuleId: stream.id,
         periodStart: preview.periodStart,
         periodEnd: preview.periodEnd,
+        includeAllProjectExpenses: Boolean(input.includedExpenseIds?.length),
       }).sources
     : [];
   const split = splitByPurchaseOrder(context, input, computed, inventory);

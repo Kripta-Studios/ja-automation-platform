@@ -154,6 +154,38 @@ const expenseHolders = (env: Env, expenseId: string) =>
     )
     .all(expenseId) as Array<{ invoice_id: string }>;
 
+describe('project expense picker', () => {
+  it('lists project receipts and creates a draft from only the checked expenses across dates', () => {
+    const env = setup({ include: true });
+    const retained = env.expense('2026-08-03', 1000n);
+    const skipped = env.expense('2026-08-04', 5000n);
+    const older = env.expense('2026-08-02', 2000n);
+    const scope = {
+      projectId: env.f.project.id, billingRuleId: env.labor.id,
+      periodStart: '2026-08-03', periodEnd: '2026-08-04', customDates: true,
+      includedExpenseIds: [older], excludedExpenseIds: [skipped],
+    };
+    const ctx = env.context(env.owner);
+    const preview = quickInvoicePreview(ctx, scope);
+    expect(preview.expenseRows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ref: expect.objectContaining({ id: older }), outsidePeriod: true, selected: true }),
+      expect.objectContaining({ ref: expect.objectContaining({ id: skipped }), selected: false }),
+    ]));
+    expect(preview.subtotalMinor, JSON.stringify({state: preview.state, warnings: preview.warnings})).toBe('3000');
+    const result = quickInvoiceCreate(ctx, { ...scope, expectedTotalMinor: preview.totalMinor, requestKey: 'expense-picker-across-dates' });
+    expect(result.ok).toBe(true);
+    expect(expenseHolders(env, retained)).toHaveLength(1);
+    expect(expenseHolders(env, older)).toHaveLength(1);
+    expect(expenseHolders(env, skipped)).toHaveLength(0);
+    const later = { ...scope, periodStart: '2026-09-10', periodEnd: '2026-09-11', includedExpenseIds: [skipped], excludedExpenseIds: [] };
+    const outsideOnly = quickInvoicePreview(ctx, later);
+    expect(outsideOnly.subtotalMinor, JSON.stringify(outsideOnly.warnings)).toBe('5000');
+    expect(quickInvoiceCreate(ctx, { ...later, expectedTotalMinor: outsideOnly.totalMinor, requestKey: 'expense-picker-outside-only' }).ok).toBe(true);
+    expect(expenseHolders(env, skipped)).toHaveLength(1);
+
+  });
+});
+
 describe('expense invoice setting: precedence', () => {
   it('uses the project streams first, then the client default, then the same invoice', () => {
     const env = setup();
@@ -244,6 +276,81 @@ describe('expense invoice setting: the expense stream is created automatically',
     settings.setProjectMode(owner, { projectId: f.project.id, mode: 'same' });
     expect(projectExpenseArrangement(f.sqlite, f.project.id).streams).toBe('same');
     expect(expenseHolders(env, hotel)).toEqual([{ invoice_id: combined.invoiceId }]);
+  });
+});
+
+describe('custom dates for expense invoices', () => {
+  it('previews and saves the requested service dates regardless of the billing cycle or rule start', () => {
+    const { f, finance, owner, context, expense, entity } = setup();
+    const rule = f.repository.createBillingRule(finance, {
+      projectId: f.project.id, legalEntityId: entity.id, streamType: 'expense',
+      cadenceType: 'monthly', currency: 'EUR', effectiveFrom: '2026-09-01',
+    });
+    expense('2026-08-03', 7500n);
+    const input = {
+      projectId: f.project.id, billingRuleId: rule.id,
+      periodStart: '2026-08-02', periodEnd: '2026-08-06',
+    };
+    expect(f.repository.billingReadiness(finance, rule.id, input.periodStart, input.periodEnd).reasons)
+      .toContainEqual({ code: 'billing_rule_outside_effective_window' });
+    const preview = quickInvoicePreview(context(owner), input);
+    expect(preview).toMatchObject({ periodStart: input.periodStart, periodEnd: input.periodEnd, state: 'ready', totalMinor: '7500' });
+    const draft = quickInvoiceCreate(context(owner), { ...input, expectedTotalMinor: '7500', requestKey: 'expense-custom-window' });
+    if (!draft.ok) throw new Error(draft.reason);
+    expect(f.sqlite.prepare('SELECT period_start,period_end FROM invoice WHERE id=?').get(draft.invoiceId))
+      .toMatchObject({ period_start: input.periodStart, period_end: input.periodEnd });
+  });
+
+  it('uses custom dates for labor and milestones and bills its fixed fee only once per cycle', () => {
+    const { f, finance, owner, context, entity, labor, time } = setup();
+    const scope = {
+      projectId: f.project.id, periodStart: '2026-08-03', periodEnd: '2026-08-05', customDates: true,
+    };
+    time('2026-08-04', 60);
+    const laborPreview = quickInvoicePreview(context(owner), { ...scope, billingRuleId: labor.id });
+    expect(laborPreview).toMatchObject({ state: 'ready', periodStart: scope.periodStart, periodEnd: scope.periodEnd });
+    const milestone = f.repository.createProjectMilestone(owner, {
+      projectId: f.project.id, name: 'Acceptance', description: 'Milestone', amountMinor: 6200n, dueOn: '2026-08-04',
+    });
+    f.repository.submitProjectMilestone(owner, milestone.id, milestone.version);
+    f.repository.reviewProjectMilestone(finance, milestone.id, 'approved');
+    const rule = f.repository.createBillingRule(finance, {
+      projectId: f.project.id, legalEntityId: entity.id, streamType: 'milestone', cadenceType: 'monthly',
+      currency: 'EUR', effectiveFrom: '2026-09-01',
+    });
+    expect(quickInvoicePreview(context(owner), { ...scope, billingRuleId: rule.id })).toMatchObject({
+      state: 'ready', periodStart: scope.periodStart, periodEnd: scope.periodEnd, totalMinor: '6200',
+    });
+    f.sqlite.prepare("UPDATE project SET billing_model='all_in',fixed_price_minor=42000 WHERE id=?").run(f.project.id);
+    f.repository.createInvoiceDraft(owner, labor.id, scope.periodStart, scope.periodEnd);
+    expect(f.repository.billingReadiness(owner, labor.id, '2026-08-20', '2026-08-25', true).reasons)
+      .toContainEqual({ code: 'fixed_fee_already_billed' });
+    expect(f.repository.billingReadiness(owner, labor.id, '2026-09-01', '2026-09-03', true).reasons)
+      .not.toContainEqual({ code: 'fixed_fee_already_billed' });
+  });
+
+  it('keeps receipt dates and includes only explicitly picked expenses outside the invoice dates', () => {
+    const { f, finance, owner, expense, entity } = setup();
+    const rule = f.repository.createBillingRule(finance, {
+      projectId: f.project.id, legalEntityId: entity.id, streamType: 'expense',
+      cadenceType: 'monthly', currency: 'EUR', effectiveFrom: '2026-08-01',
+    });
+    const id = expense('2026-08-03', 7500n);
+    expense('2026-08-04', 5000n);
+    const scope = {
+      projectId: f.project.id, billingRuleId: rule.id,
+      periodStart: '2026-09-03', periodEnd: '2026-09-06',
+    };
+    expect(f.repository.invoiceCompositionSources(owner, scope).sources).toHaveLength(0);
+    const receipt = f.repository.invoiceCompositionSources(owner, { ...scope, includeAllProjectExpenses: true })
+      .sources.find((row) => row.id === id)!;
+    const sources = [{ type: 'expense' as const, id, version: receipt.version }];
+    const preview = f.repository.invoiceCompositionPreview(owner, { ...scope, sources });
+    expect(preview).toMatchObject({ state: 'ready', totalMinor: '7500' });
+    const saved = f.repository.createSelectedInvoiceDraft(owner, { ...scope, sources, requestKey: 'outside-dates' });
+    expect(f.sqlite.prepare("SELECT source_id FROM invoice_line WHERE invoice_id=? AND source_type='expense'").all(saved.id))
+      .toEqual([{ source_id: id }]);
+    expect(f.sqlite.prepare('SELECT spent_on FROM expense WHERE id=?').get(id)).toMatchObject({ spent_on: '2026-08-03' });
   });
 });
 

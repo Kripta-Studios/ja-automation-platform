@@ -202,9 +202,13 @@ describe('Owner time controls: panel', () => {
     expect(component.match(/oninput=\{hoursFixed\}/gu)?.length).toBe(4);
   });
 
-  it('spaces the reopened line and the deleted notice from their neighbours', () => {
-    expect(component).toMatch(/\.otc-done\.otc-reopened \{[^}]*margin-top: 1rem;/u);
-    expect(timeSection).toMatch(/\.day-done\.hours-deleted-notice \{[^}]*margin-bottom: 1rem;/u);
+  it('announces routine record changes without a visible banner', () => {
+    expect(component).toContain('class="visually-hidden" role="status" data-owner-time-status');
+    expect(timeSection).toContain('class="visually-hidden" role="status" data-testid="time-hours-deleted"');
+    const expenses = read('apps/portal/src/lib/portal/ExpenseOwnerControls.svelte');
+    expect(expenses).toContain("class={showFollowUp ? 'eoc-done' : 'visually-hidden'}");
+    const records = read('apps/portal/src/lib/portal/sections/ProjectRecordsTab.svelte');
+    expect(records).toContain(`<span class="visually-hidden">{rc('editSheetSaved')}</span>`);
   });
 
   it('clears "Saved." once an edit field changes', () => {

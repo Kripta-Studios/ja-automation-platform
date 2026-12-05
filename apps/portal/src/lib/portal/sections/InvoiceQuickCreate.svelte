@@ -110,6 +110,7 @@
     source: 'project' | 'client' | 'default';
     streams: string;
     openCount: number;
+    hasProjectExpenses?: boolean;
     changesSetting: boolean;
     changeFrom: string | null;
     blockedFrom: string | null;
@@ -376,8 +377,10 @@
   let issueFailedInvoice = $state('');
   /** Unclassified expenses left out of this invoice (sent with every request). */
   let excludedExpenses = $state<string[]>([]);
+  let includedExpenses = $state<string[]>([]);
   /** Split by PO: invoices issued (or drafts saved) in the last action. */
   let doneInvoices = $state<Issued[]>([]);
+  let doneCurrency = $state('');
   let doneKind = $state<'issued' | 'drafts' | 'pairDrafts' | 'pairIssued'>('issued');
   /** Expenses on the same or a separate invoice: the project's setting until changed here. */
   let expenseInvoice = $state<'setting' | 'same' | 'separate'>('setting');
@@ -643,6 +646,7 @@
   function chooseProject(id: string): void {
     resetOverrides();
     excludedExpenses = [];
+    includedExpenses = [];
     doneInvoices = [];
     expenseInvoice = 'setting';
     extrasOn = null;
@@ -706,13 +710,27 @@
     const sent = overridesPayload();
     if (sent) params.set('overrides', JSON.stringify(sent));
     if (excludedExpenses.length) params.set('excluded', excludedExpenses.join(','));
+    if (includedExpenses.length) params.set('included', includedExpenses.join(','));
+    if (choiceId === 'custom') params.set('customDates', 'true');
     const left = leaveOutPayload();
     if (left) params.set('leaveOut', JSON.stringify(left));
     try {
-      const response = await fetch(`${api}?${params}`, {
-        signal: current.signal,
-        headers: { accept: 'application/json' },
-      });
+      const response = includedExpenses.length || excludedExpenses.length
+        ? await fetch(api, {
+            method: 'POST',
+            signal: current.signal,
+            headers: { accept: 'application/json', 'content-type': 'application/json' },
+            body: JSON.stringify({
+              operation: 'preview', projectId, periodStart, periodEnd, expenseInvoice,
+              ...(streamOverride ? { billingRuleId: streamOverride } : {}),
+              ...(choiceId === 'custom' ? { customDates: true } : {}),
+              ...(extrasOn ? { extrasOn } : {}),
+              ...(sent ? { overrides: sent } : {}),
+              ...(left ? { leaveOut: left } : {}),
+              includedExpenseIds: includedExpenses, excludedExpenseIds: excludedExpenses,
+            }),
+          })
+        : await fetch(`${api}?${params}`, { signal: current.signal, headers: { accept: 'application/json' } });
       const body = (await response.json()) as { success?: boolean; preview?: Preview; detail?: string };
       if (controller !== current) return;
       if ([400, 409, 422].includes(response.status) && sent && lastGoodOverrides) {
@@ -801,6 +819,15 @@
     }
   }
 
+  function finishExpenseSelection(currency: string): void {
+    doneCurrency = currency;
+    includedExpenses = [];
+    excludedExpenses = [];
+    autoPeriod = false;
+    autoStream = false;
+    autoFallback = null;
+  }
+
   async function createInvoice(): Promise<void> {
     if (!preview || preview.state !== 'ready' || creating) return;
     creating = true;
@@ -818,6 +845,8 @@
           ...(extrasOn ? { extrasOn } : {}),
           ...(overridesPayload() ? { overrides: overridesPayload() } : {}),
           ...(excludedExpenses.length ? { excludedExpenseIds: excludedExpenses } : {}),
+          ...(includedExpenses.length ? { includedExpenseIds: includedExpenses } : {}),
+          ...(choiceId === 'custom' ? { customDates: true } : {}),
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
           ...splitGuard(),
           ...(replacesInvoiceId ? { replacesInvoiceId } : {}),
@@ -835,6 +864,7 @@
         preview?: Preview;
         companion?: { invoiceId: string; totalMinor: string } | null;
       };
+      if (body.ok && body.invoiceId) finishExpenseSelection(preview.currency);
       if (body.ok && body.invoiceId && body.companion) {
         // Expenses on a separate invoice: both drafts, with their totals and links.
         doneKind = 'pairDrafts';
@@ -913,6 +943,8 @@
           ...(extrasOn ? { extrasOn } : {}),
           ...(overridesPayload() ? { overrides: overridesPayload() } : {}),
           ...(excludedExpenses.length ? { excludedExpenseIds: excludedExpenses } : {}),
+          ...(includedExpenses.length ? { includedExpenseIds: includedExpenses } : {}),
+          ...(choiceId === 'custom' ? { customDates: true } : {}),
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
           ...payload,
         }),
@@ -996,6 +1028,8 @@
           ...(extrasOn ? { extrasOn } : {}),
           ...(overridesPayload() ? { overrides: overridesPayload() } : {}),
           ...(excludedExpenses.length ? { excludedExpenseIds: excludedExpenses } : {}),
+          ...(includedExpenses.length ? { includedExpenseIds: includedExpenses } : {}),
+          ...(choiceId === 'custom' ? { customDates: true } : {}),
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
           ...splitGuard(),
           ...(replacesInvoiceId ? { replacesInvoiceId } : {}),
@@ -1014,6 +1048,7 @@
         message?: string;
         preview?: Preview;
       };
+      if (body.ok && body.invoiceId) finishExpenseSelection(preview.currency);
       if (body.ok && body.invoices && body.invoices.length > 1) {
         const pair = Boolean(body.companionInvoiceId);
         doneKind = pair ? 'pairIssued' : 'issued';
@@ -1083,6 +1118,11 @@
   /** "Leave out of this invoice" for an unclassified expense (and undo). */
   function setExcluded(id: string, value: boolean): void {
     excludedExpenses = value ? [...new Set([...excludedExpenses, id])] : excludedExpenses.filter((entry) => entry !== id);
+    const outside = preview?.expenseRows.find(row => row.ref.id === id)?.outsidePeriod;
+    if (value) includedExpenses = includedExpenses.filter(entry => entry !== id);
+    else if (outside) includedExpenses = [...new Set([...includedExpenses, id])];
+    autoPeriod = false;
+    autoStream = false;
     void loadPreview();
   }
 
@@ -1764,7 +1804,7 @@
     Boolean(
       preview?.expenseChoice &&
         preview.state !== 'existing' &&
-        (preview.expenseChoice.openCount > 0 || (preview.companion && preview.companion.state !== 'empty')),
+        (preview.expenseChoice.hasProjectExpenses || preview.expenseChoice.openCount > 0 || (preview.companion && preview.companion.state !== 'empty')),
     ),
   );
   const pairTotal = $derived(
@@ -2002,6 +2042,41 @@
         data-quick-invoice-state={preview?.state ?? (previewLoading ? 'loading' : 'idle')}
       >
         <h3 id="quick-invoice-amount">{t('stepAmount')}</h3>
+        {#if doneInvoices.length}
+          <div class="quick-invoice__done" role="status" data-quick-invoice-done={doneInvoices.length}>
+            <strong
+              >{doneKind === 'pairDrafts'
+                ? e('doneDrafts')
+                : doneKind === 'pairIssued'
+                  ? e('doneIssued')
+                  : quickInvoiceFormat(locale, doneKind === 'issued' ? 'splitIssued' : 'splitDrafts', {
+                      count: doneInvoices.length,
+                    })}</strong
+            >
+            <ul>
+              {#each doneInvoices as done (done.invoiceId)}
+                <li data-quick-invoice-done-item={done.label ?? ''}>
+                  <a href={`${base}/app/billing/invoices/${encodeURIComponent(done.invoiceId)}?lang=${locale}`}
+                    >{done.label ? `${done.label} · ` : ''}{done.number ?? t('draft')}</a
+                  >
+                  <span
+                    >{done.purchaseNo ? `PO ${done.purchaseNo}` : done.label ? '' : '—'}{done.purchaseNo || !done.label
+                      ? ' · '
+                      : ''}{journeyMoney(done.totalMinor, doneCurrency, locale)}</span
+                  >
+                </li>
+              {/each}
+            </ul>
+            {#if doneKind === 'pairIssued' && doneInvoices.length === 2}
+              {#key doneInvoices.map(invoice => invoice.invoiceId).join('|')}
+                <QuickInvoiceEmailPair ids={doneInvoices.map(invoice => invoice.invoiceId)} {locale} {translate} />
+              {/key}
+            {/if}
+          </div>
+        {/if}
+        {#if preview?.expenseChoice?.streams === 'labor_only' && preview.expenseChoice.hasProjectExpenses}
+          <a class="quick-invoice__linkbtn" href={`${base}/app/projects/${encodeURIComponent(projectId)}?tab=settings&group=billing&lang=${locale}`}>{t('fix_billing_setup')}</a>
+        {/if}
         {#if previewLoading && !preview}
           <p class="quick-invoice__muted" role="status">{t('calculating')}</p>
         {:else if previewFailed}
@@ -2143,40 +2218,9 @@
                 </ul>
               </div>
             {/if}
-            {#if doneInvoices.length}
-              <div class="quick-invoice__done" role="status" data-quick-invoice-done={doneInvoices.length}>
-                <strong
-                  >{doneKind === 'pairDrafts'
-                    ? e('doneDrafts')
-                    : doneKind === 'pairIssued'
-                      ? e('doneIssued')
-                      : quickInvoiceFormat(locale, doneKind === 'issued' ? 'splitIssued' : 'splitDrafts', {
-                          count: doneInvoices.length,
-                        })}</strong
-                >
-                <ul>
-                  {#each doneInvoices as done (done.invoiceId)}
-                    <li data-quick-invoice-done-item={done.label ?? ''}>
-                      <a href={`${base}/app/billing/invoices/${encodeURIComponent(done.invoiceId)}?lang=${locale}`}
-                        >{done.label ? `${done.label} · ` : ''}{done.number ?? t('draft')}</a
-                      >
-                      <span
-                        >{done.purchaseNo ? `PO ${done.purchaseNo}` : done.label ? '' : '—'}{done.purchaseNo || !done.label
-                          ? ' · '
-                          : ''}{money(done.totalMinor)}</span
-                      >
-                    </li>
-                  {/each}
-                </ul>
-                {#if doneKind === 'pairIssued' && doneInvoices.length === 2}
-                  {#key doneInvoices.map(invoice => invoice.invoiceId).join('|')}
-                    <QuickInvoiceEmailPair ids={doneInvoices.map(invoice => invoice.invoiceId)} {locale} {translate} />
-                  {/key}
-                {/if}
-              </div>
-            {/if}
 
-            {#if (preview.state !== 'existing' && (preview.attention.length || shown)) || existingExpenseSetup.length}
+
+            {#if (preview.state !== 'existing' && (preview.attention.length || shown)) || preview.expenseRows.length || existingExpenseSetup.length}
               <QuickInvoiceAttention
                 {locale}
                 nothingToBill={preview.state === 'empty'}

@@ -35,6 +35,7 @@
   type Status = {
     version: number;
     approvalState: string;
+    classificationState?: string;
     amountMinor: number;
     currency: string;
     externalInvoice: {
@@ -124,6 +125,7 @@
     invoiceId: string | null;
   } | null>(null);
   let done = $state('');
+  let showFollowUp = $state(false);
   /** Plan 06 §11: the day is outside the assignment; one button resends with the extension. */
   let extend = $state<{
     personName: string;
@@ -153,6 +155,8 @@
   let editQuantity = $state('');
   let editUnit = $state('');
   let editCharge = $state('');
+  let editReimburseWorker = $state<'' | 'yes' | 'no'>('');
+  let chargeTouched = $state(false);
   let editReason = $state('');
   let manageReason = $state('');
   let returnReason = $state('');
@@ -172,7 +176,9 @@
       record.unit_amount_minor != null
         ? minorToInputText(record.unit_amount_minor, record.currency)
         : editAmount;
-    editCharge = record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable';
+    chargeTouched = false;
+    editReimburseWorker = '';
+    editCharge = status.approvalState === 'approved' && status.classificationState === 'unclassified' ? '' : record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable';
   });
 
   const blockText = (block: NonNullable<Block>) =>
@@ -282,6 +288,7 @@
         return;
       }
       const released = body.result?.releasedDrafts ?? [];
+      showFollowUp = body.result?.outcome === 'proposed' || released.length > 0;
       done =
         body.result?.outcome === 'proposed'
           ? backOfficeText(locale, 'proposed')
@@ -399,8 +406,9 @@
         vendor: editVendor.trim(),
         description: editDescription.trim(),
         ...amounts,
-        ...(editCharge !==
-        (record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable')
+        ...(editReimburseWorker ? { reimburseWorker: editReimburseWorker === 'yes' } : {}),
+        ...(editCharge && (chargeTouched || editCharge !==
+        (record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable'))
           ? { clientTreatment: editCharge }
           : {}),
       },
@@ -532,7 +540,7 @@
   aria-labelledby="owner-expense-controls-title"
 >
   <h2 id="owner-expense-controls-title">{isOwner ? c('titleOwner') : c('titleFinance')}</h2>
-  {#if done}<p class="eoc-done" role="status" data-owner-expense-status>{done}</p>{/if}
+  {#if done}<p class={showFollowUp ? 'eoc-done' : 'visually-hidden'} role="status" data-owner-expense-status>{done}</p>{/if}
 
   {#if isOwner && status.returnableReimbursement}
     <details class="eoc-block" id="expense-reimbursement-return" open>
@@ -769,11 +777,18 @@
             >
             {#if record.client_treatment !== 'all_in' && !proposes}
               <label
-                ><span>{c('charge')}</span><select bind:value={editCharge}>
+                ><span>{c('charge')}</span><select bind:value={editCharge} onchange={() => (chargeTouched = true)}>
+                  {#if status.classificationState === 'unclassified'}<option value="">{c('keepDecision')}</option>{/if}
                   <option value="reimbursable">{c('chargeYes')}</option>
                   <option value="non_billable">{c('chargeNo')}</option>
                 </select></label
               >
+            {/if}
+            {#if isOwner && status.approvalState === 'approved' && !proposes}
+              <label><span>{c('refundWorker')}</span><select bind:value={editReimburseWorker}>
+                <option value="">{c('keepDecision')}</option>
+                <option value="yes">{c('decisionYes')}</option><option value="no">{c('decisionNo')}</option>
+              </select></label>
             {/if}
             <label
               ><span>{c('reason')}</span><input

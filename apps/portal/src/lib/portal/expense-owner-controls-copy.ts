@@ -10,6 +10,14 @@ import { externalIncomeServerText } from './external-income-copy';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  classifySelected: ['Set client charges and worker refunds', 'Configurar cobro y reembolso', 'Definir cobrança e reembolso'],
+  chargeCustomer: ['Charge the client', 'Cobrar al cliente', 'Cobrar do cliente'],
+  refundWorker: ['Refund the worker', 'Reembolsar al trabajador', 'Reembolsar ao trabalhador'],
+  chooseRefund: ['Choose whether to refund the worker for expenses without a decision.', 'Elige el reembolso de los gastos que aún no tienen una decisión.', 'Escolha o reembolso das despesas que ainda não têm uma decisão.'],
+  keepDecision: ['Keep current choice', 'Mantener la decisión actual', 'Manter a decisão atual'],
+  decisionYes: ['Yes', 'Sí', 'Sim'],
+  decisionNo: ['No', 'No', 'Não'],
+
   bulkSizeLimitOne: [
     'Select up to {count} expense for this action.',
     'Selecciona hasta {count} gasto para esta acción.',
@@ -21,7 +29,6 @@ const copy = {
     'Seleccionar gasto de {worker}, {date}, {amount}',
     'Selecionar despesa de {worker}, {date}, {amount}',
   ],
-  undoTitle: ['Expenses deleted in this session', 'Gastos eliminados en esta sesión', 'Despesas excluídas nesta sessão'],
   undoDelete: ['Undo deletion', 'Deshacer eliminación', 'Desfazer exclusão'],
   undoDone: ['Expense restored. A previously released invoice draft can now be refreshed.', 'Gasto restaurado. Si se liberó de una factura en borrador, ya puedes actualizarla.', 'Despesa restaurada. Se foi retirada de uma fatura em rascunho, você já pode atualizá-la.'],
   undoBlocked: ['Review the financial history before restoring this expense.', 'Revisa el historial financiero antes de restaurar este gasto.', 'Revise o histórico financeiro antes de restaurar a despesa.'],
@@ -202,6 +209,8 @@ const copy = {
     '{count} de {total} não podem ser alterados',
   ],
   bulkUntick: ['Untick these', 'Desmarcar estos', 'Desmarcar estes'],
+  skipped: ['{changed} changed, {skipped} already set.', '{changed} modificados, {skipped} ya configurados.', '{changed} alteradas, {skipped} já configuradas.'],
+  convert: ['Enter verified conversion', 'Introducir conversión verificada', 'Inserir conversão verificada'],
   bulkDone: ['Done: {count} changed.', 'Hecho: {count} cambiados.', 'Feito: {count} alterados.'],
   bulkDrafts: [
     '{count} are on draft invoices {labels}. They come off the drafts.',

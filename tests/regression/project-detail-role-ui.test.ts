@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const read = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8');
+const read = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8').replace(/\r\n/g, '\n');
 const detail = read('apps/portal/src/routes/app/projects/[id]/+page.svelte');
 const loader = read('apps/portal/src/routes/app/projects/[id]/+page.server.ts');
 
@@ -45,6 +45,8 @@ describe('Client Essential project detail role-safe UI', () => {
   it('uses operational expense truth without fabricating missing money', () => {
     expect(detail).toContain('Operational expenses');
     expect(detail).toContain('expenseAmount(expense)');
+    expect(detail).toContain('money(row.amount_minor, row.currency)');
+    expect(detail).not.toContain('row.currency ?? project.currency');
     expect(detail).toContain("const raw = String(minor ?? '').trim();");
     expect(detail).toContain("return '—';");
     expect(detail).not.toContain('Number(minor ?? 0)');

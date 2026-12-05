@@ -83,6 +83,8 @@
     /** Confirmed conversion (Money → Currency conversions): used unless changed here. */
     conversion?: { rate: string; amountMinor: string; rateSource: string } | null;
     excluded?: boolean;
+    outsidePeriod?: boolean;
+    selected?: boolean;
     /** Recovered from the supplier: locked, never added to the client invoice. */
     rechargedToSupplier?: { invoiceNumber: string | null; deducted: boolean } | null;
   };
@@ -114,11 +116,13 @@
   import { tick } from 'svelte';
   import type { PortalLocale } from '../../portal-i18n';
   import { journeyMoney } from '../project-invoice-journey';
+  import { minorToInputText } from '../payment-money';
   import { clockHoursFromMinutes } from '../minute-hours';
   import { clientBillingIssueText, clientBillingIssues } from '../client-billing-issues';
   import { translateControlledValue } from '../../i18n/controlled-values';
   import { billingFixText } from '../billing-fix-copy';
   import { personDisplayName } from '../display-name';
+  import { expenseOwnerControlsText } from '../expense-owner-controls-copy';
   import {
     quickInvoiceFormat,
     quickInvoiceText,
@@ -178,7 +182,7 @@
         )
       : '';
   const decimal = (minor: string | null | undefined) =>
-    minor ? new Intl.NumberFormat(locale, { minimumFractionDigits: 2, useGrouping: false }).format(Number(minor) / 100) : '';
+    minorToInputText(minor, currency).replace('.', locale === 'en' ? '.' : ',');
 
   /** "Taxi · Train / bus / taxi / rideshare": what was bought, then the category in words. */
   const rowTitle = (row: ExpenseRow) =>
@@ -186,7 +190,7 @@
       .filter(Boolean)
       .join(' · ') || '—';
 
-  const zeroAmount = $derived(new Intl.NumberFormat(locale, { minimumFractionDigits: 2 }).format(0));
+  const zeroAmount = $derived(decimal('0'));
   let busy = $state('');
   let saved = $state('');
   let errors = $state<Record<string, string>>({});
@@ -362,7 +366,23 @@
     }
   }
 
-  async function saveTreatment(row: ExpenseRow) {
+  let refund = $state<Record<string, '' | 'yes' | 'no'>>({});
+
+  function needsCharge(row: ExpenseRow): boolean {
+    return row.classificationState === 'unclassified' || !['reimbursable_at_cost', 'reimbursable_plus_markup', 'allowance_per_diem'].includes(row.billingTreatment);
+  }
+
+  async function pickExpense(row: ExpenseRow, input: HTMLInputElement) {
+    const include = input.checked;
+    input.checked = Boolean(row.selected);
+    if (include && needsCharge(row)) {
+      setTreatment(row, { treatment: 'reimbursable', markup: '0' });
+      if (!(await saveTreatment(row, true))) return;
+    }
+    onExclude?.(row.ref.id, !include);
+  }
+
+  async function saveTreatment(row: ExpenseRow, receiptOnly = false) {
     const choice = treatmentOf(row);
     const markup = Math.round(Number((choice.markup || '0').replace(',', '.')) * 100);
     const key = `expense:${row.ref.id}`;
@@ -377,6 +397,7 @@
       return;
     }
     const result = await act(key, 'setExpenseTreatment', {
+      ...(receiptOnly ? { receiptOnly, ...(refund[row.ref.id] ? { reimburseWorker: refund[row.ref.id] === 'yes' } : {}) } : {}),
       source: row.ref,
       treatment: choice.treatment,
       markupBps: Number.isFinite(markup) ? Math.max(0, Math.min(10000, markup)) : 0,
@@ -390,6 +411,11 @@
         : {}),
     });
     if (result?.success) closeConversion(row);
+    if (receiptOnly && result?.detail === 'Choose whether to reimburse the worker for this expense') {
+      refund = { ...refund, [row.ref.id]: '' };
+      errors = { ...errors, [key]: expenseOwnerControlsText(locale, 'chooseRefund') };
+    }
+    return result?.success;
   }
   /** After a save (or Cancel) the confirmed conversion line shows again; the typed values are cleared. */
   function closeConversion(row: ExpenseRow) {
@@ -998,24 +1024,44 @@
       </ul>
     </section>
   {/if}
-  {#if expenseRows.some((row) => row.classificationState !== 'unclassified' || row.rechargedToSupplier)}
-    <details class="qa__expenses" data-attention-expense-list>
+  {#if expenseRows.length}
+    <details class="qa__expenses" open data-attention-expense-list>
       <summary>{t('expenseList')} ({expenseRows.length})</summary>
+      <p>{f('expenseInvoiceCurrency', { currency })}</p>
       <ul class="qa__people">
-        {#each expenseRows.filter((row) => row.classificationState !== 'unclassified' || row.rechargedToSupplier) as row (row.ref.id)}
-          {@render expenseRow(row)}
+        {#each expenseRows as row (row.ref.id)}
+          {@render expenseRow(row, true)}
         {/each}
       </ul>
     </details>
   {/if}
 </div>
 
-{#snippet expenseRow(row: ExpenseRow)}
+{#snippet expenseRow(row: ExpenseRow, picker = false)}
   {@const key = `expense:${row.ref.id}`}
   {@const choice = treatmentOf(row)}
-  <li class="qa__person qa__expense" data-attention-expense={row.ref.id}>
+  <li class="qa__person qa__expense" data-attention-expense={picker ? undefined : row.ref.id} data-picker-expense={picker ? row.ref.id : undefined}>
+    {#if picker && refund[row.ref.id] !== undefined && needsCharge(row)}
+      <label class="qa__field">{expenseOwnerControlsText(locale, 'refundWorker')}
+        <select bind:value={refund[row.ref.id]} disabled={disabled || Boolean(busy)}>
+          <option value="" disabled>—</option>
+          <option value="yes">{expenseOwnerControlsText(locale, 'decisionYes')}</option>
+          <option value="no">{expenseOwnerControlsText(locale, 'decisionNo')}</option>
+        </select>
+      </label>
+    {/if}
+    {#if picker && onExclude && !row.locked}
+      <label class="qa__check">
+        <input type="checkbox" checked={Boolean(row.selected)} disabled={disabled || Boolean(busy) || row.approvalState !== 'approved'}
+          onchange={(event) => pickExpense(row, event.currentTarget)} />
+        {t(needsCharge(row) ? 'expenseClassifyAndInclude' : 'selectExpense')}<span class="sr-only">{' '}· {rowTitle(row)} · {dateText(row.date)}</span>
+      </label>
+    {/if}
     <div class="qa__person-main">
       <strong>{rowTitle(row)}</strong>
+      {#if picker && row.outsidePeriod}<small>{t('expenseOutside')}</small>{/if}
+      {#if picker && row.approvalState === 'submitted'}<small>{t('expensePending')}</small>{/if}
+      {#if picker && needsCharge(row)}<small>{t(row.classificationState === 'unclassified' ? 'expenseUndecided' : 'expenseNotCharged')}</small>{/if}
       <span>{dateText(row.date)} · {personDisplayName(row.workerName) || row.workerName} · {journeyMoney(row.amountMinor, row.currency, locale)}</span>
     </div>
     {#if row.rechargedToSupplier}

@@ -131,7 +131,7 @@ describe('client offices migration 104', () => {
     f.sqlite = createDatabase(join(f.directory, 'app.db')).sqlite;
     const sqlite = f.sqlite;
     expect(sqlite.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
-      version: 108,
+      version: 109,
     });
     expect(
       sqlite
@@ -140,12 +140,12 @@ describe('client offices migration 104', () => {
         )
         .all(),
     ).toEqual(metadata);
-    // The rebuilt metadata table still admits every reviewed version up to 108.
+    // The rebuilt metadata table still admits every reviewed version up to 109.
     expect(
       sqlite
         .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='migration_contract_metadata'")
         .get(),
-    ).toMatchObject({ sql: expect.stringContaining('BETWEEN 19 AND 108') });
+    ).toMatchObject({ sql: expect.stringContaining('BETWEEN 19 AND 109') });
     expect(
       sqlite
         .prepare('SELECT migration_name FROM migration_contract_metadata WHERE migration_version=104')

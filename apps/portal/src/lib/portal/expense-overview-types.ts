@@ -2,7 +2,7 @@
 import type { PortalRow } from './portal-data';
 import type { ExpenseStatus } from './sections/expense-status';
 
-export type ExpenseBulkOp = 'mark_external' | 'revert_external' | 'reopen' | 'delete' | 'edit';
+export type ExpenseBulkOp = 'classify' | 'mark_external' | 'revert_external' | 'reopen' | 'delete' | 'edit';
 export type ExpenseSelectable = {
   id: string;
   version: number;

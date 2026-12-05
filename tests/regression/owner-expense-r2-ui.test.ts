@@ -31,6 +31,10 @@ describe('R2 expense owner controls copy', () => {
       const [en, es, pt] = locales.map((locale) => expenseOwnerControlsText(locale, key));
       for (const text of [en, es, pt]) expect(text.trim(), key).not.toBe('');
       if (sameEverywhere.has(key)) continue;
+      if (key === 'decisionNo') {
+        expect([en, es, pt]).toEqual(['No', 'No', 'Não']);
+        continue;
+      }
       expect(es, key).not.toBe(en);
       expect(pt, key).not.toBe(en);
     }

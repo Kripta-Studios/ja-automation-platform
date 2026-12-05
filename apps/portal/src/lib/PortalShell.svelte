@@ -2650,6 +2650,13 @@
       !data.user.workforceProfile &&
       (archivedFilterCount > 0 || $page.url.searchParams.get('includeArchived') === '1'),
   );
+  const quietRecordEdit = $derived(
+    form?.success === true &&
+      ['action.expense.draftSaved', 'action.time.draftUpdated', 'action.time.hoursDeleted',
+       'action.time.removedOrVoided', 'action.time.savedAndApproved'].includes(
+        String((form as ActionResultWithMessageKey | undefined)?.messageKey),
+      ),
+  );
   const toastItems = $derived.by(() => {
     const items: ToastItem[] = [];
     const add = (
@@ -2664,6 +2671,7 @@
 
     if (
       actionFeedback &&
+      !quietRecordEdit &&
       (form as { code?: string } | undefined)?.code !== 'AUTH_SESSION_EXPIRED'
     ) {
       add(
@@ -8528,6 +8536,7 @@
       </section>
     {/if}
   </main>
+  <span class="visually-hidden" role="status">{quietRecordEdit ? actionFeedback : ''}</span>
   <ToastRegion toasts={toastItems} label={translate('Notifications')} ondismiss={dismissToast} />
   <nav class="bottom-nav" aria-label={translate('Mobile navigation')}>
     {#each mobileNavigation as item}

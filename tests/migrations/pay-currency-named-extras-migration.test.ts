@@ -81,8 +81,9 @@ const NEW_COLUMNS: Record<string, string[]> = {
   assignment_extra: ['worker_currency'],
   expense: ['quantity', 'unit_amount_minor', 'assignment_extra_item_id'],
 };
-// Columns later migrations add on a full upgrade, with the value an existing row gets (0104).
+// Columns later migrations add on a full upgrade, with their defaults for existing rows.
 const LATER_COLUMNS: Record<string, Record<string, unknown>> = {
+  expense: { reimbursement_override: null },
   project: { client_office_id: null },
   project_member: { bill_to_client: 1 },
   client_contact: { office_id: null, archived_at: null },
@@ -208,7 +209,7 @@ describe('pay currency and named extras migration102', { timeout: 180_000 }, () 
     const s = f.sqlite;
     // 0103 (owner R2 fixes), 0105 (finance engine), 0106 (back office) and 0107 (amount invoiced outside) run after 0102 on a full upgrade.
     expect(s.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
-      version: 108,
+      version: 109,
     });
     expect(
       s

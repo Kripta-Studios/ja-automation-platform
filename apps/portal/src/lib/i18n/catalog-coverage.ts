@@ -1101,6 +1101,7 @@ export const PORTAL_LITERAL_KEYS = [
   'Create project',
   'Credit',
   'Currency',
+  'Currency conversions',
   'Dismiss notification',
   'CSV',
   'Allowed: PDF, ZIP, JPEG, PNG, WebP, HEIC/HEIF, or UTF-8 text. Maximum 50 MB.',

@@ -49,6 +49,7 @@ const editFields = {
   unitAmountMinor: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   assignmentExtraItemId: id.nullable().optional(),
   clientTreatment: z.enum(['reimbursable', 'non_billable']).optional(),
+  reimburseWorker: z.boolean().optional(),
   /** Plan 06 §11: extend (or create) the assignment when the day is outside it. */
   ensureAssignment: z.boolean().optional(),
 };
@@ -150,6 +151,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         reason: input.reason,
       });
     else if (input.operation === 'edit' || input.operation === 'edit_and_approve') {
+      if (input.reimburseWorker !== undefined && (backOffice || input.operation !== 'edit' || context.principal.role !== 'owner_admin')) throw new AccessDeniedError('Owner required');
       const values = {
         expenseId,
         version: input.version,
@@ -163,6 +165,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         unitAmountMinor: input.unitAmountMinor,
         assignmentExtraItemId: input.assignmentExtraItemId,
         clientTreatment: input.clientTreatment,
+        reimburseWorker: input.reimburseWorker,
         ensureAssignment: input.ensureAssignment === true,
       };
       result =

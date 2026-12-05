@@ -1712,7 +1712,7 @@
       {/if}
       <input type="hidden" name="ensureAssignment" value={ensureAssignment ? '1' : ''} />
       {#if savedAnother && !formError}
-        <p class="xp-ok" role="status">{c('savedAnother')}</p>
+        <p class="visually-hidden" role="status">{c('savedAnother')}</p>
       {/if}
 
       {#if mode === 'edit' && editing}

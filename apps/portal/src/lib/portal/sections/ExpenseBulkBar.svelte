@@ -59,6 +59,7 @@
       .join(' + ');
   });
   const labels: Record<Op, ExpenseOwnerControlsCopyKey> = {
+    classify: 'classifySelected',
     mark_external: 'actOutside',
     revert_external: 'actOutsideUndo',
     reopen: 'actReopen',
@@ -66,9 +67,9 @@
     edit: 'bulkEdit',
   };
   const ops = $derived(
-    (['mark_external', 'revert_external', 'edit', 'reopen', 'delete'] as Op[]).filter(
+    (['classify', 'mark_external', 'revert_external', 'edit', 'reopen', 'delete'] as Op[]).filter(
       (op) =>
-        (canOwner || op === 'mark_external' || op === 'revert_external') &&
+        (canOwner || op === 'classify' || op === 'mark_external' || op === 'revert_external') &&
         selected.some((item) => item.ops.includes(op)),
     ),
   );
@@ -79,9 +80,13 @@
   let reference = $state('');
   let changeKind = $state<'category' | 'clientTreatment'>('category');
   let category = $state('');
+  let chargeClient = $state<'' | 'yes' | 'no'>('');
+  let reimburseWorker = $state<'' | 'yes' | 'no'>('');
   let charge = $state<'reimbursable' | 'non_billable'>('reimbursable');
   let saving = $state(false);
   let failure = $state('');
+  let fillMissingRefundOnly = $state(false);
+  let conversionNeeded = $state(false);
   let done = $state('');
   let canUndo = $state(false);
   let blocked = $state<Blocked[] | null>(null);
@@ -103,15 +108,20 @@
 
   function choose(next: Op) {
     op = next;
+    fillMissingRefundOnly = false;
+    chargeClient = '';
+    reimburseWorker = '';
     failure = '';
+    conversionNeeded = false;
     blocked = null;
     drafts = null;
     done = '';
   }
 
   async function apply(releaseDraft = false) {
-    if (!op || saving) return;
+    if (!op || saving || (op === 'classify' && !chargeClient && !reimburseWorker)) return;
     failure = '';
+    conversionNeeded = false;
     if (selected.length > (op === 'mark_external' || op === 'revert_external' ? 200 : 50)) {
       failure = c('bulkSizeLimit', { count: op === 'mark_external' || op === 'revert_external' ? 200 : 50 });
       return;
@@ -140,6 +150,11 @@
           reason: reason.trim(),
           ...(op === 'mark_external' && reference.trim() ? { reference: reference.trim() } : {}),
           ...(change ? { change } : {}),
+          ...(op === 'classify' && fillMissingRefundOnly ? { fillMissingRefundOnly: true } : {}),
+          ...(op === 'classify' ? { classification: {
+            ...(chargeClient ? { chargeClient: chargeClient === 'yes' } : {}),
+            ...(reimburseWorker ? { reimburseWorker: reimburseWorker === 'yes' } : {}),
+          } } : {}),
           ...(releaseDraft ? { releaseDraft: true } : {}),
           items: selected.map((item) => ({
             id: item.id, version: item.version,
@@ -152,13 +167,14 @@
         code?: string;
         message?: string;
         count?: number;
+        skipped?: number;
         applied?: Array<{version:number|null}>;
         blocked?: Blocked[];
         drafts?: Array<{ id: string; label: string }>;
       };
       if (response.ok && body.success) {
         canUndo = op === 'delete' && Boolean(body.applied?.some(row => row.version !== null));
-        done = c('bulkDone', { count: body.count ?? selected.length });
+        done = body.skipped ? c('skipped', { changed: body.count ?? 0, skipped: body.skipped }) : c('bulkDone', { count: body.count ?? selected.length });
         op = null;
         reason = '';
         reference = '';
@@ -183,6 +199,16 @@
         blockedTotal = selected.length;
         return;
       }
+      if (body.message === 'Choose whether to reimburse the worker for this expense') {
+        if (op === 'edit' && changeKind === 'clientTreatment') {
+          op = 'classify';
+          chargeClient = charge === 'reimbursable' ? 'yes' : 'no';
+        }
+        fillMissingRefundOnly = true;
+        failure = c('chooseRefund');
+        return;
+      }
+      conversionNeeded = /currency conversion/i.test(body.message ?? '');
       failure = c('failed', {
         reason: body.message
           ? expenseOwnerControlsReason(locale, body.message)
@@ -204,7 +230,7 @@
 </script>
 
 {#if done}
-  <p class="ebb-done" role="status" data-expense-bulk-done>{done}
+  <p class:ebb-done={canUndo} class:sr-only={!canUndo} role="status" data-expense-bulk-done><span class="sr-only">{done}</span>
     {#if canUndo}<a href={`${base}/app/expenses?view=overview#expense-undo-list`}>{c('undoDelete')}</a>{/if}
   </p>
 {/if}
@@ -231,6 +257,19 @@
       <div class="ebb-sheet">
         {#if canCount(op) < selected.length}
           <p class="ebb-help">{c('bulkPartly', { count: selected.length - canCount(op) })}</p>
+        {/if}
+        {#if op === 'classify'}
+          <fieldset class="ebb-choice">
+            <legend>{c('classifySelected')}</legend>
+            <label>{c('chargeCustomer')}<select bind:value={chargeClient}>
+              <option value="">{c('keepDecision')}</option>
+              <option value="yes">{c('decisionYes')}</option><option value="no">{c('decisionNo')}</option>
+            </select></label>
+            <label>{c('refundWorker')}<select bind:value={reimburseWorker}>
+              <option value="">{c('keepDecision')}</option>
+              <option value="yes">{c('decisionYes')}</option><option value="no">{c('decisionNo')}</option>
+            </select></label>
+          </fieldset>
         {/if}
         {#if op === 'edit'}
           <p class="ebb-help">{c('bulkEditHelp')}</p>
@@ -274,7 +313,12 @@
             bind:value={reason}
           /></label
         >
-        {#if failure}<p class="ebb-error" role="alert">{failure}</p>{/if}
+        {#if failure}
+          <p class="ebb-error" role="alert">{failure}</p>
+          {#if conversionNeeded}
+            <a href={`${base}/app/finance/conversions?${new URLSearchParams({ ...(selected.length === 1 ? { expense: selected[0]!.id } : {}), lang: locale })}#convert`}>{c('convert')}</a>
+          {/if}
+        {/if}
         {#if drafts}
           <div class="ebb-ask" role="alertdialog" data-expense-bulk-drafts>
             <p>
@@ -334,7 +378,7 @@
             type="button"
             class="primary-button"
             bind:this={applyButton}
-            disabled={saving}
+            disabled={saving || (op === 'classify' && !chargeClient && !reimburseWorker)}
             onclick={() => apply(false)}
             data-expense-bulk-apply
             >{c('bulkApply', { action: c(labels[op]), count: selected.length })}</button
@@ -349,6 +393,14 @@
 {/if}
 
 <style>
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .ebb {
     position: sticky;
     bottom: 0;

@@ -54,7 +54,7 @@ export function liveClaimCoverHolds(
       `SELECT e.id FROM expense e
         WHERE e.project_id=? AND e.worker_id=? AND e.who_paid='worker'
           AND e.approval_state IN ('approved','locked')
-          AND COALESCE(e.reimbursement_state,'pending') NOT IN ('rejected','void')
+          AND COALESCE(e.reimbursement_state,'pending') NOT IN ('rejected','void','not_applicable')
           AND NOT EXISTS (
             SELECT 1 FROM record_correction_link rcl
               JOIN expense correction ON correction.id=rcl.correction_id

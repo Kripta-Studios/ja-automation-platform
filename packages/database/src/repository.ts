@@ -14,7 +14,7 @@ import {
   supplierCarriesExpenseSql,
   supplierExpenseTreatment,
 } from './domains/expenses/supplier-expense-carrier.ts';
-import { ownReimbursementSql } from './domains/expenses/own-reimbursement.ts';
+import { ownReimbursementSql, receiptReimbursementSql } from './domains/expenses/own-reimbursement.ts';
 import { findOtherLiveExpenseForReceipt } from './domains/expenses/receipt-reuse.ts';
 import {
   hasSupplierRecovery,
@@ -945,6 +945,18 @@ function dailyMinimumTopUp(rate: Money, workedMinutes: number, minimumMinutes: n
   const full = hourlyRateForMinutes(rate, minimumMinutes);
   const worked = hourlyRateForMinutes(rate, Math.min(workedMinutes, minimumMinutes));
   return money(rate.currency, full.minorUnits - worked.minorUnits);
+}
+
+function invoiceExpenseScope(
+  periodStart: string,
+  periodEnd: string,
+  selection?: readonly InvoiceCompositionSourceRef[],
+) {
+  if (!selection) return { where: 'spent_on BETWEEN ? AND ?', args: [periodStart, periodEnd] };
+  return {
+    where: 'id IN (SELECT value FROM json_each(?))',
+    args: [JSON.stringify(selection.filter((ref) => ref.type === 'expense').map((ref) => ref.id))],
+  };
 }
 
 export class PortalRepository {
@@ -8360,12 +8372,13 @@ export class PortalRepository {
       rule.stream_type === 'expense' ||
       (rule.stream_type === 'labor' && rule.include_expenses === 1)
     ) {
+      const expenseScope = invoiceExpenseScope(periodStart, periodEnd, selection);
       const expenses = this.sqlite
         .prepare(
           `SELECT id,version,spent_on,amount_minor,currency,project_currency_amount_minor,
                   billing_amount_minor,billing_treatment,commercial_classification_state,
                   approval_state,finance_approved_at,billing_state
-             FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ?
+             FROM expense WHERE project_id=? AND ${expenseScope.where}
                AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified')
                AND invoice_id IS NULL AND billing_state IN ('unlocked','locked')
                AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem')
@@ -8376,7 +8389,7 @@ export class PortalRepository {
                AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL}
              ORDER BY spent_on,id`,
         )
-        .all(projectId, periodStart, periodEnd);
+        .all(projectId, ...expenseScope.args);
       const billedExpenses = expenses.filter((expense) =>
         invoiceSourceSelected(selection, 'expense', String(expense.id)),
       );
@@ -8480,13 +8493,14 @@ export class PortalRepository {
     billingRuleId: string,
     periodStart: string,
     periodEnd: string,
+    manualDates = false,
   ) {
     this.assertActive(principal);
     if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
     assertDate(periodStart, 'Period start');
     assertDate(periodEnd, 'Period end');
     if (periodEnd < periodStart) throw new ValidationError('Billing period end must follow start');
-    return this.billingReadinessCore(billingRuleId, periodStart, periodEnd, principal);
+    return this.billingReadinessCore(billingRuleId, periodStart, periodEnd, principal, undefined, undefined, undefined, manualDates);
   }
 
   private billingReadinessCore(
@@ -8497,6 +8511,7 @@ export class PortalRepository {
     execution?: FencedJobExecution,
     selection?: readonly InvoiceCompositionSourceRef[],
     currentInvoiceId?: string,
+    manualDates = false,
   ) {
     assertDate(periodStart, 'Period start');
     assertDate(periodEnd, 'Period end');
@@ -8574,7 +8589,24 @@ export class PortalRepository {
           )
           .get(billingRuleId, periodStart, periodEnd) as { id: string; state: string } | undefined);
     const reasons: ReadinessReason[] = [];
-    if (['weekly', 'every_14_days', 'semi_monthly', 'monthly'].includes(rule.cadence_type)) {
+    if (hasPositiveFixedFee) {
+      // A fixed fee belongs to its billing cycle. For a stream with no scheduled cycle,
+      // the invoice's own service dates identify the period covered by that fee.
+      const feeCycle = (date: string) => periodForCadence(rule.cadence_type as Parameters<typeof periodForCadence>[0], date, {
+        anchorDate: rule.anchor_date ?? undefined, monthlyCutoffDay: rule.monthly_cutoff_day ?? undefined,
+      });
+      const cycleStart = feeCycle(periodStart)?.start ?? periodStart;
+      const cycleEnd = feeCycle(periodEnd)?.end ?? periodEnd;
+      const held = this.sqlite.prepare(
+        `SELECT i.id FROM invoice i JOIN invoice_line line ON line.invoice_id=i.id
+          WHERE i.project_id=? AND i.stream_type=? AND line.source_type='fixed_price'
+            AND i.state NOT IN ('void','cancelled','superseded') AND i.id<>?
+            AND i.period_start<=? AND i.period_end>=? LIMIT 1`,
+      ).get(rule.project_id, rule.stream_type, existingInvoice?.id ?? '', cycleEnd, cycleStart);
+      if (held) reasons.push({ code: 'fixed_fee_already_billed' });
+    }
+    // Scheduled invoices follow the configured cycle. Manually picked sources keep their own dates.
+    if (!manualDates && selection === undefined && ['weekly', 'every_14_days', 'semi_monthly', 'monthly'].includes(rule.cadence_type)) {
       try {
         const expected = periodForCadence(
           rule.cadence_type as 'weekly' | 'every_14_days' | 'semi_monthly' | 'monthly',
@@ -8601,8 +8633,8 @@ export class PortalRepository {
       }
     }
     if (
-      periodStart < rule.effective_from ||
-      (rule.effective_to !== null && periodEnd > rule.effective_to)
+      !manualDates && selection === undefined &&
+      (periodStart < rule.effective_from || (rule.effective_to !== null && periodEnd > rule.effective_to))
     )
       reasons.push({ code: 'billing_rule_outside_effective_window' });
     if (
@@ -8830,6 +8862,7 @@ export class PortalRepository {
       rule.stream_type === 'expense' ||
       (rule.stream_type === 'labor' && rule.include_expenses === 1)
     ) {
+      const expenseScope = invoiceExpenseScope(periodStart, periodEnd, selection);
       const candidates = this.sqlite
         .prepare(
           `SELECT id,spent_on,category,description,currency,approval_state,finance_approved_at,invoice_id,
@@ -8838,7 +8871,7 @@ export class PortalRepository {
                   CAST(billing_amount_minor AS TEXT) billing_amount_minor,
                   commercial_classification_state
              FROM expense
-            WHERE project_id=? AND spent_on BETWEEN ? AND ?
+            WHERE project_id=? AND ${expenseScope.where}
               AND approval_state NOT IN ('rejected','void')
               AND billing_state IN ('unlocked','locked')
               AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem'
@@ -8852,7 +8885,7 @@ export class PortalRepository {
               )
               AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL}`,
         )
-        .all(rule.project_id, periodStart, periodEnd) as Array<{
+        .all(rule.project_id, ...expenseScope.args) as Array<{
         id: string;
         spent_on: string;
         category: string;
@@ -8877,9 +8910,9 @@ export class PortalRepository {
       );
       const pending = this.sqlite
         .prepare(
-          `SELECT id FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ? AND invoice_id IS NULL AND approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem') OR ${UNCLASSIFIED_REVIEWED_EXPENSE_SQL}) AND (approval_state!='approved' OR finance_approved_at IS NULL) AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL}`,
+          `SELECT id FROM expense WHERE project_id=? AND ${expenseScope.where} AND invoice_id IS NULL AND approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem') OR ${UNCLASSIFIED_REVIEWED_EXPENSE_SQL}) AND (approval_state!='approved' OR finance_approved_at IS NULL) AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL}`,
         )
-        .all(rule.project_id, periodStart, periodEnd) as Array<{ id: string }>;
+        .all(rule.project_id, ...expenseScope.args) as Array<{ id: string }>;
       reasons.push(
         ...pending
           .filter((row) => invoiceSourceSelected(selection, 'expense', row.id))
@@ -8888,7 +8921,7 @@ export class PortalRepository {
       const missingProjections = this.sqlite
         .prepare(
           `SELECT id,currency FROM expense
-            WHERE project_id=? AND spent_on BETWEEN ? AND ? AND invoice_id IS NULL
+            WHERE project_id=? AND ${expenseScope.where} AND invoice_id IS NULL
               AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified')
               AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem')
               AND (
@@ -8901,8 +8934,7 @@ export class PortalRepository {
         )
         .all(
           rule.project_id,
-          periodStart,
-          periodEnd,
+          ...expenseScope.args,
           rule.rule_currency,
           rule.rule_currency,
         ) as Array<{
@@ -9155,11 +9187,12 @@ export class PortalRepository {
       rule.stream_type === 'expense' ||
       (rule.stream_type === 'labor' && rule.include_expenses === 1)
     ) {
+      const expenseScope = invoiceExpenseScope(periodStart, periodEnd, selection);
       const expenses = this.sqlite
         .prepare(
-          `SELECT id,CAST(amount_minor AS TEXT) amount_minor,CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,CAST(billing_amount_minor AS TEXT) billing_amount_minor FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ? AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem') AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
+          `SELECT id,CAST(amount_minor AS TEXT) amount_minor,CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,CAST(billing_amount_minor AS TEXT) billing_amount_minor FROM expense WHERE project_id=? AND ${expenseScope.where} AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem') AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
         )
-        .all(rule.project_id, periodStart, periodEnd) as Array<{
+        .all(rule.project_id, ...expenseScope.args) as Array<{
         id: string;
         amount_minor: string;
         project_currency_amount_minor: string | null;
@@ -10570,6 +10603,7 @@ export class PortalRepository {
         execution,
         selection,
         refreshInvoiceId,
+        principal !== null,
       );
       if (readiness.state !== 'ready' && readiness.state !== 'already_closed')
         throw new ReadinessError(readiness.reasons);
@@ -10682,7 +10716,7 @@ export class PortalRepository {
       const taxProfileId = this.effectiveInvoiceTaxProfileId(rule);
       if (periodEnd < periodStart)
         throw new ValidationError('Billing period end must follow start');
-      if (['weekly', 'every_14_days', 'semi_monthly', 'monthly'].includes(rule.cadence_type)) {
+      if (principal === null && selection === undefined && ['weekly', 'every_14_days', 'semi_monthly', 'monthly'].includes(rule.cadence_type)) {
         const expected = periodForCadence(
           rule.cadence_type as 'weekly' | 'every_14_days' | 'semi_monthly' | 'monthly',
           periodStart,
@@ -11007,11 +11041,12 @@ export class PortalRepository {
         rule.stream_type === 'expense' ||
         (rule.stream_type === 'labor' && rule.include_expenses === 1)
       ) {
+        const expenseScope = invoiceExpenseScope(periodStart, periodEnd, selection);
         const rows = this.sqlite
           .prepare(
-            `SELECT id,spent_on,vendor,category,description,currency,amount_minor,project_currency_amount_minor,billing_amount_minor,billing_treatment,commercial_classification_state,version,quantity,unit_amount_minor,assignment_extra_item_id FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ? AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem')) AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
+            `SELECT id,spent_on,vendor,category,description,currency,amount_minor,project_currency_amount_minor,billing_amount_minor,billing_treatment,commercial_classification_state,version,quantity,unit_amount_minor,assignment_extra_item_id FROM expense WHERE project_id=? AND ${expenseScope.where} AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem')) AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
           )
-          .all(rule.project_id, periodStart, periodEnd) as Array<{
+          .all(rule.project_id, ...expenseScope.args) as Array<{
           id: string;
           spent_on: string;
           vendor: string;
@@ -11359,6 +11394,7 @@ export class PortalRepository {
             paymentTermsDays: rule.payment_terms_days,
             invoiceDate: timestamp.slice(0, 10),
             billingRuleVersion: rule.version,
+            billingRuleEffectiveTo: rule.effective_to,
             includeExpenses: rule.include_expenses === 1,
             billingCalculationFingerprint: provenance.fingerprint,
             calculationSelections: provenance.selectedRules,
@@ -13001,8 +13037,15 @@ export class PortalRepository {
       current.enabled !== 1 ||
       current.version < Number(configuration.billingRuleVersion) ||
       (current.include_expenses === 1) !== configuration.includeExpenses ||
-      invoice.period_start < current.effective_from ||
-      (current.effective_to !== null && invoice.period_end > current.effective_to)
+      // Manual service dates may extend beyond the rule's original window. A change to
+      // effective_from is part of the calculation fingerprint. A later cutoff matters
+      // only when it shortens the original window and touches this invoice.
+      (current.effective_to !== null && invoice.period_end > current.effective_to &&
+        (configuration.billingRuleEffectiveTo === undefined
+          ? current.version !== Number(configuration.billingRuleVersion)
+          : configuration.billingRuleEffectiveTo === null ||
+            (typeof configuration.billingRuleEffectiveTo === 'string' &&
+              current.effective_to < configuration.billingRuleEffectiveTo)))
     )
       throw stale();
     try {
@@ -17049,7 +17092,7 @@ export class PortalRepository {
     const rows = this.sqlite
       .prepare(
         `SELECT e.id,e.spent_on,e.vendor,e.description,e.category,CAST(e.amount_minor AS TEXT) amount_minor,
-                e.currency source_currency,p.currency project_currency,e.expense_policy_required,
+                e.currency source_currency,p.currency project_currency,${receiptReimbursementSql(this.sqlite)} receipt_reimbursement,
                 CAST(e.project_currency_amount_minor AS TEXT) project_currency_amount_minor,
                 CAST(e.reimbursement_amount_minor AS TEXT) reimbursement_amount_minor,
                 p.project_number,e.approval_state,e.reimbursement_state,
@@ -17067,7 +17110,7 @@ export class PortalRepository {
            -- T13 (round 2): an approved expense J&A has not classified yet is still owed to
            -- the worker; until then its receipt amount is the estimate (same rule as My Pay;
            -- review 2026-11-29 item 7: one shared rule with the owner review).
-           AND ${ownReimbursementSql('e')}
+           AND ${ownReimbursementSql(this.sqlite, 'e')}
            AND NOT EXISTS (
              SELECT 1
                FROM record_correction_link rcl
@@ -17101,7 +17144,7 @@ export class PortalRepository {
       project_currency: string;
       project_currency_amount_minor: string | null;
       reimbursement_amount_minor: string | null;
-      expense_policy_required: number;
+      receipt_reimbursement: number;
       approval_state: string;
       reimbursement_state: string | null;
       expected_reimbursement_on: string | null;
@@ -17121,7 +17164,7 @@ export class PortalRepository {
       // silently redenominate what the worker is owed. Aggregate callers reject
       // mixed currencies instead of adding unlike minor units.
       reimbursementAmountMinor: String(
-        row.expense_policy_required === 1 && row.classification_state === 'classified'
+        row.receipt_reimbursement === 1 && row.classification_state === 'classified'
           ? (row.reimbursement_amount_minor ?? row.amount_minor)
           : row.amount_minor,
       ),

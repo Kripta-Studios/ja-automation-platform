@@ -637,9 +637,12 @@ export class FinanceEngine {
           flags: [],
         });
       for (const charge of labor.extras) this.pushExtraUnits(push, charge, 'income', currency, inPeriod, null, 'not_invoiced');
+    }
+    if (project.billing_model !== 'internal' && principal) {
       for (const source of (finance.approvedUnbilledSources ?? []) as Array<Record<string, unknown>>) {
         const type = String(source.sourceType);
         if (type !== 'expense' && type !== 'minimum_top_up' && type !== 'milestone') continue;
+        if (fixedOrInternal && type === 'minimum_top_up') continue;
         if (heldByDraft.has(`${type}:${String(source.sourceId)}`)) continue;
         if (
           type === 'minimum_top_up' &&

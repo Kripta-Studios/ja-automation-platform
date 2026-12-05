@@ -546,7 +546,13 @@ const copy = {
     'Cargado al proveedor (descontado de la liquidación)',
     'Cobrado do fornecedor (descontado do acerto)',
   ],
-  expenseList: ['Expenses in this period', 'Gastos de este periodo', 'Despesas deste período'],
+  expenseList: ['Project expenses', 'Gastos del proyecto', 'Despesas do projeto'],
+  selectExpense: ['Include on this invoice', 'Incluir en esta factura', 'Incluir nesta fatura'],
+  expenseClassifyAndInclude: ['Charge to client and include', 'Cobrar al cliente e incluir', 'Cobrar do cliente e incluir'],
+  expenseOutside: ['Outside the invoice dates', 'Fuera de las fechas de la factura', 'Fora das datas da fatura'],
+  expensePending: ['Awaiting approval', 'Pendiente de aprobación', 'Aguardando aprovação'],
+  expenseUndecided: ['Awaiting financial classification', 'Pendiente de clasificación financiera', 'Aguardando classificação financeira'],
+  expenseNotCharged: ['Not charged to the client', 'No se cobra al cliente', 'Não cobrada do cliente'],
   clientDetails: ['Missing client details for {client}', 'Faltan datos del cliente {client}', 'Faltam dados do cliente {client}'],
   clientEdit: ['Client details', 'Datos del cliente', 'Dados do cliente'],
   billingAddress: ['Billing address', 'Dirección de facturación', 'Endereço de faturamento'],
@@ -693,6 +699,11 @@ const copy = {
     'Salva como tarifa do projeto a partir de {date} (Tarifas → Tarifa do projeto).',
   ],
   // Foreign-currency expenses: exact conversion entered here
+  expenseInvoiceCurrency: [
+    'Invoice currency: {currency}',
+    'Moneda de la factura: {currency}',
+    'Moeda da fatura: {currency}',
+  ],
   convertHelp: [
     'Recorded in {from}. Enter the exact conversion to {to} from the receipt or bank statement.',
     'Registrado en {from}. Escribe la conversión exacta a {to} del recibo o del extracto.',
@@ -861,6 +872,11 @@ export function quickInvoiceWarningText(locale: PortalLocale, warning: Warning):
       `Worker pay is not set for ${n} time ${n === 1 ? 'entry' : 'entries'}${h}.`,
       `Falta el pago del trabajador para ${n} ${n === 1 ? 'registro' : 'registros'}${h}.`,
       `Falta o pagamento do trabalhador para ${n} ${n === 1 ? 'registro' : 'registros'}${h}.`,
+    ],
+    fixed_fee_already_billed: [
+      'An existing invoice already includes this fixed fee. Open that invoice to review it.',
+      'Una factura existente ya incluye esta cuota fija. Ábrela para revisarla.',
+      'Uma fatura existente já inclui esse valor fixo. Abra a fatura para revisá-la.',
     ],
     source_already_reserved: [
       `${n} ${n === 1 ? 'record is' : 'records are'} already on another unissued invoice${h}.`,

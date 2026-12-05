@@ -39,6 +39,53 @@ function alJomaih(f: FinanceEngineFixture, options: { payRounding: boolean }) {
   for (const [date, category, minutes] of AL_JOMAIH_ENTRIES) f.time(date, minutes, category);
 }
 
+describe('independent expense recovery and worker refunds', () => {
+  it('keeps customer recovery, worker cost, and outstanding cash separate', () => {
+    const f = setup();
+    f.setup({});
+    const charged = f.expense('2026-11-09', 'USD', 10000n, { classify: 8900n });
+    const internal = f.expense('2026-11-10', 'EUR', 10500n, { refundOnly: 10500n });
+    const classify = f.sqlite.prepare(`
+      UPDATE expense SET commercial_classification_state='classified', expense_policy_required=0,
+        reimbursement_override=?, reimbursement_amount_minor=?, reimbursement_state=? WHERE id=?
+    `);
+    classify.run(0, 0, 'not_applicable', charged);
+    classify.run(1, 10500, 'pending', internal);
+
+    const economics = () => totalsJson(totalsOf(
+      f.engine().projectEconomics(f.project.id, '2026-11-09', '2026-11-10', f.finance).lines, 'EUR',
+    ));
+    const expected = { incomeMinor: '8900', costMinor: '10500', profitMinor: '-1600' };
+    expect(economics()).toMatchObject(expected);
+    const project = () => f.v3.projectFinance(f.finance, f.project.id);
+    expect(project()).toMatchObject({
+      expenseRevenueMinor: '8900', expenseCostMinor: '10500', paidMinor: '0', receivableMinor: '0',
+    });
+    const original = f.sqlite.prepare('SELECT billing_model FROM project WHERE id=?').get(f.project.id)!;
+    // A fixed price covers labor; separately recoverable expenses still appear as income.
+    f.sqlite.prepare("UPDATE project SET billing_model='all_in', fixed_price_minor=30000 WHERE id=?").run(f.project.id);
+    expect(project().revenueCandidateMinor).toBe('38900');
+    expect(f.engine().projectEconomics(f.project.id, '2026-11-09', '2026-11-10', f.finance).lines)
+      .toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'expense_recharge', amountMinor: '8900' })]));
+    f.sqlite.prepare('UPDATE project SET billing_model=?, fixed_price_minor=NULL WHERE id=?').run(original.billing_model!, f.project.id);
+    expect(f.v3.listReimbursementQueue(f.finance, f.project.id).map((row) => row.id)).toEqual([internal]);
+    expect(() => f.v3.recordReimbursement(f.finance, { expenseId: charged, reference: 'No refund' }))
+      .toThrow(/reimbursement is required/i);
+    const invoiceId = f.issue('2026-11-09', '2026-11-10');
+    const before = project();
+    expect(before).toMatchObject({ paidMinor: '0', receivableMinor: before.invoicedGrossMinor });
+    expect(BigInt(before.receivableMinor)).toBeGreaterThan(0n);
+    f.repository.recordPayment(f.finance, {
+      invoiceId, amountMinor: 2000n, currency: 'EUR', receivedAt: new Date().toISOString(),
+      reference: 'Part payment', idempotencyKey: 'expense-recovery-part-payment',
+    });
+    expect(project()).toMatchObject({
+      paidMinor: '2000', receivableMinor: (BigInt(before.receivableMinor) - 2000n).toString(),
+    });
+    expect(economics()).toMatchObject(expected);
+  });
+});
+
 describe('finance engine: Al Jomaih (plan 08 9.1)', () => {
   it('income 3,675.00, cost 2,130.00, profit 1,545.00, margin 4,204 bp with pay rounding on', () => {
     const f = setup();

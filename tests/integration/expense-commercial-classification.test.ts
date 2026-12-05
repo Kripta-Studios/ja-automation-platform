@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Principal } from '@ja/domain';
+import { OwnerExpenseControls } from '../../packages/database/src/domains/owner/owner-expense-controls.ts';
 import { AssignmentExpensePolicyRepository } from '../../packages/database/src/domains/expenses/assignment-expense-policy-repository.ts';
 import {
   AccessDeniedError,
@@ -356,6 +357,69 @@ describe('Client Essential CORE-06 expense commercial classification boundary', 
       reimbursement_amount_minor: null,
     });
   });
+  it('sets client billing and worker reimbursement independently for selected approved expenses', () => {
+    const value = expenseFixture();
+    const finance = authenticatedFinance(value);
+    canonicalAuthority(value, finance, 'explicit-expense-decisions');
+    const expenses = [1, 2].map(() => value.repository.createExpense(value.worker, operationalExpenseInput(value)));
+    const controls = new OwnerExpenseControls(value.sqlite, {
+      classify: (principal, input) => value.repository.classifyExpenseCommercially(principal, input),
+    });
+    for (const { id } of expenses) value.sqlite.prepare("UPDATE expense SET approval_state='approved' WHERE id=?").run(id);
+    const current = (id: string) => value.sqlite.prepare(
+      'SELECT version,billing_amount_minor,reimbursement_amount_minor,reimbursement_override,reimbursement_state FROM expense WHERE id=?'
+    ).get(id)!;
+    const items = () => expenses.map(({id}) => ({ id, version: Number(current(id).version) }));
+    const apply = (chargeClient: boolean, reimburseWorker: boolean) => controls.applyBatch(finance, {
+      operation: 'classify', items: items(), classification: { chargeClient, reimburseWorker }, reason: 'Reviewed receipt and customer contract',
+    });
+    for (const [charge, refund] of [[true, false], [false, true], [true, true], [false, false]] as const) {
+      expect(apply(charge, refund).count).toBe(2);
+      for (const {id} of expenses) expect(current(id)).toMatchObject({
+        billing_amount_minor: charge ? 12345 : 0,
+        reimbursement_amount_minor: refund ? 12345 : 0,
+        reimbursement_state: refund ? 'pending' : 'not_applicable',
+        reimbursement_override: Number(refund),
+      });
+    }
+    apply(false, true);
+    controls.applyBatch(finance, { operation: 'classify', items: items(), classification: { chargeClient: true }, reason: 'Charge the client only' });
+    expect(current(expenses[0]!.id)).toMatchObject({ billing_amount_minor: 12345, reimbursement_amount_minor: 12345, reimbursement_state: 'pending' });
+    controls.applyBatch(finance, { operation: 'classify', items: items(), classification: { reimburseWorker: false }, reason: 'Waive the worker reimbursement only' });
+    expect(current(expenses[0]!.id)).toMatchObject({ billing_amount_minor: 12345, reimbursement_amount_minor: 0 });
+    const ownerSession = 'owner-expense-decisions-session';
+    value.sqlite.prepare('INSERT INTO session(id,token,user_id,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?)')
+      .run(ownerSession, ownerSession, value.owner.userId, new Date(Date.now()+3600000).toISOString(), new Date().toISOString(), new Date().toISOString());
+    const owner = { ...value.owner, sessionId: ownerSession };
+    const pending = value.repository.createExpense(value.worker, { ...operationalExpenseInput(value), category: 'ground_transport' });
+    value.sqlite.prepare("UPDATE expense SET client_treatment='reimbursable',approval_state='approved' WHERE id=?").run(pending.id);
+    const mixed = () => [expenses[0]!, pending].map(({id}) => ({ id, version: Number(current(id).version) }));
+    const charge = () => controls.applyBatch(owner, {
+      operation: 'edit', items: mixed(), change: { clientTreatment: 'reimbursable' }, reason: 'Charge approved travel to the customer',
+    });
+    expect(() => charge()).toThrow(/Choose whether to reimburse/);
+    const held = expenses[0]!;
+    controls.applyBatch(finance, { operation: 'classify', items: [{ id: held.id, version: Number(current(held.id).version) }],
+      classification: { reimburseWorker: true }, reason: 'Existing reimbursement must be kept' });
+    const choice = controls.applyBatch(finance, { operation: 'classify', items: mixed(), fillMissingRefundOnly: true, classification: { chargeClient: true, reimburseWorker: false }, reason: 'Company covers this transport without worker repayment' });
+    expect(choice).toMatchObject({ count: 1, skipped: 1 });
+    expect(current(held.id)).toMatchObject({ reimbursement_amount_minor: 12345 });
+    expect(current(pending.id)).toMatchObject({ billing_amount_minor: 12345, reimbursement_amount_minor: 0 });
+    const another = value.repository.createExpense(value.worker, operationalExpenseInput(value));
+    value.sqlite.prepare("UPDATE expense SET client_treatment='reimbursable',approval_state='approved' WHERE id=?").run(another.id);
+    const oldControl = controls.applyBatch(owner, {
+      operation: 'edit', items: [expenses[0]!, another].map(({id}) => ({ id, version: Number(current(id).version) })),
+      change: { clientTreatment: 'reimbursable' }, reason: 'Classify approved hotel for invoicing',
+    });
+    expect(oldControl).toMatchObject({ count: 1, skipped: 1 });
+    expect(current(another.id)).toMatchObject({ billing_amount_minor: 12345, reimbursement_amount_minor: 12345 });
+    expect(charge()).toMatchObject({ count: 0, skipped: 2 });
+    const prior = current(expenses[0]!.id);
+    value.sqlite.prepare("UPDATE expense SET approval_state='void' WHERE id=?").run(expenses[1]!.id);
+    expect(() => apply(true, true)).toThrow();
+    expect(current(expenses[0]!.id)).toEqual(prior);
+  });
+
   it('creates an operational expense without requiring or fabricating commercial treatment', () => {
     const value = fixture();
     const repository = expenseContract(value);

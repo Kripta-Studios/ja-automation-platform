@@ -11,6 +11,7 @@ import {
   AssignmentExpensePolicyRepository,
   type AssignmentExpensePolicy,
 } from '../expenses/assignment-expense-policy-repository.ts';
+import { settledPeriodOf } from '../expenses/claim-cover-pay.ts';
 import { claimCoverChoice } from '../expenses/expense-quantity.ts';
 import {
   ensureCommand,
@@ -39,6 +40,11 @@ export type ExpenseCommercialClassificationInput = Readonly<{
   reason: string;
   idempotencyKey: string;
   overrideExpensePolicy?: boolean;
+  /** Explicit finance decision about the receipt, independent of client recovery. */
+  reimburseWorker?: boolean;
+  /** Finance elected the treatment of this receipt, independently of assignment defaults. */
+  receiptDecision?: boolean;
+  keepClientAmounts?: boolean;
   /**
    * Exact conversion of a foreign-currency expense into the project currency, entered by
    * Finance/Owner (the rate the bank used, or the converted amount). Recorded on the
@@ -210,6 +216,9 @@ export class ExpenseCommercialClassificationRepository {
       reason: this.text(input.reason, 'Reason', 2000),
       idempotencyKey: this.text(input.idempotencyKey, 'Idempotency key', 240),
       overrideExpensePolicy: input.overrideExpensePolicy === true,
+      reimburseWorker: input.reimburseWorker,
+      receiptDecision: input.receiptDecision === true,
+      keepClientAmounts: input.keepClientAmounts === true,
       conversion: (() => {
         const conversion = input.conversion;
         if (!conversion) return null;
@@ -333,7 +342,7 @@ export class ExpenseCommercialClassificationRepository {
                   project_currency_amount_minor,billing_amount_minor,fx_rate_bps,approval_state,
                   billing_state,billing_lock_id,invoice_id,version,
                   commercial_classification_state,expense_policy_required,assignment_expense_policy_id,
-                  reimbursement_amount_minor
+                  reimbursement_amount_minor,reimbursement_state,reimbursed_at,reimbursement_override,assignment_extra_item_id
              FROM expense WHERE id=?`,
         )
         .get(normalized.expenseId) as DbRow | undefined;
@@ -404,6 +413,8 @@ export class ExpenseCommercialClassificationRepository {
       const sourceAmountMinor = rowValue<number>(expense, 'amount_minor');
       if (!Number.isSafeInteger(sourceAmountMinor) || (sourceAmountMinor ?? 0) <= 0)
         return this.failValidation('Expense amount is invalid');
+      const previousOverride = rowValue<number | null>(expense, 'reimbursement_override');
+      const keepWorkerOverride = normalized.reimburseWorker === undefined && previousOverride != null;
       const policyRequired = rowValue<number>(expense, 'expense_policy_required') === 1;
       const firstPolicyClassification =
         policyRequired && rowValue(expense, 'commercial_classification_state') !== 'classified';
@@ -424,17 +435,20 @@ export class ExpenseCommercialClassificationRepository {
             category: this.text(rowValue(expense, 'category'), 'Expense category', 80),
             whoPaid,
           });
-          if (!resolution.policy)
-            return this.failValidation(
-              `Assignment expense policy is required: ${resolution.issue}`,
-            );
-          selectedPolicyId = resolution.policy.id;
-          policy = resolution.policy;
-        } else {
-          if (!selectedPolicyId)
-            return this.failConflict(
-              'Classified expense is missing its selected assignment policy',
-            );
+          if (resolution.policy) {
+            selectedPolicyId = resolution.policy.id;
+            policy = resolution.policy;
+          } else if (!normalized.receiptDecision) {
+            return this.failValidation(`Assignment expense policy is required: ${resolution.issue}`);
+          } else if (whoPaid === 'worker' && normalized.reimburseWorker === undefined && !keepWorkerOverride &&
+                     rowValue(expense, 'reimbursement_amount_minor') == null) {
+            return this.failValidation('Choose whether to reimburse the worker for this expense');
+          } else {
+            // Finance can classify a single receipt without inventing a rule for future claims.
+            workerReimbursementMinor = whoPaid === 'worker' ? Number(rowValue(expense, 'reimbursement_amount_minor') ?? 0) : 0;
+            reimbursementState = workerReimbursementMinor > 0 ? 'pending' : 'not_applicable';
+          }
+        } else if (selectedPolicyId) {
           const bound = this.deps.sqlite
             .prepare(
               'SELECT client_recovery,markup_bps,worker_reimbursement FROM assignment_expense_policy WHERE id=?',
@@ -453,7 +467,8 @@ export class ExpenseCommercialClassificationRepository {
             workerReimbursement: bound.worker_reimbursement,
           };
         }
-        if (!policy) return this.failConflict('Selected assignment expense policy is missing');
+      }
+      if (policy) {
         const expectedClientTreatment =
           policy.clientRecovery === 'at_cost' || policy.clientRecovery === 'markup'
             ? 'reimbursable'
@@ -488,7 +503,7 @@ export class ExpenseCommercialClassificationRepository {
           workerReimbursementMinor = 0;
           reimbursementState = 'not_applicable';
         } else if (firstPolicyClassification) {
-          if (policy.workerReimbursement === 'at_cost' || coverChoice === 'claim') {
+          if (normalized.reimburseWorker ?? (keepWorkerOverride ? previousOverride === 1 : policy.workerReimbursement === 'at_cost' || coverChoice === 'claim')) {
             // The worker is reimbursed what they paid, in the receipt currency
             // (expense.currency). A client/project-currency conversion only drives
             // billing (project_currency_amount_minor / billing_amount_minor) and must
@@ -515,6 +530,22 @@ export class ExpenseCommercialClassificationRepository {
           }
         }
       }
+      if (normalized.reimburseWorker !== undefined) {
+        if (typeof normalized.reimburseWorker !== 'boolean' || !normalized.overrideExpensePolicy)
+          return this.failValidation('Explicit reimbursement requires a finance override');
+        if (normalized.reimburseWorker && whoPaid !== 'worker')
+          return this.failValidation('Only an expense paid by the worker can be refunded to the worker');
+        if (rowValue(expense, 'reimbursed_at') || ['paid', 'reimbursed'].includes(String(rowValue(expense, 'reimbursement_state'))))
+          return this.failConflict('The worker reimbursement was already paid');
+        if (settledPeriodOf(this.deps.sqlite, { projectId, workerId: String(rowValue(expense, 'worker_id')) }, spentOn))
+          return this.failConflict('The worker pay period is already settled');
+        const cover = claimCoverChoice(this.deps.sqlite, normalized.expenseId);
+        if ((cover === 'per_diem' && normalized.reimburseWorker) || (cover === 'claim' && !normalized.reimburseWorker))
+          return this.failConflict('Review the existing per diem or claim decision before changing reimbursement');
+        workerReimbursementMinor = normalized.reimburseWorker ? sourceAmountMinor as number : 0;
+        reimbursementState = normalized.reimburseWorker ? 'pending' : 'not_applicable';
+      }
+      const updateReimbursement = (firstPolicyClassification && !keepWorkerOverride) || normalized.reimburseWorker !== undefined;
       let projectCurrencyAmountMinor: number | null = null;
       let billingAmountMinor: number | null = null;
       let taxAmountMinor: number | null = null;
@@ -571,6 +602,8 @@ export class ExpenseCommercialClassificationRepository {
           taxAmountMinor = safe(projection.taxAmountMinor, 'Tax amount');
         }
       }
+      if (normalized.reimburseWorker && sourceCurrency !== authorityCurrency && projectCurrencyAmountMinor === null)
+        return this.failValidation('Expense reimbursement requires an exact currency conversion');
       const unitPricing = normalized.clientUnitPricing ?? null;
       if (unitPricing && isCurrency(authorityCurrency)) {
         // The client pays the item's unit price for the same quantity: the worker's amount
@@ -581,6 +614,17 @@ export class ExpenseCommercialClassificationRepository {
         );
         billingAmountMinor = Number(billing.minorUnits);
         taxAmountMinor = Number(applyBasisPoints(billing, normalized.taxBps).minorUnits);
+      }
+      if (normalized.keepClientAmounts) {
+        if (!normalized.receiptDecision || normalized.reimburseWorker === undefined ||
+            normalized.clientTreatment !== rowValue(expense, 'client_treatment') ||
+            normalized.billingTreatment !== rowValue(expense, 'billing_treatment'))
+          return this.failValidation('Review the existing client treatment in Finance first');
+        projectCurrencyAmountMinor = rowValue<number | null>(expense, 'project_currency_amount_minor') ?? null;
+        billingAmountMinor = rowValue<number | null>(expense, 'billing_amount_minor') ?? null;
+        taxAmountMinor = rowValue<number | null>(expense, 'tax_amount_minor') ?? null;
+      } else if (normalized.receiptDecision && normalized.clientTreatment === 'reimbursable' && billingAmountMinor === null) {
+        return this.failValidation('Enter a verified currency conversion for this expense before charging the client');
       }
       const seriesId = `ce-expense-classification-series-${sha256(
         `${deployment.tenantId}:${deployment.deploymentId}:${normalized.expenseId}`,
@@ -604,7 +648,9 @@ export class ExpenseCommercialClassificationRepository {
         source_amount_minor: String(sourceAmountMinor),
         assignment_expense_policy_id: selectedPolicyId,
         assignment_expense_policy_override: normalized.overrideExpensePolicy === true,
-        worker_reimbursement_minor: firstPolicyClassification
+        ...(normalized.receiptDecision ? { receipt_decision: true } : {}),
+        ...(normalized.reimburseWorker !== undefined ? { reimburse_worker: normalized.reimburseWorker } : {}),
+        worker_reimbursement_minor: updateReimbursement
           ? String(workerReimbursementMinor)
           : rowValue(expense, 'reimbursement_amount_minor') == null
             ? null
@@ -887,8 +933,9 @@ export class ExpenseCommercialClassificationRepository {
                   billing_amount_minor=?,project_currency_amount_minor=?,
                   tax_amount_minor=?,fx_rate_bps=?,assignment_extra_item_id=?,
                   assignment_expense_policy_id=CASE WHEN expense_policy_required=1 AND commercial_classification_state<>'classified' THEN ? ELSE assignment_expense_policy_id END,
-                  reimbursement_amount_minor=CASE WHEN expense_policy_required=1 AND commercial_classification_state<>'classified' THEN ? ELSE reimbursement_amount_minor END,
-                  reimbursement_state=CASE WHEN expense_policy_required=1 AND commercial_classification_state<>'classified' THEN ? ELSE reimbursement_state END,
+                  reimbursement_override=COALESCE(?,reimbursement_override),
+                  reimbursement_amount_minor=CASE WHEN ? THEN ? ELSE reimbursement_amount_minor END,
+                  reimbursement_state=CASE WHEN ? THEN ? ELSE reimbursement_state END,
                   commercial_classification_state='classified',version=version+1,updated_at=?
             WHERE id=? AND version=? AND invoice_id IS NULL
               AND billing_state='unlocked' AND billing_lock_id IS NULL
@@ -901,10 +948,13 @@ export class ExpenseCommercialClassificationRepository {
           billingAmountMinor,
           projectCurrencyAmountMinor,
           taxAmountMinor,
-          conversion?.rateBps ?? null,
-          unitPricing?.assignmentExtraItemId ?? null,
+          normalized.keepClientAmounts ? rowValue<number | null>(expense, 'fx_rate_bps') ?? null : conversion?.rateBps ?? null,
+          normalized.keepClientAmounts ? rowValue<string | null>(expense, 'assignment_extra_item_id') ?? null : unitPricing?.assignmentExtraItemId ?? null,
           selectedPolicyId,
+          normalized.reimburseWorker === undefined ? null : Number(normalized.reimburseWorker),
+          Number(updateReimbursement),
           workerReimbursementMinor,
+          Number(updateReimbursement),
           reimbursementState,
           createdAt,
           normalized.expenseId,
@@ -940,12 +990,14 @@ export class ExpenseCommercialClassificationRepository {
             fxRateBps: rowValue(expense, 'fx_rate_bps'),
             version: normalized.expectedVersion,
             classificationState: rowValue(expense, 'commercial_classification_state'),
+            ...(normalized.reimburseWorker !== undefined ? { reimbursementState: rowValue(expense, 'reimbursement_state'), reimbursementAmountMinor: rowValue(expense, 'reimbursement_amount_minor') } : {}),
           },
           after: {
             clientTreatment: normalized.clientTreatment,
             billingTreatment: normalized.billingTreatment,
             markupBps: normalized.markupBps,
             billingAmountMinor,
+            ...(normalized.reimburseWorker !== undefined ? { reimburseWorker: normalized.reimburseWorker, reimbursementAmountMinor: workerReimbursementMinor, reimbursementCurrency: sourceCurrency } : {}),
             projectCurrencyAmountMinor,
             taxAmountMinor,
             fxRateBps: conversion?.rateBps ?? null,

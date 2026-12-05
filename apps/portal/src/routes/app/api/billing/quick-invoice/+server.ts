@@ -44,6 +44,7 @@ const scopeSchema = z
     projectId: z.string().min(1).max(200),
     periodStart: z.iso.date(),
     periodEnd: z.iso.date(),
+    customDates: z.enum(['true', 'false']).transform((value) => value === 'true').optional(),
     billingRuleId: z.string().min(1).max(200).optional(),
     /** Expenses on the same or a separate invoice ('setting' = the project's setting). */
     expenseInvoice: z.enum(['setting', 'same', 'separate']).optional(),
@@ -159,6 +160,7 @@ function hoursToMinutes(text: string): number {
 }
 
 const scopeFields = {
+  customDates: z.boolean().optional(),
   projectId: z.string().min(1).max(200),
   periodStart: z.iso.date(),
   periodEnd: z.iso.date(),
@@ -167,7 +169,8 @@ const scopeFields = {
   extrasOn: z.enum(['setting', 'hours', 'expenses']).optional(),
   overrides: overridesSchema.optional(),
   /** Unclassified expenses left out of this invoice (they stay unclassified). */
-  excludedExpenseIds: z.array(idSchema).max(200).optional(),
+  excludedExpenseIds: z.array(idSchema).max(1000).optional(),
+  includedExpenseIds: z.array(idSchema).max(1000).optional(),
   /** People whose hours / expenses are left out of this invoice (they stay open). */
   leaveOut: z
     .object({
@@ -222,6 +225,7 @@ const createSchema = z
   .strict();
 /** One request per fix; every write re-checks scope server side and returns the new preview. */
 const operationSchema = z.discriminatedUnion('operation', [
+  z.object({ operation: z.literal('preview'), ...scopeFields }).strict(),
   z
     .object({
       operation: z.literal('create'),
@@ -280,6 +284,8 @@ const operationSchema = z.discriminatedUnion('operation', [
   z
     .object({
       operation: z.literal('setExpenseTreatment'),
+      receiptOnly: z.boolean().optional(),
+      reimburseWorker: z.boolean().optional(),
       ...scopeFields,
       source: refSchema,
       treatment: z.enum(['reimbursable', 'all_in', 'non_billable']),
@@ -449,9 +455,11 @@ export const GET: RequestHandler = async ({ locals, url }) => {
     const detail = raw.detail;
     const offset = Number(raw.offset ?? 0);
     const excluded = (raw.excluded ?? '').split(',').filter(Boolean);
-    if (excluded.length > 200 || excluded.some((id) => !idSchema.safeParse(id).success))
+    const included = (raw.included ?? '').split(',').filter(Boolean);
+    if ([excluded, included].some(ids => ids.length > 1000 || ids.some(id => !idSchema.safeParse(id).success)))
       return denied(400, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
     delete raw.excluded;
+    delete raw.included;
     delete raw.overrides;
     delete raw.detail;
     delete raw.offset;
@@ -469,7 +477,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
     }
     const preview = await runBillingPreview(context, (current) => {
       const quote = quickInvoicePreview(current, {
-        ...parsed.data, overrides, excludedExpenseIds: excluded, leaveOut,
+        ...parsed.data, overrides, excludedExpenseIds: excluded, includedExpenseIds: included, leaveOut,
       });
       return { ...quote, billTo: quickInvoiceBillTo(current, parsed.data.projectId, quote.stream?.id ?? null) };
     });
@@ -510,14 +518,23 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
       projectId: command.projectId,
       periodStart: command.periodStart,
       periodEnd: command.periodEnd,
+      customDates: command.customDates,
       ...(command.billingRuleId ? { billingRuleId: command.billingRuleId } : {}),
       ...(command.expenseInvoice ? { expenseInvoice: command.expenseInvoice } : {}),
       ...(command.extrasOn ? { extrasOn: command.extrasOn } : {}),
       overrides: engineOverrides(command.overrides),
       excludedExpenseIds: command.excludedExpenseIds ?? [],
+      includedExpenseIds: command.includedExpenseIds ?? [],
       leaveOut: command.leaveOut ?? null,
     };
     context = openPortalRepository(locals);
+    if (command.operation === 'preview') {
+      const preview = await runBillingPreview(context, current => {
+        const quote = quickInvoicePreview(current, scope);
+        return { ...quote, billTo: quickInvoiceBillTo(current, scope.projectId, quote.stream?.id ?? null) };
+      });
+      return json({ success: true, preview }, { headers });
+    }
     if (command.operation === 'create') {
       const result = quickInvoiceCreate(context, {
         ...scope,

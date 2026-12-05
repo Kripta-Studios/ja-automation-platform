@@ -174,7 +174,7 @@ const copy = {
   shortBoth: ['worker + client', 'trabajador + cliente', 'trabalhador + cliente'],
   day: ['day', 'día', 'dia'],
   month: ['month', 'mes', 'mês'],
-  night: ['night', 'noche', 'noite'],
+  unitNight: ['night', 'noche', 'noite'],
   nights: ['nights', 'noches', 'noites'],
   // Invoice component switches
   includeTitle: [
@@ -323,7 +323,7 @@ export function extrasSummary(locale: string, values: ExtrasValues | undefined):
       const per =
         item.counted === 'quantity'
           ? item.kind === 'hotel'
-            ? `/${t('night')}`
+            ? `/${t('unitNight')}`
             : ''
           : `/${t(item.counted === 'month' ? 'month' : 'day')}`;
       parts.push(`${extraItemDisplayName(locale, item.kind, item.name)} ${amount}${per}`);
@@ -435,7 +435,7 @@ export function payExtraText(
     locale,
     row.basis === 'quantity' && row.itemKind === 'hotel'
       ? row.units === 1
-        ? 'night'
+        ? 'unitNight'
         : 'nights'
       : row.basis === 'month'
         ? row.units === 1

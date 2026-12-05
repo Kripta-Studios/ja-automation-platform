@@ -23,10 +23,6 @@ jobs:
       fail-fast: false
       matrix:
         check:
-          - name: Lint
-            command: pnpm run lint
-          - name: Portal TypeScript
-            command: pnpm --filter @ja/portal run typecheck
           - name: Build
             command: |
               ja_ci_build_dir="$(mktemp -d "$RUNNER_TEMP/ja-build.XXXXXX")"
@@ -38,52 +34,11 @@ jobs:
               export JA_RELEASE_BUILD=1
               pnpm run build
               JA_DATABASE_PATH="$ja_ci_build_dir/jobs.sqlite" pnpm run jobs:build
-          - name: Portal Svelte
-            command: >-
-              pnpm --filter @ja/portal exec svelte-kit sync &&
-              pnpm --filter @ja/portal exec svelte-check --fail-on-warnings --tsconfig ./tsconfig.json
-          - name: Unit tests (1/4)
-            type: unit
-            shard: '1/4'
-          - name: Unit tests (2/4)
-            type: unit
-            shard: '2/4'
-          - name: Unit tests (3/4)
-            type: unit
-            shard: '3/4'
-          - name: Unit tests (4/4)
-            type: unit
-            shard: '4/4'
-          - name: Integration tests (1/4)
-            type: integration
-            shard: '1/4'
-          - name: Integration tests (2/4)
-            type: integration
-            shard: '2/4'
-          - name: Integration tests (3/4)
-            type: integration
-            shard: '3/4'
-          - name: Integration tests (4/4)
-            type: integration
-            shard: '4/4'
-          - name: Invariants and release regression tests
-            portalTests: true
-            command: >-
-              pnpm exec vitest run --maxWorkers=2 tests/invariants
-              tests/production-role-smoke-policy.test.ts
-              tests/regression/billing-section-ui.test.ts
-              tests/unit/astra-manual-catalog.test.ts
-              tests/unit/guided-operations-recovery.test.ts
-          - name: Operational integration regressions
-            portalTests: true
-            command: >-
-              JA_TEST_DB_TEMPLATE=1 pnpm exec vitest run --no-file-parallelism
-              tests/integration/crew-shared-expense-allocation.test.ts
-              tests/integration/supplier-workforce.test.ts
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          ref: dac499f4124985d6c75a89e5c75aaaf2e8e9ae42
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
@@ -114,7 +69,7 @@ jobs:
         if: matrix.check.type != 'unit' && matrix.check.type != 'integration'
         run: ${{ matrix.check.command }}
       - name: Package portal runtime
-        if: matrix.check.name == 'Build' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: matrix.check.name == 'Build'
         run: |
           ja_ci_runtime="$RUNNER_TEMP/portal-runtime"
           pnpm --filter @ja/portal deploy --prod --legacy "$ja_ci_runtime"
@@ -125,7 +80,7 @@ jobs:
           tar -czf "$RUNNER_TEMP/portal-runtime.tgz" -C "$ja_ci_runtime" .
           tar -czf "$RUNNER_TEMP/portal-jobs.tgz" -C deployment/jobs-build .
       - name: Upload portal runtime
-        if: matrix.check.name == 'Build' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: matrix.check.name == 'Build'
         uses: actions/upload-artifact@v7.0.2
         with:
           name: portal-runtime

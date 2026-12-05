@@ -15,6 +15,7 @@ export function weeklyRecoveryFields(
           description: 'description',
           category: 'category',
           vendor: 'vendor',
+          quantity: 'quantity',
         };
   return Object.fromEntries(
     Object.entries(errors).flatMap(([field, messages]) => {

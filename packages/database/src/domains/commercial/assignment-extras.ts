@@ -18,6 +18,11 @@ import {
 } from '../expenses/supplier-expense-carrier.ts';
 import { payCurrencyFor } from './pay-currency.ts';
 import {
+  claimCoverHoldsFor,
+  holdMatchesItem,
+  type ClaimCoverHold,
+} from '../expenses/claim-cover-pay.ts';
+import {
   extraItemKey,
   extraItemLabel,
   extraLegacySlot,
@@ -702,6 +707,11 @@ function addAdjustedUnit(
  * Worker side: the items earned on the given worked days. Only items with a worker amount
  * produce a charge: a client-only item gives no row, no count and no name. `skipMonths` lists
  * calendar months whose monthly items are paid elsewhere (another settlement).
+ *
+ * Plan 02 section 10: a day an approved claim covers is never paid twice. The item's worker
+ * unit of that day is skipped when the owner chose "Pay the claim instead" and held while he
+ * has not chosen (the claim stands); "Pay the per diem" keeps it. Settled periods keep the
+ * holds frozen with them (claim-cover-pay.ts).
  */
 export function workerExtraCharges(
   sqlite: DatabaseSync,
@@ -712,8 +722,21 @@ export function workerExtraCharges(
     skipMonths?: ReadonlySet<string>;
   }>,
 ): ExtraCharge[] {
+  return workerExtraChargesWithHolds(sqlite, input).charges;
+}
+
+/** workerExtraCharges, with the claim cover holds it applied (units actually dropped). */
+export function workerExtraChargesWithHolds(
+  sqlite: DatabaseSync,
+  input: Readonly<{
+    projectId: string;
+    workerId: string;
+    days: readonly string[];
+    skipMonths?: ReadonlySet<string>;
+  }>,
+): { charges: ExtraCharge[]; held: ClaimCoverHold[] } {
   const resolver = new AssignmentExtrasResolver(sqlite, input.projectId);
-  if (resolver.none) return [];
+  if (resolver.none) return { charges: [], held: [] };
   const buckets = new Map<string, Bucket>();
   for (const date of [...new Set(input.days)].sort()) {
     const extras = resolver.on(input.workerId, date);
@@ -722,9 +745,25 @@ export function workerExtraCharges(
       addUnit(buckets, item, input.workerId, extras, item.workerUnitMinor, date);
   }
   const skip = input.skipMonths ?? new Set<string>();
-  return finishCharges(buckets, 'worker', (bucket) =>
-    bucket.basis === 'month' ? new Set(skip) : new Set(),
-  );
+  const holds = buckets.size
+    ? claimCoverHoldsFor(sqlite, {
+        projectId: input.projectId,
+        workerId: input.workerId,
+        days: input.days,
+      })
+    : [];
+  const held: ClaimCoverHold[] = [];
+  const charges = finishCharges(buckets, 'worker', (bucket) => {
+    if (bucket.basis === 'month') return new Set(skip);
+    const dropped = new Set<string>();
+    for (const hold of holds) {
+      if (!bucket.units.has(hold.date) || !holdMatchesItem(hold, bucket.item)) continue;
+      if (!dropped.has(hold.date)) held.push(hold);
+      dropped.add(hold.date);
+    }
+    return dropped;
+  });
+  return { charges, held };
 }
 
 /** Plain English invoice text (the PDF localizes it from the snapshot). */

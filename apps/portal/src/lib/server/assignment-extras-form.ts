@@ -365,6 +365,9 @@ export type WorkerExtraPreview = {
   unitMinor: string | null;
   unit: string;
   total: string;
+  /** Exact total in minor units of `currency`, formatted per page language on screen. */
+  totalMinor: string;
+  currency: string;
 };
 
 /** Read-only context of the sheet for one person: hours of both sides and the worker preview. */
@@ -457,6 +460,8 @@ export function projectSheetContexts(
         unit:
           next.rate === null ? '' : `${formatMinorPlain(next.rate, charge.currency)} ${charge.currency}`,
         total: `${formatMinorPlain(next.amount, charge.currency)} ${charge.currency}`,
+        totalMinor: next.amount.toString(),
+        currency: charge.currency,
       };
     }
     out[member.id] = {

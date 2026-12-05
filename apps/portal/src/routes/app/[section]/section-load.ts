@@ -1,4 +1,5 @@
 import { personDisplayName } from '$lib/portal/display-name';
+import { ownExpenseUnitPrices } from '$lib/server/own-expense-unit-prices';
 import {
   ownPayPeriodStatus,
   ownPayView,
@@ -927,6 +928,17 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
               next: rule.next,
             }),
           ).filter((rule) => rule.projectName),
+          // Plan 02 §11 rule 4: "Amount each" prefill from the person's OWN Extras items
+          // counted by quantity (worker unit in his pay currency; never a client amount).
+          // The owner records for anyone: no prefill there (it is someone else's price).
+          ownUnitPrices:
+            context.principal.role === 'owner_admin'
+              ? []
+              : ownExpenseUnitPrices(
+                  context.sqlite,
+                  context.principal.userId,
+                  captureProjects.map((project) => String(project.id)),
+                ),
           expenseCapture: {
             weeks: capture.weeks,
             from: capture.from,

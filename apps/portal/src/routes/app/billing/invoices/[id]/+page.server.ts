@@ -11,6 +11,7 @@ import { ConflictError, ValidationError } from '@ja/database';
 import { ensureInvoiceRevisionPdf } from '$lib/server/invoice-revision-pdf';
 import { queueInvoiceEmailFromDialog } from '$lib/server/invoice-email-form';
 import { quickInvoiceBillTo } from '$lib/server/quick-invoice-bill-to';
+import { invoiceExtrasMoveOffer, moveInvoiceExtrasFromDraft } from '$lib/server/invoice-extras-move';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, params, url }) => {
@@ -75,12 +76,15 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
             invoiceRow.billing_rule_id ? String(invoiceRow.billing_rule_id) : null,
           )
         : null;
+    // "Put them on the hours / expenses invoice" on an open draft (plan 04 §6.5); null otherwise.
+    const extrasMove = state === 'draft' ? invoiceExtrasMoveOffer(context, params.id) : null;
     return {
       user: locals.user,
       preview,
       billToOptions,
       issueCheck,
       balance,
+      extrasMove,
       documentSnapshot: invoiceDocumentSnapshot(preview, locale),
     };
   } catch {
@@ -401,6 +405,51 @@ export const actions: Actions = {
     } finally {
       context.sqlite.close();
     }
+  },
+  /**
+   * "Put them on the hours invoice" / "Put them on the expenses invoice" (plan 04 §6.5), after
+   * the confirmation dialog. A draft left with nothing is deleted only when the dialog said so
+   * (deleteEmptyDraft); then the page goes to the receiving draft, or to Billing.
+   */
+  moveInvoiceExtras: async ({ locals, request, params, url }) => {
+    const extra = { actionName: 'moveInvoiceExtras', correlationId: locals.correlationId };
+    if (!locals.user)
+      return actionFail(401, 'action.error.unauthenticated', {}, undefined, {
+        ...extra,
+        code: 'INVOICE_SIGN_IN_REQUIRED',
+      });
+    const object = await formObject(request).catch(() => null);
+    const version = Number(object?.version);
+    const placement = object?.placement;
+    if (
+      !object ||
+      !Number.isSafeInteger(version) ||
+      version < 1 ||
+      (placement !== 'hours' && placement !== 'expenses')
+    )
+      return actionFail(400, 'action.error.validation', {}, 'Reload the invoice and try again.', {
+        ...extra,
+        code: 'INVOICE_EXTRAS_MOVE_INVALID',
+      });
+    const context = openPortalRepository(locals);
+    let target: string;
+    try {
+      const moved = moveInvoiceExtrasFromDraft(context, params.id, {
+        placement,
+        expectedVersion: version,
+        deleteEmptyDraft: object.deleteEmptyDraft === 'on' || object.deleteEmptyDraft === 'true',
+      });
+      const lang = url.searchParams.get('lang');
+      const langQuery = lang ? `lang=${encodeURIComponent(lang)}` : '';
+      target = moved.nextInvoiceId
+        ? `${base}/app/billing/invoices/${encodeURIComponent(moved.nextInvoiceId)}?extrasMoved=1${langQuery ? `&${langQuery}` : ''}`
+        : `${base}/app/billing${langQuery ? `?${langQuery}` : ''}`;
+    } catch (caught) {
+      return billingActionFailure(caught, 'moveInvoiceExtras', context.principal.role);
+    } finally {
+      context.sqlite.close();
+    }
+    redirect(303, target);
   },
   /** Round 2: rebuild a stale draft from the current hours, rates and settings. */
   refreshInvoiceDraft: async ({ locals, request, params, url }) => {

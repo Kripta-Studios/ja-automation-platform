@@ -205,7 +205,10 @@ import {
   backOfficeChangeNotificationView,
   workerMessageNotificationView,
 } from './domains/notifications/r5-notification-views.ts';
-import { discardOwnerInvoice } from './domains/owner/owner-invoice-management.ts';
+import {
+  discardOwnerInvoice,
+  discardUnissuedInvoiceInTransaction,
+} from './domains/owner/owner-invoice-management.ts';
 import { ownerEditChanges } from './domains/owner/owner-edit-notice.ts';
 import {
   INVOICE_SNAPSHOT_PRESENTATION_KEYS,
@@ -10066,11 +10069,22 @@ export class PortalRepository {
    * so in one transaction: save the placement on every open hours/expenses draft of the
    * project for these dates, rebuild the drafts that give the lines (they disappear from
    * them), then the drafts that receive them. Returns the rebuilt draft ids (in that order).
+   *
+   * A draft that would be left with nothing (for example an expenses draft holding only per
+   * diem) is refused with a clear message, unless `deleteEmptyDraft` is set after the user
+   * confirmed it: then that draft is deleted in the same transaction (its hours and expenses
+   * stay ready to invoice, audited as `invoice.delete_draft`) and listed in `deletedInvoiceIds`.
    */
   moveInvoiceExtras(
     principal: Principal,
-    input: Readonly<{ projectId: string; periodStart: string; periodEnd: string; placement: 'hours' | 'expenses' }>,
-  ): { invoiceIds: string[] } {
+    input: Readonly<{
+      projectId: string;
+      periodStart: string;
+      periodEnd: string;
+      placement: 'hours' | 'expenses';
+      deleteEmptyDraft?: boolean;
+    }>,
+  ): { invoiceIds: string[]; deletedInvoiceIds: string[] } {
     this.assertActive(principal);
     if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
     this.assertLiveSession(principal);
@@ -10118,21 +10132,38 @@ export class PortalRepository {
         ...drafts.filter((draft) => draft.stream_type !== giving),
       ];
       const invoiceIds: string[] = [];
+      const deletedInvoiceIds: string[] = [];
       for (const draft of ordered) {
         const version = Number(
           (this.sqlite.prepare('SELECT version FROM invoice WHERE id=?').get(draft.id) as { version: number })
             .version,
         );
         try {
+          // Own savepoint: a refused rebuild leaves this draft exactly as it was.
           invoiceIds.push(
-            this.withExtrasPlacement(input.placement, () => this.refreshInvoiceDraft(principal, draft.id, version))
-              .id,
+            this.transaction(() =>
+              this.withExtrasPlacement(input.placement, () => this.refreshInvoiceDraft(principal, draft.id, version)),
+            ).id,
           );
         } catch (error) {
-          if (
+          const empty =
             error instanceof ReadinessError &&
-            error.reasons.some((reason) => reason.code === 'no_billable_sources')
-          )
+            error.reasons.some((reason) => reason.code === 'no_billable_sources');
+          if (empty && input.deleteEmptyDraft && draft.stream_type === giving) {
+            discardUnissuedInvoiceInTransaction(
+              this.sqlite,
+              principal,
+              draft.id,
+              draft.stream_type === 'expense'
+                ? 'Per diem and allowances moved to the hours invoice; the expenses draft had nothing else.'
+                : 'Per diem and allowances moved to the expenses invoice; the hours draft had nothing else.',
+              version,
+              { via: 'moveInvoiceExtras', placement: input.placement },
+            );
+            deletedInvoiceIds.push(draft.id);
+            continue;
+          }
+          if (empty)
             throw new ConflictError(
               draft.stream_type === 'expense'
                 ? 'The expenses draft would be left empty. Delete it first, then move per diem and allowances.'
@@ -10141,7 +10172,7 @@ export class PortalRepository {
           throw error;
         }
       }
-      return { invoiceIds };
+      return { invoiceIds, deletedInvoiceIds };
     });
   }
 

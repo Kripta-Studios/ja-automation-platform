@@ -6,6 +6,8 @@
 import { supplierCarrierLabel, supplierExpenseText } from './supplier-expense-copy';
 import {
   extraItemDisplayName,
+  minorWithCurrency,
+  workerExtraLine,
   type ExtraCounted,
   type ExtraItemKind,
 } from './client-worker-terms-copy';
@@ -80,7 +82,7 @@ const copy = {
   workerMultiplier: ['Worker (×)', 'Trabajador (×)', 'Trabalhador (×)'],
   allowance: [
     'Safety / hazard allowance',
-    'Plus de seguridad / peligrosidad',
+    'Complemento de seguridad / peligrosidad',
     'Adicional de segurança / periculosidade',
   ],
   allowanceHelp: [
@@ -108,19 +110,19 @@ const copy = {
     'Vale desde o primeiro dia da alocação',
   ],
   before: ['Before: {summary}', 'Antes: {summary}', 'Antes: {summary}'],
-  checkTitle: ['Check per diem by day', 'Comprobar dietas por día', 'Conferir diárias por dia'],
+  checkTitle: ['Check per diem by day', 'Comprobar viáticos por día', 'Conferir diárias por dia'],
   checkBeforeStart: [
     '{count} days with hours are before these extras apply (from {date}), so they get no per diem. To include them, choose Edit and set "Applies from" to {start}.',
-    '{count} días con horas son anteriores a estos extras (desde el {date}), así que no tienen dieta. Para incluirlos, elige Editar y pon "Se aplica desde" el {start}.',
+    '{count} días con horas son anteriores a estos extras (desde el {date}), así que no tienen viáticos. Para incluirlos, elige Editar y pon "Se aplica desde" el {start}.',
     '{count} dias com horas são anteriores a estes extras (a partir de {date}), então não têm diária. Para incluí-los, escolha Editar e defina "Vale a partir de" {start}.',
   ],
   checkDate: ['Day', 'Día', 'Dia'],
   checkHours: ['Hours', 'Horas', 'Horas'],
   checkStatus: ['Hours status', 'Estado de las horas', 'Status das horas'],
-  checkClientPerDiem: ['Client per diem', 'Dieta al cliente', 'Diária ao cliente'],
-  checkClientAllowance: ['Client allowance', 'Plus al cliente', 'Adicional ao cliente'],
-  checkWorkerPerDiem: ['Worker per diem', 'Dieta al trabajador', 'Diária ao trabalhador'],
-  checkWorkerAllowance: ['Worker allowance', 'Plus al trabajador', 'Adicional ao trabalhador'],
+  checkClientPerDiem: ['Client per diem', 'Viáticos al cliente', 'Diária ao cliente'],
+  checkClientAllowance: ['Client allowance', 'Complemento al cliente', 'Adicional ao cliente'],
+  checkWorkerPerDiem: ['Worker per diem', 'Viáticos al trabajador', 'Diária ao trabalhador'],
+  checkWorkerAllowance: ['Worker allowance', 'Complemento al trabajador', 'Adicional ao trabalhador'],
   checkInvoice: ['On invoice', 'En factura', 'Na fatura'],
   checkApproved: ['Approved', 'Aprobadas', 'Aprovadas'],
   checkWaiting: ['Waiting for approval', 'Pendientes de aprobar', 'Aguardando aprovação'],
@@ -159,7 +161,7 @@ const copy = {
   summaryOvertime: ['Overtime {value}', 'Horas extra {value}', 'Horas extras {value}'],
   summaryAllowance: [
     'Allowance {client}/{basis}',
-    'Plus {client}/{basis}',
+    'Complemento {client}/{basis}',
     'Adicional {client}/{basis}',
   ],
   summaryExpenses: ['Expenses: {value}', 'Gastos: {value}', 'Despesas: {value}'],
@@ -177,13 +179,13 @@ const copy = {
   ],
   includeHelp: [
     'Untick what you want to leave out of this invoice. Hours, expenses, per diem and allowance left out stay open for a later invoice; overtime left out is not charged.',
-    'Desmarca lo que quieras dejar fuera de esta factura. Las horas, gastos, viáticos y pluses que dejes fuera quedan pendientes para otra factura; las horas extra que dejes fuera no se cobran.',
+    'Desmarca lo que quieras dejar fuera de esta factura. Las horas, gastos, viáticos y complementos que dejes fuera quedan pendientes para otra factura; las horas extra que dejes fuera no se cobran.',
     'Desmarque o que quiser deixar fora desta fatura. Horas, despesas, diárias e adicionais deixados fora ficam pendentes para outra fatura; horas extras deixadas fora não são cobradas.',
   ],
   componentHours: ['Hours', 'Horas', 'Horas'],
   componentOvertime: ['Overtime', 'Horas extra', 'Horas extras'],
   componentPerDiem: ['Per diem', 'Viáticos', 'Diárias'],
-  componentAllowance: ['Safety allowance', 'Plus de seguridad', 'Adicional de segurança'],
+  componentAllowance: ['Safety allowance', 'Complemento de seguridad', 'Adicional de segurança'],
   componentExpenses: ['Expenses', 'Gastos', 'Despesas'],
   leftOut: ['left out', 'fuera', 'fora'],
   previewTotal: ['Total of this invoice', 'Total de esta factura', 'Total desta fatura'],
@@ -199,8 +201,15 @@ const copy = {
   ],
   payAllowance: [
     'Safety allowance · {count} {unit}',
-    'Plus de seguridad · {count} {unit}',
+    'Complemento de seguridad · {count} {unit}',
     'Adicional de segurança · {count} {unit}',
+  ],
+  // Plan 12 §4.22 (answer 6 of 2026-12-04): his own extras with quantity x unit = total.
+  extrasTitle: ['Your extras', 'Tus extras', 'Seus extras'],
+  extrasHelpOwn: [
+    'Counted on days with approved hours. Ask your manager if a day is missing.',
+    'Se cuentan los días con horas aprobadas. Pregunta a tu responsable si falta algún día.',
+    'Contam os dias com horas aprovadas. Fale com seu responsável se faltar algum dia.',
   ],
   days: ['days', 'días', 'dias'],
   months: ['months', 'meses', 'meses'],
@@ -378,6 +387,36 @@ export function extrasFields(values: ExtrasValues): Record<string, string> {
  * One worker extras row of My Pay / statements: "Per diem · 3 days", "Hotel allowance · 2
  * days". Only the worker half reaches these rows (a client-only item has no row).
  */
+/**
+ * One of the worker's own extras as he reads it on My Pay and on his statement (plan 02
+ * §12.1, answer 6 of 2026-12-04): "Per diem · 3 days x 40.00 USD = 120.00 USD", in his pay
+ * currency, built by the same `workerExtraLine` as the owner's "The worker sees:" preview.
+ * A row without its worker unit (an old payload) keeps the count only.
+ */
+export function ownExtraLine(
+  locale: string,
+  row: Readonly<{
+    kind: string;
+    itemKind?: string | null;
+    itemName?: string | null;
+    basis: string;
+    units: number;
+    unitMinor?: string | null;
+    amountMinor?: string | null;
+    payCurrency?: string | null;
+  }>,
+): string {
+  if (!row.unitMinor || !row.amountMinor || !row.payCurrency) return payExtraText(locale, row);
+  return workerExtraLine(locale, {
+    kind: row.itemKind || (row.kind === 'per_diem' ? 'per_diem' : 'safety'),
+    name: row.itemName ?? null,
+    counted: row.basis === 'month' ? 'month' : 'day',
+    units: row.units,
+    unit: minorWithCurrency(BigInt(row.unitMinor), row.payCurrency, locale),
+    total: minorWithCurrency(BigInt(row.amountMinor), row.payCurrency, locale),
+  });
+}
+
 export function payExtraText(
   locale: string,
   row: Readonly<{ kind: string; itemKind?: string | null; itemName?: string | null; basis: string; units: number }>,

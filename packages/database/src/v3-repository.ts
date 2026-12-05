@@ -50,6 +50,7 @@ import {
   AssignmentExtrasResolver,
   overtimeRateFromExtra,
   workerExtraCharges,
+  workerExtraChargesWithHolds,
   type ExtraCharge,
 } from './domains/commercial/assignment-extras.ts';
 import {
@@ -75,6 +76,8 @@ import {
   ownReimbursementAmountSql,
   ownReimbursementSql,
 } from './domains/expenses/own-reimbursement.ts';
+import { type ClaimCoverHold } from './domains/expenses/claim-cover-pay.ts';
+import { claimCoverChoice } from './domains/expenses/expense-quantity.ts';
 import {
   resolveAssignmentCommercialTerms,
   resolveClientLaborRule,
@@ -3376,7 +3379,9 @@ export class V3Repository {
       // Assignment extras (worker side): per diem / allowance of the approved worked days,
       // paid with the person's main pay rule. A monthly allowance is paid once per month: by
       // the first settlement that holds approved days of that month.
-      const extraCharges = this.settlementExtraCharges(input, rows);
+      // Plan 02 section 10: per diem days held for a covered claim are frozen with the period.
+      const claimCoverHeld: ClaimCoverHold[] = [];
+      const extraCharges = this.settlementExtraCharges(input, rows, claimCoverHeld);
       const foreignExtra = extraCharges.find(
         (charge) => charge.amountMinor > 0n && charge.currency !== payCurrency,
       );
@@ -3538,6 +3543,8 @@ export class V3Repository {
           : {}),
         // Only present when rounding was paid, so earlier audit payloads keep their shape.
         ...(payRounding.length ? { payRounding } : {}),
+        // Only present when a covered claim held per diem days (read back for settled periods).
+        ...(claimCoverHeld.length ? { claimCoverHeld } : {}),
       });
       return settlements;
     });
@@ -3579,6 +3586,7 @@ export class V3Repository {
   private settlementExtraCharges(
     input: Readonly<{ workerId: string; projectId: string; periodStart: string; periodEnd: string }>,
     rows: readonly TimeRow[],
+    held?: ClaimCoverHold[],
   ): ExtraCharge[] {
     if (new AssignmentExtrasResolver(this.sqlite, input.projectId).none) return [];
     const days = [
@@ -3622,12 +3630,14 @@ export class V3Repository {
         );
       if (paid) skipMonths.add(month);
     }
-    return workerExtraCharges(this.sqlite, {
+    const result = workerExtraChargesWithHolds(this.sqlite, {
       projectId: input.projectId,
       workerId: input.workerId,
       days,
       skipMonths,
     });
+    held?.push(...result.held);
+    return result.charges;
   }
 
   /**
@@ -5063,6 +5073,12 @@ export class V3Repository {
           rateMinor: charge.rateMinor.toString(),
           amountMinor: charge.amountMinor.toString(),
           currency: charge.currency,
+          // Answer 6 of 2026-12-04 (plan 02 §12.1): the worker sees his own extras as
+          // quantity x unit in his pay currency. The worker unit and the pay currency under
+          // their own names, so the worker allowlist never has to name `rateMinor` or the
+          // ambiguous `currency`. Charges in another currency were filtered out above.
+          unitMinor: charge.rateMinor.toString(),
+          payCurrency: charge.currency,
         })),
       ),
       label: 'Estimated project compensation',
@@ -7909,6 +7925,14 @@ export class V3Repository {
           }
         | undefined;
       if (!expense) throw new V3ValidationError('Approved worker-paid expense required');
+      // Plan 02 section 10: the owner chose to pay the per diem for this day instead.
+      if (
+        expense.reimbursement_state !== 'reimbursed' &&
+        claimCoverChoice(this.sqlite, expense.id) === 'per_diem'
+      )
+        throw new V3ValidationError(
+          'The owner chose to pay the per diem for this day: this claim is not reimbursed',
+        );
       // D4: an external technician's expense carried by his supplier is never paid by J&A.
       if (
         expense.reimbursement_state !== 'reimbursed' &&

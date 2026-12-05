@@ -26,6 +26,11 @@ import { workerExtraCharges, type ExtraCharge } from '../commercial/assignment-e
 import { EXTRA_ITEM_KINDS, extraItemLabel } from '../commercial/extra-items.ts';
 import { withCommercialRuleSnapshot } from '../commercial/assignment-commercial-terms.ts';
 import { proposeExchangeRate } from '../fx/exchange-rates.ts';
+import {
+  claimCoverChoice,
+  claimCoverFor,
+  readExpenseQuantityFacts,
+} from '../expenses/expense-quantity.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-external-mark.ts';
 import { PortalRepository } from '../../repository.ts';
 import { V3Repository, type FinanceEngineCollector } from '../../v3-repository.ts';
@@ -921,8 +926,23 @@ export class FinanceEngine {
           continue;
         }
       }
-      const line = expenseCostLine(this.rates, expense, currency);
-      if (!line) continue;
+      // Rule 3.3 #2 (plan 02 section 10): a claim covered by the per diem is cost only when the
+      // owner pays it. "Pay the per diem": the per diem line is the cost, not the claim. Not
+      // chosen yet: the approved claim stands (the per diem day is held, see
+      // workerExtraCharges) and waits in "To decide".
+      const cover = paidBy === 'worker' ? claimCoverState(this.sqlite, id) : null;
+      if (cover === 'per_diem') continue;
+      const costLine = expenseCostLine(this.rates, expense, currency);
+      if (!costLine) continue;
+      const line =
+        cover === 'pending'
+          ? {
+              ...costLine,
+              flags: [
+                ...new Set<EconomicLineFlag>([...costLine.flags, 'claim_replaced', 'to_decide']),
+              ],
+            }
+          : costLine;
       // R1: the worker's quantity x unit, and the named Extras item a quantity claim belongs to.
       const facts = expenseInfo(id);
       push({
@@ -1192,6 +1212,22 @@ export function quantityOf(
   if (quantity !== null && Number.isSafeInteger(quantity) && quantity > 1 && amount % BigInt(quantity) === 0n)
     return { quantity: String(quantity), unit: 'unit', unitMinor: (amount / BigInt(quantity)).toString() };
   return { quantity: '1', unit: 'unit', unitMinor: amount.toString() };
+}
+
+/**
+ * Claim cover of a worker claim for the cost side: 'per_diem' (the owner pays the per diem,
+ * the claim is no cost), 'claim' (the claim is paid), 'pending' (covered, not chosen yet),
+ * null (not covered by a per diem with a worker amount).
+ */
+function claimCoverState(
+  sqlite: DatabaseSync,
+  expenseId: string,
+): 'per_diem' | 'claim' | 'pending' | null {
+  const choice = claimCoverChoice(sqlite, expenseId);
+  if (choice) return choice;
+  const facts = readExpenseQuantityFacts(sqlite, expenseId);
+  if (!facts || facts.who_paid !== 'worker') return null;
+  return claimCoverFor(sqlite, facts).worker ? 'pending' : null;
 }
 
 export function expenseCostLine(

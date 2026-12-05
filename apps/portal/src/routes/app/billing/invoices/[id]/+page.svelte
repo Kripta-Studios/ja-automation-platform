@@ -372,6 +372,18 @@
   let refreshingDraft = $state(false);
   const draftRefreshed = $derived($page.url.searchParams.get('refreshed') === '1');
   let issueSubmitting = $state(false);
+  /** "Put them on the hours / expenses invoice" on an open draft (plan 04 §6.5); null = no button. */
+  type ExtrasMoveOffer = {
+    placement: 'hours' | 'expenses';
+    current: 'hours' | 'expenses';
+    deletesThis: boolean;
+    deletesOther: boolean;
+  };
+  const extrasMove = $derived((data.extrasMove ?? null) as ExtrasMoveOffer | null);
+  const extrasMoveDeletes = $derived(Boolean(extrasMove?.deletesThis || extrasMove?.deletesOther));
+  const extrasMoved = $derived($page.url.searchParams.get('extrasMoved') === '1');
+  let extrasMoveDialog = $state<HTMLDialogElement>();
+  let movingExtras = $state(false);
   const sendKey = $derived(`send-${invoiceId}-${String(invoice.version ?? '')}`);
   const justCreated = $derived($page.url.searchParams.get('created') === '1');
   const pdfUrl = $derived(`${base}/app/api/invoices/${encodeURIComponent(invoiceId)}/pdf`);
@@ -1505,6 +1517,11 @@
       {#if justCreated && invoiceState === 'draft'}
         <p class="invoice-lifecycle__notice" role="status">{q('createdNotice')}</p>
       {/if}
+      {#if extrasMoved && invoiceState === 'draft'}
+        <p class="invoice-lifecycle__notice" role="status" data-invoice-extras-moved>
+          {expenseInvoiceText(locale, 'extrasMoved')}
+        </p>
+      {/if}
       {#if draftRefreshed && invoiceState === 'draft'}
         <p class="invoice-lifecycle__notice" role="status" data-invoice-refreshed>
           {q('draftRefreshed')}
@@ -1569,6 +1586,27 @@
       {:else}
         <p class="invoice-lifecycle__help">{q('issueHelp')}</p>
       {/if}
+      {#if invoiceState === 'draft' && extrasMove}
+        <div class="invoice-lifecycle__extras" data-invoice-extras-move={extrasMove.placement}>
+          <p class="invoice-lifecycle__help">
+            {expenseInvoiceText(
+              locale,
+              extrasMove.current === 'hours' ? 'extrasNowHours' : 'extrasNowExpenses',
+            )}
+            {expenseInvoiceText(locale, 'extrasHelp')}
+          </p>
+          <button
+            type="button"
+            class="secondary-button"
+            onclick={() => extrasMoveDialog?.showModal()}
+            data-invoice-extras-move-open
+            >{expenseInvoiceText(
+              locale,
+              extrasMove.placement === 'hours' ? 'extrasToHours' : 'extrasToExpenses',
+            )}</button
+          >
+        </div>
+      {/if}
       {#if invoiceState === 'draft'}
         <details class="invoice-lifecycle__more">
           <summary>{q('moreActions')}</summary>
@@ -1595,6 +1633,77 @@
         </details>
       {/if}
     </section>
+    {#if invoiceState === 'draft' && extrasMove}
+      <dialog
+        bind:this={extrasMoveDialog}
+        class="invoice-issue-dialog no-print"
+        aria-labelledby="invoice-extras-move-title"
+        data-invoice-extras-move-dialog
+      >
+        <form
+          method="POST"
+          action="?/moveInvoiceExtras"
+          use:enhance={() => {
+            movingExtras = true;
+            return async ({ result, update }) => {
+              movingExtras = false;
+              extrasMoveDialog?.close();
+              if (result.type === 'redirect') {
+                await goto(result.location, { invalidateAll: true });
+                return;
+              }
+              await update({ reset: false });
+            };
+          }}
+        >
+          <h2 id="invoice-extras-move-title">
+            {expenseInvoiceText(
+              locale,
+              extrasMove.placement === 'hours' ? 'extrasToHours' : 'extrasToExpenses',
+            )}
+          </h2>
+          <p>
+            {expenseInvoiceText(
+              locale,
+              extrasMove.placement === 'hours' ? 'extrasMoveConfirmHours' : 'extrasMoveConfirmExpenses',
+            )}
+          </p>
+          {#if extrasMove.deletesThis}
+            <p data-invoice-extras-move-deletes="this">
+              <strong>{expenseInvoiceText(locale, 'extrasMoveDeletesThis')}</strong>
+            </p>
+          {:else if extrasMove.deletesOther}
+            <p data-invoice-extras-move-deletes="other">
+              <strong
+                >{expenseInvoiceText(
+                  locale,
+                  extrasMove.placement === 'hours'
+                    ? 'extrasMoveDeletesExpensesDraft'
+                    : 'extrasMoveDeletesHoursDraft',
+                )}</strong
+              >
+            </p>
+          {/if}
+          <input type="hidden" name="placement" value={extrasMove.placement} />
+          <input type="hidden" name="version" value={String(invoice.version ?? '')} />
+          {#if extrasMoveDeletes}
+            <input type="hidden" name="deleteEmptyDraft" value="true" />
+          {/if}
+          <div class="invoice-issue-dialog__actions">
+            <button type="button" class="secondary-button" onclick={() => extrasMoveDialog?.close()}
+              >{q('cancel')}</button
+            >
+            <button
+              type="submit"
+              class="primary-button"
+              disabled={movingExtras}
+              data-invoice-extras-move-confirm
+              >{expenseInvoiceText(locale, extrasMoveDeletes ? 'extrasMoveYesDelete' : 'extrasMoveYes')}</button
+            >
+          </div>
+        </form>
+      </dialog>
+    {/if}
     <dialog
       bind:this={issueDialog}
       class="invoice-issue-dialog no-print"
@@ -2860,6 +2969,13 @@
     justify-content: space-between;
     gap: 0.5rem;
     font-size: 0.85rem;
+  }
+  .invoice-lifecycle__extras {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
   }
   .invoice-lifecycle__more summary {
     cursor: pointer;

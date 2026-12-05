@@ -26,6 +26,13 @@
   import type { ProblemData } from '../../problem/contract';
   import type { PortalData, PortalRow as Row } from '../portal-data';
   import { money } from '../portal-format';
+  import ExpenseQuantityField from './ExpenseQuantityField.svelte';
+  import {
+    expenseQuantityBad,
+    expenseQuantityNumber,
+    expenseQuantityTotalLine,
+    expenseQuantityTotalMinor,
+  } from './expense-quantity-form';
   import { amountPattern, inputTextToMinor, minorDigitsFor, minorToInputText } from '../payment-money';
   import { expenseCategories, primaryExpenseCategories } from '../expense-categories';
   import { expenseReceiptState } from '../expense-evidence';
@@ -34,6 +41,7 @@
   import { expenseStatusLabel, expenseStatusOf, expenseStatusVariant } from './expense-status';
   import { standaloneActionMessage } from '../../../routes/app/standalone-locale';
   import { expenseCopy, expenseLocaleTag, type ExpenseCopyKey } from './expense-copy';
+  import { ownUnitPriceFor } from '../own-unit-price';
 
   let {
     data,
@@ -399,6 +407,33 @@
   let amountTouched = false;
   let dateTouched = false;
   let crewOptions = $state<Array<{ id: string; name: string }>>([]);
+  /**
+   * Plan 02 §11 rule 4: "Amount each" prefilled from the person's OWN Extras item counted by
+   * quantity for this category (his worker unit, in his pay currency). The value we put in;
+   * once he types another amount it is his and is never overwritten.
+   */
+  let prefilledAmount = $state('');
+  $effect(() => {
+    // A new form (open, "Save and add another") starts again from the item's price.
+    void formKey;
+    if (mode !== 'create') return;
+    const forMe = !isOwner && (fWorker || me) === me;
+    const price = forMe ? ownUnitPriceFor(data.ownUnitPrices, fProject, fCategory) : null;
+    untrack(() => {
+      const ours = !fAmount.trim() || (prefilledAmount !== '' && fAmount === prefilledAmount);
+      if (!ours || amountSuggested) return;
+      if (price) {
+        const value = minorToInputText(price.unitMinor, price.payCurrency);
+        fAmount = value;
+        prefilledAmount = value;
+        if (!currencyTouched) fCurrency = price.payCurrency;
+      } else if (prefilledAmount) {
+        if (fAmount === prefilledAmount) fAmount = '';
+        prefilledAmount = '';
+        if (!currencyTouched) fCurrency = projectCurrency(fProject);
+      }
+    });
+  });
 
   const projectCurrency = (id: string): string =>
     text(
@@ -502,7 +537,12 @@
           currencyFromReceipt = facts.currency;
           filled = true;
         }
-        if (facts.amount && !amountTouched && !fAmount.trim()) {
+        if (
+          facts.amount &&
+          !amountTouched &&
+          (!fAmount.trim() || (prefilledAmount !== '' && fAmount === prefilledAmount))
+        ) {
+          prefilledAmount = '';
           fAmount = facts.amount;
           amountSuggested = true;
           filled = true;
@@ -554,6 +594,7 @@
     fCategory = rememberedCategory();
     moreCategories = !primaryExpenseCategories.some((item) => item.value === fCategory);
     fAmount = '';
+    prefilledAmount = '';
     fQuantity = '1';
     fCurrency = projectCurrency(fProject);
     fNote = fVendor = fWhoPaid = fPaymentMethod = '';
@@ -659,6 +700,7 @@
       }
       if (mode === 'create' && addAnother) {
         fAmount = '';
+        prefilledAmount = '';
         fNote = '';
         fVendor = '';
         fTimeEntryId = '';
@@ -790,6 +832,8 @@
     date: string;
     category: string;
     amount: string;
+    /** Plan 02 section 11: "4 meals x 40.00"; empty or 1 is a single amount. */
+    quantity: string;
     note: string;
     file: string;
   };
@@ -822,6 +866,7 @@
     date,
     category: '',
     amount: '',
+    quantity: '1',
     note: '',
     file: '',
   });
@@ -852,7 +897,8 @@
     const row = bulkRows.find((item) => item.key === key);
     if (!row) return;
     row.reading = false;
-    if (facts.amount && !row.amount.trim()) {
+    // A receipt prints a total: it never fills "Amount each" of a row with a quantity.
+    if (facts.amount && !row.amount.trim() && expenseQuantityNumber(row.quantity) === 1) {
       row.amount = facts.amount;
       row.amountSuggested = true;
       row.filled = true;
@@ -981,7 +1027,16 @@
   const bulkPending = $derived(bulkRows.filter((row) => row.queued || row.reading).length);
   const bulkTotal = $derived(
     money(
-      bulkFilled.reduce((sum, row) => sum + (decimalMinor(row.amount) ?? 0n), 0n).toString(),
+      bulkFilled
+        .reduce(
+          (sum, row) =>
+            sum +
+            (expenseQuantityTotalMinor(row.quantity, row.amount, bulkCurrency) ??
+              decimalMinor(row.amount) ??
+              0n),
+          0n,
+        )
+        .toString(),
       bulkCurrency,
       tag,
     ),
@@ -1442,7 +1497,7 @@
               </select>
             </label>
             <label class="xp-field">
-              <span>{c('amount')}</span>
+              <span>{expenseQuantityNumber(row.quantity) >= 2 ? c('amountEach') : c('amount')}</span>
               <input
                 name={`amount_${index}`}
                 inputmode="decimal"
@@ -1457,6 +1512,14 @@
                 oninput={() => (row.amountSuggested = false)}
               />
             </label>
+            <!-- Plan 02 section 11: the same Quantity box as the single form. -->
+            <ExpenseQuantityField
+              {locale}
+              name={`quantity_${index}`}
+              class="xp-field xp-bulk-quantity"
+              ariaLabel={`${c('rowLabel', { n: index + 1 })} · ${c('quantity')}`}
+              bind:value={row.quantity}
+            />
             <div class="xp-bulk-receipt">
               {#if !row.file}
                 <label class="xp-bulk-file xp-bulk-camera">
@@ -1497,6 +1560,11 @@
               <span>{c('note')}</span>
               <input name={`note_${index}`} maxlength="5000" bind:value={row.note} />
             </label>
+            {#if expenseQuantityBad(row.quantity)}
+              <p class="xp-warn xp-bulk-status" role="alert" data-bulk-quantity-bad>{c('rowLabel', { n: index + 1 })}: {c('quantityBad')}</p>
+            {:else if expenseQuantityTotalLine(locale, row.quantity, row.amount, bulkCurrency)}
+              <p class="xp-quantity-total xp-bulk-status" role="status" data-bulk-quantity-total>{expenseQuantityTotalLine(locale, row.quantity, row.amount, bulkCurrency)}</p>
+            {/if}
             {#if row.tooBig}
               <p class="xp-warn xp-bulk-status" role="alert" data-bulk-status="too-big">{c('rowLabel', { n: index + 1 })}: {c('receiptTooBig', { name: row.tooBig })}</p>
             {:else if bulkDuplicateKeys.includes(row.key)}
@@ -1792,6 +1860,9 @@
             placeholder={minorDigitsFor(fCurrency) === 0 ? '0' : locale === 'en' ? '0.00' : '0,00'}
             data-expense-amount
             class:xp-suggested={amountSuggested}
+            data-expense-amount-prefilled={prefilledAmount !== '' && fAmount === prefilledAmount
+              ? ''
+              : undefined}
             bind:value={fAmount}
             oninput={() => {
               amountTouched = true;
@@ -1801,20 +1872,12 @@
           {#if amountSuggested}<small class="xp-suggested-note" data-expense-amount-suggested>{c('checkAmount')}</small>{/if}
         </label>
         <!-- Plan 02 section 11: the Quantity box next to the amount (1 to 999). -->
-        <label class="xp-field xp-quantity">
-          <span>{c('quantity')}</span>
-          <input
-            name="quantity"
-            inputmode="numeric"
-            autocomplete="off"
-            pattern="[1-9][0-9]?[0-9]?"
-            data-pattern-message={c('quantityBad')}
-            title={c('quantityHelp')}
-            aria-describedby="xp-quantity-help"
-            data-expense-quantity
-            bind:value={fQuantity}
-          />
-        </label>
+        <ExpenseQuantityField
+          {locale}
+          class="xp-field xp-quantity"
+          describedby="xp-quantity-help"
+          bind:value={fQuantity}
+        />
         <label class="xp-field xp-currency">
           <span>{c('currency')}</span>
           {#if mode === 'edit'}
@@ -2135,7 +2198,7 @@
   }
   .xp-bulk-row {
     display: grid;
-    grid-template-columns: 1.5rem minmax(8.5rem, 1fr) minmax(8rem, 1fr) minmax(6rem, 0.8fr) minmax(
+    grid-template-columns: 1.5rem minmax(8.5rem, 1fr) minmax(8rem, 1fr) minmax(6rem, 0.8fr) 4.75rem minmax(
         7rem,
         0.9fr
       );

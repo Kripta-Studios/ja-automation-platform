@@ -12,6 +12,10 @@ import {
  * allowlist. This contract walks the real My Pay page data and the statement
  * snapshot and fails on any money or rate key that is not an own expense refund,
  * so a new repository field can never reach a worker or PM by accident.
+ *
+ * Named exception (answer 6 of 2026-12-04, plan 02 §12.2): his OWN extras rows carry
+ * `unitMinor` / `amountMinor` / `payCurrency` (quantity x worker unit in his pay currency).
+ * Nowhere else, and never `rateMinor`.
  */
 const openPortalRepository = vi.fn();
 vi.mock('$lib/server/portal-repository', () => ({ openPortalRepository }));
@@ -30,6 +34,8 @@ afterEach(() => {
 });
 
 const MONEY_OR_RATE = /rate|Minor$/iu;
+// His own extras rows only: My Pay `pay.extras[n]` and the statement `ownExtras[n]`.
+const OWN_EXTRA_MONEY = /\.(?:extras|ownExtras)\[\d+\]\.(?:unitMinor|amountMinor)$/u;
 // The stored statement schema still requires these amounts; they must be "0".
 const SNAPSHOT_PLACEHOLDERS = new Set([
   'estimatedApprovedMinor',
@@ -144,14 +150,29 @@ describe('worker pay DTO contract (allowlist)', () => {
     } as never);
     const json = JSON.stringify(data);
     const leaks = moneyKeys(JSON.parse(json)).filter(
-      (entry) => !(OWN_REFUND_MONEY_KEYS as readonly string[]).includes(entry.key),
+      (entry) =>
+        !(OWN_REFUND_MONEY_KEYS as readonly string[]).includes(entry.key) &&
+        !OWN_EXTRA_MONEY.test(entry.path),
     );
     expect(leaks).toEqual([]);
-    for (const secret of ['5531', '3333', '1777', '88496', '6666', '3554'])
-      expect(json).not.toContain(secret);
-    // Hours, per diem day counts, statuses and the own refund are still there.
+    // Hourly pay rate, pay for hours / settlement (16 h x 55.31 = 884.96) and the pay total
+    // (884.96 + 66.66 + 35.54) stay hidden.
+    for (const secret of ['5531', '88496', '98716']) expect(json).not.toContain(secret);
+    // Hours, statuses, the own refund and his own extras (2 days x unit) are there.
     expect(json).toContain('1999');
     expect(json).toMatch(/"kind":"per_diem"/u);
+    expect(
+      (data as { pay: { extras: Array<Record<string, unknown>> } }).pay.extras.map((row) => [
+        row.kind,
+        row.units,
+        row.unitMinor,
+        row.amountMinor,
+        row.payCurrency,
+      ]),
+    ).toEqual([
+      ['allowance', 2, '1777', '3554', 'EUR'],
+      ['per_diem', 2, '3333', '6666', 'EUR'],
+    ]);
     expect(json).toContain('"paymentState":"scheduled"');
     expect((data as { pay: { approvedMinutes: number } }).pay.approvedMinutes).toBe(960);
     expect((data as { payOutstanding: unknown[] }).payOutstanding).toEqual([
@@ -176,11 +197,16 @@ describe('worker pay DTO contract (allowlist)', () => {
     const leaks = moneyKeys(snapshot).filter(
       (entry) =>
         !(OWN_REFUND_MONEY_KEYS as readonly string[]).includes(entry.key) &&
+        !OWN_EXTRA_MONEY.test(entry.path) &&
         !(SNAPSHOT_PLACEHOLDERS.has(entry.key) && entry.value === '0'),
     );
     expect(leaks).toEqual([]);
     const json = JSON.stringify(snapshot);
-    for (const secret of ['5531', '3333', '1777', '88496']) expect(json).not.toContain(secret);
+    for (const secret of ['5531', '88496', '98716']) expect(json).not.toContain(secret);
     expect(json).toContain('1999');
+    expect(snapshot.ownExtras?.map((row) => row.line)).toEqual([
+      'Safety allowance · 2 days x 17.77 EUR = 35.54 EUR',
+      'Per diem · 2 days x 33.33 EUR = 66.66 EUR',
+    ]);
   });
 });

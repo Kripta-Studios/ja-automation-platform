@@ -3,6 +3,8 @@
  * for new people) and of the named Extras items (plan 12 sections 4.3 and 4.4; plan 02
  * section 2.3). [en-US, es-ES, pt-BR].
  */
+import { paymentAmount } from './payment-money';
+
 type CopyValue = readonly [string, string, string];
 
 const copy = {
@@ -287,10 +289,18 @@ export function typedMinor(text: string, currency: string): bigint | null {
   return value > 0n ? value : null;
 }
 
-/** Exact minor units → "120.00 USD". */
-export function minorWithCurrency(minor: bigint, currency: string): string {
-  const digits = minorDigits(currency);
-  if (digits === 0) return `${minor} ${currency}`;
-  const scale = 10n ** BigInt(digits);
-  return `${minor / scale}.${(minor % scale).toString().padStart(digits, '0')} ${currency}`;
+/** BCP 47 tag of the portal money formatting for a page language. */
+export const termsLocaleTag = (locale: string | undefined): string =>
+  locale?.startsWith('es') ? 'es-ES' : locale?.startsWith('pt') ? 'pt-BR' : 'en-US';
+
+/**
+ * Exact minor units → "120.00 USD" (en), "120,00 USD" (es, pt), with the separators of the
+ * portal money formatter for the language.
+ */
+export function minorWithCurrency(
+  minor: bigint | string,
+  currency: string,
+  locale: string | undefined,
+): string {
+  return `${paymentAmount(minor.toString(), currency, termsLocaleTag(locale))} ${currency}`;
 }

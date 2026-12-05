@@ -363,6 +363,66 @@ describe('"Billed to the client" per person (item 30)', () => {
     expect(snapshot()).toEqual(issuedBefore);
   });
 
+  it('customer period report leaves him off (invoiced hours stay); internal report keeps him', () => {
+    const f = setup();
+    const chiefA = f.time(f.chief, '2026-08-03');
+    const crewA = f.time(f.crew, '2026-08-03');
+    const issued = f.repository.createInvoiceDraft(f.finance, f.rule.id, '2026-08-01', '2026-08-15');
+    f.repository.approveInvoiceDraft(f.finance, issued.id);
+    expect(f.repository.issueInvoice(f.finance, issued.id)).toMatchObject({ issued: true });
+    const issuedInvoice = () =>
+      f.sqlite
+        .prepare('SELECT state,invoice_number,total_minor,snapshot_json FROM invoice WHERE id=?')
+        .get(issued.id);
+    const issuedBefore = issuedInvoice();
+    const chiefB = f.time(f.chief, '2026-08-20');
+    const crewB = f.time(f.crew, '2026-08-20');
+    const stamp = '2026-09-01T10:00:00.000Z';
+    for (const audience of ['internal', 'customer'] as const)
+      f.sqlite
+        .prepare(
+          `INSERT INTO period_report(id,project_id,period_start,period_end,audience,report_type,state,
+             snapshot_json,snapshot_version,snapshot_sha256,created_by,created_at,updated_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        )
+        .run(`nb-${audience}`, f.project.id, '2026-08-01', '2026-08-31', audience, 'periodic',
+          'draft', '{}', 1, null, f.finance.userId, stamp, stamp);
+    const refresh = () => {
+      const reports = f.v3.refreshPeriodReports(f.finance, {
+        projectId: f.project.id,
+        periodStart: '2026-08-01',
+        periodEnd: '2026-08-31',
+      });
+      const ids = (audience: string) =>
+        (
+          (reports.find((report) => report.audience === audience)!.snapshot.timeSummary ??
+            []) as Array<{ id: string }>
+        )
+          .map((row) => row.id)
+          .sort();
+      return { customer: ids('customer'), internal: ids('internal') };
+    };
+    const all = [chiefA, chiefB, crewA, crewB].sort();
+    expect(refresh()).toEqual({ customer: all, internal: all });
+
+    f.setBilled(false);
+    const after = refresh();
+    // His un-invoiced hours leave the customer hour sheet; the 3 Aug hours already on the
+    // issued invoice stay so the signed report keeps covering that invoice.
+    expect(after.customer).toEqual([chiefA, crewA, crewB].sort());
+    expect(after.customer).not.toContain(chiefB);
+    expect(after.internal).toEqual(all);
+    const customerSources = f.sqlite
+      .prepare("SELECT source_id FROM report_source WHERE report_id='nb-customer' AND source_type='time_entry'")
+      .all()
+      .map((row) => row.source_id);
+    expect(customerSources).not.toContain(chiefB);
+    expect(issuedInvoice()).toEqual(issuedBefore);
+
+    f.setBilled(true);
+    expect(refresh()).toEqual({ customer: all, internal: all });
+  });
+
   it('only Owner / Finance switch it; worker payloads carry nothing of it', () => {
     const f = setup();
     f.time(f.chief, '2026-08-03');

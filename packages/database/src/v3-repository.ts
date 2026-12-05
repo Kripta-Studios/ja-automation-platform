@@ -8970,7 +8970,8 @@ export class V3Repository {
       );
       const time = this.sqlite
         .prepare(
-          `SELECT t.id,t.version,t.work_date,t.category,t.minutes,t.start_time,t.end_time,t.break_minutes,t.activity_summary,t.approval_state,u.name worker_name
+          `SELECT t.id,t.version,t.work_date,t.category,t.minutes,t.start_time,t.end_time,t.break_minutes,t.activity_summary,t.approval_state,u.name worker_name,
+                  CASE WHEN t.invoice_id IS NULL AND ${notBilledTimeSql('t')} THEN 1 ELSE 0 END not_billed
            FROM time_entry t JOIN user u ON u.id=t.worker_id
            WHERE t.project_id=? AND t.work_date BETWEEN ? AND ?
              AND NOT EXISTS (
@@ -8996,6 +8997,7 @@ export class V3Repository {
         activity_summary: string | null;
         approval_state: string;
         worker_name: string;
+        not_billed: number;
       }>;
       const expenses = this.sqlite
         .prepare(
@@ -9176,8 +9178,15 @@ export class V3Repository {
                 ['approved', 'locked'].includes(String(change.technical_report_approval_state)),
             )
           : includedTechnicalChanges;
+        // A person "Not billed to the client" (item 30, owner answer 23) is left off the customer
+        // report like off the invoice (same date-scoped rule; hours already invoiced stay, so a
+        // signed report keeps covering its invoice). The internal report keeps him. Final
+        // reports are never rewritten (state<>'final' below).
         const visibleTime = customer
-          ? time.filter((row) => ['approved', 'locked'].includes(row.approval_state))
+          ? time.filter(
+              (row) =>
+                ['approved', 'locked'].includes(row.approval_state) && Number(row.not_billed) !== 1,
+            )
           : time;
         const visibleExpenses = customer ? [] : expenses;
         const visibleDailyIds = new Set(visibleDailyReports.map((report) => report.id));

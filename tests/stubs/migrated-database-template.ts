@@ -115,9 +115,10 @@ vi.mock('@ja/database', async (importOriginal) => {
   const original = await importOriginal<DatabaseModule>();
   const real = original.createDatabase;
   const createDatabase: DatabaseModule['createDatabase'] = (path) => {
-    const target = path === undefined ? undefined : resolve(path);
-    const key = isFreshPath(target) ? templateKey() : undefined;
-    if (!target || !key) return real(path);
+    if (!isFreshPath(path)) return real(path);
+    const key = templateKey();
+    if (!key) return real(path);
+    const target = resolve(path);
     const template = join(cacheDirectory, `${key}.db`);
     try {
       if (!existsSync(template)) {

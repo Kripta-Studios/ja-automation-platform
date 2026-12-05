@@ -6,6 +6,8 @@
 import { supplierCarrierLabel, supplierExpenseText } from './supplier-expense-copy';
 import {
   extraItemDisplayName,
+  minorWithCurrency,
+  workerExtraLine,
   type ExtraCounted,
   type ExtraItemKind,
 } from './client-worker-terms-copy';
@@ -202,6 +204,13 @@ const copy = {
     'Plus de seguridad · {count} {unit}',
     'Adicional de segurança · {count} {unit}',
   ],
+  // Plan 12 §4.22 (answer 6 of 2026-12-04): his own extras with quantity x unit = total.
+  extrasTitle: ['Your extras', 'Tus extras', 'Seus extras'],
+  extrasHelpOwn: [
+    'Counted on days with approved hours. Ask your manager if a day is missing.',
+    'Se cuentan los días con horas aprobadas. Pregunta a tu responsable si falta algún día.',
+    'Contam os dias com horas aprovadas. Fale com seu responsável se faltar algum dia.',
+  ],
   days: ['days', 'días', 'dias'],
   months: ['months', 'meses', 'meses'],
   waiting: ['waiting for approval', 'pendiente de aprobación', 'aguardando aprovação'],
@@ -378,6 +387,36 @@ export function extrasFields(values: ExtrasValues): Record<string, string> {
  * One worker extras row of My Pay / statements: "Per diem · 3 days", "Hotel allowance · 2
  * days". Only the worker half reaches these rows (a client-only item has no row).
  */
+/**
+ * One of the worker's own extras as he reads it on My Pay and on his statement (plan 02
+ * §12.1, answer 6 of 2026-12-04): "Per diem · 3 days x 40.00 USD = 120.00 USD", in his pay
+ * currency, built by the same `workerExtraLine` as the owner's "The worker sees:" preview.
+ * A row without its worker unit (an old payload) keeps the count only.
+ */
+export function ownExtraLine(
+  locale: string,
+  row: Readonly<{
+    kind: string;
+    itemKind?: string | null;
+    itemName?: string | null;
+    basis: string;
+    units: number;
+    unitMinor?: string | null;
+    amountMinor?: string | null;
+    payCurrency?: string | null;
+  }>,
+): string {
+  if (!row.unitMinor || !row.amountMinor || !row.payCurrency) return payExtraText(locale, row);
+  return workerExtraLine(locale, {
+    kind: row.itemKind || (row.kind === 'per_diem' ? 'per_diem' : 'safety'),
+    name: row.itemName ?? null,
+    counted: row.basis === 'month' ? 'month' : 'day',
+    units: row.units,
+    unit: minorWithCurrency(BigInt(row.unitMinor), row.payCurrency),
+    total: minorWithCurrency(BigInt(row.amountMinor), row.payCurrency),
+  });
+}
+
 export function payExtraText(
   locale: string,
   row: Readonly<{ kind: string; itemKind?: string | null; itemName?: string | null; basis: string; units: number }>,

@@ -2,9 +2,10 @@
  * Owner request 2026-11-29 (Antonny): workers must not see rates. A pay amount
  * divided by its hours IS the rate, so the person's own pay screens and their
  * downloadable statement show hours, approval and payment status only — never
- * compensation money (pay estimates, per-line pay, allowances, settlement
+ * compensation money for hours (pay estimates, per-line pay, settlement
  * amounts). Their own expense refunds stay visible: those are receipts they
- * paid, not a rate.
+ * paid, not a rate. Named exception (answer 6 of 2026-12-04, plan 02 §12.1):
+ * their OWN extras as quantity x worker unit = total, in their pay currency.
  *
  * The payloads are built from an explicit ALLOWLIST (review 2026-11-29 item 3):
  * a field reaches the browser or the statement only when it is named below. A
@@ -56,13 +57,54 @@ const PROGRESS_KEYS = [
   'pendingMinutes',
   'hoursRemaining',
 ] as const;
-// Allowances / per diem keep their count (days, months), never a rate or amount. No
-// `currency` either: on an extra it is the PROJECT (client) currency, not the worker's pay
-// currency (plan 02 §12.2, R0). A client-only item (worker amount empty or 0) never becomes
-// a row upstream (`addUnit` in assignment-extras.ts), so it is not even named here.
-// R1 named items: the item's kind and own name (worker half only) tell "Hotel allowance"
-// from "Safety allowance"; still no amount, no rate, no currency.
-const EXTRA_KEYS = ['projectId', 'state', 'kind', 'itemKind', 'itemName', 'basis', 'units'] as const;
+// Allowances / per diem: kind, own name and count. Named exception to the 2026-11-29 rule
+// (answer 6 of 2026-12-04, plan 02 §12.1-12.2): the worker also sees HIS OWN extras as
+// quantity x unit in HIS PAY CURRENCY ("Per diem · 3 days x 40.00 USD = 120.00 USD"), so the
+// worker half's `unitMinor`, `amountMinor` and `payCurrency` are named here. Still never:
+// `rateMinor` (the hourly-pay name), `currency` (on an extra it may be read as the PROJECT
+// currency), any client amount. A client-only item (worker amount empty or 0) never becomes a
+// row upstream (`addUnit` in assignment-extras.ts); `ownExtraRow` drops one anyway.
+const EXTRA_KEYS = [
+  'projectId',
+  'state',
+  'kind',
+  'itemKind',
+  'itemName',
+  'basis',
+  'units',
+  'unitMinor',
+  'amountMinor',
+  'payCurrency',
+] as const;
+const EXTRA_MONEY_KEYS = ['unitMinor', 'amountMinor', 'payCurrency'] as const;
+const positiveMinor = (value: unknown) =>
+  (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint') &&
+  /^[1-9]\d*$/u.test(String(value));
+
+/**
+ * One own extra for the worker. Its money is kept only as a complete, consistent triple
+ * (unit > 0, total = units x unit, a pay currency code); otherwise the row keeps its count
+ * only. A row whose worker unit is 0 is not his extra at all: no row.
+ */
+function ownExtraRow(row: Row): Record<string, unknown> | null {
+  const copy = pick(row, EXTRA_KEYS);
+  if ('unitMinor' in copy && !positiveMinor(copy.unitMinor)) return null;
+  const units = Number(copy.units);
+  const complete =
+    positiveMinor(copy.unitMinor) &&
+    positiveMinor(copy.amountMinor) &&
+    typeof copy.payCurrency === 'string' &&
+    /^[A-Z]{3}$/u.test(copy.payCurrency) &&
+    Number.isSafeInteger(units) &&
+    units > 0 &&
+    BigInt(String(copy.unitMinor)) * BigInt(units) === BigInt(String(copy.amountMinor));
+  if (!complete) for (const key of EXTRA_MONEY_KEYS) delete copy[key];
+  else {
+    copy.unitMinor = String(copy.unitMinor);
+    copy.amountMinor = String(copy.amountMinor);
+  }
+  return copy;
+}
 const SETTLEMENT_KEYS = [
   'id',
   'projectId',
@@ -97,12 +139,21 @@ export type OwnPayView = Readonly<{
     projectId?: string;
     state: string;
     kind: string;
+    itemKind?: string;
+    itemName?: string | null;
     basis: string;
     units: number;
+    /** Own worker unit, total and pay currency (answer 6 of 2026-12-04); all or none. */
+    unitMinor?: string;
+    amountMinor?: string;
+    payCurrency?: string;
   }>;
 }>;
 
-/** The person's own pay, reduced to hours, statuses and their own expense refunds. */
+/**
+ * The person's own pay, reduced to hours, statuses, their own expense refunds and their own
+ * extras (quantity x worker unit in the pay currency). No hourly pay, no pay total.
+ */
 export function ownPayView(pay: Row): OwnPayView {
   const list = (value: unknown) => (Array.isArray(value) ? (value as Row[]) : null);
   const breakdown = list(pay.currencyBreakdown);
@@ -112,7 +163,14 @@ export function ownPayView(pay: Row): OwnPayView {
     ...pick(pay, PAY_KEYS),
     ...(breakdown ? { currencyBreakdown: breakdown.map((row) => pick(row, CURRENCY_KEYS)) } : {}),
     ...(progress ? { projectProgress: progress.map((row) => pick(row, PROGRESS_KEYS)) } : {}),
-    ...(extras ? { extras: extras.map((row) => pick(row, EXTRA_KEYS)) } : {}),
+    ...(extras
+      ? {
+          extras: extras.flatMap((row) => {
+            const own = ownExtraRow(row);
+            return own ? [own] : [];
+          }),
+        }
+      : {}),
   } as OwnPayView;
 }
 

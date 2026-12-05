@@ -112,6 +112,8 @@ export type WorkerExtraItemTerms = Readonly<{
   kind: CommercialExtraKind;
   name: string | null;
   counted: CommercialExtraCounted;
+  /** Expense categories this item covers (plan 02 §11 rule 2; worker-side, no money). */
+  replacesCategories: readonly string[];
   unitMinor: bigint;
   source: CommercialTermSource;
 }>;
@@ -399,6 +401,7 @@ export class CommercialTerms {
                 kind: item.kind,
                 name: item.name,
                 counted: item.counted,
+                replacesCategories: item.replacesCategories,
                 unitMinor: item.worker.unitMinor,
                 source: item.source,
               },

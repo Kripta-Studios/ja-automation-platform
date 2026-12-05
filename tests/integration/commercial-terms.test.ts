@@ -302,6 +302,7 @@ describe('CommercialTerms.resolve', () => {
         kind: 'per_diem',
         name: null,
         counted: 'day',
+        replacesCategories: [],
         unitMinor: 4000n,
         source: 'person',
       },

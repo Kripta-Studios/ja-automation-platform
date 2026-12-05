@@ -10,6 +10,7 @@ import {
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { decimalToMinor } from '$lib/server/action-utils';
 import { applyExpenseQuantityField } from '$lib/server/expense-quantity-field';
+import { ownExpenseUnitPrices } from '$lib/server/own-expense-unit-prices';
 import type { Actions, PageServerLoad } from './$types';
 
 const str = (form: FormData, key: string) => String(form.get(key) ?? '');
@@ -25,16 +26,23 @@ export const load: PageServerLoad = ({ locals }) => {
         "SELECT 1 FROM supplier_user_profile WHERE user_id=? AND profile='supplier_coordinator'",
       )
       .get(context.principal.userId);
+    const projects = supplier
+      ? []
+      : context.repository.listAssignedProjects(context.principal).map((row) => ({
+          id: String(row.id),
+          name: `${row.project_number} · ${row.name}`,
+          currency: String(row.currency),
+        }));
     return {
       userId: context.principal.userId,
       supplierCoordinator: Boolean(supplier),
-      projects: supplier
-        ? []
-        : context.repository.listAssignedProjects(context.principal).map((row) => ({
-            id: String(row.id),
-            name: `${row.project_number} · ${row.name}`,
-            currency: String(row.currency),
-          })),
+      projects,
+      // Plan 02 §11 rule 4: own worker unit prices (own extras only) that prefill the amount.
+      ownUnitPrices: ownExpenseUnitPrices(
+        context.sqlite,
+        context.principal.userId,
+        projects.map((project) => project.id),
+      ),
     };
   } finally {
     context.sqlite.close();

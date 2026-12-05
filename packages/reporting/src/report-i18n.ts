@@ -532,6 +532,8 @@ export type WorkerStatementCopy = Readonly<{
   reimbursed: string;
   reimbursementAmount: string;
   noReimbursableExpenses: string;
+  ownExtras: string;
+  ownExtrasWaiting: string;
 }>;
 
 const workerStatements: Record<ReportLocale, WorkerStatementCopy> = {
@@ -562,6 +564,8 @@ const workerStatements: Record<ReportLocale, WorkerStatementCopy> = {
     reimbursed: 'Reimbursed on',
     reimbursementAmount: 'Reimbursement amount',
     noReimbursableExpenses: 'No reimbursable expenses in this period.',
+    ownExtras: 'Your extras',
+    ownExtrasWaiting: 'waiting for approval',
   },
   pt: {
     title: 'Extrato de remuneração do trabalhador',
@@ -590,6 +594,8 @@ const workerStatements: Record<ReportLocale, WorkerStatementCopy> = {
     reimbursed: 'Reembolsado em',
     reimbursementAmount: 'Valor do reembolso',
     noReimbursableExpenses: 'Nenhuma despesa reembolsável neste período.',
+    ownExtras: 'Seus extras',
+    ownExtrasWaiting: 'aguardando aprovação',
   },
   es: {
     title: 'Extracto de compensación del trabajador',
@@ -618,6 +624,8 @@ const workerStatements: Record<ReportLocale, WorkerStatementCopy> = {
     reimbursed: 'Reembolsado el',
     reimbursementAmount: 'Importe del reembolso',
     noReimbursableExpenses: 'No hay gastos reembolsables en este período.',
+    ownExtras: 'Tus extras',
+    ownExtrasWaiting: 'pendiente de aprobación',
   },
 };
 

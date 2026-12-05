@@ -41,6 +41,7 @@
   import { expenseStatusLabel, expenseStatusOf, expenseStatusVariant } from './expense-status';
   import { standaloneActionMessage } from '../../../routes/app/standalone-locale';
   import { expenseCopy, expenseLocaleTag, type ExpenseCopyKey } from './expense-copy';
+  import { ownUnitPriceFor } from '../own-unit-price';
 
   let {
     data,
@@ -406,6 +407,33 @@
   let amountTouched = false;
   let dateTouched = false;
   let crewOptions = $state<Array<{ id: string; name: string }>>([]);
+  /**
+   * Plan 02 §11 rule 4: "Amount each" prefilled from the person's OWN Extras item counted by
+   * quantity for this category (his worker unit, in his pay currency). The value we put in;
+   * once he types another amount it is his and is never overwritten.
+   */
+  let prefilledAmount = $state('');
+  $effect(() => {
+    // A new form (open, "Save and add another") starts again from the item's price.
+    void formKey;
+    if (mode !== 'create') return;
+    const forMe = !isOwner && (fWorker || me) === me;
+    const price = forMe ? ownUnitPriceFor(data.ownUnitPrices, fProject, fCategory) : null;
+    untrack(() => {
+      const ours = !fAmount.trim() || (prefilledAmount !== '' && fAmount === prefilledAmount);
+      if (!ours || amountSuggested) return;
+      if (price) {
+        const value = minorToInputText(price.unitMinor, price.payCurrency);
+        fAmount = value;
+        prefilledAmount = value;
+        if (!currencyTouched) fCurrency = price.payCurrency;
+      } else if (prefilledAmount) {
+        if (fAmount === prefilledAmount) fAmount = '';
+        prefilledAmount = '';
+        if (!currencyTouched) fCurrency = projectCurrency(fProject);
+      }
+    });
+  });
 
   const projectCurrency = (id: string): string =>
     text(
@@ -509,7 +537,12 @@
           currencyFromReceipt = facts.currency;
           filled = true;
         }
-        if (facts.amount && !amountTouched && !fAmount.trim()) {
+        if (
+          facts.amount &&
+          !amountTouched &&
+          (!fAmount.trim() || (prefilledAmount !== '' && fAmount === prefilledAmount))
+        ) {
+          prefilledAmount = '';
           fAmount = facts.amount;
           amountSuggested = true;
           filled = true;
@@ -561,6 +594,7 @@
     fCategory = rememberedCategory();
     moreCategories = !primaryExpenseCategories.some((item) => item.value === fCategory);
     fAmount = '';
+    prefilledAmount = '';
     fQuantity = '1';
     fCurrency = projectCurrency(fProject);
     fNote = fVendor = fWhoPaid = fPaymentMethod = '';
@@ -666,6 +700,7 @@
       }
       if (mode === 'create' && addAnother) {
         fAmount = '';
+        prefilledAmount = '';
         fNote = '';
         fVendor = '';
         fTimeEntryId = '';
@@ -1825,6 +1860,9 @@
             placeholder={minorDigitsFor(fCurrency) === 0 ? '0' : locale === 'en' ? '0.00' : '0,00'}
             data-expense-amount
             class:xp-suggested={amountSuggested}
+            data-expense-amount-prefilled={prefilledAmount !== '' && fAmount === prefilledAmount
+              ? ''
+              : undefined}
             bind:value={fAmount}
             oninput={() => {
               amountTouched = true;

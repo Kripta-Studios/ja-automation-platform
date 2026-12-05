@@ -2093,6 +2093,22 @@ export type WorkerStatementSnapshot = Readonly<{
    * Compensation amounts in the snapshot are "0" and are not printed.
    */
   compensationHidden?: boolean;
+  /**
+   * Named exception to the rule above (answer 6 of 2026-12-04, plan 02 §12.1): the
+   * worker's OWN extras as quantity x worker unit = total, in his pay currency. `line` is
+   * the text My Pay shows ("Per diem · 3 days x 40.00 USD = 120.00 USD"). Never a client
+   * amount, never a client-only item (it has no worker amount, so no row).
+   */
+  ownExtras?: readonly Readonly<{
+    projectId?: string;
+    state: 'approved' | 'pending';
+    line: string;
+    basis: 'day' | 'month';
+    units: number;
+    unitMinor: string;
+    amountMinor: string;
+    payCurrency: string;
+  }>[];
   activities: readonly Readonly<{
     id: string;
     projectNumber: string;
@@ -2290,6 +2306,18 @@ function workerStatementRows(snapshot: WorkerStatementSnapshot): readonly Row[] 
       expectedReimbursementOn: expense.expectedReimbursementOn ?? '',
       reimbursedAt: expense.reimbursedAt ?? '',
     })),
+    ...(snapshot.ownExtras ?? []).map((extra, index) => ({
+      recordType: 'own_extra',
+      recordId: `${snapshot.worker.id}:${snapshot.periodStart}:${snapshot.periodEnd}:extra:${index + 1}`,
+      workerId: snapshot.worker.id,
+      workerName: snapshot.worker.name,
+      periodStart: snapshot.periodStart,
+      periodEnd: snapshot.periodEnd,
+      activitySummary: extra.line,
+      currency: extra.payCurrency,
+      amountMinor: extra.amountMinor,
+      approvalState: extra.state,
+    })),
   ];
   const meanings: Record<string, string> = {
     compensation_summary: 'Estimated approved worker compensation',
@@ -2297,11 +2325,12 @@ function workerStatementRows(snapshot: WorkerStatementSnapshot): readonly Row[] 
     time_activity: 'Allocated estimated worker compensation',
     compensation_settlement: 'Worker compensation settlement',
     reimbursable_expense: 'Calculated worker expense reimbursement',
+    own_extra: 'Own extra: quantity x worker unit',
   };
   return rows.map((row) => ({
     ...row,
     amountMeaning:
-      hidden && row.recordType !== 'reimbursable_expense'
+      hidden && row.recordType !== 'reimbursable_expense' && row.recordType !== 'own_extra'
         ? ''
         : (meanings[String(row.recordType ?? '')] ?? ''),
     amount: majorAmountCell(String(row.currency ?? ''), row.amountMinor, 'en'),
@@ -2514,10 +2543,20 @@ export function workerStatementHtml(snapshot: WorkerStatementSnapshot): string {
         : undefined,
     },
   );
+  // Plan 12 §4.22: no extras, no heading (a client-only item leaves no trace).
+  const ownExtras = snapshot.ownExtras ?? [];
+  const ownExtrasSection = ownExtras.length
+    ? `<h2>${htmlEscape(copy.ownExtras)}</h2><ul class="own-extras">${ownExtras
+        .map(
+          (extra) =>
+            `<li data-own-extra>${htmlEscape(extra.line)}${extra.state === 'pending' ? ` · <span class="muted">${htmlEscape(copy.ownExtrasWaiting)}</span>` : ''}</li>`,
+        )
+        .join('')}</ul>`
+    : '';
   return layout(
     hidden ? copy.hiddenTitle : copy.title,
     `${snapshot.worker.name} · ${formatReportDate(snapshot.periodStart, locale)} → ${formatReportDate(snapshot.periodEnd, locale)}`,
-    `<section class="grid">${summary}</section><p class="muted">${htmlEscape(common.approvedHours)}: ${htmlEscape(minutesAsHours(snapshot.approvedMinutes) || snapshot.approvedMinutes)} · ${htmlEscape(copy.pendingHours)}: ${htmlEscape(minutesAsHours(snapshot.pendingMinutes) || snapshot.pendingMinutes)}</p><h2>${htmlEscape(copy.ownActivity)}</h2>${activityTable}<h2>${htmlEscape(copy.settlements)}</h2>${settlementTable}<h2>${htmlEscape(copy.ownReimbursableExpenses)}</h2>${expenseTable}`,
+    `<section class="grid">${summary}</section><p class="muted">${htmlEscape(common.approvedHours)}: ${htmlEscape(minutesAsHours(snapshot.approvedMinutes) || snapshot.approvedMinutes)} · ${htmlEscape(copy.pendingHours)}: ${htmlEscape(minutesAsHours(snapshot.pendingMinutes) || snapshot.pendingMinutes)}</p><h2>${htmlEscape(copy.ownActivity)}</h2>${activityTable}${ownExtrasSection}<h2>${htmlEscape(copy.settlements)}</h2>${settlementTable}<h2>${htmlEscape(copy.ownReimbursableExpenses)}</h2>${expenseTable}`,
     locale,
     workerStatementCss,
     WORKER_STATEMENT_TEMPLATE_VERSION,

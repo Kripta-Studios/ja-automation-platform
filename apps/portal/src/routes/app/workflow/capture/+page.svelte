@@ -24,6 +24,8 @@
     expenseQuantityNumber,
     expenseQuantityTotalLine,
   } from '$lib/portal/sections/expense-quantity-form';
+  import { ownUnitPriceFor, type OwnExpenseUnitPrice } from '$lib/portal/own-unit-price';
+  import { minorToInputText } from '$lib/portal/payment-money';
   import { minutesToProjectHours } from '$lib/portal/sections/project-budget-input';
   import DecimalHoursInput from '$lib/portal/ui/DecimalHoursInput.svelte';
   import { captureTimeCategories, isCaptureTimeCategory } from '$lib/portal/time-categories';
@@ -288,7 +290,7 @@
     ],
     [t.vendor, vendor],
     [t.description, expenseDescription],
-    expenseQuantityNumber(quantity) >= 2
+    amountIsUnit
       ? [expenseCopy(locale, 'amountEach'), `${amount} ${currency}`]
       : [t.amount, `${amount} ${currency}`],
     ...(quantityTotal ? [[expenseCopy(locale, 'quantity'), quantityTotal]] : []),
@@ -297,6 +299,26 @@
   $: quantityTotal = expenseQuantityTotalLine(locale, quantity, amount, currency);
   $: selectedProject = data.projects.find((item) => item.id === projectId);
   $: if (selectedProject && !currency && !touched) currency = selectedProject.currency;
+  /**
+   * Plan 02 §11 rule 4: the amount starts at the person's OWN worker unit of the Extras item
+   * counted by quantity for this category (his pay currency). Typed amounts are never replaced.
+   */
+  let prefilledAmount = '';
+  $: amountPrefilled = prefilledAmount !== '' && amount === prefilledAmount;
+  /** The amount box is "Amount each": quantity 2+, or it holds the own unit prefilled above. */
+  $: amountIsUnit = expenseQuantityNumber(quantity) >= 2 || amountPrefilled;
+  $: applyOwnUnitPrice(ownUnitPriceFor(data.ownUnitPrices, projectId, expenseCategory));
+  function applyOwnUnitPrice(price: OwnExpenseUnitPrice | null): void {
+    if (amount.trim() && !(prefilledAmount && amount === prefilledAmount)) return;
+    if (price) {
+      amount = minorToInputText(price.unitMinor, price.payCurrency);
+      prefilledAmount = amount;
+      currency = price.payCurrency;
+    } else if (prefilledAmount) {
+      if (amount === prefilledAmount) amount = '';
+      prefilledAmount = '';
+    }
+  }
 
   function values(): Record<string, string | boolean> {
     return {
@@ -670,11 +692,10 @@
               />
               <div class="grid">
                 <label
-                  >{expenseQuantityNumber(quantity) >= 2
-                    ? expenseCopy(locale, 'amountEach')
-                    : t.amount}<input
+                  >{amountIsUnit ? expenseCopy(locale, 'amountEach') : t.amount}<input
                     name="amount"
                     inputmode="decimal"
+                    data-capture-amount-prefilled={amountPrefilled ? '' : undefined}
                     bind:value={amount}
                     required
                   /></label
@@ -701,7 +722,11 @@
               <small id="capture-quantity-help" class="hint"
                 >{expenseCopy(locale, 'quantityHelp')}</small
               >
-              {#if quantityTotal}<p class="quantity-total" role="status" data-capture-quantity-total>
+              {#if quantityTotal}<p
+                  class="quantity-total"
+                  role="status"
+                  data-capture-quantity-total
+                >
                   {quantityTotal}
                 </p>{:else if expenseQuantityBad(quantity)}<p
                   class="error"

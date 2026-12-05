@@ -18,6 +18,11 @@ import {
  * and detail projections and the worker statement snapshot for the worker and for a crew
  * leader with a crew member, and fails on any money/rate/commercial key outside the
  * worker's own receipts and refunds, and on any of the distinctive client-side values.
+ *
+ * Named exception (answer 6 of 2026-12-04, plan 02 §12.1-12.3): the worker sees HIS OWN
+ * extras as quantity x worker unit = total in HIS PAY CURRENCY. Those three keys
+ * (`unitMinor`, `amountMinor`, `payCurrency`) are allowed on his own extras rows only; the
+ * client amounts, client-only items, the project currency and hourly pay stay absent.
  */
 const openPortalRepository = vi.fn();
 vi.mock('$lib/server/portal-repository', () => ({ openPortalRepository }));
@@ -40,7 +45,11 @@ const CLIENT_RATE = '6173'; // client hourly rate
 const COST_RATE = '1489'; // internal cost
 const PAY_RATE = '2357'; // the worker's own pay rate (hidden from him too: rate = pay / hours)
 const PER_DIEM_CLIENT = '7171';
+// The worker's own per diem: shown to him (answer 6), only on his own extras rows.
 const PER_DIEM_WORKER = '3131';
+const PER_DIEM_WORKER_TOTAL = '6262'; // 2 days x 31.31
+const HOURS_PAY = '37712'; // 16 h x 23.57: pay for hours stays hidden (rule of 2026-11-29)
+const PAY_TOTAL = '43974'; // hours pay + per diem: a pay total stays hidden
 const ALLOWANCE_CLIENT = '8282'; // client-only safety allowance, worker amount empty
 const HOTEL_CLIENT = '9393'; // client-only hotel-type allowance of the crew member, worker 0
 const CREW_PAY_RATE = '2719'; // the crew member's pay
@@ -50,8 +59,9 @@ const SECRETS = [
   CLIENT_RATE,
   COST_RATE,
   PAY_RATE,
+  HOURS_PAY,
+  PAY_TOTAL,
   PER_DIEM_CLIENT,
-  PER_DIEM_WORKER,
   ALLOWANCE_CLIENT,
   HOTEL_CLIENT,
   CREW_PAY_RATE,
@@ -79,6 +89,11 @@ const SNAPSHOT_PLACEHOLDERS = new Set([
 ]);
 // Operational flags whose names merely contain a commercial word.
 const OPERATIONAL_KEYS = new Set(['correction_locked', 'payRateHidden']);
+// Answer 6 of 2026-12-04: the money of his OWN extras, on his own extras rows only (My Pay
+// `pay.extras`, statement `ownExtras`, the expense form's `ownUnitPrices` prefill).
+const OWN_EXTRA_MONEY = /\.(?:extras|ownExtras|ownUnitPrices)\[\d+\]\.(?:unitMinor|amountMinor|payCurrency)$/u;
+// Where the worker's own per diem amounts may appear (as whole numbers).
+const OWN_EXTRA_VALUES = new Set([PER_DIEM_WORKER, PER_DIEM_WORKER_TOTAL]);
 
 function commercialKeys(value: unknown, path = '$'): string[] {
   if (Array.isArray(value))
@@ -86,6 +101,7 @@ function commercialKeys(value: unknown, path = '$'): string[] {
   if (!value || typeof value !== 'object') return [];
   return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) => [
     ...(COMMERCIAL_KEY.test(key) &&
+    !OWN_EXTRA_MONEY.test(`${path}.${key}`) &&
     !OWN_KEYS.has(key) &&
     !OPERATIONAL_KEYS.has(key) &&
     !(SNAPSHOT_PLACEHOLDERS.has(key) && child === '0')
@@ -110,9 +126,11 @@ function secretValues(value: unknown, path = '$'): string[] {
   if (typeof value !== 'number' && typeof value !== 'string') return [];
   const digits = String(value).replace(/[\s.,]/gu, '');
   if (!/^-?\d+$/u.test(digits)) return [];
-  return SECRETS.filter((secret) => digits.replace(/^-/u, '') === secret).map(
-    (secret) => `${path}=${secret}`,
-  );
+  const own = OWN_EXTRA_MONEY.test(path);
+  return [...SECRETS, ...OWN_EXTRA_VALUES]
+    .filter((secret) => !(own && OWN_EXTRA_VALUES.has(secret)))
+    .filter((secret) => digits.replace(/^-/u, '') === secret)
+    .map((secret) => `${path}=${secret}`);
 }
 
 function expectNoClientSide(label: string, value: unknown) {
@@ -123,7 +141,7 @@ function expectNoClientSide(label: string, value: unknown) {
 
 const DAYS = ['2026-08-04', '2026-08-05'];
 
-function seeded() {
+function seeded(options: { payCurrency?: 'USD' } = {}) {
   const base = createB5LifecycleSecurityFixture();
   fixtures.push(base);
   const owner = stepUpB5Principal(base.sqlite, base.owner, 'item23');
@@ -141,10 +159,16 @@ function seeded() {
     base.repository.principalFor(crewMemberId),
     'item23',
   );
+  // Answer 6 / plan 02 §1: the worker may be paid in another currency than the project's.
+  if (options.payCurrency)
+    base.sqlite
+      .prepare('UPDATE project_member SET pay_currency=? WHERE project_id=? AND user_id=?')
+      .run(options.payCurrency, base.project.id, worker.userId);
   for (const [workerId, pay] of [
     [worker.userId, PAY_RATE],
     [crewMemberId, CREW_PAY_RATE],
   ] as const) {
+    const payCurrency = workerId === worker.userId ? (options.payCurrency ?? 'EUR') : 'EUR';
     base.v3.createClientLaborRate(finance, {
       projectId: base.project.id,
       workerId,
@@ -157,7 +181,7 @@ function seeded() {
     base.v3.createInternalCostRule(finance, {
       workerId,
       projectId: base.project.id,
-      currency: 'EUR',
+      currency: payCurrency,
       hourlyRateMinor: BigInt(COST_RATE),
       overtimeMethod: 'NONE',
       effectiveFrom: '2026-01-01',
@@ -165,7 +189,7 @@ function seeded() {
     base.v3.createCompensationRule(finance, {
       workerId,
       projectId: base.project.id,
-      currency: 'EUR',
+      currency: payCurrency,
       ruleType: 'Hourly',
       rateMinor: BigInt(pay),
       overtimeMethod: 'NONE',
@@ -356,7 +380,7 @@ describe('item 23: no client-side amount reaches a worker or crew leader', () =>
     expect(secretValues(dryRun)).not.toEqual([]);
   });
 
-  it('My Pay shows the per diem day count only and never names a client-only allowance', async () => {
+  it('My Pay shows his own per diem as days x his unit and never names a client-only allowance', async () => {
     const value = seeded();
     for (const principal of [value.worker, value.crewMember]) {
       const data = (await page(
@@ -372,11 +396,23 @@ describe('item 23: no client-side amount reaches a worker or crew leader', () =>
       // Answer 10: a worker amount of 0/empty is never shown, not even as a kind.
       expect(JSON.stringify(data)).not.toMatch(/allowance/iu);
       // Key snapshot of what an extra may carry (R1: the worker item's kind; its own name
-      // only for an 'other' item). Never an amount, a rate or a currency.
+      // only for an 'other' item; answer 6: his own unit, total and pay currency). Never a
+      // `rateMinor`, a project `currency` or a client key.
       for (const extra of data.pay.extras ?? [])
         expect(
           Object.keys(extra).every((key) =>
-            ['basis', 'itemKind', 'itemName', 'kind', 'projectId', 'state', 'units'].includes(key),
+            [
+              'amountMinor',
+              'basis',
+              'itemKind',
+              'itemName',
+              'kind',
+              'payCurrency',
+              'projectId',
+              'state',
+              'unitMinor',
+              'units',
+            ].includes(key),
           ),
           Object.keys(extra).join(','),
         ).toBe(true);
@@ -387,6 +423,7 @@ describe('item 23: no client-side amount reaches a worker or crew leader', () =>
       'pay',
       '?start=2026-08-01&end=2026-08-31',
     )) as { pay: { extras: unknown[] }; payExpenses: Array<{ id: string }> };
+    // Answer 6: "Per diem · 2 days x 31.31 EUR = 62.62 EUR" (EUR is his pay currency here).
     expect(workerPay.pay.extras).toEqual([
       {
         projectId: value.base.project.id,
@@ -395,6 +432,9 @@ describe('item 23: no client-side amount reaches a worker or crew leader', () =>
         itemKind: 'per_diem',
         basis: 'day',
         units: 2,
+        unitMinor: PER_DIEM_WORKER,
+        amountMinor: PER_DIEM_WORKER_TOTAL,
+        payCurrency: 'EUR',
       },
     ]);
     // The owner-entered J&A-paid charge is no refund owed to the worker.
@@ -425,6 +465,42 @@ describe('item 23: no client-side amount reaches a worker or crew leader', () =>
       expectNoClientSide(`statement:${principal.userId}`, snapshot);
       expect(JSON.stringify(snapshot)).not.toMatch(/allowance/iu);
     }
+    // His own per diem is on his statement as days x unit = total; the crew member has none.
+    const own = buildWorkerStatementSnapshot(
+      {
+        principal: value.worker,
+        sqlite: value.base.sqlite,
+        v3: value.base.v3,
+        repository: value.base.repository,
+      } as never,
+      { id: value.worker.userId, name: 'Worker' },
+      '2026-08-01',
+      '2026-08-31',
+    );
+    expect(own.ownExtras).toEqual([
+      {
+        projectId: value.base.project.id,
+        state: 'approved',
+        line: 'Per diem · 2 days x 31.31 EUR = 62.62 EUR',
+        basis: 'day',
+        units: 2,
+        unitMinor: PER_DIEM_WORKER,
+        amountMinor: PER_DIEM_WORKER_TOTAL,
+        payCurrency: 'EUR',
+      },
+    ]);
+    const crew = buildWorkerStatementSnapshot(
+      {
+        principal: value.crewMember,
+        sqlite: value.base.sqlite,
+        v3: value.base.v3,
+        repository: value.base.repository,
+      } as never,
+      { id: value.crewMember.userId, name: 'Worker' },
+      '2026-08-01',
+      '2026-08-31',
+    );
+    expect(crew).not.toHaveProperty('ownExtras');
   });
 
   it('Expenses, Hours and Reports page data of the worker / crew leader carry no client side', async () => {
@@ -580,7 +656,7 @@ describe('N4 (plan 00 §5.3, plan 02 §12.2): extras rows on worker surfaces', (
     }
   });
 
-  it('the own per diem row carries kind, basis and day count only: no currency, no amount', async () => {
+  it('the own per diem row carries days x his unit = total in his pay currency, no project currency key', async () => {
     const value = seeded();
     const data = (await page(value, value.worker, 'pay', '?start=2026-08-01&end=2026-08-31')) as {
       pay: { extras: Array<Record<string, unknown>> };
@@ -591,17 +667,22 @@ describe('N4 (plan 00 §5.3, plan 02 §12.2): extras rows on worker surfaces', (
       projectId: value.base.project.id,
       state: 'approved',
       kind: 'per_diem',
-      // R1 named items: the worker half's own kind (no amount, no currency).
+      // R1 named items: the worker half's own kind.
       itemKind: 'per_diem',
       basis: 'day',
       units: 2,
+      // Answer 6 of 2026-12-04: his own unit and total, labelled with his pay currency.
+      unitMinor: PER_DIEM_WORKER,
+      amountMinor: PER_DIEM_WORKER_TOTAL,
+      payCurrency: 'EUR',
     });
+    // `currency` (read as the project currency) and `rateMinor` (the hourly-pay name) stay out.
     expect(row).not.toHaveProperty('currency');
-    expect(row).not.toHaveProperty('amountMinor');
     expect(row).not.toHaveProperty('rateMinor');
   });
 
-  it('ownPayView drops currency, rate and amount even if the repository adds them to an extra', () => {
+  it('ownPayView keeps his own unit x days in his pay currency and drops currency, rate and client keys', () => {
+    const base = { projectId: 'p1', state: 'approved', kind: 'per_diem', basis: 'day', units: 3 };
     const view = ownPayView({
       currency: 'USD',
       projectIds: ['p1'],
@@ -611,20 +692,27 @@ describe('N4 (plan 00 §5.3, plan 02 §12.2): extras rows on worker surfaces', (
       pendingReimbursementMinor: '0',
       extras: [
         {
-          projectId: 'p1',
-          state: 'approved',
-          kind: 'per_diem',
-          basis: 'day',
-          units: 3,
+          ...base,
           currency: 'EUR',
           rateMinor: '4000',
+          unitMinor: '4000',
           amountMinor: '12000',
           payCurrency: 'USD',
+          clientUnitMinor: '5000',
+          clientAmountMinor: '15000',
+          projectCurrency: 'EUR',
         },
+        // Money that does not add up (or has no pay currency) is not shown: count only.
+        { ...base, unitMinor: '4000', amountMinor: '99999', payCurrency: 'USD' },
+        { ...base, unitMinor: '4000', amountMinor: '12000' },
+        // A worker unit of 0 is a client-only item: no row at all.
+        { ...base, kind: 'allowance', unitMinor: '0', amountMinor: '0', payCurrency: 'USD' },
       ],
     });
     expect(view.extras).toEqual([
-      { projectId: 'p1', state: 'approved', kind: 'per_diem', basis: 'day', units: 3 },
+      { ...base, unitMinor: '4000', amountMinor: '12000', payCurrency: 'USD' },
+      base,
+      base,
     ]);
   });
 });
@@ -708,7 +796,126 @@ describe('R1 named extras: a client-only item never reaches a worker payload', (
     }
     const pay = surfaces[0]![1] as { pay: { extras: Array<Record<string, unknown>> } };
     expect(pay.pay.extras).toEqual([
-      expect.objectContaining({ kind: 'per_diem', itemKind: 'per_diem', units: 2 }),
+      expect.objectContaining({
+        kind: 'per_diem',
+        itemKind: 'per_diem',
+        units: 2,
+        unitMinor: PER_DIEM_WORKER,
+        amountMinor: PER_DIEM_WORKER_TOTAL,
+        payCurrency: 'EUR',
+      }),
     ]);
+  });
+});
+
+describe('answer 6 of 2026-12-04: own extras in HIS pay currency, never the project currency', () => {
+  const MEALS_WORKER = '2121'; // his own meals unit, counted by quantity
+  const MEALS_CLIENT = '2929'; // the client's meals unit: never his
+
+  function paidInUsd() {
+    const value = seeded({ payCurrency: 'USD' });
+    const member = (
+      value.base.sqlite
+        .prepare('SELECT id FROM project_member WHERE project_id=? AND user_id=?')
+        .get(value.base.project.id, value.worker.userId) as { id: string }
+    ).id;
+    new AssignmentExtrasRepository(value.base.sqlite).set(value.owner, {
+      projectMemberId: member,
+      expectedVersion: 1,
+      items: [
+        {
+          kind: 'per_diem',
+          counted: 'day',
+          clientUnitMinor: PER_DIEM_CLIENT,
+          workerUnitMinor: PER_DIEM_WORKER,
+        },
+        {
+          kind: 'meals',
+          counted: 'quantity',
+          clientUnitMinor: MEALS_CLIENT,
+          workerUnitMinor: MEALS_WORKER,
+          replacesCategories: ['meals'],
+        },
+        { kind: 'hotel', counted: 'day', clientUnitMinor: HOTEL_CLIENT, workerUnitMinor: '0' },
+      ],
+    });
+    return value;
+  }
+
+  it('My Pay: "Per diem · 2 days x 31.31 USD = 62.62 USD"; no EUR, no client amount, no hours pay', async () => {
+    const value = paidInUsd();
+    const data = (await page(value, value.worker, 'pay', '?start=2026-08-01&end=2026-08-31')) as {
+      pay: { extras: Array<Record<string, unknown>> };
+    };
+    expect(data.pay.extras).toEqual([
+      {
+        projectId: value.base.project.id,
+        state: 'approved',
+        kind: 'per_diem',
+        itemKind: 'per_diem',
+        basis: 'day',
+        units: 2,
+        unitMinor: PER_DIEM_WORKER,
+        amountMinor: PER_DIEM_WORKER_TOTAL,
+        payCurrency: 'USD',
+      },
+    ]);
+    // The project currency never labels his extras; client-only items leave no trace.
+    expect(JSON.stringify(data.pay.extras)).not.toContain('EUR');
+    // ("Hotel Central" is the vendor of an owner-entered expense; the item never appears.)
+    expect(JSON.stringify(data)).not.toMatch(/"itemKind":"hotel"|hotel allowance/iu);
+    for (const hidden of [MEALS_CLIENT, PER_DIEM_CLIENT, HOTEL_CLIENT])
+      expect(JSON.stringify(data)).not.toContain(hidden);
+    expectNoClientSide('pay:usd', data);
+  });
+
+  it('statement: the same line in USD; the CSV/PDF source carry it, nothing from the client side', () => {
+    const value = paidInUsd();
+    for (const locale of ['en', 'es', 'pt'] as const) {
+      const snapshot = buildWorkerStatementSnapshot(
+        {
+          principal: value.worker,
+          sqlite: value.base.sqlite,
+          v3: value.base.v3,
+          repository: value.base.repository,
+        } as never,
+        { id: value.worker.userId, name: 'Worker' },
+        '2026-08-01',
+        '2026-08-31',
+        locale,
+      );
+      expectNoClientSide(`statement:usd:${locale}`, snapshot);
+      expect(snapshot.ownExtras?.map((row) => row.line)).toEqual([
+        {
+          en: 'Per diem · 2 days x 31.31 USD = 62.62 USD',
+          es: 'Viáticos · 2 días x 31.31 USD = 62.62 USD',
+          pt: 'Diária · 2 dias x 31.31 USD = 62.62 USD',
+        }[locale],
+      ]);
+      expect(JSON.stringify(snapshot.ownExtras)).not.toContain('EUR');
+    }
+  });
+
+  it('expense form: "Amount each" prefill is his own meals unit in USD, never the client unit', async () => {
+    const value = paidInUsd();
+    const data = (await page(value, value.worker, 'expenses', '?week=2026-08-03&weeks=520')) as {
+      ownUnitPrices: Array<Record<string, unknown>>;
+    };
+    expect(data.ownUnitPrices).toEqual([
+      {
+        projectId: value.base.project.id,
+        category: 'meals',
+        unitMinor: MEALS_WORKER,
+        payCurrency: 'USD',
+      },
+    ]);
+    expect(JSON.stringify(data)).not.toContain(MEALS_CLIENT);
+    expectNoClientSide('expenses:usd', data);
+    // The crew member has no such item: no prefill, and never the worker's price.
+    const crew = (await page(value, value.crewMember, 'expenses', '?week=2026-08-03&weeks=520')) as {
+      ownUnitPrices: unknown[];
+    };
+    expect(crew.ownUnitPrices).toEqual([]);
+    expect(JSON.stringify(crew)).not.toContain(MEALS_WORKER);
   });
 });

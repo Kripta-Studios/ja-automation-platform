@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { newId } from '@ja/domain';
 import type { ExtraItemKind } from '../commercial/extra-items.ts';
+import { MAX_ADJUSTED_QUANTITY, quantityFromUnits, quantityToken } from './invoice-nights.ts';
 
 /**
  * Invoice-only overrides ("change for this invoice only"): a client rate and/or billed hours
@@ -43,6 +44,13 @@ export type InvoiceExtraAdjustmentInput = Readonly<{
   itemName?: string | null;
   addUnits?: readonly string[] | null;
   removeUnits?: readonly string[] | null;
+  /**
+   * Nights (units) of an item counted by quantity, e.g. the hotel allowance (owner decision
+   * 2026-12-05): added on this invoice, or removed and left open for a later one. Stored as
+   * the token "q:N" in add_units_json / remove_units_json (see invoice-nights.ts).
+   */
+  addQuantity?: number | null;
+  removeQuantity?: number | null;
   reason?: string | null;
 }>;
 
@@ -56,9 +64,25 @@ export type ResolvedExtraAdjustment = Readonly<{
   itemName: string | null;
   addUnits: readonly string[];
   removeUnits: readonly string[];
+  /** Nights / units of an item counted by quantity (absent: none). */
+  addQuantity?: number;
+  removeQuantity?: number;
   reason: string;
   createdBy?: string;
 }>;
+
+/** The stored units arrays: days / months, then the quantity token (if any). */
+function storedUnits(units: readonly string[], quantity: number | undefined): string[] {
+  return quantity ? [...units, quantityToken(quantity)] : [...units];
+}
+
+function quantityOf(value: unknown): number {
+  if (value === undefined || value === null || value === '') return 0;
+  const quantity = Number(value);
+  if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > MAX_ADJUSTED_QUANTITY)
+    throw new InvoiceOverrideValidationError(`Nights must be a whole number from 0 to ${MAX_ADJUSTED_QUANTITY}`);
+  return quantity;
+}
 
 export type ResolvedPersonOverride = Readonly<{
   workerId: string;
@@ -161,12 +185,27 @@ function resolveExtraAdjustments(
     const removeUnits = extraUnits(item.removeUnits);
     if (addUnits.some((unit) => removeUnits.includes(unit)))
       throw new InvoiceOverrideValidationError('A day cannot be added and removed at the same time');
-    if (!addUnits.length && !removeUnits.length) continue;
+    const addQuantity = quantityOf(item.addQuantity);
+    const removeQuantity = quantityOf(item.removeQuantity);
+    if (addQuantity && removeQuantity)
+      throw new InvoiceOverrideValidationError('Nights cannot be added and removed at the same time');
+    if ((addQuantity || removeQuantity) && (addUnits.length || removeUnits.length))
+      throw new InvoiceOverrideValidationError('Change either days or nights of one item, not both');
+    if (!addUnits.length && !removeUnits.length && !addQuantity && !removeQuantity) continue;
     const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
     if (reason.length < 3)
       throw new InvoiceOverrideValidationError('Say why the days change (at least 3 characters)');
     if (reason.length > 2000) throw new InvoiceOverrideValidationError('The reason is too long');
-    extras.push({ workerId: item.workerId, itemKind, itemName, addUnits, removeUnits, reason });
+    extras.push({
+      workerId: item.workerId,
+      itemKind,
+      itemName,
+      addUnits,
+      removeUnits,
+      ...(addQuantity ? { addQuantity } : {}),
+      ...(removeQuantity ? { removeQuantity } : {}),
+      reason,
+    });
   }
   return extras.sort(
     (a, b) => a.workerId.localeCompare(b.workerId) || extraAdjustmentItemKey(a).localeCompare(extraAdjustmentItemKey(b)),
@@ -308,6 +347,8 @@ export function describeInvoiceOverrides(value: ResolvedInvoiceOverrides) {
             ...(item.itemName ? { itemName: item.itemName } : {}),
             addUnits: [...item.addUnits],
             removeUnits: [...item.removeUnits],
+            ...(item.addQuantity ? { addQuantity: item.addQuantity } : {}),
+            ...(item.removeQuantity ? { removeQuantity: item.removeQuantity } : {}),
           })),
         }
       : {}),
@@ -587,18 +628,33 @@ function unitList(json: string): string[] {
   }
 }
 
+function rawList(json: string): unknown[] {
+  try {
+    const value = JSON.parse(json) as unknown;
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
 function activeExtraAdjustments(sqlite: DatabaseSync, invoiceId: string): ResolvedExtraAdjustment[] {
   return activeExtraAdjustmentRows(sqlite, invoiceId)
     .filter((row) => EXTRA_KIND_ALIASES[row.item_kind] !== undefined)
-    .map((row) => ({
-      workerId: row.worker_id,
-      itemKind: EXTRA_KIND_ALIASES[row.item_kind]!,
-      itemName: EXTRA_KIND_ALIASES[row.item_kind] === 'other' ? (row.item_name ?? '').trim() : null,
-      addUnits: unitList(row.add_units_json),
-      removeUnits: unitList(row.remove_units_json),
-      reason: row.reason,
-      createdBy: row.created_by,
-    }));
+    .map((row) => {
+      const addQuantity = quantityFromUnits(rawList(row.add_units_json));
+      const removeQuantity = quantityFromUnits(rawList(row.remove_units_json));
+      return {
+        workerId: row.worker_id,
+        itemKind: EXTRA_KIND_ALIASES[row.item_kind]!,
+        itemName: EXTRA_KIND_ALIASES[row.item_kind] === 'other' ? (row.item_name ?? '').trim() : null,
+        addUnits: unitList(row.add_units_json),
+        removeUnits: unitList(row.remove_units_json),
+        ...(addQuantity ? { addQuantity } : {}),
+        ...(removeQuantity ? { removeQuantity } : {}),
+        reason: row.reason,
+        createdBy: row.created_by,
+      };
+    });
 }
 
 /**
@@ -633,10 +689,14 @@ export function persistInvoiceExtraAdjustments(
     const item = wanted.get(key);
     const addUnits = unitList(row.add_units_json);
     const removeUnits = unitList(row.remove_units_json);
+    const addQuantity = quantityFromUnits(rawList(row.add_units_json));
+    const removeQuantity = quantityFromUnits(rawList(row.remove_units_json));
     if (
       item &&
       JSON.stringify(item.addUnits) === JSON.stringify(addUnits) &&
       JSON.stringify(item.removeUnits) === JSON.stringify(removeUnits) &&
+      (item.addQuantity ?? 0) === addQuantity &&
+      (item.removeQuantity ?? 0) === removeQuantity &&
       item.reason === row.reason
     ) {
       wanted.delete(key);
@@ -650,6 +710,8 @@ export function persistInvoiceExtraAdjustments(
       ...(row.item_name ? { itemName: row.item_name } : {}),
       addUnits,
       removeUnits,
+      ...(addQuantity ? { addQuantity } : {}),
+      ...(removeQuantity ? { removeQuantity } : {}),
       reason: row.reason,
     });
   }
@@ -665,8 +727,8 @@ export function persistInvoiceExtraAdjustments(
       item.workerId,
       item.itemKind,
       item.itemName,
-      JSON.stringify(item.addUnits),
-      JSON.stringify(item.removeUnits),
+      JSON.stringify(storedUnits(item.addUnits, item.addQuantity)),
+      JSON.stringify(storedUnits(item.removeUnits, item.removeQuantity)),
       item.reason,
       item.createdBy ?? input.actorUserId,
       input.timestamp,
@@ -678,6 +740,8 @@ export function persistInvoiceExtraAdjustments(
       ...(item.itemName ? { itemName: item.itemName } : {}),
       addUnits: [...item.addUnits],
       removeUnits: [...item.removeUnits],
+      ...(item.addQuantity ? { addQuantity: item.addQuantity } : {}),
+      ...(item.removeQuantity ? { removeQuantity: item.removeQuantity } : {}),
       reason: item.reason,
     });
   }
@@ -693,6 +757,8 @@ export function invoiceExtraAdjustmentRows(sqlite: DatabaseSync, invoiceId: stri
     itemName: row.item_name,
     addUnits: unitList(row.add_units_json),
     removeUnits: unitList(row.remove_units_json),
+    addQuantity: quantityFromUnits(rawList(row.add_units_json)),
+    removeQuantity: quantityFromUnits(rawList(row.remove_units_json)),
     reason: row.reason,
     createdBy: row.created_by,
     createdAt: row.created_at,

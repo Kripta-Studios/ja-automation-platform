@@ -1264,6 +1264,11 @@ export {
   type InvoiceExtraAdjustmentInput,
   type LeaveOutComponent,
 } from './domains/billing/invoice-line-overrides.ts';
+export {
+  MAX_ADJUSTED_QUANTITY,
+  quantityUnitWord,
+  type NightLine,
+} from './domains/billing/invoice-nights.ts';
 export * from './domains/commercial/assignment-extras.ts';
 export * from './domains/commercial/assignment-extras-check.ts';
 export * from './domains/commercial/extra-items.ts';

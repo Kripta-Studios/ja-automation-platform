@@ -312,13 +312,17 @@
       (text(row, 'worker_id') === me || text(row, 'crew_recorded_by_user_id') === me || isOwner)
     );
   }
-  /** "4 x 40.00 = 160.00" for a per-unit expense; '' for a single amount. */
+  /** Hotel claims are counted in nights (owner decision 2026-12-05). */
+  function nightsCategory(category: string): boolean {
+    return category === 'hotel' || category === 'accommodation';
+  }
+  /** "4 x 40.00 = 160.00" ("5 nights x 80.00 = 400.00" for a hotel); '' for a single amount. */
   function quantityLine(row: Row): string {
     const quantity = Number(text(row, 'quantity'));
     const unit = text(row, 'unit_amount_minor');
     if (!(quantity >= 2) || !unit) return '';
     const currency = text(row, 'currency') || 'USD';
-    return c('totalLine', {
+    return c(nightsCategory(text(row, 'category')) ? 'nightsLine' : 'totalLine', {
       qty: quantity,
       unit: money(unit, currency, tag),
       total: money(text(row, 'amount_minor'), currency, tag),
@@ -390,12 +394,13 @@
     /^[1-9]\d{0,2}$/u.test(fQuantity.trim()) ? Number(fQuantity.trim()) : 0,
   );
   const quantityValid = $derived(quantityNumber >= 1);
+  const nights = $derived(nightsCategory(fCategory));
   /** "Total: 4 x 40.00 = 160.00", exact in minor units (never floating point). */
   const quantityTotal = $derived.by(() => {
     if (quantityNumber < 2) return '';
     const unit = inputTextToMinor(fAmount.trim(), fCurrency);
     if (unit === null || unit <= 0n) return '';
-    return c('totalLine', {
+    return c(nights ? 'nightsLine' : 'totalLine', {
       qty: quantityNumber,
       unit: money(unit.toString(), fCurrency, tag),
       total: money((unit * BigInt(quantityNumber)).toString(), fCurrency, tag),
@@ -1517,7 +1522,8 @@
               {locale}
               name={`quantity_${index}`}
               class="xp-field xp-bulk-quantity"
-              ariaLabel={`${c('rowLabel', { n: index + 1 })} · ${c('quantity')}`}
+              ariaLabel={`${c('rowLabel', { n: index + 1 })} · ${c(nightsCategory(row.category) ? 'nights' : 'quantity')}`}
+              nights={nightsCategory(row.category)}
               bind:value={row.quantity}
             />
             <div class="xp-bulk-receipt">
@@ -1849,7 +1855,9 @@
       <!-- T85: amount and currency come right after the date so the main field is visible above the sticky Save bar on a phone. -->
       <div class="xp-amount-row xp-amount-row-quantity">
         <label class="xp-field">
-          <span>{quantityNumber >= 2 ? c('amountEach') : c('amount')}</span>
+          <span
+            >{quantityNumber >= 2 ? c(nights ? 'amountPerNight' : 'amountEach') : c('amount')}</span
+          >
           <input
             name="amount"
             required
@@ -1876,6 +1884,7 @@
           {locale}
           class="xp-field xp-quantity"
           describedby="xp-quantity-help"
+          {nights}
           bind:value={fQuantity}
         />
         <label class="xp-field xp-currency">
@@ -1911,7 +1920,9 @@
           {/if}
         </label>
       </div>
-      <small id="xp-quantity-help" class="xp-muted xp-quantity-help">{c('quantityHelp')}</small>
+      <small id="xp-quantity-help" class="xp-muted xp-quantity-help"
+        >{c(nights ? 'nightsHelp' : 'quantityHelp')}</small
+      >
       {#if quantityTotal}
         <p class="xp-quantity-total" role="status" data-expense-quantity-total>{quantityTotal}</p>
       {:else if fQuantity.trim() && !quantityValid}

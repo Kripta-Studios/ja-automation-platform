@@ -174,6 +174,15 @@ import {
   clientBillingUnit,
 } from './domains/commercial/client-labor-charge.ts';
 import { InvoiceLineLabels, invoiceHoursLabelKey } from './domains/billing/invoice-line-labels.ts';
+import {
+  InvoiceNightsError,
+  nightLineSnapshot,
+  nightLineSourceId,
+  planInvoiceNights,
+  quantityUnitWord,
+  reducedExpenseSnapshot,
+  type NightsPlan,
+} from './domains/billing/invoice-nights.ts';
 import { freezeInvoiceCostLines } from './domains/finance/finance-cost-freeze.ts';
 import { CanonicalProjectLegalEntityRepository } from './domains/finance/canonical-project-legal-entity-repository.ts';
 import {
@@ -8234,11 +8243,28 @@ export class PortalRepository {
              ORDER BY spent_on,id`,
         )
         .all(projectId, periodStart, periodEnd);
-      selectedRules.push(
-        ...expenses
-          .filter((expense) => invoiceSourceSelected(selection, 'expense', String(expense.id)))
-          .map((expense) => ({ kind: 'classified_expense', source: expense })),
+      const billedExpenses = expenses.filter((expense) =>
+        invoiceSourceSelected(selection, 'expense', String(expense.id)),
       );
+      selectedRules.push(
+        ...billedExpenses.map((expense) => ({ kind: 'classified_expense', source: expense })),
+      );
+      // Nights carried from an earlier invoice (present only when there are some, so other
+      // fingerprints stay byte-for-byte the same).
+      const nights = this.invoiceNightsPlan({
+        projectId,
+        invoiceId,
+        currency: String(rule.currency),
+        periodStart,
+        periodEnd,
+        expenseIds: billedExpenses.map((expense) => String(expense.id)),
+      });
+      if (nights.lines.length || nights.reduce.size)
+        selectedRules.push({
+          kind: 'invoice_nights',
+          lines: nights.lines.map((line) => nightLineSnapshot(line, projectId)),
+          reduce: [...nights.reduce].map(([expenseId, item]) => ({ expenseId, removed: item.removed })),
+        });
     }
     // Assignment extras are calculation inputs only where a project uses them, so the
     // fingerprints of every other invoice stay byte-for-byte the same.
@@ -9004,17 +9030,37 @@ export class PortalRepository {
         project_currency_amount_minor: string | null;
         billing_amount_minor: string | null;
       }>;
-      for (const expense of expenses.filter((expense) =>
+      const billedExpenses = expenses.filter((expense) =>
         invoiceSourceSelected(selection, 'expense', expense.id),
-      ))
+      );
+      const nights = this.invoiceNightsPlan({
+        projectId: rule.project_id,
+        invoiceId: existingInvoiceId ?? '',
+        currency: rule.rule_currency,
+        periodStart,
+        periodEnd,
+        expenseIds: billedExpenses.map((expense) => expense.id),
+      });
+      for (const expense of billedExpenses) {
+        const full = BigInt(
+          expense.billing_amount_minor ?? expense.project_currency_amount_minor ?? expense.amount_minor,
+        );
+        const reduced = nights.reduce.get(expense.id);
+        const quantity = reduced
+          ? (this.sqlite.prepare('SELECT quantity FROM expense WHERE id=?').get(expense.id) as { quantity: number })
+              .quantity
+          : 0;
         lines.push({
           sourceType: 'expense',
           sourceId: expense.id,
-          amount: BigInt(
-            expense.billing_amount_minor ??
-              expense.project_currency_amount_minor ??
-              expense.amount_minor,
-          ),
+          amount: reduced ? (full / BigInt(quantity)) * BigInt(quantity - reduced.removed) : full,
+        });
+      }
+      for (const line of nights.lines)
+        lines.push({
+          sourceType: 'billing_adjustment',
+          sourceId: nightLineSourceId(line, rule.project_id),
+          amount: line.amountMinor,
         });
     } else if (rule.stream_type === 'milestone') {
       const milestones = this.sqlite
@@ -10842,9 +10888,18 @@ export class PortalRepository {
           assignment_extra_item_id: string | null;
         }>;
         const expenseLabels = new InvoiceLineLabels(this.sqlite, rule.project_id);
-        for (const row of rows.filter((row) =>
-          invoiceSourceSelected(selection, 'expense', row.id),
-        )) {
+        const billedRows = rows.filter((row) => invoiceSourceSelected(selection, 'expense', row.id));
+        // Nights of an item counted by quantity changed on this invoice, and nights left
+        // open by an earlier invoice (owner decision 2026-12-05).
+        const nights = this.invoiceNightsPlan({
+          projectId: rule.project_id,
+          invoiceId: id,
+          currency: rule.currency,
+          periodStart,
+          periodEnd,
+          expenseIds: billedRows.map((row) => row.id),
+        });
+        for (const row of billedRows) {
           if (
             row.currency !== rule.currency &&
             (row.project_currency_amount_minor === null || row.billing_amount_minor === null)
@@ -10859,28 +10914,52 @@ export class PortalRepository {
             throw new ReadinessError([
               { code: 'missing_expense_finance_projection', sourceId: row.id },
             ]);
-          const billedMinor = BigInt(
+          const fullMinor = BigInt(
             row.billing_amount_minor ?? row.project_currency_amount_minor ?? row.amount_minor,
           );
-          subtotal = add(subtotal, money(rule.currency, billedMinor));
           // Plan 02 section 11: a per-unit expense bills its quantity x the unit (the Extras
           // item's client unit, or the receipt unit in the invoice currency) when exact.
-          const lineQuantity =
+          let lineQuantity =
             row.quantity !== null &&
             (row.assignment_extra_item_id !== null || row.currency === rule.currency) &&
-            billedMinor % BigInt(row.quantity) === 0n
+            fullMinor % BigInt(row.quantity) === 0n
               ? row.quantity
               : 1;
+          let billedMinor = fullMinor;
+          let lineSnapshot: unknown = row;
+          let lineRow: typeof row & { item_unit_minor?: bigint } = row;
+          const reduced = nights.reduce.get(row.id);
+          const removed = reduced?.removed ?? 0;
+          if (reduced && row.quantity !== null && lineQuantity === row.quantity) {
+            // Nights removed on this invoice stay open for a later one (carried back there).
+            const unitMinor = fullMinor / BigInt(row.quantity);
+            lineQuantity = row.quantity - removed;
+            billedMinor = unitMinor * BigInt(lineQuantity);
+            lineRow = {
+              ...row,
+              quantity: lineQuantity,
+              billing_amount_minor: safeInteger(billedMinor),
+              item_unit_minor: unitMinor,
+            };
+            lineSnapshot = {
+              ...row,
+              ...reducedExpenseSnapshot({ ...reduced, unitMinor, originalMinor: fullMinor }),
+            };
+          }
+          subtotal = add(subtotal, money(rule.currency, billedMinor));
+          const description = expenseLabels.expenseDescription(lineRow, rule.currency);
           this.insertInvoiceLine(
             id,
-            expenseLabels.expenseDescription(row, rule.currency),
+            reduced && lineRow !== row
+              ? `${description} · ${removed} ${quantityUnitWord(reduced.itemKind, removed)} left for a later invoice`
+              : description,
             lineQuantity,
             1,
-            safeInteger(billedMinor / BigInt(lineQuantity)),
+            safeInteger(lineRow === row ? billedMinor / BigInt(lineQuantity) : fullMinor / BigInt(row.quantity!)),
             billedMinor,
             'expense',
             row.id,
-            row,
+            lineSnapshot,
           );
           this.insertInvoiceSource(
             id,
@@ -10888,6 +10967,20 @@ export class PortalRepository {
             row.id,
             row.version,
             rule.billing_model === 'capped_tm',
+          );
+        }
+        for (const line of nights.lines) {
+          subtotal = add(subtotal, money(rule.currency, line.amountMinor));
+          this.insertInvoiceLine(
+            id,
+            expenseLabels.nightsDescription(line, rule.currency),
+            line.quantity,
+            1,
+            safeInteger(line.unitMinor),
+            line.amountMinor,
+            'billing_adjustment',
+            nightLineSourceId(line, rule.project_id),
+            nightLineSnapshot(line, rule.project_id),
           );
         }
       } else if (rule.stream_type === 'milestone') {
@@ -11852,6 +11945,29 @@ export class PortalRepository {
           ? BigInt(rate.overtime_rate_minor)
           : undefined,
     });
+  }
+
+  /**
+   * Nights (units) of Extras items counted by quantity on one invoice: added / removed by the
+   * owner (invoice-only adjustments) and nights an earlier invoice left open.
+   */
+  private invoiceNightsPlan(input: {
+    projectId: string;
+    invoiceId: string;
+    currency: string;
+    periodStart: string;
+    periodEnd: string;
+    expenseIds: readonly string[];
+  }): NightsPlan {
+    try {
+      return planInvoiceNights(this.sqlite, {
+        ...input,
+        adjustments: this.invoiceOverrideScope?.value?.extras ?? [],
+      });
+    } catch (error) {
+      if (error instanceof InvoiceNightsError) throw new ValidationError(error.message);
+      throw error;
+    }
   }
 
   /**
@@ -15269,6 +15385,8 @@ export class PortalRepository {
             itemName: item.itemName,
             addUnits: item.addUnits,
             removeUnits: item.removeUnits,
+            addQuantity: item.addQuantity ?? null,
+            removeQuantity: item.removeQuantity ?? null,
             reason: item.reason,
           })),
         },

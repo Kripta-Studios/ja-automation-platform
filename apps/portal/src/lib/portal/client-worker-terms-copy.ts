@@ -148,6 +148,12 @@ const copy = {
     'El trabajador indica cuántos en un gasto. Al cliente se le cobra la misma cantidad al importe del cliente.',
     'O trabalhador informa quantos em uma despesa. O cliente paga a mesma quantidade pelo valor do cliente.',
   ],
+  countedNights: ['Nights the worker enters', 'Noches que indica el trabajador', 'Noites informadas pelo trabalhador'],
+  countedNightsHelp: [
+    'Billed per night from the worker\'s hotel claim: the client is charged the same nights at the client amount.',
+    'Se factura por noche desde el gasto de hotel del trabajador: al cliente se le cobran las mismas noches al importe del cliente.',
+    'Faturado por noite a partir da despesa de hotel do trabalhador: o cliente paga as mesmas noites pelo valor do cliente.',
+  ],
   invoiceText: ['Text on the invoice', 'Texto en la factura', 'Texto na fatura'],
   invoiceTextHelp: [
     'What the client reads on the line. Leave empty to print "{default}".',
@@ -165,6 +171,17 @@ const copy = {
   previewDay: ['{item} · {unit} per day', '{item} · {unit} por día', '{item} · {unit} por dia'],
   previewMonth: ['{item} · {unit} per month', '{item} · {unit} al mes', '{item} · {unit} por mês'],
   previewQty: ['{item} · {unit} each', '{item} · {unit} por unidad', '{item} · {unit} por unidade'],
+  previewNight: ['{item} · {unit} per night', '{item} · {unit} por noche', '{item} · {unit} por noite'],
+  lineNights: [
+    '{item} · {n} nights x {unit} = {total}',
+    '{item} · {n} noches x {unit} = {total}',
+    '{item} · {n} noites x {unit} = {total}',
+  ],
+  lineNightOne: [
+    '{item} · 1 night x {unit} = {total}',
+    '{item} · 1 noche x {unit} = {total}',
+    '{item} · 1 noite x {unit} = {total}',
+  ],
   lineDay: [
     '{item} · {n} days x {unit} = {total}',
     '{item} · {n} días x {unit} = {total}',
@@ -239,6 +256,11 @@ export function extraItemInvoiceDefault(kind: string, name?: string | null): str
   return copy[KIND_KEYS[kind as ExtraItemKind] ?? 'kindOther'][0];
 }
 
+/** An Extras item whose quantity is nights: kind 'hotel' counted by quantity. */
+export function isNightsItem(item: Readonly<{ kind: string; counted: string }>): boolean {
+  return item.kind === 'hotel' && item.counted === 'quantity';
+}
+
 /**
  * The line a worker reads for one of his own extras: "Per diem · 3 days x 40.00 USD =
  * 120.00 USD". With no counted unit yet: "Per diem · 40.00 USD per day". `unit` and `total`
@@ -256,6 +278,16 @@ export function workerExtraLine(
   }>,
 ): string {
   const item = extraItemDisplayName(locale, line.kind, line.name);
+  // A hotel counted by quantity is counted in nights (owner decision 2026-12-05).
+  if (isNightsItem(line))
+    return line.units > 0
+      ? termsText(locale, line.units === 1 ? 'lineNightOne' : 'lineNights', {
+          item,
+          n: line.units,
+          unit: line.unit,
+          total: line.total,
+        })
+      : termsText(locale, 'previewNight', { item, unit: line.unit });
   if (line.counted === 'quantity' || line.units <= 0)
     return termsText(
       locale,

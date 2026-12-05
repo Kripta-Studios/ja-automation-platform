@@ -1,5 +1,6 @@
 /** Copy for the 2026-11 billing/finance fixes (G3): invoices, credit notes, settlements, pay (EN/ES/PT). */
 const en = {
+  applyIssuerCurrencies: 'Also apply the changed fields to these currencies for future invoices. Issued invoices and separately configured payment accounts keep their details.',
   convertCurrency: 'Open Currency conversions',
   classifyExpense: 'Classify the expense',
   companyWideTitle: 'Bank, payee and company contact',
@@ -71,6 +72,7 @@ const en = {
 type BillingFixCopyKey = keyof typeof en;
 
 const es: Record<BillingFixCopyKey, string> = {
+  applyIssuerCurrencies: 'Aplicar también los campos modificados a estas monedas para futuras facturas. Las facturas emitidas y las cuentas de pago configuradas por separado conservan sus datos.',
   convertCurrency: 'Abrir Conversiones de moneda',
   classifyExpense: 'Clasificar el gasto',
   companyWideTitle: 'Banco, beneficiario y contacto de la empresa',
@@ -141,6 +143,7 @@ const es: Record<BillingFixCopyKey, string> = {
 };
 
 const pt: Record<BillingFixCopyKey, string> = {
+  applyIssuerCurrencies: 'Aplicar também os campos alterados a estas moedas para futuras faturas. As faturas emitidas e as contas de pagamento configuradas separadamente mantêm os seus dados.',
   convertCurrency: 'Abrir Conversões de moeda',
   classifyExpense: 'Classificar a despesa',
   companyWideTitle: 'Banco, beneficiário e contato da empresa',

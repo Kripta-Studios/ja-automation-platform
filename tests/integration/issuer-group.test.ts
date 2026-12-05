@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { AccessDeniedError, ConflictError, ensureIssuerReady } from '@ja/database';
+import { readIssuerDocumentSettings } from '../../packages/database/src/domains/billing/issuer-document-settings.ts';
 import { recordAuditEvent } from '../../packages/database/src/core/audit.ts';
 import {
   closeB5LifecycleSecurityFixture,
@@ -48,6 +49,33 @@ function setup() {
 }
 
 describe('issuer group (plan 04 1.4)', () => {
+  it('applies only the changed fields to selected currencies in the same group, atomically and owner-only', () => {
+    const f = setup();
+    const eur = f.repository.addLegalEntityCurrency(f.owner, { sourceLegalEntityId: f.usd.id, currency: 'EUR' });
+    const read = () => readIssuerDocumentSettings(f.sqlite, eur.id, 'EUR');
+    const before = read();
+    const source = readIssuerDocumentSettings(f.sqlite, f.usd.id, 'USD');
+    const target = { legalEntityId: eur.id, currency: 'EUR', expectedVersion: before.version };
+    const update = {
+      legalEntityId: f.usd.id, currency: 'USD', expectedVersion: source.version,
+      bankName: 'Owner bank', companyPhone: '+15552229999', propagateTo: [target],
+    };
+    expect(() => f.repository.updateIssuerDocumentSettings(f.finance, update)).toThrow(AccessDeniedError);
+    expect(() => f.repository.updateIssuerDocumentSettings(f.owner, {
+      ...update, propagateTo: [{ ...target, expectedVersion: before.version + 1 }],
+    })).toThrow(ConflictError);
+    const unrelated = f.repository.createLegalEntity(f.owner, { code: 'OTHER-EUR', legalName: 'Other', currency: 'EUR', billingAddress: 'Test' });
+    expect(() => f.repository.updateIssuerDocumentSettings(f.owner, {
+      ...update, propagateTo: [target, { ...target, legalEntityId: unrelated.id }],
+    })).toThrow('this issuer');
+    expect(read()).toEqual(before);
+    expect(readIssuerDocumentSettings(f.sqlite, f.usd.id, 'USD')).toEqual(source);
+    f.repository.updateIssuerDocumentSettings(f.owner, update);
+    expect(read()).toEqual({ ...before, version: before.version + 1, bankName: 'Owner bank', companyPhone: '+15552229999' });
+    const audits = f.sqlite.prepare("SELECT entity_id FROM audit_event WHERE action='issuer_document_settings.update' AND entity_id IN (?,?)").all(f.usd.id + ':USD', eur.id + ':EUR');
+    expect(audits.map((a) => a.entity_id)).toEqual(expect.arrayContaining([f.usd.id + ':USD', eur.id + ':EUR']));
+  });
+
   it('"Add a currency" puts the source and the copy in one new group, audited', () => {
     const f = setup();
     expect(f.group(f.usd.id)).toBeNull();

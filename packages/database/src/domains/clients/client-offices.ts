@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { canManageClients, newId, type Principal } from '@ja/domain';
+import { activeClientContactSql } from '../invoices/client-contact-archive-schema.ts';
 import type { ClientRepositoryDependencies } from './client-repository.ts';
 
 /**
@@ -440,7 +441,7 @@ export function resolveBillTo(
     contactId
       ? ((
           sqlite
-            .prepare('SELECT email FROM client_contact WHERE id=? AND client_id=?')
+            .prepare(`SELECT email FROM client_contact WHERE id=? AND client_id=?${activeClientContactSql(sqlite)}`)
             .get(contactId, input.clientId) as { email: string | null } | undefined
         )?.email ?? null)
       : null;
@@ -466,7 +467,7 @@ export function resolveBillTo(
         (
           sqlite
             .prepare(
-              `SELECT email FROM client_contact WHERE office_id=? AND client_id=? AND email IS NOT NULL AND trim(email)<>''
+              `SELECT email FROM client_contact WHERE office_id=? AND client_id=? AND email IS NOT NULL AND trim(email)<>''${activeClientContactSql(sqlite)}
                 ORDER BY is_billing_contact DESC,is_primary DESC,name LIMIT 1`,
             )
             .get(office.id, input.clientId) as { email: string } | undefined

@@ -155,6 +155,7 @@ describe('invoice time lines grouped by worker', () => {
       (env.f.sqlite.prepare('SELECT snapshot_json s FROM invoice WHERE id=?').get(issued.invoiceId) as { s: string }).s,
     );
     expect(frozen.lineGrouping).toBe('worker');
+    expect(frozen.documentTotalsVersion).toBe(2);
     expect(documentRows(env, issued.invoiceId).rows).toBe(1);
     // A snapshot without the field (issued before this change) renders per entry.
     const { lineGrouping: _drop, ...legacy } = frozen;

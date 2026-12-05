@@ -13702,6 +13702,7 @@ export class PortalRepository {
         },
         // New documents print client number/code, project and cost center in the header.
         documentHeaderVersion: 2,
+        documentTotalsVersion: 2,
         // Time lines: one row per worker unless the draft asked for one row per entry.
         lineGrouping: invoiceLineGroupingOf(invoice.snapshot_json) ?? 'worker',
         // R2: title and recipients chosen on the draft; absent keys stay absent.

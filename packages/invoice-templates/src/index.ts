@@ -95,6 +95,8 @@ type InvoiceCopy = Readonly<{
   adjustmentAmount: string;
   subtotal: string;
   tax: string;
+  hoursSubtotal: string;
+  onHours: string;
   total: string;
   qty: string;
   unitPrice: string;
@@ -193,6 +195,8 @@ const copy: Readonly<Record<InvoiceLanguage, InvoiceCopy>> = {
     adjustmentAmount: 'Adjustment amount',
     subtotal: 'Subtotal',
     tax: 'Tax',
+    hoursSubtotal: 'Hours subtotal',
+    onHours: 'on hours',
     total: 'Total',
     qty: 'QTY',
     unitPrice: 'UNIT PRICE',
@@ -250,6 +254,8 @@ const copy: Readonly<Record<InvoiceLanguage, InvoiceCopy>> = {
     adjustmentAmount: 'Importe del ajuste',
     subtotal: 'Subtotal',
     tax: 'Impuesto',
+    hoursSubtotal: 'Subtotal de horas',
+    onHours: 'sobre las horas',
     total: 'Total',
     qty: 'CANTIDAD',
     unitPrice: 'PRECIO UNITARIO',
@@ -307,6 +313,8 @@ const copy: Readonly<Record<InvoiceLanguage, InvoiceCopy>> = {
     adjustmentAmount: 'Valor do ajuste',
     subtotal: 'Subtotal',
     tax: 'Imposto',
+    hoursSubtotal: 'Subtotal de horas',
+    onHours: 'sobre as horas',
     total: 'Total',
     qty: 'QTD',
     unitPrice: 'PREÇO UNITÁRIO',
@@ -1466,6 +1474,39 @@ const titleFor = (id: InvoiceTemplateId, localized: InvoiceCopy): string => {
   }
 };
 
+/** Print the frozen profile and hours base without deriving a percentage from rounded money. */
+const hoursTaxPresentation = (
+  snapshot: InvoiceTemplateSnapshot,
+  localized: InvoiceCopy,
+  locale: InvoiceLanguage,
+): { label: string; hoursSubtotal?: bigint } => {
+  const profile = snapshot.taxProfile as
+    | { name?: unknown; components?: readonly { basis_points?: unknown; name?: unknown }[] }
+    | undefined;
+  const components = Array.isArray(profile?.components) ? profile.components : [];
+  const percentages = components.flatMap((component) => {
+    const bps = component.basis_points;
+    if (typeof bps !== 'number' || !Number.isSafeInteger(bps)) return [];
+    const percent = new Intl.NumberFormat(locale, {
+      style: 'percent', maximumFractionDigits: 2,
+    }).format(bps / 10_000);
+    return components.length > 1 && nonEmptyString(component.name)
+      ? [component.name + ' ' + percent]
+      : [percent];
+  });
+  const label = [nonEmptyString(profile?.name) ?? localized.tax, ...percentages].join(' ');
+  const lines = snapshot.lines ?? [];
+  const hours = lines.filter((line) => {
+    const type = line.source_type ?? line.sourceType;
+    return type === 'time' || (type === 'billing_adjustment' &&
+      String(line.source_id ?? line.sourceId).endsWith(':daily-minimum'));
+  });
+  if (!hours.length) return { label };
+  const hoursSubtotal = hours.reduce((sum, line) =>
+    sum + (exactMinorUnits(line.subtotal_minor ?? line.subtotalMinor) ?? 0n), 0n);
+  return { label: hours.length < lines.length ? label + ' ' + localized.onHours : label, hoursSubtotal };
+};
+
 const renderTotals = (
   snapshot: InvoiceTemplateSnapshot,
   localized: InvoiceCopy,
@@ -1474,6 +1515,14 @@ const renderTotals = (
   const calculation = snapshot.calculation;
   const currency = calculationCurrency(snapshot);
   const subtotalMinor = calculation?.subtotalMinor ?? calculation?.subtotal_minor;
+  const taxMinor = calculation?.taxMinor ?? calculation?.tax_minor;
+  const currentTotals = snapshot.documentTotalsVersion === 2;
+  const showTax = currentTotals
+    ? (exactMinorUnits(taxMinor) ?? 0n) !== 0n
+    : Boolean(calculation?.taxMinor || calculation?.tax_minor);
+  const tax = currentTotals && showTax
+    ? hoursTaxPresentation(snapshot, localized, locale)
+    : { label: localized.tax, hoursSubtotal: undefined };
   const discountMinor =
     snapshot.discountMinor ?? snapshot.discount_minor ?? snapshot.discount ?? '0';
   const subtotalBig = exactMinorUnits(subtotalMinor);
@@ -1517,7 +1566,7 @@ const renderTotals = (
     <div class="total-row"><span>${escape(localized.subtotal)}</span><span>${moneyOrDash(currency, subtotalMinor, locale, localized)}</span></div>
     <div class="total-row"><span>${escape(localized.discount)}</span><span>${moneyOrDash(currency, discountMinor, locale, localized)}</span></div>
     <div class="total-row"><span>${escape(localized.subtotalLessDiscount)}</span><span>${moneyOrDash(currency, subtotalLessDiscountMinor, locale, localized)}</span></div>
-    ${calculation?.taxMinor || calculation?.tax_minor ? `<div class="total-row"><span>${escape(localized.tax)}</span><span>${moneyOrDash(currency, calculation.taxMinor ?? calculation.tax_minor, locale, localized)}</span></div>` : ''}
+    ${tax.hoursSubtotal !== undefined ? `<div class="total-row"><span>${escape(localized.hoursSubtotal)}</span><span>${moneyOrDash(currency, tax.hoursSubtotal, locale, localized)}</span></div>` : ''}${showTax ? `<div class="total-row"><span>${escape(tax.label)}</span><span>${moneyOrDash(currency, taxMinor, locale, localized)}</span></div>` : ''}
     <div class="total-row grand-total"><strong>${escape(localized.total)}</strong><strong>${moneyOrDash(currency, totalMinor, locale, localized)}</strong></div>
   </div>
 </div>`;

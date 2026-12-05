@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderInvoiceTemplate } from '../../packages/invoice-templates/src/index.js';
-import { draftInvoiceTemplateSnapshot } from '../../apps/portal/src/lib/server/invoice-draft-preview.js';
+import { draftInvoiceTemplateSnapshot, invoiceDocumentSnapshot } from '../../apps/portal/src/lib/server/invoice-draft-preview.js';
 
 const preview = {
   invoice: {
@@ -52,6 +52,46 @@ describe('invoice draft PDF projection', () => {
     expect(body).toContain('TEST ONLY CANONICAL ISSUER');
     expect(body).not.toContain('MUTABLE LEGACY ENTITY');
     expect(body).not.toContain('No invoice lines.');
+  });
+
+  it('hides a serialized zero for new documents and preserves the issued legacy row', () => {
+    const draft = draftInvoiceTemplateSnapshot(preview, 'en');
+    expect(draft.calculation?.taxMinor).toBe('0');
+    expect(renderInvoiceTemplate(draft).totalsBody).not.toContain('<span>Tax</span>');
+    const frozen = (documentTotalsVersion?: number, taxMinor = '0') => invoiceDocumentSnapshot({
+      invoice: { ...preview.invoice, state: 'issued', snapshot_json: JSON.stringify({
+        ...draft, documentTotalsVersion, calculation: { ...draft.calculation, taxMinor },
+      }) }, lines: [],
+    }, 'en');
+    expect(renderInvoiceTemplate(frozen()).totalsBody).toContain('<span>Tax</span>');
+    expect(renderInvoiceTemplate(frozen(2)).totalsBody).not.toContain('<span>Tax</span>');
+    for (const amount of ['125', '-125']) {
+      expect(renderInvoiceTemplate(frozen(2, amount)).totalsBody).toContain('<span>Tax</span>');
+    }
+  });
+
+  it.each([
+    ['en', 'Hours subtotal', 'on hours'],
+    ['es', 'Subtotal de horas', 'sobre las horas'],
+    ['pt', 'Subtotal de horas', 'sobre as horas'],
+  ] as const)('prints the named hours tax and its actual base in %s', (locale, title, scope) => {
+    const draft = draftInvoiceTemplateSnapshot(preview, locale);
+    const hours = { source_type: 'time', subtotal_minor: '30000' };
+    const dailyMinimum = { source_type: 'billing_adjustment', source_id: 'p:daily-minimum', subtotal_minor: '3750' };
+    const expense = { source_type: 'expense', subtotal_minor: '4000' };
+    const allowance = { source_type: 'billing_adjustment', source_id: 'p:allowance', subtotal_minor: '3500' };
+    const snapshot = {
+      ...draft, lines: [hours, dailyMinimum, expense, allowance],
+      taxProfile: { name: 'Owner <tax>', components: [{ basis_points: 850 }] },
+      calculation: { ...draft.calculation, taxMinor: '2869' },
+    };
+    const html = renderInvoiceTemplate(snapshot).totalsBody;
+    expect(html).toContain(title);
+    expect(html).toMatch(/337[.,]50/u);
+    expect(html).toMatch(/Owner &lt;tax&gt; 8[.,]5\s?%/u);
+    expect(html).toContain(scope);
+    expect(renderInvoiceTemplate({ ...snapshot, lines: [hours, dailyMinimum] }).totalsBody)
+      .not.toContain(scope);
   });
 
   it('rejects a misleading total if invoice lines are absent or stale', () => {

@@ -71,6 +71,7 @@ export function draftInvoiceTemplateSnapshot(
 
   return {
     state: invoice.state,
+    documentTotalsVersion: 2,
     ...creditNoteFields(invoice),
     // A planned issue date is not the invoice date yet (audit T11): the preview labels it.
     invoiceDatePlanned: Boolean(invoice.planned_issue_on),
@@ -147,6 +148,7 @@ export function invoiceDocumentSnapshot(
     if (!preview.lines.length)
       return {
         state: preview.invoice.state,
+        documentTotalsVersion: 2,
         locale,
         lines: [],
         calculation: {
@@ -204,6 +206,7 @@ export function invoiceDocumentSnapshot(
     discountMinor: frozen.discountMinor ?? '0',
     // Older issued invoices keep exactly the header their PDF was rendered with.
     documentHeaderVersion: frozen.documentHeaderVersion,
+    documentTotalsVersion: frozen.documentTotalsVersion,
     // Issued invoices print the line layout frozen with them (older ones: one row per entry).
     ...(frozen.lineGrouping === 'worker' || frozen.lineGrouping === 'hour_type' ? { lineGrouping: frozen.lineGrouping } : {}),
     ...(frozen.documentKind === 'expenses' ? { documentKind: 'expenses' } : {}),

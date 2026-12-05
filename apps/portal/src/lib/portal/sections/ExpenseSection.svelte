@@ -1726,6 +1726,16 @@
         {#if fTimeEntryId}
           <input type="hidden" name="timeEntryId" value={fTimeEntryId} />
           <p class="xp-muted">{c('linkedTime')}</p>
+          <label class="xp-field">
+            <span>{c('linkedExpenseTime')}</span>
+            <input type="time" name="occurredTimeLocal" />
+          </label>
+          {#if !canOverridePayer}
+            <label class="xp-field">
+              <span>{c('vendor')}</span>
+              <input name="vendor" maxlength="200" bind:value={fVendor} />
+            </label>
+          {/if}
         {/if}
         {#if canRecordForOthers}
           <label class="xp-field">

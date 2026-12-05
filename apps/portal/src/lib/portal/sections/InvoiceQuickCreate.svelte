@@ -378,7 +378,6 @@
     expenseInvoiceText(locale, key, params);
   /** Time lines one row per worker (default) or one row per day and worker. */
   let chosenLayout = $state<'worker' | 'detailed' | 'hour_type' | null>(null);
-  const lineGrouping = $derived(chosenLayout ?? shown?.defaultLineGrouping ?? 'worker');
   /**
    * The stream's grouping setting is the checkbox default: "detail" and "by_day" print one row
    * per day and worker; any other setting (or none) one row per worker. Applied once per stream,
@@ -1712,6 +1711,7 @@
     if (preview.state === 'ready') return preview;
     return preview.projected?.state === 'ready' ? preview.projected : null;
   });
+  const lineGrouping = $derived(chosenLayout ?? shown?.defaultLineGrouping ?? 'worker');
   const labor = $derived(shown?.groups.filter((g) => g.kind === 'labor') ?? []);
   const fees = $derived(shown?.groups.filter((g) => g.kind === 'fee' && !g.notBilledYet) ?? []);
   const lateExtras = $derived(shown?.groups.filter((g) => g.kind === 'fee' && g.notBilledYet) ?? []);

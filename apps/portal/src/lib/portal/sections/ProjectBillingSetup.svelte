@@ -1684,10 +1684,10 @@
                 aria-invalid={Boolean(fieldError('groupingMode'))}
                 aria-describedby={fieldError('groupingMode') ? errorId('groupingMode') : undefined}
               >
-                <option value="auto">{invoiceLineGroupingText(locale, 'autoLayout')}</option>
-                <option value="hour_type">{invoiceLineGroupingText(locale, 'byType')}</option>
-                <option value="worker">{invoiceLineGroupingText(locale, 'label')}</option>
-                <option value="detailed">{invoiceLineGroupingText(locale, 'byDay')}</option>
+                <option value="auto">{invoiceLineGroupingText(normalizePortalLocale(locale), 'autoLayout')}</option>
+                <option value="hour_type">{invoiceLineGroupingText(normalizePortalLocale(locale), 'byType')}</option>
+                <option value="worker">{invoiceLineGroupingText(normalizePortalLocale(locale), 'label')}</option>
+                <option value="detailed">{invoiceLineGroupingText(normalizePortalLocale(locale), 'byDay')}</option>
               </select>
             </label>
             {#if fieldError('groupingMode')}<small id={errorId('groupingMode')} class="warning"

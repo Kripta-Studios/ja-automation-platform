@@ -2656,6 +2656,45 @@ export class PortalRepository {
     });
   }
 
+  /** Send a reviewed project row to the approval queue, preserving the worker and the sending owner. */
+  submitProjectRecord(principal: Principal, input: Readonly<{
+    projectId: string;
+    kind: 'hours' | 'expenses';
+    id: string;
+    version: number;
+    linkedDraft?: { id: string; version: number };
+  }>): void {
+    this.assertActive(principal);
+    if (principal.role !== 'owner_admin') throw new AccessDeniedError('Owner role required');
+    this.assertLiveSession(principal);
+    this.transaction(() => {
+      const hours = input.kind === 'hours';
+      const table = hours ? 'time_entry' : 'expense';
+      const row = this.sqlite.prepare(
+        `SELECT approval_state,version FROM ${table} WHERE id=? AND project_id=?`,
+      ).get(input.id, input.projectId) as { approval_state: string; version: number } | undefined;
+      if (!row) throw new ValidationError('Record not found in this project');
+      if (row.version !== input.version) throw new ConflictError('Record changed before submission');
+      if (input.linkedDraft) {
+        const time = hours ? input : input.linkedDraft;
+        const expense = hours ? input.linkedDraft : input;
+        const pair = this.sqlite.prepare(
+          `SELECT 1 FROM operational_time_expense_request r JOIN time_entry t ON t.id=r.time_entry_id
+           JOIN expense e ON e.id=r.expense_id WHERE t.id=? AND e.id=? AND t.project_id=? AND e.project_id=t.project_id
+           AND t.worker_id=e.worker_id AND t.version=? AND e.version=? AND t.approval_state='draft' AND e.approval_state='draft'`,
+        ).get(time.id, expense.id, input.projectId, time.version, expense.version);
+        if (!pair) throw new ConflictError('Linked drafts changed before submission');
+        this.submitTime(principal, time.id, time.version, { linkedWeekSubmission: true });
+        this.submitExpense(principal, expense.id, expense.version);
+      } else if (row.approval_state === 'needs_changes') {
+        const reason = 'Resubmitted by the owner from project review';
+        if (hours) this.time.acceptReturnedTime(principal, input.id, input.version, reason, 'project_review');
+        else this.acceptReturnedExpense(principal, input.id, input.version, reason, 'project_review');
+      } else if (hours) this.submitTime(principal, input.id, input.version);
+      else this.submitExpense(principal, input.id, input.version);
+    });
+  }
+
   /** Submit the exact drafts the user reviewed for one worker and ISO week.
    * The complete set and versions are rechecked under one immediate lock so a
    * stale page cannot silently omit a newly created or edited draft. Only
@@ -9272,7 +9311,7 @@ export class PortalRepository {
   }
 
   /** Reviewer-returned expense accepted exactly as recorded (invoice preparation). */
-  private acceptReturnedExpense(principal: Principal, id: string, baseVersion: number, reason: string) {
+  private acceptReturnedExpense(principal: Principal, id: string, baseVersion: number, reason: string, origin: 'invoice_prep' | 'project_review' = 'invoice_prep') {
     this.transaction(() => {
       const row = this.sqlite
         .prepare(
@@ -9314,7 +9353,7 @@ export class PortalRepository {
         fromState: 'needs_changes',
         acceptedAsIs: true,
         onBehalfOfWorker: true,
-        origin: 'invoice_prep',
+        origin,
         reason,
       });
     });

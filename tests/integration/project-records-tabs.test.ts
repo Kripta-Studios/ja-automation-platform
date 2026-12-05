@@ -117,4 +117,42 @@ describe('Project Hours tab by state (R2 section 10)', () => {
     ).toBe(2);
     expect(manager.listPage(owner, 'time_entry', { projectIds: [] }).total).toBe(0);
   });
+
+  it('submits the reviewed linked drafts once, within their project, from either tab', () => {
+    const f = createB5LifecycleSecurityFixture();
+    fixtures.push(f);
+    const owner = stepUpB5Principal(f.sqlite, f.owner, 'review');
+    const finance = stepUpB5Principal(f.sqlite, f.finance, 'review');
+    const hours = { projectId: f.project.id, workDate: '2026-08-15', category: 'regular' as const, minutes: 90, summary: 'Work' };
+    const meal = { vendor: 'Lunch', category: 'meals' as const, description: 'Lunch', currency: 'EUR' as const, amountMinor: 1200n, whoPaid: 'worker' as const, receiptRequired: false };
+    const pair = f.repository.createTimeWithExpense(f.worker, hours, meal, 'project-review-meal-pair');
+    f.repository.createTimeEntry(f.worker, { ...hours, workDate: '2026-08-14' });
+    const outsideMeal = f.repository.createExpense(f.worker, { ...meal, projectId: f.project.id, spentOn: '2026-08-14' });
+    f.repository.createProjectCommercialPolicy(owner, { projectId: f.project.id, effectiveFrom: '2026-07-01',
+      overtimeEnabled: false, overtimeThresholdMinutes: null, travelClientBillable: true, customerSignoffRequired: false,
+      weekStartDay: 6, weeklyThresholdMinutes: 2400 });
+    const ctx = { sqlite: f.sqlite, principal: owner } as never;
+    const query = { filter: 'draft', person: null, page: 1, weekDate: '2026-08-19' };
+    const timeTab = projectRecords(ctx, f.project.id, { ...query, kind: 'hours' })!;
+    const expenseTab = projectRecords(ctx, f.project.id, { ...query, kind: 'expenses' })!;
+    expect(timeTab.week).toMatchObject({ weekStart: '2026-08-15', weekEnd: '2026-08-21' });
+    expect(timeTab.counts.hours.draft).toBe(1);
+    expect(timeTab.counts.expenses.draft).toBe(1);
+    expect(timeTab.totals).toEqual([{ key: 'regular', value: 90 }]);
+    expect(timeTab.rows[0]?.linkedDraft).toEqual({ id: pair.expense.id, version: 1 });
+    expect(expenseTab.rows[0]?.linkedDraft).toEqual({ id: pair.time.id, version: 1 });
+    const input = { projectId: f.project.id, kind: 'expenses' as const, id: pair.expense.id, version: 1,
+      linkedDraft: { id: pair.time.id, version: 1 } };
+    expect(() => f.repository.submitProjectRecord(finance, input)).toThrow(/owner/i);
+    expect(() => f.repository.submitProjectRecord(owner, { ...input, projectId: 'other' })).toThrow();
+    expect(() => f.repository.submitProjectRecord(owner, { ...input, linkedDraft: { id: pair.time.id, version: 2 } })).toThrow();
+    f.repository.submitProjectRecord(owner, input);
+    expect(() => f.repository.submitProjectRecord(owner, input)).toThrow();
+    const waiting = projectRecords(ctx, f.project.id, { ...query, kind: 'expenses', filter: 'submitted' })!;
+    expect(waiting.counts.hours.submitted).toBe(1);
+    expect(waiting.counts.expenses.submitted).toBe(1);
+    const events = f.sqlite.prepare("SELECT action,actor_id FROM audit_event WHERE entity_id IN (?,?) AND action IN ('expense.submit','time.submit') ORDER BY action").all(pair.time.id, pair.expense.id);
+    expect(events).toEqual([{ action: 'expense.submit', actor_id: owner.userId }, { action: 'time.submit', actor_id: owner.userId }]);
+    f.repository.submitProjectRecord(owner, { projectId: f.project.id, kind: 'expenses', id: outsideMeal.id, version: outsideMeal.version });
+  });
 });

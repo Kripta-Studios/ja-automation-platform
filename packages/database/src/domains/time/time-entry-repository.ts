@@ -626,7 +626,7 @@ export class TimeEntryRepository {
    * audit row; the caller then approves it through the normal operational path. Refused
    * while the worker has an open correction draft for the entry.
    */
-  acceptReturnedTime(principal: Principal, id: string, baseVersion: number, reason: string) {
+  acceptReturnedTime(principal: Principal, id: string, baseVersion: number, reason: string, origin: 'invoice_prep' | 'project_review' = 'invoice_prep') {
     this.deps.assertActive(principal);
     if (!['owner_admin', 'finance_admin'].includes(principal.role))
       throw this.deps.errors.accessDenied('Owner or Finance role required');
@@ -711,7 +711,7 @@ export class TimeEntryRepository {
         fromState: 'needs_changes',
         acceptedAsIs: true,
         onBehalfOfWorker: true,
-        origin: 'invoice_prep',
+        origin,
         reason,
       });
       return { id, version: baseVersion + 1 };

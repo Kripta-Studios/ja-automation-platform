@@ -21,7 +21,7 @@ import {
   projectAssignmentPayIntervals,
   withNextInvoicePeriods,
 } from '$lib/server/intervals';
-import { error, isActionFailure, redirect } from '@sveltejs/kit';
+import { error, fail, isActionFailure, redirect } from '@sveltejs/kit';
 import { randomUUID } from 'node:crypto';
 import {
   isCurrency,
@@ -292,6 +292,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       records = projectRecords(context, params.id, {
         kind: url.searchParams.get('tab') === 'expenses' ? 'expenses' : 'hours',
         filter: url.searchParams.get('state'),
+        weekDate: url.searchParams.get('reviewWeek'),
         person: url.searchParams.get('person'),
         page: Number(url.searchParams.get('page') ?? '1'),
       });
@@ -1507,6 +1508,36 @@ function projectExpenseInvoiceView(sqlite: ReturnType<typeof openPortalRepositor
 }
 
 export const actions: Actions = {
+  submitProjectRecord: async ({ request, locals, params }) => {
+    const failure = (status: 400 | 401 | 403 | 409 | 500) => fail(status, { projectRecordSent: false });
+    if (!locals.user || !locals.session) return failure(401);
+    if (locals.user.role !== 'owner_admin') return failure(403);
+    const data = await request.formData();
+    const record = z.object({
+      kind: z.enum(['hours', 'expenses']),
+      id: z.string().min(1).max(200),
+      version: z.coerce.number().int().positive(),
+      linkedDraft: z.object({ id: z.string().min(1).max(200), version: z.coerce.number().int().positive() }).optional(),
+    }).safeParse({
+      kind: data.get('kind'), id: data.get('id'), version: data.get('version'),
+      linkedDraft: data.has('linkedId') || data.has('linkedVersion')
+        ? { id: data.get('linkedId'), version: data.get('linkedVersion') } : undefined,
+    });
+    if (!record.success) return failure(400);
+    const context = openPortalRepository(locals);
+    try {
+      context.repository.submitProjectRecord(context.principal, { projectId: params.id, ...record.data });
+      return { projectRecordSent: true };
+    } catch (cause) {
+      if (cause instanceof AccessDeniedError) return failure(403);
+      if (cause instanceof ConflictError) return failure(409);
+      if (cause instanceof ValidationError) return failure(400);
+      console.error('Project record submission failed', { correlationId: locals.correlationId });
+      return failure(500);
+    } finally {
+      context.sqlite.close();
+    }
+  },
   /** D4: who pays the external technicians' expenses on this project (Owner/Finance, audited). */
   setSupplierExpenseRule: async ({ request, locals, params }) => {
     const data = await request.formData();

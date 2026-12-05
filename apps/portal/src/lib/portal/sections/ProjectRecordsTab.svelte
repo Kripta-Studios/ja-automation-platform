@@ -8,6 +8,7 @@
    * expenses. Row "Edit" opens the record's Owner panel in a sheet (R2 follow-up, §10.2
    * point 4): no page change, and after a save the list reloads in place.
    */
+  import { enhance } from '$app/forms';
   import { base } from '$app/paths';
   import { page } from '$app/stores';
   import { invalidateAll } from '$app/navigation';
@@ -44,6 +45,7 @@
     minutes: number | null;
     amountMinor: number | null;
     currency: string | null;
+    linkedDraft: { id: string; version: number } | null;
     ops: Record<string, Block>;
   };
   type Records = {
@@ -52,6 +54,7 @@
     person: string;
     page: number;
     pageSize: number;
+    week: { weekStart: string; weekEnd: string } | null;
     total: number;
     counts: Record<'hours' | 'expenses', Record<string, number>>;
     rows: Row[];
@@ -207,6 +210,25 @@
 </script>
 
 <div class="prt" data-project-records={kind}>
+  <form method="GET" action={$page.url.pathname} class="prt-week" data-project-review-week>
+    <input type="hidden" name="tab" value={kind} />
+    <input type="hidden" name="lang" value={locale} />
+    {#if $page.url.searchParams.has('state')}<input type="hidden" name="state" value={records.filter} />{/if}
+    {#if records.person}<input type="hidden" name="person" value={records.person} />{/if}
+    <label>{rc('reviewWeek')} <input type="date" name="reviewWeek" value={records.week?.weekStart ?? ''} required /></label>
+    <button class="secondary-button" type="submit">{rc('showWeek')}</button>
+    {#if records.week}
+      <span>{records.week.weekStart} – {records.week.weekEnd}</span>
+      <a href={href({ reviewWeek: null })}>{rc('allDates')}</a>
+    {/if}
+  </form>
+  {#if visible && typeof $page.form?.projectRecordSent === 'boolean'}
+    {#if $page.form.projectRecordSent}
+      <p role="status" data-project-record-sent>{rc('recordSent')}</p>
+    {:else}
+      <p role="alert">{rc('sendFailed')}</p>
+    {/if}
+  {/if}
   {#if empty}
     <p class="empty-state">{kind === 'hours' ? rc('tabEmptyHours') : rc('tabEmptyExpenses')}</p>
   {:else}
@@ -344,6 +366,20 @@
                         >{rc('actOpen')}</a
                       >
                     {/if}
+                    {#if records.canOwner && (row.state === 'draft' || row.state === 'needs_changes')}
+                      <form method="POST" action={href({}) + '&/submitProjectRecord'} use:enhance>
+                        <input type="hidden" name="kind" value={kind} />
+                        <input type="hidden" name="id" value={row.id} />
+                        <input type="hidden" name="version" value={row.version} />
+                        {#if row.linkedDraft}
+                          <input type="hidden" name="linkedId" value={row.linkedDraft.id} />
+                          <input type="hidden" name="linkedVersion" value={row.linkedDraft.version} />
+                        {/if}
+                        <button class="secondary-button" type="submit" data-project-record-send>
+                          {rc(row.linkedDraft ? 'sendPair' : row.state === 'needs_changes' ? 'sendReturned' : 'sendRecord')}
+                        </button>
+                      </form>
+                    {/if}
                     {#if !canTick && block}
                       <p class="prt-why">
                         {blockText(block)}
@@ -409,6 +445,7 @@
 </div>
 
 <style>
+  .prt-week { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
   .prt {
     display: grid;
     gap: 0.75rem;

@@ -12,6 +12,26 @@ type Triple = readonly [en: string, es: string, pt: string];
 const copy = {
   titleOwner: ['Owner controls', 'Controles del propietario', 'Controles do proprietário'],
   titleFinance: ['Billing controls', 'Controles de facturación', 'Controles de faturamento'],
+  returnTitle: [
+    'Record returned reimbursement',
+    'Registrar devolución del reembolso',
+    'Registrar devolução do reembolso',
+  ],
+  returnHelp: [
+    'Only confirm once the full payment of {amount} has been returned. The original transfer and the return stay in the cash history. You can then correct the expense.',
+    'Confirma solo cuando se haya devuelto el pago completo de {amount}. La transferencia y la devolución quedan en caja. Después podrás corregir el gasto.',
+    'Confirme somente após a devolução integral do pagamento de {amount}. A transferência e a devolução ficam no histórico de caixa. Em seguida você poderá corrigir a despesa.',
+  ],
+  returnReference: [
+    'Bank reference for the return',
+    'Referencia bancaria de la devolución',
+    'Referência bancária da devolução',
+  ],
+  returnDate: [
+    'Date money was returned',
+    'Fecha de devolución del dinero',
+    'Data da devolução do dinheiro',
+  ],
   actOutside: ['Invoiced outside', 'Facturado fuera', 'Faturado fora'],
   helpOutside: [
     'The client was already charged for this outside this system. The worker keeps the refund.',
@@ -255,9 +275,9 @@ const blockCopy = {
     'Em um relatório final enviado ao cliente.',
   ],
   reimbursed: [
-    'Already refunded to the worker.',
-    'Ya reembolsado al trabajador.',
-    'Já reembolsado ao trabalhador.',
+    'Open the reimbursement to record a confirmed full return. For historical entries without transfer evidence, reconcile the payment with Finance first.',
+    'Abre el reembolso para registrar una devolución completa confirmada. Si es un registro histórico sin justificante de transferencia, concilia primero el pago con Finanzas.',
+    'Abra o reembolso para registrar uma devolução integral confirmada. Para registros históricos sem comprovante da transferência, concilie o pagamento com Finanças primeiro.',
   ],
   shared_receipt: [
     'Linked to a shared receipt. The date cannot change here.',
@@ -334,6 +354,11 @@ export const expenseOwnerControlsServerCopy: Readonly<Record<string, Triple>> = 
     'Check the values and the reason.',
     'Revisa los valores y el motivo.',
     'Confira os valores e o motivo.',
+  ],
+  'Check the return date and bank reference': [
+    'Check the return date and bank reference',
+    'Revisa la fecha y la referencia bancaria de la devolución',
+    'Confira a data e a referência bancária da devolução',
   ],
   'Nothing changed': ['Nothing changed', 'No cambió nada', 'Nada mudou'],
   'This expense is a quantity x unit amount. Change the quantity or the unit amount, or clear both for a plain amount.':

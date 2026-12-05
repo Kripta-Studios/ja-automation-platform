@@ -56,6 +56,7 @@
     canEditExternalIncome?: boolean;
     projectCurrency?: string;
     deleteVoids: boolean;
+    returnableReimbursement?: { amountMinor: string; paidOn: string };
     blocks: Record<
       'mark_external' | 'revert_external' | 'delete' | 'reopen' | 'edit' | 'edit_and_approve',
       Block
@@ -100,13 +101,14 @@
   const c = (key: ExpenseOwnerControlsCopyKey, params: Record<string, string | number> = {}) =>
     expenseOwnerControlsText(locale, key, params);
   const isOwner = $derived(role === 'owner_admin');
-  type Form = 'outside' | 'edit' | 'manage';
+  type Form = 'outside' | 'edit' | 'manage' | 'return';
   type Operation =
     | 'mark_external'
     | 'revert_external'
     | 'edit'
     | 'edit_and_approve'
     | 'reopen'
+    | 'return_reimbursement'
     | 'delete';
 
   let busy = $state<Operation | null>(null);
@@ -153,6 +155,9 @@
   let editCharge = $state('');
   let editReason = $state('');
   let manageReason = $state('');
+  let returnReason = $state('');
+  let returnReference = $state('');
+  let returnedOn = $state('');
 
   $effect.pre(() => {
     void status.version;
@@ -177,7 +182,9 @@
       ? 'outside'
       : operation === 'edit' || operation === 'edit_and_approve'
         ? 'edit'
-        : 'manage';
+        : operation === 'return_reimbursement'
+          ? 'return'
+          : 'manage';
 
   async function send(operation: Operation, payload: Record<string, unknown>, reason: string) {
     if (busy) return;
@@ -442,11 +449,24 @@
   const proposes = $derived(
     Boolean(status.backOffice && status.backOfficeProposes && status.approvalState === 'approved'),
   );
-  const editBlock = $derived(waiting ? status.blocks.edit_and_approve : status.blocks.edit);
-  const manageBlock = $derived(
-    status.blocks.delete && status.blocks.reopen ? status.blocks.delete : null,
-  );
+  function afterDraftConsent(block: Block): Block {
+    return isOwner && block?.fix?.action === 'release_draft' ? null : block;
+  }
+  const editOnlyBlock = $derived(afterDraftConsent(status.blocks.edit));
+  const editBlock = $derived(waiting && !status.blocks.edit_and_approve ? null : editOnlyBlock);
+  const deleteBlock = $derived(afterDraftConsent(status.blocks.delete));
+  const reopenBlock = $derived(afterDraftConsent(status.blocks.reopen));
+  const manageBlock = $derived(deleteBlock && reopenBlock ? deleteBlock : null);
 </script>
+
+{#snippet blockedAction(block: NonNullable<Block>)}
+  <p class="eoc-help">{c('unavailable', { reason: blockText(block) })}</p>
+  {#if block.fix?.href && block.fix.action !== 'edit_instead'}
+    <a class="secondary-button eoc-fix" href={`${base}${block.fix.href}`} data-owner-expense-fix
+      >{expenseOwnerFixLabel(locale, block.fix.action)}</a
+    >
+  {/if}
+{/snippet}
 
 {#snippet feedback(current: Form)}
   {#if form === current && message}
@@ -512,6 +532,63 @@
 >
   <h2 id="owner-expense-controls-title">{isOwner ? c('titleOwner') : c('titleFinance')}</h2>
   {#if done}<p class="eoc-done" role="status" data-owner-expense-status>{done}</p>{/if}
+
+  {#if isOwner && status.returnableReimbursement}
+    <details class="eoc-block" id="expense-reimbursement-return" open>
+      <summary>{c('returnTitle')}</summary>
+      <div class="eoc-body">
+        <p>
+          {c('returnHelp', {
+            amount: paymentMoney(
+              status.returnableReimbursement.amountMinor,
+              status.currency,
+              locale,
+            ),
+          })}
+        </p>
+        <form
+          class="eoc-form"
+          onsubmit={(e) => {
+            e.preventDefault();
+            void send(
+              'return_reimbursement',
+              { reference: returnReference, returnedOn },
+              returnReason,
+            );
+          }}
+        >
+          <label
+            >{c('returnReference')}<input
+              bind:value={returnReference}
+              required
+              maxlength="200"
+            /></label
+          >
+          <label
+            >{c('returnDate')}<input
+              type="date"
+              bind:value={returnedOn}
+              required
+              min={status.returnableReimbursement.paidOn}
+              max={new Date().toISOString().slice(0, 10)}
+            /></label
+          >
+          <label
+            >{c('reason')}<input
+              bind:value={returnReason}
+              required
+              minlength="3"
+              maxlength="2000"
+            /></label
+          >
+          {@render feedback('return')}
+          <button type="submit" class="secondary-button" disabled={busy !== null}
+            >{c('returnTitle')}</button
+          >
+        </form>
+      </div>
+    </details>
+  {/if}
 
   {#if showOutside}
     <details class="eoc-block" open={form === 'outside'}>
@@ -592,7 +669,7 @@
   {/if}
 
   {#if isOwner || status.backOffice}
-    <details class="eoc-block" open={waiting || form === 'edit'}>
+    <details id="owner-expense-edit" class="eoc-block" open={waiting || form === 'edit'}>
       <summary>{waiting ? c('actEditApprove') : c('actEdit')}</summary>
       <div class="eoc-body">
         <p class="eoc-help" data-back-office-proposes={proposes ? '' : undefined}>
@@ -602,8 +679,8 @@
               ? backOfficeText(locale, 'expenseProposalHelp')
               : c('helpEdit')}
         </p>
-        {#if editBlock && !(waiting && !status.blocks.edit)}
-          <p class="eoc-help">{c('unavailable', { reason: blockText(editBlock) })}</p>
+        {#if editBlock}
+          {@render blockedAction(editBlock)}
         {:else}
           <form
             class="eoc-form"
@@ -621,7 +698,11 @@
               {#if editUsesQuantity}
                 <label
                   ><span
-                    >{c(editCategory.trim() === 'hotel' || editCategory.trim() === 'accommodation' ? 'nights' : 'quantity')}</span
+                    >{c(
+                      editCategory.trim() === 'hotel' || editCategory.trim() === 'accommodation'
+                        ? 'nights'
+                        : 'quantity',
+                    )}</span
                   ><input
                     inputmode="numeric"
                     autocomplete="off"
@@ -714,7 +795,7 @@
                   data-owner-expense-edit-approve>{c('saveApprove')}</button
                 >
               {/if}
-              {#if !status.blocks.edit}
+              {#if !editOnlyBlock}
                 <button
                   type="submit"
                   class={waiting ? 'secondary-button' : 'primary-button'}
@@ -729,12 +810,12 @@
     </details>
   {/if}
   {#if isOwner}
-    <details class="eoc-block" open={form === 'manage'}>
+    <details id="owner-expense-manage" class="eoc-block" open={form === 'manage'}>
       <summary>{c('manageTitle')}</summary>
       <div class="eoc-body">
         <p class="eoc-help">{c('helpReopen')} {c('helpDelete')}</p>
         {#if manageBlock}
-          <p class="eoc-help">{c('unavailable', { reason: blockText(manageBlock) })}</p>
+          {@render blockedAction(manageBlock)}
         {:else}
           <div class="eoc-form">
             <label
@@ -749,7 +830,7 @@
             >
             {@render feedback('manage')}
             <div class="eoc-actions">
-              {#if !status.blocks.reopen}
+              {#if !reopenBlock}
                 <button
                   type="button"
                   class="secondary-button"
@@ -758,7 +839,7 @@
                   data-owner-expense-reopen>{c('actReopen')}</button
                 >
               {/if}
-              {#if !status.blocks.delete}
+              {#if !deleteBlock}
                 <button
                   type="button"
                   class="secondary-button eoc-danger"

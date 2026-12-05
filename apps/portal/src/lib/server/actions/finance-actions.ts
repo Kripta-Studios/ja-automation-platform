@@ -1373,6 +1373,11 @@ export function financeFailure(
         fieldErrors: { amountMinor: ['Enter the full approved reimbursement amount'] },
       },
     );
+  if (message === 'This transfer was returned. Use the reference of the new payment.')
+    return problem(409, 'problem.finance.returnedPaymentReference', {}, message, {
+      code: 'WORKER_REIMBURSEMENT_RETURNED_REFERENCE',
+      remedies: review,
+    });
   if (message === 'Reimbursement is already finalized with different final truth')
     return problem(
       409,

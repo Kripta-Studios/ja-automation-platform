@@ -64,6 +64,15 @@ const bodySchema = z.discriminatedUnion('operation', [
     .strict(),
   z.object({ operation: z.literal('revert_external'), version, reason }).strict(),
   z.object({ operation: z.literal('external_income'), ...externalIncomeEdit }).strict(),
+  z
+    .object({
+      operation: z.literal('return_reimbursement'),
+      version,
+      reason,
+      reference: z.string().trim().min(1).max(200),
+      returnedOn: z.iso.date(),
+    })
+    .strict(),
   z.object({ operation: z.literal('delete'), version, reason, releaseDraft }).strict(),
   z.object({ operation: z.literal('reopen'), version, reason, releaseDraft }).strict(),
   z.object({ operation: z.literal('edit'), ...editFields, releaseDraft }).strict(),
@@ -120,6 +129,8 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         releaseDraft: input.releaseDraft === true,
         income: input.income ?? null,
       });
+    else if (input.operation === 'return_reimbursement')
+      result = controls.recordReturnedReimbursement(context.principal, { expenseId, ...input });
     else if (input.operation === 'external_income')
       result = controls.setExternalIncome(context.principal, {
         expenseId,

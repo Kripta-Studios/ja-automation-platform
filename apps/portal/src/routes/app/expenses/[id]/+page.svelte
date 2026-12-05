@@ -1,4 +1,12 @@
 <script lang="ts">
+  function revealOwnerAction(id: string) {
+    const panel = document.getElementById(id);
+    if (panel instanceof HTMLDetailsElement) {
+      panel.open = true;
+      panel.querySelector('summary')?.focus();
+    }
+  }
+
   import { shownExpenseDescription } from '$lib/portal/expense-description';
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
   import { approvalQueueHref } from '$lib/portal/approval-queue-page';
@@ -867,6 +875,20 @@
           {remedyLinks}
         />
       </section>
+    {/if}
+    {#if data.user?.role === 'owner_admin' && data.ownerControls && record.approval_state !== 'void'}
+      <nav class="record-actions" aria-label={t('Expense details')}>
+        <a
+          class="secondary-button"
+          href="#owner-expense-edit"
+          onclick={() => revealOwnerAction('owner-expense-edit')}>{t('Edit')}</a
+        >
+        <a
+          class="secondary-button"
+          href="#owner-expense-manage"
+          onclick={() => revealOwnerAction('owner-expense-manage')}>{t('Delete')}</a
+        >
+      </nav>
     {/if}
     {#if data.canSubmitDraft && !submissionBlocked}
       <section class="detail-panel record-detail-copy" aria-label={t('Draft actions')}>

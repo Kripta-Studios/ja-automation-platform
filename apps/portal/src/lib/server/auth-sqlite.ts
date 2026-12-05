@@ -23,18 +23,14 @@ async function acquireWriter(sqlite: DatabaseSync): Promise<void> {
 export function authSqliteDatabase(sqlite: DatabaseSync) {
   // This is the dedicated Better Auth connection. The dialect holds its
   // connection mutex until executeQuery (including asynchronous waits) settles.
-  sqlite.exec('PRAGMA busy_timeout=0');
+  const { timeout } = sqlite.prepare('PRAGMA busy_timeout').get() as { timeout: number };
   const dialect = new NodeSqliteDialect({
     database: sqlite,
     async onCreateConnection(connection) {
       const execute = connection.executeQuery.bind(connection);
       connection.executeQuery = async function <R>(query: Parameters<typeof execute>[0]) {
-        // The driver starts explicit Better Auth transactions using raw "begin".
-        // Take the writer slot before reading a snapshot that will be updated.
-        if (query.sql === 'begin') {
-          await acquireWriter(sqlite);
-          return { rows: [] };
-        }
+        // Better Auth also runs explicit transactions (e.g. signup, across a
+        // password hash). Leave their lock timing and rollback semantics intact.
         const kind = query.query.kind;
         if (
           sqlite.isTransaction ||
@@ -42,7 +38,12 @@ export function authSqliteDatabase(sqlite: DatabaseSync) {
         )
           return execute<R>(query);
 
-        await acquireWriter(sqlite);
+        sqlite.exec('PRAGMA busy_timeout=0');
+        try {
+          await acquireWriter(sqlite);
+        } finally {
+          sqlite.exec(`PRAGMA busy_timeout=${timeout}`);
+        }
         try {
           const result = await execute<R>(query);
           sqlite.exec('COMMIT');

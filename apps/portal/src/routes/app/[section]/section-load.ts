@@ -32,6 +32,7 @@ import { mondayOf } from '$lib/server/portal-week';
 import { listSignedWeekSheets, signedSheetWeekSent } from '$lib/server/signed-week-sheets';
 import { workerPayOutstanding } from '$lib/server/worker-pay-outstanding';
 import { listProjectSettlementWorkers } from '$lib/server/finance-settlement-workers';
+import { financeResultCache } from '$lib/server/finance-read-cache';
 import { buildMoneyOverview, slimFinancePortfolio } from '$lib/server/money-overview';
 import { canReadFinanceEngine, moneyFinanceSummary } from '$lib/server/finance-engine-api';
 import { withNetOutstanding } from '$lib/server/invoice-balance';
@@ -205,6 +206,8 @@ const sections = [
   'accounting',
   'audit',
 ];
+
+const cachedMoneyOverview = financeResultCache<ReturnType<typeof buildMoneyOverview>>();
 
 export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
   const section = params.section;
@@ -2193,21 +2196,37 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           ...(financeView === 'overview'
             ? {
                 // R5: income side only for a back office without "sees worker pay".
-                moneyOverview: moneyOverviewFor(context.principal, buildMoneyOverview(
-                  context.v3,
+                moneyOverview: moneyOverviewFor(
                   context.principal,
-                  url.searchParams.get('period'),
-                  {
-                    includeArchived,
-                    search: financeSearch,
-                    limit: financeListLimit,
-                    holders: invoiceSourceHolders(context.sqlite),
-                    expensesWaiting: approvedExpensesWaiting(
-                      context.sqlite,
-                      (projects as Array<Record<string, unknown>>).map((project) => String(project.id)),
+                  cachedMoneyOverview(
+                    context.sqlite,
+                    JSON.stringify([
+                      context.principal.userId,
+                      context.principal.role,
+                      [...context.principal.projectIds].sort(),
+                      financeToday,
+                      url.searchParams.get('period'),
+                      includeArchived,
+                      financeSearch,
+                      financeListLimit,
+                    ]),
+                    () => buildMoneyOverview(
+                      context.v3,
+                      context.principal,
+                      url.searchParams.get('period'),
+                      {
+                        includeArchived,
+                        search: financeSearch,
+                        limit: financeListLimit,
+                        holders: invoiceSourceHolders(context.sqlite),
+                        expensesWaiting: approvedExpensesWaiting(
+                          context.sqlite,
+                          (projects as Array<Record<string, unknown>>).map((project) => String(project.id)),
+                        ),
+                      },
                     ),
-                  },
-                )),
+                  ),
+                ),
               }
             : {}),
           ...(financeView === 'commercial'

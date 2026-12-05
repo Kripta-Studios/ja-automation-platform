@@ -26,6 +26,7 @@ import {
 } from '@ja/database';
 import { openPortalRepository } from './portal-repository';
 import { databaseKey, projectFingerprints } from './home-project-finance';
+import { financeDatabaseGeneration, financeResultCache } from './finance-read-cache';
 import { hidesWorkerPay } from './back-office-visibility';
 
 export const financeApiHeaders = {
@@ -79,8 +80,9 @@ export function openFinanceEngineContext(
 // ---- Shared per-project cache ---------------------------------------------------------------
 const MAX_AGE_MS = 5 * 60 * 1000;
 const MAX_ENTRIES = 400;
-const cache = new Map<string, { fingerprint: string; at: number; value: ProjectEconomics }>();
+const cache = new Map<string, { fingerprint: string; at: number; generation?: object; value: ProjectEconomics }>();
 const extraFingerprints = new WeakMap<DatabaseSync, Map<string, string>>();
+let summaryCache = financeResultCache<FinanceSummary>();
 let computeCount = 0;
 
 /** Test hook: how many project calculations ran (a change in one project recomputes it only). */
@@ -89,6 +91,7 @@ export function financeEngineComputeCount(): number {
 }
 export function clearFinanceEngineCache(): void {
   cache.clear();
+  summaryCache = financeResultCache<FinanceSummary>();
 }
 
 const R4_PER_PROJECT = [
@@ -140,18 +143,24 @@ function r4Fingerprints(sqlite: DatabaseSync): Map<string, string> {
  * for one role is never served to another (plan 16 FP6).
  */
 export function cachedEconomicsLoader(context: Context, engine: FinanceEngine): ProjectEconomicsLoader {
+  const generation = financeDatabaseGeneration(context.sqlite);
+  const database = databaseKey(context.sqlite);
   return (projectId, from, to, principal) => {
+    const key = [database, principal.role, projectId, from, to].join('\u0000');
+    const hit = cache.get(key);
+    const now = Date.now();
+    if (generation && hit?.generation === generation && now - hit.at < MAX_AGE_MS) return hit.value;
     const base = projectFingerprints(context.sqlite).get(projectId) ?? '';
     const extra = r4Fingerprints(context.sqlite);
     const fingerprint = `${base}#${extra.get('') ?? ''}#${extra.get(projectId) ?? ''}`;
-    const key = [databaseKey(context.sqlite), principal.role, projectId, from, to].join('\u0000');
-    const hit = cache.get(key);
-    const now = Date.now();
-    if (hit && hit.fingerprint === fingerprint && now - hit.at < MAX_AGE_MS) return hit.value;
+    if (hit && hit.fingerprint === fingerprint && now - hit.at < MAX_AGE_MS) {
+      hit.generation = generation;
+      return hit.value;
+    }
     computeCount += 1;
     const value = engine.projectEconomics(projectId, from, to, principal);
     if (cache.size >= MAX_ENTRIES) cache.delete(cache.keys().next().value!);
-    cache.set(key, { fingerprint, at: now, value });
+    cache.set(key, { fingerprint, at: now, generation, value });
     return value;
   };
 }
@@ -210,7 +219,10 @@ export function moneyFinanceSummary(
       ['this_month', 'last_month', 'this_year', 'last_year'].includes(periodKey ?? '') ? periodKey : 'this_month',
       today,
     );
-    return financeSummary(engine, context.principal, period, {}, cachedEconomicsLoader(context, engine));
+    const key = JSON.stringify([context.principal.userId, context.principal.role, period]);
+    return summaryCache(context.sqlite, key, () =>
+      financeSummary(engine, context.principal, period, {}, cachedEconomicsLoader(context, engine)),
+    );
   } catch (error) {
     console.error('finance summary unavailable', error instanceof Error ? error.message : error);
     return null;

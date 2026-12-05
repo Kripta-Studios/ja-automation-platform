@@ -420,6 +420,12 @@ type OverrideInput = Readonly<{
   priority?: number;
 }>;
 
+type WorkerOvertimePolicy = WeeklyOvertimeRules & { pay: string; multiplierBps: number | null };
+type WorkerOvertimeRead = {
+  extras: AssignmentExtrasResolver;
+  policyOn: (date: string) => WorkerOvertimePolicy | null;
+};
+
 type TimeRow = {
   id: string;
   project_id: string;
@@ -2792,7 +2798,7 @@ export class V3Repository {
   private workerOvertimePolicyFor(
     projectId: string,
     workDate: string,
-  ): (WeeklyOvertimeRules & { pay: string; multiplierBps: number | null }) | null {
+  ): WorkerOvertimePolicy | null {
     const row = this.sqlite
       .prepare(
         `SELECT worker_overtime_pay,worker_overtime_multiplier_bps,
@@ -2890,6 +2896,7 @@ export class V3Repository {
   private derivedWorkerOvertime(
     row: TimeRow,
     rule: CompensationRuleRow,
+    read?: WorkerOvertimeRead,
   ): {
     sourceCategory: string;
     premiumMinutes: number;
@@ -2915,9 +2922,9 @@ export class V3Repository {
         ? regularCandidate
         : rule;
     const regularRate = BigInt(regularRule.rate_minor);
-    const extra = new AssignmentExtrasResolver(this.sqlite, row.project_id).on(row.worker_id, row.work_date)
-      ?.overtimeWorker;
-    const policy = this.workerOvertimePolicyFor(row.project_id, row.work_date);
+    const extras = read?.extras ?? new AssignmentExtrasResolver(this.sqlite, row.project_id);
+    const extra = extras.on(row.worker_id, row.work_date)?.overtimeWorker;
+    const policy = read ? read.policyOn(row.work_date) : this.workerOvertimePolicyFor(row.project_id, row.work_date);
     const premiumRate = extra
       ? (overtimeRateFromExtra(extra, regularRate) ?? regularRate)
       : policy?.pay === 'multiplier' && policy.multiplierBps
@@ -2936,6 +2943,7 @@ export class V3Repository {
     rule: CompensationRuleRow | null,
     clientRate: LaborRateRow | null,
     derivedResolved = false,
+    overtimeRead?: WorkerOvertimeRead,
   ): bigint {
     if (!rule) return 0n;
     if (rule.rule_type === 'PercentageOfEligibleClientLabor') {
@@ -2952,7 +2960,7 @@ export class V3Repository {
         percentageBps: rule.percentage_bps ?? 0,
       }).minorUnits;
     }
-    const derived = derivedResolved ? null : this.derivedWorkerOvertime(row, rule);
+    const derived = derivedResolved ? null : this.derivedWorkerOvertime(row, rule, overtimeRead);
     if (derived) {
       const asRegular = (minutes: number) =>
         minutes > 0
@@ -5210,6 +5218,15 @@ export class V3Repository {
       if ('failure' in cached) throw cached.failure;
       return cached.value as T;
     };
+    // One project read sees the same effective extras and overtime policy for every slice.
+    const payPolicies = new Map<string, WorkerOvertimePolicy | null>();
+    const overtimeRead: WorkerOvertimeRead = {
+      extras: new AssignmentExtrasResolver(this.sqlite, projectId),
+      policyOn: (date) => {
+        if (!payPolicies.has(date)) payPolicies.set(date, this.workerOvertimePolicyFor(projectId, date));
+        return payPolicies.get(date) ?? null;
+      },
+    };
     const policyByDate = new Map<string, EffectiveTimeCommercialPolicy | null>();
     const commercialSlicesBySource = new Map<string, readonly TimeCommercialSlice[]>();
     // Rows grouped by date in one pass: filtering every row again per date was quadratic.
@@ -5259,7 +5276,7 @@ export class V3Repository {
     const economics: Array<Record<string, OutputValue>> = [];
     const compensationAllocator = new ProjectCompensationAllocator(project.currency);
     const approvedUnbilledSources: Array<Record<string, unknown>> = [];
-    const approvedCommerciallyBillableSourceIds = new Set<string>();
+    const approvedBillableDays = new Map<string, typeof time>();
     const dailyBillable = new Map<
       string,
       { workerId: string; workDate: string; minutes: number; rate: bigint }
@@ -5306,6 +5323,7 @@ export class V3Repository {
         minutes: slice.minutes,
         category: slice.category === 'overtime' ? 'overtime' : row.category,
       }));
+      let sourceIssues: Set<string> | undefined;
       const financeRule = <T>(resolve: () => T): T | null => {
         try {
           return resolve();
@@ -5313,8 +5331,11 @@ export class V3Repository {
           const prefix = 'Commercial terms require configuration: ';
           if (!(error instanceof V3ConflictError) || !error.message.startsWith(prefix)) throw error;
           const code = error.message.slice(prefix.length);
-          if (!timeFinanceReasons.some((issue) => issue.code === code && issue.sourceId === row.id))
+          sourceIssues ??= new Set();
+          if (!sourceIssues.has(code)) {
+            sourceIssues.add(code);
             timeFinanceReasons.push({ code, sourceId: row.id });
+          }
           return null;
         }
       };
@@ -5533,6 +5554,8 @@ export class V3Repository {
           item.row,
           item.compensationRule,
           clientRate?.currency === project.currency ? clientRate : null,
+          false,
+          overtimeRead,
         );
         const additional = compensationAllocator.additionalForApprovedSource({
           sourceId: row.id,
@@ -5554,13 +5577,12 @@ export class V3Repository {
                 : item.row.category === 'overtime' &&
                     rule &&
                     (rule.overtime_method !== 'NONE' ||
-                      new AssignmentExtrasResolver(this.sqlite, projectId).on(row.worker_id, row.work_date)
-                        ?.overtimeWorker)
+                      overtimeRead.extras.on(row.worker_id, row.work_date)?.overtimeWorker)
                   ? 'overtime'
                   : 'hours',
             amountMinor: sourceCompensation + additional,
             rateMinor: hourly
-              ? this.compensationAmount({ ...item.row, minutes: 60 }, rule, null)
+              ? this.compensationAmount({ ...item.row, minutes: 60 }, rule, null, false, overtimeRead)
               : null,
             currency: rule?.currency ?? project.currency,
             ruleId: rule?.id ?? null,
@@ -5574,7 +5596,12 @@ export class V3Repository {
         collector.overhead.set(row.id, cost);
       }
       if (commerciallyBillableSlices.length > 0) {
-        approvedCommerciallyBillableSourceIds.add(row.id);
+        if (project.client_daily_minimum_minutes !== null && approved) {
+          const key = row.worker_id + ':' + row.work_date;
+          const group = approvedBillableDays.get(key);
+          if (group) group.push(row);
+          else approvedBillableDays.set(key, [row]);
+        }
         const sourceBillableMinutes = commerciallyBillableSlices.reduce(
           (sum, slice) => sum + slice.minutes,
           0,
@@ -5682,30 +5709,16 @@ export class V3Repository {
             topUp,
           ).minorUnits;
           dailyMinimumTopUp += topUpMinor;
+          const allSourceTimeRows = approvedBillableDays.get(daily.workerId + ':' + daily.workDate) ?? [];
           dailyMinimumAdjustments.push({
             workerId: daily.workerId,
             workDate: daily.workDate,
-            sourceTimeIds: time
-              .filter(
-                (row) =>
-                  row.worker_id === daily.workerId &&
-                  row.work_date === daily.workDate &&
-                  (row.approval_state === 'approved' || row.approval_state === 'locked') &&
-                  approvedCommerciallyBillableSourceIds.has(row.id),
-              )
-              .map((row) => row.id),
+            sourceTimeIds: allSourceTimeRows.map((row) => row.id),
             adjustmentMinutes: topUp,
             rateMinor: daily.rate.toString(),
             revenueMinor: topUpMinor.toString(),
             sourceType: 'derived_daily_minimum',
           });
-          const allSourceTimeRows = time.filter(
-            (row) =>
-              row.worker_id === daily.workerId &&
-              row.work_date === daily.workDate &&
-              (row.approval_state === 'approved' || row.approval_state === 'locked') &&
-              approvedCommerciallyBillableSourceIds.has(row.id),
-          );
           const sourceTimeIds = allSourceTimeRows
             .filter(
               (row) =>

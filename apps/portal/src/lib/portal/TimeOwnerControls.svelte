@@ -48,6 +48,7 @@
     record,
     approved = true,
     waiting = false,
+    onchanged,
   }: {
     id: string;
     version: number;
@@ -67,6 +68,11 @@
     approved?: boolean;
     /** R2: waiting hours (Owner): the edit form also offers "Save and approve". */
     waiting?: boolean;
+    /**
+     * R2 follow-up: the panel inside the project tab's edit sheet. Called after every saved
+     * change instead of leaving the page (delete, reopen); the sheet reloads the list.
+     */
+    onchanged?: (operation: string) => void;
   } = $props();
 
   const c = (key: TimeOwnerControlsCopyKey, params: Record<string, string | number> = {}) =>
@@ -100,6 +106,18 @@
   let fix = $state<OwnerBlockFix | null>(null);
   /** Short confirmation kept outside the forms so it survives the reload of the page data. */
   let done = $state<TimeOwnerControlsCopyKey | null>(null);
+  /**
+   * Plan 06 §11: the new day is outside the person's assignment. The notice says who, which
+   * project and which day; its one button resends the same change with `ensureAssignment`.
+   */
+  let extend = $state<{
+    personName: string;
+    projectLabel: string;
+    date: string;
+    operation: string;
+    payload: Record<string, unknown>;
+    reason: string;
+  } | null>(null);
   const reopenedFromUrl = $derived($page.url.searchParams.get('status') === 'reopened');
 
   const shows = (form: FormKey) => Boolean(message) && activeForm === form;
@@ -177,6 +195,7 @@
     if (busy) return;
     const form = formKey(operation);
     done = null;
+    extend = null;
     if (reason.trim().length < 3) {
       fail(form, c('reasonRequired'), 'reason');
       return;
@@ -201,7 +220,22 @@
         code?: string;
         invoice?: { id: string; number: string; state: string } | null;
         fix?: { action: string; href: string | null } | null;
+        assignment?: { personName: string; projectLabel: string; date: string } | null;
       };
+      if (
+        response.status === 409 &&
+        body.code === 'no_assignment' &&
+        body.assignment &&
+        isOwner &&
+        payload.ensureAssignment !== true
+      ) {
+        message = '';
+        failed = false;
+        fix = null;
+        activeForm = form;
+        extend = { ...body.assignment, operation, payload, reason };
+        return;
+      }
       if (!response.ok || !body.success) {
         const block =
           response.status === 409 && body.code
@@ -232,6 +266,12 @@
       revertReason = '';
       editReason = '';
       manageReason = '';
+      if (onchanged) {
+        message = '';
+        done = operation === 'edit_and_approve' ? 'approvedDone' : null;
+        onchanged(operation);
+        return;
+      }
       if (operation === 'delete') {
         message = '';
         await goto(`${base}/app/time?lang=${encodeURIComponent(locale)}&deleted=1`);
@@ -303,6 +343,22 @@
       editReason,
     );
   }
+  /** "Extend the assignment to this day and save": the same change, with the extension. */
+  function extendAndSave() {
+    const current = extend;
+    if (!current) return;
+    void send(current.operation, { ...current.payload, ensureAssignment: true }, current.reason);
+  }
+  const extendDay = (date: string) =>
+    /^\d{4}-\d{2}-\d{2}$/u.test(date)
+      ? new Intl.DateTimeFormat(locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-US', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'UTC',
+        }).format(new Date(`${date}T00:00:00Z`))
+      : date;
   /** "Reload" refreshes the entry (new version); "Edit instead" opens the edit form. */
   async function useFix(current: OwnerBlockFix) {
     fix = null;
@@ -640,6 +696,27 @@
                     {message}
                   </p>{/if}
                 {#if shows('edit') && failed && fix}{@render fixButton(fix)}{/if}
+                {#if extend && activeForm === 'edit'}
+                  <div class="otc-notice otc-extend" role="alert" data-owner-time-extend>
+                    <p>
+                      <strong
+                        >{timeWeekText(locale, 'ownerExtendTitle', {
+                          name: extend.personName,
+                          project: extend.projectLabel,
+                          day: extendDay(extend.date),
+                        })}</strong
+                      >
+                    </p>
+                    <p>{timeWeekText(locale, 'ownerExtendHelp')}</p>
+                    <button
+                      type="button"
+                      class="primary-button"
+                      disabled={busy !== null}
+                      onclick={extendAndSave}
+                      data-owner-time-extend-save>{timeWeekText(locale, 'ownerExtendSave')}</button
+                    >
+                  </div>
+                {/if}
                 <div class="otc-actions">
                   {#if waiting}
                     <button

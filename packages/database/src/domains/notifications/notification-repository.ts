@@ -971,6 +971,19 @@ export class NotificationRepository {
         target: targetId ? `/app/reports/${targetId}` : null,
         title: 'Report review',
       };
+    // R2 follow-up: the Owner fixed and approved the person's record ("Edit and approve").
+    if (kind === 'owner_edited_time')
+      return {
+        sourceId,
+        target: targetId ? `/app/time/${targetId}` : null,
+        title: 'Your hours were changed and approved',
+      };
+    if (kind === 'owner_edited_expense')
+      return {
+        sourceId,
+        target: targetId ? `/app/expenses/${targetId}` : null,
+        title: 'Your expense was changed and approved',
+      };
     if (kind === 'signature_outstanding')
       return {
         sourceId,

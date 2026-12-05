@@ -40,6 +40,8 @@ const sentences: Readonly<Record<string, TimeOwnerControlsCopyKey>> = {
   on_invoice: 'blockOnInvoice',
   on_approved_invoice: 'blockOnInvoice',
   shared_receipt: 'blockSharedReceipt',
+  linked_request: 'blockLinkedRequest',
+  reimbursed: 'blockRefunded',
   correction_open: 'blockCorrectionOpen',
   correction_history: 'blockCorrectionHistory',
   stale: 'blockStale',
@@ -92,6 +94,8 @@ export function ownerBlockFix(
       release_draft: 'draftOpen',
       open_correction: 'fixCorrectionOpen',
       open_receipt: 'fixSharedReceipt',
+      open_request: 'fixLinkedRequest',
+      open_refund: 'fixRefunded',
     };
     const key = keys[block.fix.action];
     if (key) return link(key, server);

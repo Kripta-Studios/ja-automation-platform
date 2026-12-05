@@ -7,6 +7,7 @@
   import { notificationTargetPath } from '../../notifications/target';
   import { periodRange } from '../interval-copy';
   import { notificationTimestamp } from '../../notifications/timestamp';
+  import { ownerChangeLines } from '../../notifications/owner-change-copy';
   import { standaloneActionMessage } from '../../../routes/app/standalone-locale';
   import ProblemNotice from '../ui/ProblemNotice.svelte';
   import RecordBrowser from '../ui/RecordBrowser.svelte';
@@ -97,9 +98,9 @@
   );
   // Plain "what happened + where to fix it" line for the person's own work.
   const quickWords = {
-    en: { time: 'Your hours', expense: 'Your expense', daily: 'Your daily report', technical: 'Your technical report', report: 'Your report', needsChanges: 'Changes requested: {what} for {date}', missing: 'Hours not sent for {date}', sent: 'Hours sent for {date}', fix: 'Fix it', logHours: 'Log hours', open: 'Open', payPaid: 'Your pay for {range} was paid on {date}', payScheduled: 'Your pay for {range} is scheduled for {date}', openPay: 'Open My Pay' },
-    es: { time: 'Tus horas', expense: 'Tu gasto', daily: 'Tu informe diario', technical: 'Tu informe técnico', report: 'Tu informe', needsChanges: 'Cambios solicitados: {what} del {date}', missing: 'Horas sin enviar del {date}', sent: 'Horas enviadas del {date}', fix: 'Corregir', logHours: 'Registrar horas', open: 'Abrir', payPaid: 'Tu pago del {range} se pagó el {date}', payScheduled: 'Tu pago del {range} está programado para el {date}', openPay: 'Abrir Mi pago' },
-    pt: { time: 'Suas horas', expense: 'Sua despesa', daily: 'Seu relatório diário', technical: 'Seu relatório técnico', report: 'Seu relatório', needsChanges: 'Ajustes solicitados: {what} de {date}', missing: 'Horas não enviadas em {date}', sent: 'Horas enviadas em {date}', fix: 'Corrigir', logHours: 'Registrar horas', open: 'Abrir', payPaid: 'Seu pagamento de {range} foi pago em {date}', payScheduled: 'Seu pagamento de {range} está agendado para {date}', openPay: 'Abrir Meu pagamento' },
+    en: { time: 'Your hours', expense: 'Your expense', daily: 'Your daily report', technical: 'Your technical report', report: 'Your report', needsChanges: 'Changes requested: {what} for {date}', missing: 'Hours not sent for {date}', sent: 'Hours sent for {date}', fix: 'Fix it', logHours: 'Log hours', open: 'Open', payPaid: 'Your pay for {range} was paid on {date}', payScheduled: 'Your pay for {range} is scheduled for {date}', openPay: 'Open My Pay', ownerTime: 'Your hours for {date} were changed and approved', ownerExpense: 'Your expense of {date} was changed and approved' },
+    es: { time: 'Tus horas', expense: 'Tu gasto', daily: 'Tu informe diario', technical: 'Tu informe técnico', report: 'Tu informe', needsChanges: 'Cambios solicitados: {what} del {date}', missing: 'Horas sin enviar del {date}', sent: 'Horas enviadas del {date}', fix: 'Corregir', logHours: 'Registrar horas', open: 'Abrir', payPaid: 'Tu pago del {range} se pagó el {date}', payScheduled: 'Tu pago del {range} está programado para el {date}', openPay: 'Abrir Mi pago', ownerTime: 'Tus horas del {date} se cambiaron y aprobaron', ownerExpense: 'Tu gasto del {date} se cambió y aprobó' },
+    pt: { time: 'Suas horas', expense: 'Sua despesa', daily: 'Seu relatório diário', technical: 'Seu relatório técnico', report: 'Seu relatório', needsChanges: 'Ajustes solicitados: {what} de {date}', missing: 'Horas não enviadas em {date}', sent: 'Horas enviadas em {date}', fix: 'Corrigir', logHours: 'Registrar horas', open: 'Abrir', payPaid: 'Seu pagamento de {range} foi pago em {date}', payScheduled: 'Seu pagamento de {range} está agendado para {date}', openPay: 'Abrir Meu pagamento', ownerTime: 'Suas horas de {date} foram alteradas e aprovadas', ownerExpense: 'Sua despesa de {date} foi alterada e aprovada' },
   } as const;
   const longDate = (iso: string) =>
     /^\d{4}-\d{2}-\d{2}$/u.test(iso)
@@ -142,6 +143,24 @@
           .replace('{date}', longDate(day!)),
         cta: words.openPay,
         href: `${base}/app/pay?start=${start}&end=${end}&lang=${locale}`,
+      };
+    }
+    // R2 follow-up: "Edit and approve" tells the worker what changed (in-app only).
+    const ownerEdited = /^owner_edited_(time|expense)$/u.exec(kind)?.[1];
+    if (ownerEdited && date) {
+      const target = notificationTargetPath(row.target);
+      return {
+        title: (ownerEdited === 'time' ? words.ownerTime : words.ownerExpense).replace(
+          '{date}',
+          longDate(date),
+        ),
+        cta: words.open,
+        href:
+          ownerEdited === 'time'
+            ? `${base}/app/time?day=${date}&lang=${locale}`
+            : target
+              ? base + target
+              : '',
       };
     }
     const returned = /^approval_returned_(time|expense|daily|technical)$/u.exec(kind)?.[1] ??
@@ -448,7 +467,10 @@
             </small>
             {#if row.record_date}<span>{translate('Record date')}: {longDate(String(row.record_date))}</span
               >{/if}
-            {#if Array.isArray(row.changed_fields) && row.changed_fields.length}
+            {#if Array.isArray(row.owner_changes) && row.owner_changes.length}
+              {@const lines = ownerChangeLines(locale, row.owner_changes, row.owner_changes_currency)}
+              {#each lines as line (line)}<span class="change-summary" data-owner-change>{line}</span>{/each}
+            {:else if Array.isArray(row.changed_fields) && row.changed_fields.length}
               <span class="change-summary"
                 >{translate('Changed:')}
                 {row.changed_fields

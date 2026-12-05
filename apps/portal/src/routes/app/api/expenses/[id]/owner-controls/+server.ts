@@ -18,6 +18,9 @@ import { ownerExpenseControls } from '$lib/server/owner-expense-controls';
  * - delete / reopen: Owner; delete voids an expense with a classification history
  * `releaseDraft: true` is the consent to take the expense off its draft invoice in the same
  * transaction. Failures keep `message` and add `code`, the blocking `invoice` and `fix`.
+ * `ensureAssignment: true` (edit, edit_and_approve) extends the assignment to the expense day;
+ * without it a day outside the assignment answers 409 no_assignment with `assignment`.
+ * GET answers the panel data ({ status, record }) for the project tab's edit sheet.
  * No email is ever sent from here.
  */
 const headers = { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' };
@@ -38,6 +41,8 @@ const editFields = {
   unitAmountMinor: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   assignmentExtraItemId: id.nullable().optional(),
   clientTreatment: z.enum(['reimbursable', 'non_billable']).optional(),
+  /** Plan 06 §11: extend (or create) the assignment when the day is outside it. */
+  ensureAssignment: z.boolean().optional(),
 };
 const bodySchema = z.discriminatedUnion('operation', [
   z
@@ -120,6 +125,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         unitAmountMinor: input.unitAmountMinor,
         assignmentExtraItemId: input.assignmentExtraItemId,
         clientTreatment: input.clientTreatment,
+        ensureAssignment: input.ensureAssignment === true,
       };
       result =
         input.operation === 'edit'
@@ -174,9 +180,68 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         code,
         invoice: blocked?.invoice ?? null,
         fix: blocked?.fix ?? null,
+        assignment: blocked?.assignment ?? null,
         correlationId,
       },
       { status, headers },
+    );
+  } finally {
+    context?.sqlite.close();
+  }
+};
+
+/** The expense's panel data for the project tab's edit sheet (same DTO as the expense page). */
+export const GET: RequestHandler = async ({ locals, params }) => {
+  const correlationId = locals.correlationId || randomUUID();
+  if (!locals.user || !locals.session)
+    return json({ success: false, correlationId }, { status: 401, headers });
+  if (!['owner_admin', 'finance_admin'].includes(String(locals.user.role)))
+    return failure(403, 'forbidden', correlationId);
+  const expense = id.safeParse(params.id);
+  if (!expense.success) return failure(400, 'validation', correlationId);
+  let context: ReturnType<typeof openPortalRepository> | undefined;
+  try {
+    context = openPortalRepository(locals);
+    const status = ownerExpenseControls(context).status(context.principal, expense.data);
+    const row = context.sqlite
+      .prepare(
+        `SELECT e.id,e.spent_on,e.category,e.vendor,e.description,e.amount_minor,e.currency,
+                e.client_treatment,e.quantity,e.unit_amount_minor,u.name worker_name
+           FROM expense e LEFT JOIN user u ON u.id=e.worker_id WHERE e.id=?`,
+      )
+      .get(expense.data) as Record<string, string | number | null> | undefined;
+    if (!row) return failure(404, 'not_found', correlationId);
+    return json(
+      {
+        success: true,
+        status,
+        workerName: String(row.worker_name ?? ''),
+        record: {
+          spent_on: String(row.spent_on),
+          category: String(row.category),
+          vendor: String(row.vendor ?? ''),
+          description: String(row.description ?? ''),
+          amount_minor: Number(row.amount_minor),
+          currency: String(row.currency),
+          client_treatment: String(row.client_treatment),
+          quantity: row.quantity == null ? null : Number(row.quantity),
+          unit_amount_minor: row.unit_amount_minor == null ? null : Number(row.unit_amount_minor),
+        },
+      },
+      { headers },
+    );
+  } catch (caught) {
+    const status =
+      caught instanceof AccessDeniedError ? 403 : caught instanceof ValidationError ? 404 : 500;
+    if (status === 500)
+      console.error('Owner expense panel unavailable', {
+        correlationId,
+        cause: caught instanceof Error ? { name: caught.name, message: caught.message } : 'unknown',
+      });
+    return failure(
+      status,
+      status === 403 ? 'forbidden' : status === 404 ? 'not_found' : 'error',
+      correlationId,
     );
   } finally {
     context?.sqlite.close();

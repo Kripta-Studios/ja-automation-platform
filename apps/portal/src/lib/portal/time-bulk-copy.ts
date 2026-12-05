@@ -253,6 +253,84 @@ const copy = {
   ],
   confirmDeleteOne: ['Delete 1 entry', 'Eliminar 1 entrada', 'Excluir 1 entrada'],
   saving: ['Saving…', 'Guardando…', 'Salvando…'],
+  // R2 follow-up (plan 06 §5.5, catalogue 4.15): bulk "Edit hours", one change for every row.
+  outcomeEdit: ['Edit hours', 'Editar horas', 'Editar horas'],
+  outcomeEditHelp: [
+    'Change one thing for all selected rows.',
+    'Cambia una cosa en todas las filas seleccionadas.',
+    'Altere uma coisa em todas as linhas selecionadas.',
+  ],
+  editKindCategory: ['Change the type', 'Cambiar el tipo', 'Alterar o tipo'],
+  editKindMinutes: ['Set the hours', 'Fijar las horas', 'Definir as horas'],
+  editKindAdd: ['Add or remove hours', 'Sumar o restar horas', 'Somar ou subtrair horas'],
+  editNewType: ['New type', 'Tipo nuevo', 'Novo tipo'],
+  editTypeRegular: ['Work', 'Trabajo', 'Trabalho'],
+  editTypeOvertime: ['Overtime', 'Horas extra', 'Horas extras'],
+  editTypeTravel: ['Travel', 'Viaje', 'Viagem'],
+  editTypeStandby: ['Standby', 'Guardia', 'Sobreaviso'],
+  editHoursLabel: [
+    'Hours for each row (for example 8 or 7:30)',
+    'Horas de cada fila (por ejemplo 8 o 7:30)',
+    'Horas de cada linha (por exemplo 8 ou 7:30)',
+  ],
+  editAddLabel: [
+    'Hours to add to each row (put - in front to remove, for example -0:30)',
+    'Horas que se suman a cada fila (pon - delante para restar, por ejemplo -0:30)',
+    'Horas a somar em cada linha (coloque - na frente para subtrair, por exemplo -0:30)',
+  ],
+  editHoursInvalid: [
+    'Enter hours greater than 0 and no more than 24.',
+    'Introduce horas mayores que 0 y no más de 24.',
+    'Informe horas maiores que 0 e no máximo 24.',
+  ],
+  editAddInvalid: [
+    'Add or remove between 1 minute and 10 hours.',
+    'Suma o resta entre 1 minuto y 10 horas.',
+    'Some ou subtraia entre 1 minuto e 10 horas.',
+  ],
+  effectEdit: [
+    'Each row is checked like a single edit. When the hours change, start, end and break times are cleared. Rows that are waiting stay waiting; approved rows stay approved.',
+    'Cada fila se revisa como una edición suelta. Si cambian las horas, se borran la hora de inicio, fin y pausa. Las filas en espera siguen en espera; las aprobadas siguen aprobadas.',
+    'Cada linha é verificada como uma edição avulsa. Se as horas mudam, início, fim e pausa são apagados. Linhas aguardando continuam aguardando; aprovadas continuam aprovadas.',
+  ],
+  presetEditType: ['Wrong type of hours', 'Tipo de horas equivocado', 'Tipo de horas errado'],
+  presetEditHours: [
+    'Wrong number of hours',
+    'Número de horas equivocado',
+    'Número de horas errado',
+  ],
+  confirmEdit: ['Edit {count} entries', 'Editar {count} entradas', 'Editar {count} entradas'],
+  confirmEditOne: ['Edit 1 entry', 'Editar 1 entrada', 'Editar 1 entrada'],
+  doneEdit: [
+    'Done: {count} changed ({hours} h).',
+    'Hecho: {count} cambiados ({hours} h).',
+    'Feito: {count} alterados ({hours} h).',
+  ],
+  doneEditOne: [
+    'Done: 1 changed ({hours} h).',
+    'Hecho: 1 cambiado ({hours} h).',
+    'Feito: 1 alterado ({hours} h).',
+  ],
+  extendBulk: [
+    'Extend the assignments and continue',
+    'Ampliar las asignaciones y continuar',
+    'Estender as atribuições e continuar',
+  ],
+  extendBulkHelp: [
+    'Rates and extras follow the assignment. The assignments are extended to these days in the same step and the people are notified.',
+    'Las tarifas y los extras siguen a la asignación. Las asignaciones se amplían a estos días en el mismo paso y se avisa a las personas.',
+    'As tarifas e os extras seguem a atribuição. As atribuições são estendidas a estes dias no mesmo passo e as pessoas são avisadas.',
+  ],
+  draftContinue: [
+    'Change and take off the draft',
+    'Cambiar y quitar del borrador',
+    'Alterar e tirar do rascunho',
+  ],
+  draftContinueHelp: [
+    'They are on draft invoices {labels}. They come off the drafts in the same step.',
+    'Están en los borradores de factura {labels}. Se quitan de los borradores en el mismo paso.',
+    'Estão nos rascunhos de fatura {labels}. Saem dos rascunhos no mesmo passo.',
+  ],
   doneMark: [
     '{count} entries ({hours} h) marked as invoiced outside.',
     '{count} entradas ({hours} h) marcadas como facturadas fuera.',
@@ -445,6 +523,21 @@ const blockCopy = {
     'Linked to a shared receipt. The date cannot change here.',
     'Vinculado a un recibo compartido. Aquí no se puede cambiar la fecha.',
     'Ligado a um recibo compartilhado. A data não pode mudar aqui.',
+  ],
+  linked_request: [
+    'Sent together with an expense. Change the expense first.',
+    'Enviadas junto con un gasto. Cambia primero el gasto.',
+    'Enviadas junto com uma despesa. Altere a despesa primeiro.',
+  ],
+  reimbursed: [
+    'Its expense was already refunded to the worker.',
+    'Su gasto ya se reembolsó al trabajador.',
+    'A despesa delas já foi reembolsada ao trabalhador.',
+  ],
+  no_assignment: [
+    'No assignment for this person on that day.',
+    'Sin asignación para esta persona ese día.',
+    'Sem atribuição para esta pessoa nesse dia.',
   ],
   already_external: [
     'Already marked as invoiced outside.',

@@ -23,12 +23,20 @@ import { openPortalRepository } from '$lib/server/portal-repository';
  * Every operation needs a reason and writes one audit event. Failures keep `message` and add a
  * stable `code` (block code, 'validation', 'forbidden' or 'error'), the blocking `invoice`
  * and the next step `fix` ({ action, href } with href relative to the portal base path).
+ * `ensureAssignment: true` (edit, edit_and_approve; Owner) extends the person's assignment to
+ * the new day in the same transaction; without it a day outside the assignment answers 409
+ * no_assignment with `assignment` ({ personName, projectLabel, date }) for the notice.
+ *
+ * GET answers the panel data of one entry ({ status, record }) for the in-place edit sheet of
+ * the project Hours tab (Owner, Finance).
  */
 const headers = { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' };
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,199}$/u);
 const reason = z.string().trim().min(3).max(2000);
 const version = z.number().int().min(1);
 const releaseDraft = z.boolean().optional();
+/** Plan 06 §11: extend (or create) the assignment when the new day is outside it. */
+const ensureAssignment = z.boolean().optional();
 const clock = z
   .string()
   .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u)
@@ -59,6 +67,7 @@ const bodySchema = z.discriminatedUnion('operation', [
       breakMinutes: z.number().int().min(0).max(1439).nullable(),
       summary: z.string().trim().max(5000),
       releaseDraft,
+      ensureAssignment,
     })
     .strict(),
   z
@@ -73,6 +82,7 @@ const bodySchema = z.discriminatedUnion('operation', [
       endTime: clock,
       breakMinutes: z.number().int().min(0).max(1439).nullable(),
       summary: z.string().trim().max(5000),
+      ensureAssignment,
     })
     .strict(),
 ]);
@@ -126,7 +136,11 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
   let context: ReturnType<typeof openPortalRepository> | undefined;
   try {
     context = openPortalRepository(locals);
-    const controls = new OwnerTimeControls(context.sqlite);
+    const repository = context.repository;
+    const controls = new OwnerTimeControls(context.sqlite, {
+      ensureAssignment: (principal, value) =>
+        repository.ownerEnsureCoveringAssignment(principal, value),
+    });
     let result: unknown;
     if (input.operation === 'mark_external')
       result = controls.markInvoicedExternally(context.principal, {
@@ -144,7 +158,6 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
       });
     else if (input.operation === 'edit_and_approve') {
       const principal = context.principal;
-      const repository = context.repository;
       result = controls.editAndApprove(
         principal,
         {
@@ -158,6 +171,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
           endTime: input.endTime,
           breakMinutes: input.breakMinutes,
           summary: input.summary,
+          ensureAssignment: input.ensureAssignment === true,
         },
         (timeEntryId) => repository.operationalApproveTime(principal, timeEntryId, 'approved'),
       );
@@ -174,6 +188,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         breakMinutes: input.breakMinutes,
         summary: input.summary,
         releaseDraft: input.releaseDraft === true,
+        ensureAssignment: input.ensureAssignment === true,
       });
     else
       result = controls.manageApprovedTime(context.principal, {
@@ -221,10 +236,67 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         code,
         invoice: caught instanceof OwnerTimeBlockedError ? caught.block.invoice : null,
         fix: caught instanceof OwnerTimeBlockedError ? caught.block.fix : null,
+        assignment:
+          caught instanceof OwnerTimeBlockedError ? (caught.block.assignment ?? null) : null,
         correlationId,
       },
       { status, headers },
     );
+  } finally {
+    context?.sqlite.close();
+  }
+};
+
+/** The entry's panel data for the project tab's edit sheet (same DTO as the entry page). */
+export const GET: RequestHandler = async ({ locals, params }) => {
+  const correlationId = locals.correlationId || randomUUID();
+  if (!locals.user || !locals.session)
+    return json({ success: false, correlationId }, { status: 401, headers });
+  if (!['owner_admin', 'finance_admin'].includes(String(locals.user.role)))
+    return json({ success: false, code: 'forbidden', correlationId }, { status: 403, headers });
+  const entry = id.safeParse(params.id);
+  if (!entry.success)
+    return json({ success: false, code: 'validation', correlationId }, { status: 400, headers });
+  let context: ReturnType<typeof openPortalRepository> | undefined;
+  try {
+    context = openPortalRepository(locals);
+    const status = new OwnerTimeControls(context.sqlite).status(context.principal, entry.data);
+    const row = context.sqlite
+      .prepare(
+        `SELECT id,version,approval_state,work_date,category,minutes,start_time,end_time,
+                break_minutes,activity_summary FROM time_entry WHERE id=?`,
+      )
+      .get(entry.data) as Record<string, string | number | null> | undefined;
+    if (!row)
+      return json({ success: false, code: 'not_found', correlationId }, { status: 404, headers });
+    return json(
+      {
+        success: true,
+        status,
+        record: {
+          id: String(row.id),
+          version: Number(row.version),
+          approval_state: String(row.approval_state),
+          work_date: String(row.work_date),
+          category: String(row.category),
+          minutes: Number(row.minutes),
+          start_time: row.start_time ? String(row.start_time) : null,
+          end_time: row.end_time ? String(row.end_time) : null,
+          break_minutes: row.break_minutes == null ? null : Number(row.break_minutes),
+          activity_summary: String(row.activity_summary ?? ''),
+        },
+      },
+      { headers },
+    );
+  } catch (caught) {
+    const status =
+      caught instanceof AccessDeniedError ? 403 : caught instanceof ValidationError ? 404 : 500;
+    if (status === 500)
+      console.error('Owner time panel unavailable', {
+        correlationId,
+        cause: caught instanceof Error ? { name: caught.name, message: caught.message } : 'unknown',
+      });
+    return json({ success: false, code: status === 403 ? 'forbidden' : status === 404 ? 'not_found' : 'error', correlationId }, { status, headers });
   } finally {
     context?.sqlite.close();
   }

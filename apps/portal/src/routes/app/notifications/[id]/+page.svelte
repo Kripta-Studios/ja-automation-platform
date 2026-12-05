@@ -18,6 +18,7 @@
   import { notificationCopy, notificationRemovedNote } from '$lib/notifications/copy';
   import { notificationTargetPath } from '$lib/notifications/target';
   import { personDisplayName } from '$lib/portal/display-name';
+  import { ownerChangeLines, ownerChangeWord } from '$lib/notifications/owner-change-copy';
 
   type Value = string | number | boolean | string[] | null | undefined;
   type Notification = Record<string, Value>;
@@ -37,6 +38,19 @@
     Array.isArray(notification.changed_fields) ? notification.changed_fields : [],
   );
   const target = $derived(notificationTargetPath(notification.target));
+  // R2 follow-up: "Edit and approve" tells the worker what changed (in-app notice only).
+  const ownerLines = $derived(
+    ownerChangeLines(
+      locale,
+      (notification as Record<string, unknown>).owner_changes,
+      (notification as Record<string, unknown>).owner_changes_currency,
+    ),
+  );
+  const ownerNote = $derived(
+    typeof (notification as Record<string, unknown>).owner_note === 'string'
+      ? String((notification as Record<string, unknown>).owner_note)
+      : '',
+  );
   // T27 (round 2): dates in the viewer's language and local time, names instead of logins,
   // field names in words, and the reviewer's reason for a returned record.
   const languageTag = $derived(locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-US');
@@ -188,7 +202,15 @@
         <dd>{dayText(notification.record_date)}</dd>
       </div>
     </dl>{/if}
-    {#if changedFields.length > 0}<p class="change-summary">
+    {#if ownerLines.length > 0}
+      <h3 class="owner-change-title">{ownerChangeWord(locale, 'title')}</h3>
+      <ul class="owner-change-list" data-owner-changes>
+        {#each ownerLines as line (line)}<li>{line}</li>{/each}
+      </ul>
+      {#if ownerNote}<p class="notification-reason" data-owner-note>
+          <strong>{ownerChangeWord(locale, 'note')}:</strong> {ownerNote}
+        </p>{/if}
+    {:else if changedFields.length > 0}<p class="change-summary">
         {t('Changed fields')}: {changedFields.map((field) => fieldWord(String(field))).join(', ')}
       </p>{/if}
   </section>

@@ -118,7 +118,13 @@ describe('hours overview "Ready to invoice" filter', () => {
 });
 
 describe('Owner/Finance drill-down billing payload', () => {
-  const allowed = { mark_external: null, revert_external: null, delete: null, reopen: null };
+  const allowed = {
+    mark_external: null,
+    revert_external: null,
+    delete: null,
+    reopen: null,
+    edit: null,
+  };
   const status = (
     ops: Partial<OverviewOwnerStatus['ops']>,
     external: string | null = null,
@@ -165,14 +171,15 @@ describe('Owner/Finance drill-down billing payload', () => {
             revert_external: blocked,
             delete: blocked,
             reopen: blocked,
+            edit: blocked,
           }),
         ],
       ]),
     });
     expect(billing.tooMany).toBe(false);
     expect(billing.selectable.map((item) => [item.id, item.ops])).toEqual([
-      ['a', ['mark_external', 'reopen', 'delete']],
-      ['b', ['revert_external', 'reopen', 'delete']],
+      ['a', ['mark_external', 'reopen', 'delete', 'edit']],
+      ['b', ['revert_external', 'reopen', 'delete', 'edit']],
     ]);
     expect(billing.rows.b).toMatchObject({ outside: true, reference: 'EXT-9', version: 3 });
     expect(billing.rows.c!.ops.mark_external).toEqual({ code: 'on_invoice', invoice, fix: null });

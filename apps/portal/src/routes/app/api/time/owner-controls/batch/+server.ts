@@ -19,6 +19,8 @@ import { openPortalRepository } from '$lib/server/portal-repository';
  * Limits: 200 rows for mark/undo, 50 for delete, reopen and edit.
  * `releaseDraft: true` is the consent to take rows off draft invoices in the same transaction;
  * without it such rows answer code on_draft_invoice and `drafts` names the drafts.
+ * `ensureAssignment: true` (edit) extends the assignments of rows on days they do not cover;
+ * without it such rows answer code no_assignment ("Extend the assignments and continue").
  * All-or-nothing: if any entry is blocked or changed meanwhile, nothing is written and the
  * response lists every blocked entry (409 BATCH_BLOCKED) with its fix button. One audit event
  * per entry, sharing the batch id.
@@ -48,6 +50,7 @@ const bodySchema = z
     reference: z.string().trim().max(200).optional(),
     change: change.optional(),
     releaseDraft: z.boolean().optional(),
+    ensureAssignment: z.boolean().optional(),
     items: z
       .array(z.object({ id, version: z.number().int().min(1) }).strict())
       .min(1)
@@ -61,6 +64,10 @@ const bodySchema = z
   .refine((body) => (body.operation === 'edit') === (body.change !== undefined), {
     message: 'change is required for edit and only allowed there',
     path: ['change'],
+  })
+  .refine((body) => body.ensureAssignment !== true || body.operation === 'edit', {
+    message: 'ensureAssignment is only allowed for edit',
+    path: ['ensureAssignment'],
   })
   .refine((body) => body.items.length <= LIMITS[body.operation], {
     message: 'too many items for this operation',
@@ -119,12 +126,18 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
   let context: ReturnType<typeof openPortalRepository> | undefined;
   try {
     context = openPortalRepository(locals);
-    const result = new OwnerTimeControls(context.sqlite).applyBatch(context.principal, {
+    const repository = context.repository;
+    const controls = new OwnerTimeControls(context.sqlite, {
+      ensureAssignment: (principal, value) =>
+        repository.ownerEnsureCoveringAssignment(principal, value),
+    });
+    const result = controls.applyBatch(context.principal, {
       operation: input.operation,
       reason: input.reason,
       reference: input.operation === 'mark_external' ? (input.reference ?? null) : undefined,
       change: input.operation === 'edit' ? input.change : undefined,
       releaseDraft: input.releaseDraft === true,
+      ensureAssignment: input.operation === 'edit' && input.ensureAssignment === true,
       items: input.items,
     });
     return json(

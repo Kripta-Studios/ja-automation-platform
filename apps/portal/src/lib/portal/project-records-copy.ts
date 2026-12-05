@@ -62,6 +62,21 @@ const copy = {
     'Aún no hay horas en este proyecto.',
     'Ainda não há horas neste projeto.',
   ],
+  // R2 follow-up (plan 06 §10.2 point 4): edit a row in place, without leaving the tab.
+  editSheetTitle: ['Edit {name} · {date}', 'Editar {name} · {date}', 'Editar {name} · {date}'],
+  editSheetLoading: ['Loading…', 'Cargando…', 'Carregando…'],
+  editSheetFailed: [
+    'This record could not be opened here. Open it on its own page.',
+    'Este registro no se pudo abrir aquí. Ábrelo en su propia página.',
+    'Este registro não pôde ser aberto aqui. Abra-o na própria página.',
+  ],
+  editSheetOpenPage: ['Open the full page', 'Abrir la página completa', 'Abrir a página completa'],
+  editSheetClose: ['Close', 'Cerrar', 'Fechar'],
+  editSheetSaved: [
+    'Saved. The list is up to date.',
+    'Guardado. La lista está al día.',
+    'Salvo. A lista está atualizada.',
+  ],
 } as const satisfies Record<string, Triple>;
 
 export type ProjectRecordsCopyKey = keyof typeof copy;

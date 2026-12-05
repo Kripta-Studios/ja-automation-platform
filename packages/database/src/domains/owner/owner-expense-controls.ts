@@ -10,6 +10,15 @@ import type {
   ExpenseCommercialClassificationResult,
 } from '../finance/expense-commercial-classification-repository.ts';
 import { OwnerRecordManagement } from './owner-record-management.ts';
+import {
+  NO_ASSIGNMENT_EXTENSION,
+  NO_ASSIGNMENT_MESSAGE,
+  assignmentCovers,
+  assignmentNeed,
+  type OwnerAssignmentNeed,
+  type OwnerEnsureAssignment,
+} from './owner-assignment-cover.ts';
+import { notifyWorkerOfOwnerEdit } from './owner-edit-notice.ts';
 import { QUANTITY_FORM_MAX, normalizeExpenseQuantity } from '../expenses/expense-quantity.ts';
 import {
   draftHolders,
@@ -85,6 +94,7 @@ export const OWNER_EXPENSE_BLOCK_CODES = [
   'reimbursed',
   'shared_receipt',
   'linked_request',
+  'no_assignment',
   'not_classified',
   'already_external',
   'already_non_billable',
@@ -105,6 +115,7 @@ export type OwnerExpenseFixAction =
   | 'open_receipt'
   | 'open_refund'
   | 'open_request'
+  | 'extend_assignment'
   | 'reload';
 export type OwnerExpenseFix = Readonly<{ action: OwnerExpenseFixAction; href: string | null }>;
 export type OwnerExpenseBlock = Readonly<{
@@ -112,6 +123,8 @@ export type OwnerExpenseBlock = Readonly<{
   message: string;
   invoice: OwnerExpenseInvoiceRef | null;
   fix: OwnerExpenseFix | null;
+  /** `no_assignment`: who, which project and which day (the "Extend the assignment" notice). */
+  assignment?: OwnerAssignmentNeed | null;
 }>;
 
 export class OwnerExpenseBlockedError extends ConflictError {
@@ -220,6 +233,8 @@ export type OwnerExpenseEditInput = Readonly<{
   assignmentExtraItemId?: string | null;
   clientTreatment?: 'reimbursable' | 'non_billable';
   releaseDraft?: boolean;
+  /** Extend (or create) the assignment when the expense lands on a day it does not cover. */
+  ensureAssignment?: boolean;
 }>;
 
 export type OwnerExpenseBatchResult = {
@@ -240,6 +255,8 @@ export type OwnerExpenseControlsDeps = Readonly<{
   ) => ExpenseCommercialClassificationResult;
   /** The repository's Owner operational approval of a waiting expense. */
   approve?: (principal: Principal, expenseId: string) => void;
+  /** The repository's Owner assignment extension ("Extend the assignment", plan 06 §11). */
+  ensureAssignment?: OwnerEnsureAssignment;
 }>;
 
 type ApplyExtra = {
@@ -394,6 +411,32 @@ export class OwnerExpenseControls {
     this.sqlite = sqlite;
     this.records = new OwnerRecordManagement(sqlite);
     this.deps = deps;
+  }
+
+  /**
+   * An expense on a day the person's assignment does not cover: refused with `no_assignment`
+   * unless the Owner chose "Extend the assignment" (same transaction as the change).
+   */
+  private coverAssignment(
+    principal: Principal,
+    row: ExpenseRow,
+    spentOn: string,
+    ensure: boolean,
+  ): void {
+    if (assignmentCovers(this.sqlite, row.project_id, row.worker_id, spentOn)) return;
+    if (!ensure)
+      throw new OwnerExpenseBlockedError({
+        ...block('no_assignment', NO_ASSIGNMENT_MESSAGE),
+        fix: { action: 'extend_assignment', href: null },
+        assignment: assignmentNeed(this.sqlite, row.project_id, row.worker_id, spentOn),
+      });
+    if (!this.deps.ensureAssignment) throw new ConflictError(NO_ASSIGNMENT_EXTENSION);
+    this.deps.ensureAssignment(principal, {
+      projectId: row.project_id,
+      workerId: row.worker_id,
+      date: spentOn,
+      reason: 'Owner changed an expense to a day outside the assignment',
+    });
   }
 
   private assertOwnerOrFinance(principal: Principal): void {
@@ -641,6 +684,8 @@ export class OwnerExpenseControls {
         return facts?.linkedRequestTimeId
           ? { action: 'open_request', href: `/app/time/${enc(facts.linkedRequestTimeId)}` }
           : null;
+      case 'no_assignment':
+        return isOwner ? { action: 'extend_assignment', href: null } : null;
       default:
         return null;
     }
@@ -1187,8 +1232,13 @@ export class OwnerExpenseControls {
     extra: ApplyExtra | undefined,
     auditAction: 'expense.owner_edit' | 'expense.owner_edit_approve' = 'expense.owner_edit',
     allowNoChange = false,
+    ensureAssignment = false,
   ): { id: string; version: number; changedFields: string[] } {
     if (!isStrictIsoCalendarDate(values.spentOn)) throw new ValidationError('Enter a valid date');
+    // Plan 06 §11: a day outside the assignment has no rates or extras. Checked when the date
+    // moves, and always for "Edit and approve".
+    if (values.spentOn !== row.spent_on || auditAction === 'expense.owner_edit_approve')
+      this.coverAssignment(principal, row, values.spentOn, ensureAssignment);
     const category = String(values.category ?? '').trim();
     if (!category || category.length > 80) throw new ValidationError('Choose a valid category');
     const vendor = String(values.vendor ?? '').trim();
@@ -1456,9 +1506,17 @@ export class OwnerExpenseControls {
       if (blocked) throw this.blockedError(blocked, row, facts, principal);
       const release = this.release(principal, row, facts, releaseDraft, 'edit', reason);
       ({ row, facts } = release);
-      const result = this.applyEdit(principal, row, facts, input, reason, {
-        releasedFrom: release.released.map((draft) => draft.invoiceId),
-      });
+      const result = this.applyEdit(
+        principal,
+        row,
+        facts,
+        input,
+        reason,
+        { releasedFrom: release.released.map((draft) => draft.invoiceId) },
+        'expense.owner_edit',
+        false,
+        input.ensureAssignment === true,
+      );
       return release.released.length ? { ...result, releasedDrafts: release.released } : result;
     });
   }
@@ -1486,10 +1544,19 @@ export class OwnerExpenseControls {
         undefined,
         'expense.owner_edit_approve',
         true,
+        input.ensureAssignment === true,
       );
       this.deps.approve(principal, row.id);
       const after = this.row(row.id);
       if (after.approval_state !== 'approved') throw this.staleError();
+      // The worker is told what changed: one in-app notice, never an email.
+      notifyWorkerOfOwnerEdit(this.sqlite, principal, {
+        record: 'expense',
+        id: row.id,
+        workerId: row.worker_id,
+        version: after.version,
+        changedFields: result.changedFields,
+      });
       return { ...result, version: after.version, approved: true as const };
     });
   }

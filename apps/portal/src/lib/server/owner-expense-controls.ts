@@ -14,5 +14,7 @@ export function ownerExpenseControls(
       context.repository.classifyExpenseCommercially(principal, input),
     approve: (principal, expenseId) =>
       context.repository.operationalApproveExpense(principal, expenseId, 'approved'),
+    ensureAssignment: (principal, input) =>
+      context.repository.ownerEnsureCoveringAssignment(principal, input),
   });
 }

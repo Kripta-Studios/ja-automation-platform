@@ -179,6 +179,7 @@ import {
 import { NotificationRepository } from './domains/notifications/index.ts';
 import { digitalWorkNotification } from './domains/notifications/digital-work-followup.ts';
 import { discardOwnerInvoice } from './domains/owner/owner-invoice-management.ts';
+import { ownerEditChanges } from './domains/owner/owner-edit-notice.ts';
 import {
   INVOICE_SNAPSHOT_PRESENTATION_KEYS,
   invoiceSnapshotPresentationEntries,
@@ -867,7 +868,7 @@ export const INVOICE_COLLECTION_BEFORE_ISSUE =
  * detail; any other raw kind stays fully redacted.
  */
 const KNOWN_NOTIFICATION_KIND =
-  /^(?:approval_(?:requested|returned|rejected)_(?:time|expense|daily|technical)|missing_time|missing_receipt|period_ready|period_blocked|signature_outstanding|invoice_overdue|budget_exception|cap_exception|settlement_status_changed|worker_payment_status|pay_period_status|assignment_published|report_(?:submitted|approved|needs_changes|modified))$/u;
+  /^(?:approval_(?:requested|returned|rejected)_(?:time|expense|daily|technical)|missing_time|missing_receipt|period_ready|period_blocked|signature_outstanding|invoice_overdue|budget_exception|cap_exception|settlement_status_changed|worker_payment_status|pay_period_status|assignment_published|report_(?:submitted|approved|needs_changes|modified)|owner_edited_(?:time|expense))$/u;
 
 /** A number the owner chose for a draft replaces the automatic preview number. */
 function withRequestedNumber<T extends { number: string | null }>(requested: string | null, preview: T): T {
@@ -2115,6 +2116,18 @@ export class PortalRepository {
    * extended (or a one-day assignment created), audited and notified, inside the
    * caller's transaction. Other roles never reach this path.
    */
+  /**
+   * R2 follow-up (plan 06 §11): "Extend the assignment" from the Owner's edit of existing hours
+   * or expenses (OwnerTimeControls / OwnerExpenseControls deps). Same path as a new Owner
+   * record: the nearest assignment is extended or a one-day one created, audited and notified.
+   */
+  ownerEnsureCoveringAssignment(
+    principal: Principal,
+    input: Readonly<{ projectId: string; workerId: string; date: string; reason: string }>,
+  ): { assignmentId: string; action: 'covered' | 'extended' | 'created' } {
+    return this.workforce.ownerEnsureCoveringAssignment(principal, input);
+  }
+
   private ownerAssignmentGate(
     principal: Principal,
     workerId: string,
@@ -15170,10 +15183,22 @@ export class PortalRepository {
           return null;
         }
       })();
+      // R2 follow-up: "Edit and approve" tells the worker what changed (own fields only).
+      const ownerEdit = /^owner_edited_(time|expense)$/u.exec(row.kind)?.[1] as
+        | 'time'
+        | 'expense'
+        | undefined;
+      const ownerChanges =
+        ownerEdit && safeView.sourceId
+          ? ownerEditChanges(this.sqlite, ownerEdit, safeView.sourceId, row.created_at)
+          : null;
       return {
         ...row,
         person_name: personName,
         review_reason: reviewReason,
+        owner_note: ownerChanges?.note ?? null,
+        owner_changes: ownerChanges?.changes ?? [],
+        owner_changes_currency: ownerChanges?.currency ?? null,
         source_unavailable: false,
         source_id: safeView.sourceId,
         target: recorderTarget ?? safeView.target,

@@ -185,6 +185,7 @@ const copy = {
   fixRefunded: ['Open refund', 'Abrir reembolso', 'Abrir reembolso'],
   fixOpenRequest: ['Open request', 'Abrir solicitud', 'Abrir solicitação'],
   fixOpenDraft: ['Open draft', 'Abrir borrador', 'Abrir rascunho'],
+  fixExtend: ['Extend the assignment', 'Ampliar la asignación', 'Estender a atribuição'],
 } as const satisfies Record<string, Triple>;
 
 /** One sentence per block code (OWNER_EXPENSE_BLOCK_CODES). */
@@ -266,6 +267,11 @@ const blockCopy = {
     'Vinculado a una solicitud en borrador. Retírala primero.',
     'Ligado a uma solicitação em rascunho. Retire-a primeiro.',
   ],
+  no_assignment: [
+    'No assignment for this person on that day.',
+    'Sin asignación para esta persona ese día.',
+    'Sem atribuição para esta pessoa nesse dia.',
+  ],
   not_classified: [
     'Finance has not set the charge yet.',
     'Finanzas aún no ha fijado el cobro.',
@@ -312,6 +318,16 @@ const onInvoiceNoNumber: Triple = [
 
 /** Server sentences (OwnerExpenseControls, its routes, classification) in the viewer's language. */
 export const expenseOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
+  'This person has no assignment on this project for that day. Extend the assignment first.': [
+    'This person has no assignment on this project for that day. Extend the assignment first.',
+    'Esta persona no tiene asignación en este proyecto ese día. Amplía primero la asignación.',
+    'Esta pessoa não tem atribuição neste projeto nesse dia. Estenda a atribuição primeiro.',
+  ],
+  'The assignment cannot be extended from here. Open the project team.': [
+    'The assignment cannot be extended from here. Open the project team.',
+    'La asignación no se puede ampliar desde aquí. Abre el equipo del proyecto.',
+    'A atribuição não pode ser estendida daqui. Abra a equipe do projeto.',
+  ],
   'Check the values and the reason.': [
     'Check the values and the reason.',
     'Revisa los valores y el motivo.',
@@ -441,6 +457,8 @@ export function expenseOwnerFixLabel(locale: PortalLocale | string, action: stri
                     ? 'fixRefunded'
                     : action === 'open_request'
                       ? 'fixOpenRequest'
-                      : 'fixReload';
+                      : action === 'extend_assignment'
+                        ? 'fixExtend'
+                        : 'fixReload';
   return expenseOwnerControlsText(locale, key);
 }

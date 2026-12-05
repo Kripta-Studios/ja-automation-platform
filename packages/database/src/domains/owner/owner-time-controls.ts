@@ -16,6 +16,15 @@ import {
   type DraftReleaseResult,
 } from './owner-draft-release.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from './owner-time-external-mark.ts';
+import {
+  NO_ASSIGNMENT_EXTENSION,
+  NO_ASSIGNMENT_MESSAGE,
+  assignmentCovers,
+  assignmentNeed,
+  type OwnerAssignmentNeed,
+  type OwnerEnsureAssignment,
+} from './owner-assignment-cover.ts';
+import { notifyWorkerOfOwnerEdit } from './owner-edit-notice.ts';
 
 export {
   EXTERNALLY_INVOICED_TIME_SQL,
@@ -83,6 +92,9 @@ export const OWNER_TIME_BLOCK_CODES = [
   'final_report',
   'settled_pay',
   'shared_receipt',
+  'linked_request',
+  'reimbursed',
+  'no_assignment',
   'already_external',
   'already_non_billable',
   'not_external',
@@ -103,6 +115,9 @@ export const OWNER_TIME_FIX_ACTIONS = [
   'open_correction',
   'edit_instead',
   'open_receipt',
+  'open_request',
+  'open_refund',
+  'extend_assignment',
   'reload',
 ] as const;
 export type OwnerTimeFixAction = (typeof OWNER_TIME_FIX_ACTIONS)[number];
@@ -113,6 +128,8 @@ export type OwnerTimeBlock = Readonly<{
   message: string;
   invoice: OwnerTimeInvoiceRef | null;
   fix: OwnerTimeFix | null;
+  /** `no_assignment`: who, which project and which day (the "Extend the assignment" notice). */
+  assignment?: OwnerAssignmentNeed | null;
 }>;
 
 /** A refusal of one entry; the message is the unchanged English sentence. */
@@ -224,6 +241,8 @@ export type OwnerTimeEditInput = Readonly<{
   breakMinutes: number | null;
   summary: string;
   releaseDraft?: boolean;
+  /** Extend (or create) the assignment when the hours land on a day it does not cover. */
+  ensureAssignment?: boolean;
 }>;
 
 /** Per diem days of one person on one project over the dates a batch touched (section 9). */
@@ -272,6 +291,10 @@ type EntryFacts = {
   finalReportId: string | null;
   settlement: { periodStart: string; periodEnd: string } | null;
   receiptExpenseId: string | null;
+  /** The expense sent together with these hours in one time + meal request. */
+  linkedRequestExpenseId: string | null;
+  /** A linked expense (same shift) already refunded to the worker. */
+  refundedExpenseId: string | null;
   lastEvent: MarkEvent | null;
 };
 
@@ -296,6 +319,8 @@ const MESSAGES = {
   ownerOnly: 'Owner administration required',
   nothingChanged: 'Nothing changed',
   hoursRange: 'Enter hours greater than 0 and no more than 24',
+  linkedRequest: 'These hours were sent together with an expense. Withdraw or change the expense first.',
+  reimbursed: 'An expense of these hours was already refunded to the worker. Change the refund first.',
 } as const;
 
 const LIVE_INVOICE_EXCLUDED = new Set(['void', 'cancelled', 'superseded']);
@@ -388,12 +413,46 @@ function cleanChange(change: unknown): OwnerTimeBatchChange {
   throw new ValidationError('Choose one change for the selected hours');
 }
 
+export type OwnerTimeControlsDeps = Readonly<{
+  /** The repository's Owner assignment extension ("Extend the assignment", plan 06 §11). */
+  ensureAssignment?: OwnerEnsureAssignment;
+}>;
+
 export class OwnerTimeControls {
   private readonly sqlite: DatabaseSync;
   private readonly records: OwnerRecordManagement;
-  constructor(sqlite: DatabaseSync) {
+  private readonly deps: OwnerTimeControlsDeps;
+  constructor(sqlite: DatabaseSync, deps: OwnerTimeControlsDeps = {}) {
     this.sqlite = sqlite;
     this.records = new OwnerRecordManagement(sqlite);
+    this.deps = deps;
+  }
+
+  /**
+   * Hours on a day the person's assignment does not cover: refused with `no_assignment`
+   * (who, project, day) unless the Owner chose "Extend the assignment", which extends the
+   * nearest assignment (or creates a one-day one) inside the caller's transaction.
+   */
+  private coverAssignment(
+    principal: Principal,
+    row: TimeRow,
+    workDate: string,
+    ensure: boolean,
+  ): void {
+    if (assignmentCovers(this.sqlite, row.project_id, row.worker_id, workDate)) return;
+    if (!ensure)
+      throw new OwnerTimeBlockedError({
+        ...block('no_assignment', NO_ASSIGNMENT_MESSAGE),
+        fix: { action: 'extend_assignment', href: null },
+        assignment: assignmentNeed(this.sqlite, row.project_id, row.worker_id, workDate),
+      });
+    if (!this.deps.ensureAssignment) throw new ConflictError(NO_ASSIGNMENT_EXTENSION);
+    this.deps.ensureAssignment(principal, {
+      projectId: row.project_id,
+      workerId: row.worker_id,
+      date: workDate,
+      reason: 'Owner changed hours to a day outside the assignment',
+    });
   }
 
   private assertOwnerOrFinance(principal: Principal): void {
@@ -596,6 +655,21 @@ export class OwnerTimeControls {
           WHERE a.time_entry_id IN (${placeholders})`,
       ids,
     );
+    const linkedRequests = this.idMap(
+      (placeholders) =>
+        `SELECT time_entry_id id,expense_id FROM operational_time_expense_request
+          WHERE time_entry_id IN (${placeholders})`,
+      ids,
+    );
+    const refunded = this.idMap(
+      (placeholders) =>
+        `SELECT e.time_entry_id id,e.id expense_id FROM expense e
+          WHERE e.time_entry_id IN (${placeholders}) AND e.approval_state<>'void'
+            AND (e.reimbursed_at IS NOT NULL OR e.reimbursement_state IN ('paid','reimbursed')
+              OR EXISTS(SELECT 1 FROM reimbursement_principal_series r WHERE r.expense_id=e.id))
+          ORDER BY e.id`,
+      ids,
+    );
     const events = this.lastEvents(ids);
     const out = new Map<string, EntryFacts>();
     for (const row of rows) {
@@ -613,6 +687,8 @@ export class OwnerTimeControls {
           ? { periodStart: settlement.period_start!, periodEnd: settlement.period_end! }
           : null,
         receiptExpenseId: receipts.get(row.id)?.expense_id ?? null,
+        linkedRequestExpenseId: linkedRequests.get(row.id)?.expense_id ?? null,
+        refundedExpenseId: refunded.get(row.id)?.expense_id ?? null,
         lastEvent: events.get(row.id) ?? null,
       });
     }
@@ -670,6 +746,16 @@ export class OwnerTimeControls {
         return facts?.receiptExpenseId
           ? { action: 'open_receipt', href: `/app/expenses/${enc(facts.receiptExpenseId)}` }
           : null;
+      case 'linked_request':
+        return facts?.linkedRequestExpenseId
+          ? { action: 'open_request', href: `/app/expenses/${enc(facts.linkedRequestExpenseId)}` }
+          : null;
+      case 'reimbursed':
+        return facts?.refundedExpenseId
+          ? { action: 'open_refund', href: `/app/expenses/${enc(facts.refundedExpenseId)}` }
+          : null;
+      case 'no_assignment':
+        return isOwner ? { action: 'extend_assignment', href: null } : null;
       default:
         return null;
     }
@@ -884,6 +970,8 @@ export class OwnerTimeControls {
         return block('on_invoice', message, facts.sourceInvoice);
       return block('record_blocked', message);
     }
+    if (facts.refundedExpenseId) return block('reimbursed', MESSAGES.reimbursed);
+    if (facts.linkedRequestExpenseId) return block('linked_request', MESSAGES.linkedRequest);
     if (operation === 'delete' && facts.receiptExpenseId)
       return block('shared_receipt', MESSAGES.sharedReceiptDelete);
     return null;
@@ -1327,11 +1415,28 @@ export class OwnerTimeControls {
     reason: string,
     extra: ApplyExtra | undefined,
     auditAction: 'time.owner_edit' | 'time.owner_edit_approve' = 'time.owner_edit',
+    assignment: { check?: boolean; ensure?: boolean } = {},
   ): { id: string; version: number; changedFields: string[] } {
     if (values.workDate !== row.work_date) {
       const dateBlocked = this.newDateBlockInfo(row, values.workDate);
       if (dateBlocked) throw this.blockedError(dateBlocked, row, facts, principal);
+      // The day of a refunded or jointly sent expense moves with these hours: change it there.
+      if (facts.refundedExpenseId)
+        throw this.blockedError(block('reimbursed', MESSAGES.reimbursed), row, facts, principal);
+      if (facts.linkedRequestExpenseId)
+        throw this.blockedError(
+          block('linked_request', MESSAGES.linkedRequest),
+          row,
+          facts,
+          principal,
+        );
     }
+    // Plan 06 §11: a day outside the assignment has no rates or extras.
+    if (
+      isStrictIsoCalendarDate(values.workDate) &&
+      (values.workDate !== row.work_date || assignment.check === true)
+    )
+      this.coverAssignment(principal, row, values.workDate, assignment.ensure === true);
     if (!TIME_CATEGORIES.includes(values.category) && values.category !== row.category)
       throw new ValidationError('Choose a valid time category');
     if (!Number.isInteger(values.minutes) || values.minutes < 1 || values.minutes > 1440)
@@ -1469,9 +1574,16 @@ export class OwnerTimeControls {
       // Owner time edit (updateTimeEntry: assertEffectiveMembership with the Owner bypass).
       const release = this.releaseIfConsented(principal, row, facts, releaseDraft, 'edit', reason);
       ({ row, facts } = release);
-      const result = this.applyEdit(principal, row, facts, input, reason, {
-        releasedFrom: release.released.map((draft) => draft.invoiceId),
-      } as ApplyExtra);
+      const result = this.applyEdit(
+        principal,
+        row,
+        facts,
+        input,
+        reason,
+        { releasedFrom: release.released.map((draft) => draft.invoiceId) } as ApplyExtra,
+        'time.owner_edit',
+        { ensure: input.ensureAssignment === true },
+      );
       return release.released.length ? { ...result, releasedDrafts: release.released } : result;
     });
   }
@@ -1510,10 +1622,13 @@ export class OwnerTimeControls {
           reason,
           undefined,
           'time.owner_edit_approve',
+          { check: true, ensure: input.ensureAssignment === true },
         ).changedFields;
       } catch (caught) {
         if (!(caught instanceof ValidationError && caught.message === MESSAGES.nothingChanged))
           throw caught;
+        // Nothing changed: the hours are only approved, still on a covered day.
+        this.coverAssignment(principal, row, row.work_date, input.ensureAssignment === true);
         recordAuditEvent(this.sqlite, principal, 'time.owner_edit_approve', 'time_entry', row.id, {
           projectId: row.project_id,
           workerId: row.worker_id,
@@ -1528,6 +1643,14 @@ export class OwnerTimeControls {
       approve(row.id);
       const after = this.row(row.id);
       if (after.approval_state !== 'approved') throw this.staleError();
+      // The worker is told what changed: one in-app notice, never an email.
+      notifyWorkerOfOwnerEdit(this.sqlite, principal, {
+        record: 'time',
+        id: row.id,
+        workerId: row.worker_id,
+        version: after.version,
+        changedFields,
+      });
       return { id: row.id, version: after.version, changedFields, approved: true };
     });
   }
@@ -1604,6 +1727,8 @@ export class OwnerTimeControls {
       reference?: string | null;
       change?: unknown;
       releaseDraft?: boolean;
+      /** Edit: extend the assignments of rows on days they do not cover (plan 06 §11). */
+      ensureAssignment?: boolean;
       items: ReadonlyArray<{ id: string; version: number }>;
     },
   ): OwnerTimeBatchResult {
@@ -1676,6 +1801,14 @@ export class OwnerTimeControls {
           if ('block' in values) found = values.block;
           else editValues.set(row.id, values);
         }
+        if (
+          !found &&
+          row &&
+          change &&
+          input.ensureAssignment !== true &&
+          !assignmentCovers(this.sqlite, row.project_id, row.worker_id, row.work_date)
+        )
+          found = block('no_assignment', NO_ASSIGNMENT_MESSAGE);
         if (found) pushBlocked(item.id, this.finish(found, row, entryFacts, isOwner)!, row);
       }
       if (blocked.length) throw new OwnerTimeBatchBlockedError(blocked);
@@ -1761,6 +1894,8 @@ export class OwnerTimeControls {
           // overlaps): every failing row is listed, then the whole batch is rolled back.
           try {
             const fresh = this.row(item.id);
+            if (input.ensureAssignment === true)
+              this.coverAssignment(principal, fresh, fresh.work_date, true);
             const result = this.applyEdit(
               principal,
               fresh,

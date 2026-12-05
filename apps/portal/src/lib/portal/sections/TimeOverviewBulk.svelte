@@ -10,6 +10,11 @@
    * apply ("Delete (12)"; one "Actions" button on phones). A refused batch keeps the sheet open,
    * lists the blocked rows grouped by reason, each group with its fix button, and "Untick
    * these" removes them while the typed reason stays.
+   *
+   * R2 follow-up (plan 06 §5.5, §11): "Edit hours" (Owner) changes one thing for every row:
+   * the type, the hours, or hours added or removed. When the only refusals are rows on a
+   * draft invoice or on days outside the assignment, one button resends the same change with
+   * that consent ("Change and take off the draft", "Extend the assignments and continue").
    */
   import { tick } from 'svelte';
   import { base } from '$app/paths';
@@ -59,6 +64,7 @@
     revert_external: ['presetRevertMistake', 'presetRevertCancelled'],
     delete: ['presetDeleteDuplicate', 'presetDeleteMistake', 'presetDeleteTest'],
     reopen: ['presetReopenHours', 'presetReopenDate'],
+    edit: ['presetEditType', 'presetEditHours'],
   };
   const presets = (op: OverviewBulkOp): Preset[] => [
     ...presetKeys[op].map((key) => ({ key, label: b(key) })),
@@ -72,7 +78,14 @@
     revert_external: { label: 'outcomeRevert', help: 'outcomeRevertHelp', effect: 'effectRevert' },
     reopen: { label: 'outcomeReopen', help: 'outcomeReopenHelp', effect: 'effectReopen' },
     delete: { label: 'outcomeDelete', help: 'outcomeDeleteHelp', effect: 'effectDelete' },
+    edit: { label: 'outcomeEdit', help: 'outcomeEditHelp', effect: 'effectEdit' },
   };
+  const editTypes = [
+    ['regular', 'editTypeRegular'],
+    ['overtime', 'editTypeOvertime'],
+    ['travel', 'editTypeTravel'],
+    ['standby', 'editTypeStandby'],
+  ] as const;
 
   // ---- Selection summary ---------------------------------------------------------------
   const projectText = $derived.by(() => {
@@ -92,6 +105,43 @@
   let acknowledged = $state(false);
   let saving = $state(false);
   let showErrors = $state(false);
+  // Bulk "Edit hours": exactly one change for every row.
+  let editKind = $state<'category' | 'minutes' | 'add'>('category');
+  let editCategory = $state<string>('regular');
+  let editHours = $state('');
+  let editAdd = $state('');
+  /** "7.5" / "7,5" / "7:30" → minutes; a leading "-" when `signed` (null when invalid). */
+  function durationMinutes(text: string, signed = false): number | null {
+    let value = text.trim();
+    let sign = 1;
+    if (signed && value.startsWith('-')) {
+      sign = -1;
+      value = value.slice(1).trim();
+    } else if (signed && value.startsWith('+')) value = value.slice(1).trim();
+    const clock = /^(\d{1,2}):([0-5]\d)$/u.exec(value);
+    if (clock) return sign * (Number(clock[1]) * 60 + Number(clock[2]));
+    const decimal = /^(\d{1,2})(?:[.,](\d{1,2}))?$/u.exec(value);
+    if (!decimal) return null;
+    return (
+      sign *
+      (Number(decimal[1]) * 60 +
+        Math.round((Number((decimal[2] ?? '').padEnd(2, '0')) * 60) / 100))
+    );
+  }
+  const editChange = $derived.by((): Record<string, string | number> | null => {
+    if (editKind === 'category') return { category: editCategory };
+    if (editKind === 'minutes') {
+      const minutes = durationMinutes(editHours);
+      return minutes !== null && minutes >= 1 && minutes <= 1440 ? { minutes } : null;
+    }
+    const add = durationMinutes(editAdd, true);
+    return add !== null && add !== 0 && add >= -600 && add <= 600 ? { addMinutes: add } : null;
+  });
+  /** The consent the last refusal asked for, sent again with the same change. */
+  let consent = $state<{ releaseDraft: boolean; ensureAssignment: boolean }>({
+    releaseDraft: false,
+    ensureAssignment: false,
+  });
   type BlockedItem = {
     id: string;
     code: string;
@@ -116,15 +166,17 @@
   const allows = (op: OverviewBulkOp) => selected.length > 0 && missing(op).length === 0;
   const hasMarked = $derived(selected.some((item) => item.ops.includes('revert_external')));
   const outcomes = $derived(
-    (['mark_external', 'revert_external', 'reopen', 'delete'] as OverviewBulkOp[]).filter(
+    (['mark_external', 'revert_external', 'edit', 'reopen', 'delete'] as OverviewBulkOp[]).filter(
       (op) =>
         (op === 'mark_external' ||
           (op === 'revert_external' && hasMarked) ||
-          ((op === 'reopen' || op === 'delete') && canOwner)) &&
+          ((op === 'reopen' || op === 'delete' || op === 'edit') && canOwner)) &&
         (canOwner || op === 'mark_external' || op === 'revert_external'),
     ),
   );
-  const cap = $derived(outcome === 'delete' || outcome === 'reopen' ? OWNER_CAP : BULK_CAP);
+  const cap = $derived(
+    outcome === 'delete' || outcome === 'reopen' || outcome === 'edit' ? OWNER_CAP : BULK_CAP,
+  );
   const overCap = $derived(selected.length > cap);
   const reasonText = $derived.by(() => {
     if (!outcome || !preset) return '';
@@ -133,12 +185,34 @@
   });
   const reasonValid = $derived(reasonText.length >= 3 && reasonText.length <= 2000);
   const needsAck = $derived(outcome === 'delete' || outcome === 'reopen');
+  const editValid = $derived(outcome !== 'edit' || editChange !== null);
   const ready = $derived(
-    Boolean(outcome) && allows(outcome!) && !overCap && reasonValid && (!needsAck || acknowledged),
+    Boolean(outcome) &&
+      allows(outcome!) &&
+      !overCap &&
+      reasonValid &&
+      editValid &&
+      (!needsAck || acknowledged),
   );
+  /**
+   * Refusals that one consent lifts: rows on a releasable draft invoice and rows on days
+   * outside the assignment (edit). Offered only when every blocked row is one of these.
+   */
+  const continueOffer = $derived.by(() => {
+    const rows = blocked ?? [];
+    if (!rows.length || outcome !== 'edit') return null;
+    const drafts = rows.filter(
+      (item) => item.code === 'on_draft_invoice' && item.fix?.action === 'release_draft',
+    );
+    const outside = rows.filter((item) => item.code === 'no_assignment');
+    if (drafts.length + outside.length !== rows.length) return null;
+    const labels = [...new Set(drafts.map((item) => item.invoice?.number || '').filter(Boolean))];
+    return { drafts: drafts.length > 0, extend: outside.length > 0, labels };
+  });
 
   const chooseOutcome = (op: OverviewBulkOp) => {
     outcome = op;
+    consent = { releaseDraft: false, ensureAssignment: false };
     preset = op === 'mark_external' ? 'presetMarkOutside' : '';
     otherText = '';
     acknowledged = false;
@@ -173,6 +247,7 @@
     if (outcome === 'revert_external') return b('confirmRevert', { count: selected.length });
     if (outcome === 'reopen') return b('confirmReopen', { count: selected.length });
     if (outcome === 'delete') return b('confirmDelete', { count: selected.length });
+    if (outcome === 'edit') return b('confirmEdit', { count: selected.length });
     return b('changeThese');
   });
 
@@ -182,6 +257,7 @@
     applied?: Array<{ id: string; version: number | null }>;
     count?: number;
     minutes?: number;
+    minutesAfter?: number;
     blocked?: BlockedItem[];
   };
   async function post(
@@ -204,10 +280,17 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (saving) return;
+    await apply();
+  }
+
+  /** Sends the change; `next` is the consent the refusal asked for ("continue" buttons). */
+  async function apply(next: Partial<{ releaseDraft: boolean; ensureAssignment: boolean }> = {}) {
+    if (saving) return;
     if (!ready || !outcome) {
       showErrors = true;
       return;
     }
+    consent = { ...consent, ...next };
     saving = true;
     blocked = null;
     failure = null;
@@ -219,6 +302,9 @@
         operation,
         reason: reasonText,
         ...(operation === 'mark_external' && ref ? { reference: ref.slice(0, 200) } : {}),
+        ...(operation === 'edit' && editChange ? { change: editChange } : {}),
+        ...(operation === 'edit' && consent.releaseDraft ? { releaseDraft: true } : {}),
+        ...(operation === 'edit' && consent.ensureAssignment ? { ensureAssignment: true } : {}),
         items,
       });
       if (status === 200 && data.success) {
@@ -226,7 +312,11 @@
         selection.banner = {
           operation,
           count: Number(data.count ?? items.length),
-          minutes: Number(data.minutes ?? selection.minutes),
+          minutes: Number(
+            operation === 'edit'
+              ? (data.minutesAfter ?? data.minutes ?? selection.minutes)
+              : (data.minutes ?? selection.minutes),
+          ),
           reference: operation === 'mark_external' && ref ? ref : null,
           applied: data.applied ?? [],
           state: 'done',
@@ -295,6 +385,7 @@
         : b('doneMark', params);
     if (banner.operation === 'revert_external') return b('doneRevert', params);
     if (banner.operation === 'reopen') return b('doneReopen', params);
+    if (banner.operation === 'edit') return b('doneEdit', params);
     return b('doneDelete', params);
   });
   const seeHref = $derived.by(() => {
@@ -488,10 +579,32 @@
               </section>
             {/each}
           </div>
+          {#if continueOffer}
+            <div class="ovb-continue" data-testid="ov-bulk-continue">
+              {#if continueOffer.extend}<p class="ovb-muted">{b('extendBulkHelp')}</p>{/if}
+              {#if continueOffer.drafts}
+                <p class="ovb-muted">
+                  {b('draftContinueHelp', { labels: continueOffer.labels.join(', ') })}
+                </p>
+              {/if}
+              <button
+                type="button"
+                class="primary-button ovb-untick"
+                disabled={saving}
+                onclick={() =>
+                  apply({
+                    releaseDraft: consent.releaseDraft || continueOffer.drafts,
+                    ensureAssignment: consent.ensureAssignment || continueOffer.extend,
+                  })}
+                data-testid="ov-bulk-continue-button"
+                >{continueOffer.extend ? b('extendBulk') : b('draftContinue')}</button
+              >
+            </div>
+          {/if}
           <p class="ovb-muted">{b('blockedFixHint')}</p>
           <button
             type="button"
-            class="primary-button ovb-untick"
+            class={continueOffer ? 'secondary-button ovb-untick' : 'primary-button ovb-untick'}
             onclick={removeBlocked}
             data-testid="ov-bulk-untick">{b('untick')}</button
           >
@@ -595,6 +708,78 @@
           {/if}
         </fieldset>
 
+        {#if outcome === 'edit'}
+          <fieldset
+            class="ovb-reasons ovb-edit"
+            aria-describedby={showErrors && !editValid ? 'ovb-edit-error' : undefined}
+            data-testid="ov-bulk-edit"
+          >
+            <legend>{b('outcomeEditHelp')}</legend>
+            {#each [['category', 'editKindCategory'], ['minutes', 'editKindMinutes'], ['add', 'editKindAdd']] as const as [kind, label] (kind)}
+              <label class="ovb-choice">
+                <input
+                  type="radio"
+                  name="ovb-edit-kind"
+                  value={kind}
+                  checked={editKind === kind}
+                  disabled={saving}
+                  onchange={() => (editKind = kind)}
+                  data-testid={`ov-bulk-edit-${kind}`}
+                />
+                <span>{b(label)}</span>
+              </label>
+            {/each}
+            {#if editKind === 'category'}
+              <label class="ovb-field">
+                <span>{b('editNewType')}</span>
+                <select
+                  name="ovb-edit-category"
+                  bind:value={editCategory}
+                  disabled={saving}
+                  data-testid="ov-bulk-edit-category-value"
+                >
+                  {#each editTypes as [value, label] (value)}
+                    <option {value}>{b(label)}</option>
+                  {/each}
+                </select>
+              </label>
+            {:else if editKind === 'minutes'}
+              <label class="ovb-field">
+                <span>{b('editHoursLabel')}</span>
+                <input
+                  type="text"
+                  name="ovb-edit-hours"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  bind:value={editHours}
+                  disabled={saving}
+                  aria-invalid={showErrors && !editValid ? 'true' : undefined}
+                  data-testid="ov-bulk-edit-hours"
+                />
+              </label>
+            {:else}
+              <label class="ovb-field">
+                <span>{b('editAddLabel')}</span>
+                <input
+                  type="text"
+                  name="ovb-edit-add"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  bind:value={editAdd}
+                  disabled={saving}
+                  aria-invalid={showErrors && !editValid ? 'true' : undefined}
+                  data-testid="ov-bulk-edit-add"
+                />
+              </label>
+            {/if}
+            {#if showErrors && !editValid}
+              <p id="ovb-edit-error" class="ovb-error">
+                {editKind === 'add' ? b('editAddInvalid') : b('editHoursInvalid')}
+              </p>
+            {/if}
+          </fieldset>
+        {/if}
+
         {#if outcome === 'mark_external'}
           <label class="ovb-field">
             <span>{b('reference')}</span>
@@ -671,6 +856,10 @@
 {/if}
 
 <style>
+  .ovb-continue {
+    display: grid;
+    gap: 0.4rem;
+  }
   .ovb-banner {
     display: grid;
     gap: 0.4rem;

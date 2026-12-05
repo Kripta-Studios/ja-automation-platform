@@ -1353,7 +1353,21 @@ export {
   type OwnerTimeDraftInvoice,
   type OwnerTimeFix,
   type OwnerTimeFixAction,
+  type OwnerTimeControlsDeps,
 } from './domains/owner/owner-time-controls.ts';
+export {
+  assignmentCovers,
+  assignmentNeed,
+  type OwnerAssignmentNeed,
+  type OwnerEnsureAssignment,
+} from './domains/owner/owner-assignment-cover.ts';
+export {
+  OWNER_EDIT_NOTICE_KIND,
+  notifyWorkerOfOwnerEdit,
+  ownerEditChanges,
+  type OwnerEditChange,
+  type OwnerEditChanges,
+} from './domains/owner/owner-edit-notice.ts';
 export {
   OWNER_EXPENSE_BLOCK_CODES,
   OwnerExpenseBatchBlockedError,

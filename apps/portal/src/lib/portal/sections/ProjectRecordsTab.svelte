@@ -5,10 +5,13 @@
    * worker), a totals strip for the filter, 25 rows per page newest first, the actions each row
    * allows (blocked rows say why, with their fix button), and the bulk bar: the Hours overview
    * bar (TimeOverviewBulk, same "Untick these" and fix buttons) for hours, ExpenseBulkBar for
-   * expenses. Row "Edit" opens the record, where the Owner panel edits in place.
+   * expenses. Row "Edit" opens the record's Owner panel in a sheet (R2 follow-up, §10.2
+   * point 4): no page change, and after a save the list reloads in place.
    */
   import { base } from '$app/paths';
   import { page } from '$app/stores';
+  import { invalidateAll } from '$app/navigation';
+  import ProjectRecordEditSheet from './ProjectRecordEditSheet.svelte';
   import type { PortalLocale } from '$lib/portal-i18n';
   import { clockHoursFromMinutes } from '$lib/portal/minute-hours';
   import { paymentMoney } from '$lib/portal/payment-money';
@@ -112,7 +115,7 @@
   const recordHref = (row: Row) =>
     `${base}/app/${kind === 'hours' ? 'time' : 'expenses'}/${encodeURIComponent(row.id)}?lang=${encodeURIComponent(locale)}`;
 
-  const bulkOps: OverviewBulkOp[] = ['mark_external', 'revert_external', 'reopen', 'delete'];
+  const bulkOps: OverviewBulkOp[] = ['mark_external', 'revert_external', 'reopen', 'delete', 'edit'];
   const allowed = (row: Row, list: readonly string[]) => list.filter((op) => row.ops[op] === null);
   /** The most telling reason a row cannot be changed (shown greyed before any click). */
   const reasonOf = (row: Row): Block => {
@@ -126,6 +129,22 @@
     kind === 'hours'
       ? timeBulkBlockText(locale, block.code, { number: block.invoice?.number ?? '' })
       : expenseOwnerBlockText(locale, block.code, { number: block.invoice?.number ?? '' });
+
+  // In-place edit: the row's Owner panel in a sheet.
+  let editing = $state<{ id: string; workerName: string; date: string } | null>(null);
+  let savedNotice = $state(false);
+  const opensSheet = (row: Row) =>
+    (records.canOwner && row.ops.edit === null) ||
+    row.ops.mark_external === null ||
+    row.ops.revert_external === null;
+  function openEdit(row: Row) {
+    savedNotice = false;
+    editing = { id: row.id, workerName: row.workerName, date: row.date };
+  }
+  async function afterChange() {
+    await invalidateAll();
+    savedNotice = true;
+  }
 
   // Hours: the Hours overview selection and bar.
   const selection = new OverviewSelection();
@@ -229,6 +248,9 @@
 
     {#if visible}
       {#if kind === 'hours'}<TimeOverviewBulk part="banner" {locale} {selection} />{/if}
+      {#if savedNotice}
+        <p class="prt-saved" role="status" data-project-record-saved>{rc('editSheetSaved')}</p>
+      {/if}
       {#if records.totals.length}
         <p class="prt-totals" aria-label={rc('totalsLabel')} data-project-record-totals>
           {#each records.totals as total, index (total.key)}
@@ -307,11 +329,21 @@
                     {#if row.settled}<span class="prt-flag">{rc('stSettled')}</span>{/if}
                   </td>
                   <td data-label={rc('colActions')} class="prt-actions">
-                    <a class="secondary-button" href={recordHref(row)} data-project-record-edit
-                      >{records.canOwner && row.ops.edit === null
-                        ? rc('actEdit')
-                        : rc('actOpen')}</a
-                    >
+                    {#if opensSheet(row)}
+                      <button
+                        type="button"
+                        class="secondary-button"
+                        onclick={() => openEdit(row)}
+                        data-project-record-edit
+                        >{records.canOwner && row.ops.edit === null
+                          ? rc('actEdit')
+                          : rc('actOpen')}</button
+                      >
+                    {:else}
+                      <a class="secondary-button" href={recordHref(row)} data-project-record-open
+                        >{rc('actOpen')}</a
+                      >
+                    {/if}
                     {#if !canTick && block}
                       <p class="prt-why">
                         {blockText(block)}
@@ -349,6 +381,14 @@
         {/if}
       {/if}
 
+      <ProjectRecordEditSheet
+        {kind}
+        target={editing}
+        {locale}
+        role={records.canOwner ? 'owner_admin' : 'finance_admin'}
+        onclose={() => (editing = null)}
+        onchanged={afterChange}
+      />
       {#if kind === 'hours'}
         <TimeOverviewBulk part="bar" {locale} {selection} canOwner={records.canOwner} {workers} />
       {:else}
@@ -434,7 +474,15 @@
     width: 1.25rem;
     height: 1.25rem;
   }
-  .prt-actions a {
+  .prt-saved {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border-left: 4px solid #8fc7a3;
+    background: #eef8f1;
+    font-weight: 600;
+  }
+  .prt-actions a,
+  .prt-actions button {
     min-height: 44px;
     display: inline-flex;
     align-items: center;

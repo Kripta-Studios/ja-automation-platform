@@ -432,6 +432,34 @@ const copy: Readonly<Record<string, Readonly<Record<NotificationLocale, CopyPair
       body: 'Um relatório que você acompanha foi alterado. Abra-o para ver o que mudou.',
     },
   },
+  owner_edited_time: {
+    en: {
+      subject: 'Your hours were changed and approved',
+      body: 'The owner corrected these hours and approved them. See what changed below.',
+    },
+    es: {
+      subject: 'Tus horas se cambiaron y aprobaron',
+      body: 'El propietario corrigió estas horas y las aprobó. Abajo ves lo que cambió.',
+    },
+    pt: {
+      subject: 'Suas horas foram alteradas e aprovadas',
+      body: 'O proprietário corrigiu estas horas e as aprovou. Veja abaixo o que mudou.',
+    },
+  },
+  owner_edited_expense: {
+    en: {
+      subject: 'Your expense was changed and approved',
+      body: 'The owner corrected this expense and approved it. See what changed below.',
+    },
+    es: {
+      subject: 'Tu gasto se cambió y aprobó',
+      body: 'El propietario corrigió este gasto y lo aprobó. Abajo ves lo que cambió.',
+    },
+    pt: {
+      subject: 'Sua despesa foi alterada e aprovada',
+      body: 'O proprietário corrigiu esta despesa e a aprovou. Veja abaixo o que mudou.',
+    },
+  },
   workspace_activity: {
     en: {
       subject: 'Record no longer available',

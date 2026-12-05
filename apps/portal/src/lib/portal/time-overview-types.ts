@@ -31,13 +31,17 @@ export type OverviewSheet = {
   weekStart: string;
   filename: string;
 };
-/** Owner/Finance changes on approved hours offered from the overview list. */
-export type OverviewBulkOp = 'mark_external' | 'revert_external' | 'delete' | 'reopen';
+/**
+ * Owner/Finance changes offered from the overview list. `edit` (R2 follow-up) is the bulk
+ * "Edit hours": one change (type, hours or hours added) for every selected row; Owner only.
+ */
+export type OverviewBulkOp = 'mark_external' | 'revert_external' | 'delete' | 'reopen' | 'edit';
 export const OVERVIEW_BULK_OPS: ReadonlyArray<OverviewBulkOp> = [
   'mark_external',
   'revert_external',
   'reopen',
   'delete',
+  'edit',
 ];
 /** Why a change is not allowed (block code) and the invoice that holds the entry, if any. */
 export type OverviewBillingBlock = {

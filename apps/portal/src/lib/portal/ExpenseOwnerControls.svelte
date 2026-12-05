@@ -10,6 +10,7 @@
     expenseOwnerFixLabel,
     type ExpenseOwnerControlsCopyKey,
   } from '$lib/portal/expense-owner-controls-copy';
+  import { expenseCopy } from '$lib/portal/sections/expense-copy';
 
   /**
    * R2 (plan 06, section 3.2): the hours verbs on one expense. "Invoiced outside" and its undo
@@ -49,6 +50,7 @@
     locale,
     workerName,
     record,
+    onchanged,
   }: {
     id: string;
     status: Status;
@@ -67,6 +69,11 @@
       quantity?: number | null;
       unit_amount_minor?: number | null;
     };
+    /**
+     * R2 follow-up: the panel inside the project tab's edit sheet. Called after every saved
+     * change instead of leaving the page (delete); the sheet reloads the list.
+     */
+    onchanged?: (operation: string) => void;
   } = $props();
 
   const c = (key: ExpenseOwnerControlsCopyKey, params: Record<string, string | number> = {}) =>
@@ -94,6 +101,15 @@
     invoiceId: string | null;
   } | null>(null);
   let done = $state('');
+  /** Plan 06 §11: the day is outside the assignment; one button resends with the extension. */
+  let extend = $state<{
+    personName: string;
+    projectLabel: string;
+    date: string;
+    operation: Operation;
+    payload: Record<string, unknown>;
+    reason: string;
+  } | null>(null);
 
   let outsideReason = $state('');
   let outsideReference = $state('');
@@ -140,6 +156,7 @@
     done = '';
     fix = null;
     pending = null;
+    extend = null;
     if (reason.trim().length < 3) {
       failed = true;
       message = c('reasonRequired');
@@ -169,7 +186,20 @@
         invoice?: { id: string; number: string; state: string } | null;
         fix?: { action: string; href: string | null } | null;
         result?: { releasedDrafts?: Array<{ label: string; emptied: boolean }> };
+        assignment?: { personName: string; projectLabel: string; date: string } | null;
       };
+      if (
+        response.status === 409 &&
+        body.code === 'no_assignment' &&
+        body.assignment &&
+        isOwner &&
+        payload.ensureAssignment !== true
+      ) {
+        message = '';
+        failed = false;
+        extend = { ...body.assignment, operation, payload, reason };
+        return;
+      }
       if (!response.ok || !body.success) {
         failed = true;
         if (
@@ -201,6 +231,10 @@
       editReason = '';
       manageReason = '';
       message = '';
+      if (onchanged) {
+        onchanged(operation);
+        return;
+      }
       if (operation === 'delete') {
         await goto(`${base}/app/expenses?lang=${encodeURIComponent(locale)}&deleted=1`);
         return;
@@ -222,6 +256,12 @@
     } finally {
       busy = null;
     }
+  }
+
+  function extendAndSave() {
+    const current = extend;
+    if (!current) return;
+    void send(current.operation, { ...current.payload, ensureAssignment: true }, current.reason);
   }
 
   function confirmDraft() {
@@ -359,6 +399,29 @@
         >{expenseOwnerFixLabel(locale, fix.action)}</button
       >
     {/if}
+  {/if}
+  {#if form === current && extend}
+    <div class="eoc-ask" role="alert" data-owner-expense-extend>
+      <p>
+        <strong
+          >{expenseCopy(locale, 'ownerExtendTitle', {
+            name: extend.personName,
+            project: extend.projectLabel,
+            day: extend.date,
+          })}</strong
+        >
+      </p>
+      <p>{expenseCopy(locale, 'ownerExtendHelp')}</p>
+      <div class="eoc-actions">
+        <button
+          type="button"
+          class="primary-button"
+          onclick={extendAndSave}
+          disabled={busy !== null}
+          data-owner-expense-extend-save>{expenseCopy(locale, 'ownerExtendSave')}</button
+        >
+      </div>
+    </div>
   {/if}
   {#if form === current && pending}
     <div class="eoc-ask" role="alertdialog" aria-live="assertive" data-owner-expense-draft-ask>

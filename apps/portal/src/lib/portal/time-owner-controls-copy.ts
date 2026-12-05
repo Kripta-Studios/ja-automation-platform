@@ -169,6 +169,19 @@ const copy = {
     'Ligado a um recibo compartilhado. A data não pode mudar aqui.',
   ],
   fixSharedReceipt: ['Open receipt', 'Abrir recibo', 'Abrir recibo'],
+  // R2 follow-up: hours sent with an expense, or whose expense was already refunded.
+  blockLinkedRequest: [
+    'Sent together with an expense. Change the expense first.',
+    'Enviadas junto con un gasto. Cambia primero el gasto.',
+    'Enviadas junto com uma despesa. Altere a despesa primeiro.',
+  ],
+  fixLinkedRequest: ['Open request', 'Abrir solicitud', 'Abrir solicitação'],
+  blockRefunded: [
+    'Already refunded to the worker.',
+    'Ya reembolsado al trabajador.',
+    'Já reembolsado ao trabalhador.',
+  ],
+  fixRefunded: ['Open refund', 'Abrir reembolso', 'Abrir reembolso'],
 } satisfies Record<string, Triple>;
 
 export const TIME_OWNER_CONTROLS_COPY_KEYS = Object.keys(copy) as TimeOwnerControlsCopyKey[];
@@ -288,6 +301,26 @@ export const timeOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
     'Estas horas mudaram. Recarregue antes de continuar.',
   ],
   'Nothing changed': ['Nothing changed', 'No hay cambios', 'Nada foi alterado'],
+  'These hours were sent together with an expense. Withdraw or change the expense first.': [
+    'These hours were sent together with an expense. Withdraw or change the expense first.',
+    'Estas horas se enviaron junto con un gasto. Retira o cambia primero el gasto.',
+    'Estas horas foram enviadas junto com uma despesa. Retire ou altere a despesa primeiro.',
+  ],
+  'An expense of these hours was already refunded to the worker. Change the refund first.': [
+    'An expense of these hours was already refunded to the worker. Change the refund first.',
+    'Un gasto de estas horas ya se reembolsó al trabajador. Cambia primero el reembolso.',
+    'Uma despesa destas horas já foi reembolsada ao trabalhador. Altere o reembolso primeiro.',
+  ],
+  'This person has no assignment on this project for that day. Extend the assignment first.': [
+    'This person has no assignment on this project for that day. Extend the assignment first.',
+    'Esta persona no tiene asignación en este proyecto ese día. Amplía primero la asignación.',
+    'Esta pessoa não tem atribuição neste projeto nesse dia. Estenda a atribuição primeiro.',
+  ],
+  'The assignment cannot be extended from here. Open the project team.': [
+    'The assignment cannot be extended from here. Open the project team.',
+    'La asignación no se puede ampliar desde aquí. Abre el equipo del proyecto.',
+    'A atribuição não pode ser estendida daqui. Abra a equipe do projeto.',
+  ],
   'Check the values and the reason.': [
     'Check the values and the reason.',
     'Revisa los valores y el motivo.',

@@ -112,6 +112,15 @@ async function routes() {
           ),
         ),
       );
+      if (!flags.previewBaseline && !result.preview.profit)
+        throw new Error(
+          'Choose a ready invoice period with priced sources: state=' +
+            result.preview.state +
+            ' sources=' +
+            result.preview.sourceCount +
+            ' attention=' +
+            result.preview.attention.map((item: { kind: string }) => item.kind).join(','),
+        );
       return result.preview.profit;
     },
   };
@@ -162,8 +171,8 @@ it('measures Money, breakdown, lines, Home and invoice preview with real request
     expect.soft(maxBytes, name + ' payload bytes').toBeLessThanOrEqual(byteLimit);
   }
   for (const [name, flag, limit] of [
-    ['preview', 'previewBaseline', 50],
     ['home', 'homeBaseline', 0],
+    ['preview', 'previewBaseline', 50],
   ] as const) {
     const handlers = await routes(),
       before: number[] = [],

@@ -50,6 +50,19 @@ async function migrateWithTwoConnections(
       const { migrate, openDatabase } = await import('@ja/database');
       const state = new Int32Array(workerData.shared);
       const sqlite = openDatabase(workerData.databasePath);
+      // A caller can use a short request timeout. During the first write, deliberately
+      // hold the lock beyond that timeout while the other migrator is trying to acquire it.
+      sqlite.exec('PRAGMA busy_timeout=1');
+      const exec = sqlite.exec.bind(sqlite);
+      let firstWrite = true;
+      sqlite.exec = (sql) => {
+        const result = exec(sql);
+        if (firstWrite && sql === 'BEGIN IMMEDIATE') {
+          firstWrite = false;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+        }
+        return result;
+      };
       const prepare = sqlite.prepare.bind(sqlite);
       const barrierSql = workerData.snapshot === 'schema'
         ? "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migration'"
@@ -75,9 +88,11 @@ async function migrateWithTwoConnections(
       };
       try {
         migrate(sqlite);
+        if (sqlite.prepare('PRAGMA busy_timeout').get().timeout !== 1)
+          throw new Error('Migration changed the caller lock timeout');
         parentPort.postMessage({ ok: true });
       } catch (error) {
-        parentPort.postMessage({ ok: false, message: error instanceof Error ? error.message : String(error) });
+        parentPort.postMessage({ ok: false, message: error instanceof Error ? error.stack : String(error) });
       } finally {
         sqlite.close();
       }

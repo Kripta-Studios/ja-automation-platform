@@ -1468,8 +1468,6 @@
         <label
           ><span>{t('Why withdraw this draft?')}</span><input
             name="reason"
-            minlength="3"
-            required
           /></label
         >
         <button type="submit" class="destructive-button">{t('Withdraw correction draft')}</button>

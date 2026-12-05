@@ -216,7 +216,7 @@
   let lifeBusy = $state(false);
   async function changeLifecycle(event: SubmitEvent) {
     event.preventDefault();
-    if (lifeBusy || !lifeReason.trim()) return;
+    if (lifeBusy) return;
     lifeBusy = true;
     const body = new FormData();
     body.set('clientId', clientId);
@@ -758,7 +758,6 @@
           <p>{h(archived ? 'restoreClientHelp' : 'archiveClientHelp')}</p>
           <label
             >{h('reason')}<input
-              required
               maxlength="2000"
               bind:value={lifeReason}
               data-client-life-reason
@@ -771,7 +770,7 @@
             <button
               type="submit"
               class="client-primary"
-              disabled={lifeBusy || !lifeReason.trim()}
+              disabled={lifeBusy}
               data-client-life-confirm
               >{archived ? h('restoreClient') : h('archiveClient')}</button
             >

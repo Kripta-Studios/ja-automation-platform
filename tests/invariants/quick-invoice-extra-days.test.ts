@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { extrasFields } from '../../apps/portal/src/lib/portal/assignment-extras-copy.ts';
 import { saveAssignmentExtras } from '../../apps/portal/src/lib/server/assignment-extras-form.ts';
-import { AssignmentExtrasRepository } from '@ja/database';
+import { AssignmentExtrasRepository, resolveRepeatCharges } from '@ja/database';
 import {
   createB5LifecycleSecurityFixture,
   closeB5LifecycleSecurityFixture,
@@ -18,7 +18,7 @@ import {
 /**
  * Per-invoice overrides, R3 (plan 04 section 14, plan 14 section 9.4): billed hours per hour
  * type with travel as its own key, and per diem / allowance days added to or removed from one
- * invoice with a required reason. Added days are written as units on the extras line, so the
+ * invoice with an optional note. Added days are written as units on the extras line, so the
  * duplicate guard sees them; removed days stay open for a later invoice. Draft-only.
  */
 const fixtures: B5LifecycleSecurityFixture[] = [];
@@ -121,6 +121,69 @@ describe('quick invoice: days of per diem / allowance on this invoice', () => {
     expect(refreshed.values?.items?.find(item => item.kind === 'per_diem')?.worker).toMatch(/^35(?:[.]0+)?$/);
   });
 
+  it('lists manual held days without any time entry and blocks a second charge from legacy item snapshots', () => {
+    const s = setup();
+    const scope = { projectId:s.f.project.id,periodStart:'2026-08-10',periodEnd:'2026-08-12',customDates:true };
+    const input = {...scope, overrides:{extras:[{workerId:s.workerId,itemKind:'per_diem',addUnits:['2026-08-06'],reason:'Agreed travel day'}]}};
+    const preview = quickInvoicePreview(s.context,input);
+    const saved = quickInvoiceCreate(s.context,{...input,expectedTotalMinor:preview.totalMinor,requestKey:'manual-held-unit'});
+    if (!saved.ok) throw new Error(saved.reason);
+    // Older line formats lack named-item and assignment keys. The duplicate identity is still worker, item and service unit.
+    s.f.sqlite.prepare(`UPDATE invoice_line SET snapshot_json=json_set(
+      json_remove(snapshot_json,'$.workerId','$.projectMemberId','$.extraItemKind','$.extraItemName'),'$.worker_id',?)
+      WHERE invoice_id=? AND source_type='billing_adjustment'`).run(s.workerId,saved.invoiceId);
+    const member = quickInvoiceProjectExtras(s.context,scope.projectId).find(row => row.workerId === s.workerId)!;
+    expect(member.units).toContainEqual(expect.objectContaining({key:'per_diem',unit:'2026-08-06',clientMinor:'5000',invoiceId:saved.invoiceId}));
+    expect(member.days.some(row => row.date === '2026-08-06')).toBe(false);
+    expect(() => quickInvoicePreview(s.context,{...input,periodStart:'2026-08-15',periodEnd:'2026-08-16'})).toThrow(/already billed/);
+  });
+  it('links legacy sent per diem and safety units to their numbered invoice and rejects charging them again', () => {
+    const s = setup();
+    const day = '2026-08-03';
+    s.time(day,60);
+    const input = {projectId:s.f.project.id,periodStart:day,periodEnd:day,customDates:true};
+    const preview = quickInvoicePreview(s.context,input);
+    const saved = quickInvoiceCreate(s.context,{...input,expectedTotalMinor:preview.totalMinor,requestKey:'historical-issued'});
+    if (!saved.ok) throw new Error(saved.reason);
+    // Reproduce the historical sent record: camel-case workerId and the original extraKind / extraBasis / extraUnits keys.
+    s.f.sqlite.prepare(`UPDATE invoice_line SET snapshot_json=json_remove(snapshot_json,'$.extraItemKind','$.extraItemName','$.extraItemId')
+       WHERE invoice_id=? AND source_type='billing_adjustment'`).run(saved.invoiceId);
+    const sentLines = s.f.sqlite.prepare('SELECT * FROM invoice_line WHERE invoice_id=?').all(saved.invoiceId);
+    s.f.sqlite.prepare("UPDATE invoice SET state='sent',invoice_number='ERB-2026-0042',issued_at=?,sent_at=?,snapshot_json=json_set(snapshot_json,'$.lines',json(?),'$.legalEntity',json_object('id',(SELECT legal_entity_id FROM billing_rule WHERE id=invoice.billing_rule_id))) WHERE id=?")
+      .run('2026-08-05T00:00:00Z','2026-08-06T00:00:00Z',JSON.stringify(sentLines),saved.invoiceId);
+    const worker = quickInvoiceProjectExtras(s.context,input.projectId).find(row => row.workerId === s.workerId)!;
+    for (const [key,amount] of [['per_diem','5000'],['safety','3000']] as const) {
+      expect(worker.units).toContainEqual(expect.objectContaining({key,unit:day,clientMinor:amount,
+        invoice:'ERB-2026-0042',invoiceId:saved.invoiceId,repeat:{revision:1,amountMinor:amount}}));
+      const held = worker.units.find(row => row.key === key && row.unit === day)!;
+      const ref = {invoiceId:saved.invoiceId,revision:1,lineId:held.lineId!,unit:day,confirmed:true as const,reason:'Confirmed additional client charge'};
+      expect(resolveRepeatCharges(s.f.sqlite,input.projectId,[ref])).toMatchObject([{amount}]);
+      const next = {...input,periodStart:'2026-08-12',periodEnd:'2026-08-13',
+        overrides:{extras:[{workerId:s.workerId,itemKind:key,addUnits:[day],reason:'Attempt to charge again'}]}};
+      expect(() => quickInvoicePreview(s.context,next)).toThrow(/already billed/);
+    }
+    const heldUnit = worker.units.find(row => row.key === 'per_diem' && row.unit === day)!;
+    const repeat = {invoiceId:saved.invoiceId,revision:1,lineId:heldUnit.lineId!,unit:day,confirmed:true as const,reason:'Confirmed additional EUR 50 from ERB-2026-0042'};
+    const repeatInput = {...input,periodStart:'2026-08-21',periodEnd:'2026-08-22',repeatCharges:[repeat]};
+    const repeatPreview = quickInvoicePreview(s.context,repeatInput);
+    expect(repeatPreview).toMatchObject({state:'ready',subtotalMinor:'5000'});
+    const repeatDraft = quickInvoiceCreate(s.context,{...repeatInput,expectedTotalMinor:repeatPreview.totalMinor,requestKey:'historical-confirmed-repeat'});
+    if (!repeatDraft.ok) throw new Error(repeatDraft.reason);
+    const copy = s.f.sqlite.prepare("SELECT source_type,snapshot_json FROM invoice_line WHERE invoice_id=?").all(repeatDraft.invoiceId);
+    expect(copy).toHaveLength(1);
+    expect(copy[0]?.source_type).toBe('repeat_billing_adjustment');
+    expect(JSON.parse(String(copy[0]?.snapshot_json)).repeatedFrom).toMatchObject({...repeat,amountMinor:'5000'});
+    // A selected day outside this same covered period can be invoiced as a separate draft.
+    const extraDay='2026-08-08';
+    const extraInput = {...input,overrides:{extras:[{workerId:s.workerId,itemKind:'per_diem',addUnits:[extraDay],reason:'Additional trip'}]}};
+    const extraPreview = quickInvoicePreview(s.context,extraInput);
+    expect(extraPreview).toMatchObject({state:'ready',subtotalMinor:'5000'});
+    const additional = quickInvoiceCreate(s.context,{...extraInput,expectedTotalMinor:extraPreview.totalMinor,requestKey:'historical-followup'});
+    if (!additional.ok) throw new Error(additional.reason);
+    expect(additional.invoiceId).not.toBe(saved.invoiceId);
+    expect(s.f.sqlite.prepare('SELECT state,invoice_number FROM invoice WHERE id=?').get(saved.invoiceId))
+      .toMatchObject({state:'sent',invoice_number:'ERB-2026-0042'});
+  });
   it('picks an approved allowance and time outside the invoice dates at their actual service rates', () => {
     const s = setup();
     const id = s.time('2026-08-03', 60);
@@ -278,8 +341,8 @@ describe('quick invoice: days of per diem / allowance on this invoice', () => {
         ...period,
         overrides: { extras: [{ workerId: s.workerId, itemKind: 'per_diem', ...extra }] as never },
       });
-    expect(run({ addUnits: ['2026-08-05'] })).toThrow(/why/iu);
-    expect(run({ addUnits: ['2026-08-05'], reason: '  ' })).toThrow(/why/iu);
+    expect(run({ addUnits: ['2026-08-05'] })).not.toThrow();
+    for (const reason of ['', ' ', 'a', 'OK']) expect(run({ addUnits: ['2026-08-05'], reason })).not.toThrow();
     expect(run({ addUnits: ['2026-09-05'], reason: 'Agreed' })).not.toThrow();
     expect(run({ addUnits: ['2026-08-05'], removeUnits: ['2026-08-05'], reason: 'Agreed' })).toThrow(
       /added and removed/iu,

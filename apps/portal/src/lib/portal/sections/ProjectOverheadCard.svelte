@@ -139,11 +139,11 @@
           </label>
           <label>
             <span>{t('overheadReason')}</span>
-            <textarea bind:value={reason} maxlength="500" rows="2" required></textarea>
+            <textarea bind:value={reason} maxlength="500" rows="2"></textarea>
             <small>{t('overheadReasonHelp')}</small>
           </label>
           <div class="overhead-actions">
-            <button type="submit" class="primary-button" disabled={saving || !reason.trim() || !effectiveFrom}
+            <button type="submit" class="primary-button" disabled={saving || !effectiveFrom}
               >{saving ? t('overheadSaving') : data.enabled ? t('overheadTurnOff') : t('overheadTurnOn')}</button
             >
             <button type="button" class="secondary-button" onclick={() => (editing = false)} disabled={saving}

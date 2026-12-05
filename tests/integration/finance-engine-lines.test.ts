@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { quickInvoiceCreate, quickInvoicePreview } from '../../apps/portal/src/lib/server/billing-quick-invoice.ts';
 import {
   financeBreakdown,
   financeLines,
@@ -40,6 +41,58 @@ function alJomaih(f: FinanceEngineFixture, options: { payRounding: boolean }) {
 }
 
 describe('independent expense recovery and worker refunds', () => {
+  it('records an explicitly repeated customer charge as new income with one receipt and one worker reimbursement', () => {
+    const f = setup();
+    f.setup({});
+    const receipt = f.expense('2026-11-09', 'EUR', 10000n, { classify: 10000n });
+    f.sqlite.prepare(`UPDATE expense SET commercial_classification_state='classified',
+      expense_policy_required=0,reimbursement_override=1,reimbursement_amount_minor=10000,
+      reimbursement_state='pending' WHERE id=?`).run(receipt);
+    const original = f.issue('2026-11-09', '2026-11-09');
+    const readOriginal = () => f.sqlite.prepare(`SELECT i.state,i.invoice_number,i.subtotal_minor,i.total_minor,
+      line.id,line.snapshot_json FROM invoice i JOIN invoice_line line ON line.invoice_id=i.id
+      WHERE i.id=? AND line.source_type='expense' AND line.source_id=?`).get(original, receipt)!;
+    const originalLine = readOriginal();
+    const ctx = { sqlite: f.sqlite, repository: f.repository, v3: f.v3, principal: f.finance } as Parameters<typeof quickInvoicePreview>[0];
+    const scope = { projectId: f.project.id, billingRuleId: f.billing().id, periodStart: '2026-11-12', periodEnd: '2026-11-12', customDates: true };
+    const repeat = { ...scope, repeatCharges: [{ invoiceId: original, revision: 1, lineId: String(originalLine.id),
+      confirmed: true as const, reason: 'Separately agreed second customer charge' }] };
+    const originalBalance = BigInt(f.v3.projectFinance(f.finance, f.project.id).receivableMinor);
+    expect(quickInvoicePreview(ctx, scope).subtotalMinor).toBe('0');
+    const preview = quickInvoicePreview(ctx, repeat);
+    expect(preview.subtotalMinor).toBe('10000');
+    const created = quickInvoiceCreate(ctx, { ...repeat, expectedTotalMinor: preview.totalMinor, requestKey: 'repeat-income-only' });
+    if (!created.ok) throw new Error(created.reason);
+    expect(created.invoiceId).not.toBe(original);
+    const retry = quickInvoiceCreate(ctx, { ...repeat, expectedTotalMinor: preview.totalMinor, requestKey: 'repeat-income-only' });
+    expect(retry).toMatchObject({ok:true, invoiceId:created.invoiceId, created:false});
+    expect(() => quickInvoiceCreate(ctx, { ...repeat, repeatCharges: [{...repeat.repeatCharges[0]!, reason:'Changed request'}], expectedTotalMinor: preview.totalMinor, requestKey:'repeat-income-only' })).toThrow(/request key/i);
+    const savedLine = f.sqlite.prepare("SELECT snapshot_json FROM invoice_line WHERE invoice_id=? AND source_type='repeat_expense'").get(created.invoiceId)!;
+    expect(JSON.parse(String(savedLine.snapshot_json))).toMatchObject({confirmedBy:f.finance.userId, repeatedFrom:{
+      invoiceId:original, revision:1, lineId:String(originalLine.id), amountMinor:'10000', reason:'Separately agreed second customer charge'}});
+    expect(() => quickInvoicePreview(ctx, {...repeat, repeatCharges: [repeat.repeatCharges[0]!, repeat.repeatCharges[0]!] })).toThrow(/more than once/);
+    expect(() => quickInvoicePreview(ctx, {...repeat, repeatCharges: [{...repeat.repeatCharges[0]!, revision:999}] })).toThrow(/current invoice/);
+    expect(() => quickInvoicePreview(ctx, {...repeat, repeatCharges: [{...repeat.repeatCharges[0]!, invoiceId:created.invoiceId}] })).toThrow(/current invoice/);
+    expect(() => quickInvoicePreview(ctx, {...repeat, repeatCharges: [{...repeat.repeatCharges[0]!, confirmed:false as unknown as true}] })).toThrow(/confirm/i);
+
+    expect(f.v3.projectFinance(f.finance, f.project.id).receivableMinor).toBe(originalBalance.toString());
+    f.repository.approveInvoiceDraft(f.finance, created.invoiceId);
+    f.repository.issueInvoice(f.finance, created.invoiceId, 'en');
+    expect(readOriginal()).toEqual(originalLine);
+    const issued = f.v3.projectFinance(f.finance, f.project.id);
+    expect(issued.receivableMinor).toBe((originalBalance + BigInt(preview.totalMinor)).toString());
+    expect(issued.paidMinor).toBe('0');
+    expect(f.sqlite.prepare("SELECT COUNT(*) n FROM expense WHERE project_id=?").get(f.project.id)?.n).toBe(1);
+    expect(f.sqlite.prepare("SELECT invoice_id FROM invoice_source WHERE source_type='expense' AND source_id=?").all(receipt))
+      .toEqual([{ invoice_id: original }]);
+    expect(f.sqlite.prepare("SELECT COUNT(*) n FROM finance_internal_cost_snapshot WHERE invoice_id=?").get(created.invoiceId)?.n).toBe(0);
+    expect(f.sqlite.prepare('SELECT reimbursement_amount_minor, reimbursement_state FROM expense WHERE id=?').get(receipt))
+      .toEqual({ reimbursement_amount_minor: 10000, reimbursement_state: 'pending' });
+    const lines = f.engine().projectEconomics(f.project.id, '2026-11-01', '2026-11-30', f.finance).lines;
+    expect(totalsJson(totalsOf(lines, 'EUR'))).toMatchObject({ incomeMinor: '20000', costMinor: '10000', profitMinor: '10000' });
+    expect(quickInvoicePreview(ctx, { ...scope, periodStart: '2026-11-13', periodEnd: '2026-11-13' }).subtotalMinor).toBe('0');
+  });
+
   it('keeps customer recovery, worker cost, and outstanding cash separate', () => {
     const f = setup();
     f.setup({});

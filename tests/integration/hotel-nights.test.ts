@@ -216,10 +216,6 @@ describe('hotel allowance counted by nights', { timeout: SLOW }, () => {
   it('a removed night is not billed and the next invoice carries it back once', () => {
     const s = setup();
     s.approved('hotel', '2026-08-10', 40_000n, 5);
-    // A reason is required.
-    expect(() =>
-      s.draft('2026-08-01', '2026-08-31', [{ workerId: s.workerId, itemKind: 'hotel', removeQuantity: 1 }]),
-    ).toThrow(/reason|why/iu);
     // Never more nights than the invoice holds.
     expect(() =>
       s.draft('2026-08-01', '2026-08-31', [
@@ -227,8 +223,10 @@ describe('hotel allowance counted by nights', { timeout: SLOW }, () => {
       ]),
     ).toThrow(/Only 5 nights/u);
     const first = s.draft('2026-08-01', '2026-08-31', [
-      { workerId: s.workerId, itemKind: 'hotel', removeQuantity: 1, reason: 'Client paid one night directly' },
+      { workerId: s.workerId, itemKind: 'hotel', removeQuantity: 1 },
     ]);
+    expect(s.f.sqlite.prepare('SELECT reason FROM invoice_extra_adjustment WHERE invoice_id=?').get(first.id))
+      .toMatchObject({reason:'No reason provided.'});
     const billed = s.lines(first.id);
     expect(billed).toHaveLength(1);
     expect(billed[0]).toMatchObject({ quantity: 4, unit: 10_000, subtotal: 40_000 });

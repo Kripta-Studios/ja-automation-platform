@@ -980,7 +980,7 @@
                               {/if}
                               <label>
                                 <span>{translate('Reason')}</span>
-                                <input name="reason" required />
+                                <input name="reason" />
                               </label>
                               <button
                                 class={action.destructive ? 'danger' : 'secondary-button'}
@@ -1420,7 +1420,6 @@
                             value(assignment, 'id'),
                             'reason',
                           )}
-                          required
                           maxlength="2000"
                         />
                       </label>

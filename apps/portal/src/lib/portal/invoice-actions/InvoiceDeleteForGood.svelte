@@ -53,7 +53,6 @@
   let typed = $state('');
   let failure = $state('');
   let done = $state('');
-  let reasonInput = $state<HTMLInputElement>();
 
   const plan = $derived(preview?.mode === 'purge' ? preview : null);
   const money = $derived(plan?.currency || currency);
@@ -62,7 +61,6 @@
     Boolean(preview) &&
       !deleting &&
       !done &&
-      reason.trim().length >= 3 &&
       (!plan || (typedOk && !plan.blockers.length && !plan.blocked)),
   );
 
@@ -107,10 +105,7 @@
 
   async function remove(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    if (!preview || !canDelete) {
-      if (reason.trim().length < 3) reasonInput?.focus();
-      return;
-    }
+    if (!preview || !canDelete) return;
     deleting = true;
     failure = '';
     try {
@@ -231,12 +226,10 @@
       <label class="invoice-delete-for-good__field">
         <span>{w('reason')}</span>
         <input
-          bind:this={reasonInput}
           bind:value={reason}
           maxlength="2000"
           autocomplete="off"
           placeholder={w('reasonPlaceholder')}
-          required
           data-invoice-delete-reason
         />
       </label>

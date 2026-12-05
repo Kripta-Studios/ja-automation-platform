@@ -63,7 +63,9 @@
     payMissing?: boolean;
     costMissing?: boolean;
   };
+  export type RepeatCharge = {invoiceId: string; revision: number; lineId: string; unit?: string; confirmed: true; reason: string};
   export type ExpenseRow = {
+    repeatCharge?: {invoiceId: string; revision: number; lineId: string; amountMinor: string} | null;
     ref: AttentionRef;
     label: string;
     /** Canonical category code, shown through its localized label. */
@@ -115,6 +117,7 @@
    * preview after every fix; this component never computes money.
    */
   import { tick } from 'svelte';
+  import InvoiceRepeatCharge from './InvoiceRepeatCharge.svelte';
   import { base } from '$app/paths';
   import type { PortalLocale } from '../../portal-i18n';
   import { journeyMoney } from '../project-invoice-journey';
@@ -139,6 +142,8 @@
     attention,
     expenseRows = [],
     pickerOnly = false,
+    repeatCharges = [],
+    onRepeatCharge,
     onOpenReceipt,
     client = null,
     disabled = false,
@@ -159,6 +164,8 @@
     attention: AttentionItem[];
     expenseRows?: ExpenseRow[];
     pickerOnly?: boolean;
+    repeatCharges?: readonly RepeatCharge[];
+    onRepeatCharge?: (change: RepeatCharge, selected: boolean) => void;
     onOpenReceipt?: () => void;
     client?: AttentionClient | null;
     disabled?: boolean;
@@ -175,6 +182,7 @@
     onExclude?: (expenseId: string, excluded: boolean) => void;
   } = $props();
 
+  const pendingReceipt = (row: ExpenseRow) => ['draft','needs_changes','rejected'].includes(row.approvalState ?? '');
   const t = (key: QuickInvoiceCopyKey) => quickInvoiceText(locale, key);
   const f = (key: QuickInvoiceCopyKey, params: Record<string, string | number>) =>
     quickInvoiceFormat(locale, key, params);
@@ -1049,7 +1057,7 @@
 {#snippet expenseRow(row: ExpenseRow, picker = false)}
   {@const key = `expense:${row.ref.id}`}
   {@const choice = treatmentOf(row)}
-  <li class="qa__person qa__expense" data-attention-expense={picker ? undefined : row.ref.id} data-picker-expense={picker ? row.ref.id : undefined}>
+  <li id={picker ? 'invoice-expense-' + row.ref.id : undefined} class="qa__person qa__expense" data-attention-expense={picker ? undefined : row.ref.id} data-picker-expense={picker ? row.ref.id : undefined}>
     {#if picker && refund[row.ref.id] !== undefined && needsCharge(row)}
       <label class="qa__field">{expenseOwnerControlsText(locale, 'refundWorker')}
         <select bind:value={refund[row.ref.id]} disabled={disabled || Boolean(busy)}>
@@ -1059,7 +1067,11 @@
         </select>
       </label>
     {/if}
-    {#if picker && onExclude}
+    {#if picker && onRepeatCharge && row.repeatCharge && row.containingInvoice && !row.rechargedToSupplier}
+      <InvoiceRepeatCharge sourceName={rowTitle(row)} sourceId={row.ref.id} original={row.repeatCharge}
+        invoiceNumber={row.containingInvoice.number} status={row.containingInvoice.state} {currency} {locale}
+        {repeatCharges} {onRepeatCharge} disabled={disabled || Boolean(busy)} />
+    {:else if picker && onExclude}
       <label class="qa__check">
         <input type="checkbox" checked={Boolean(row.selected)} disabled={disabled || row.locked || Boolean(busy) || row.approvalState !== 'approved'}
           onchange={(event) => pickExpense(row, event.currentTarget)} />
@@ -1068,8 +1080,11 @@
     {/if}
     <div class="qa__person-main">
       <strong>{rowTitle(row)}</strong>
-      {#if picker}<a class="qa__link" href={`${base}/app/expenses/${encodeURIComponent(row.ref.id)}?lang=${locale}`}
-        target="_blank" rel="noopener" onclick={() => onOpenReceipt?.()}>{t(row.locked ? 'openReceipt' : 'editReceipt')}</a>{/if}
+      {#if picker}
+        {@const editSource = role === 'owner_admin' && !row.locked}
+        <a class="qa__link" href={`${base}/app/expenses/${encodeURIComponent(row.ref.id)}?lang=${locale}${editSource ? '#owner-expense-edit' : ''}`}
+          target="_blank" rel="noopener" onclick={() => onOpenReceipt?.()}>{t(editSource ? 'editReceipt' : 'openReceipt')}</a>
+      {/if}
       {#if picker && row.outsidePeriod}<small>{t('expenseOutside')}</small>{/if}
       {#if picker && row.approvalState === 'submitted'}<small>{t('expensePending')}</small>{/if}
       {#if picker && needsCharge(row)}<small>{t(row.classificationState === 'unclassified' ? 'expenseUndecided' : 'expenseNotCharged')}</small>{/if}
@@ -1089,7 +1104,13 @@
         <a href={`${base}/app/billing/invoices/${encodeURIComponent(row.containingInvoice.id)}?lang=${locale}`} target="_blank" rel="noopener">
           {['draft','approved'].includes(row.containingInvoice.state) ? t('expenseLocked') : f('alreadyInvoiced', { number: row.containingInvoice.number ?? '—' })}
         </a>
+        {#if picker && (role === 'owner_admin' || (role === 'finance_admin' && row.containingInvoice.state === 'draft'))}
+          <a class="qa__link" href={`${base}/app/billing/invoices/${encodeURIComponent(row.containingInvoice.id)}?${new URLSearchParams({lang: locale, editSourceType:'expense', editSourceId:row.ref.id})}`}
+            target="_blank" rel="noopener" onclick={() => onOpenReceipt?.()}>{t('correctHeldLine')}</a>
+        {/if}
       {:else}<small class="qa__muted">{f('alreadyInvoiced', { number: '—' })}</small>{/if}
+    {:else if picker && pendingReceipt(row)}
+      <small class="qa__muted">{translateControlledValue(locale, 'status', row.approvalState)}</small>
     {:else}
       {#if row.foreign && row.conversion && !changingConversion[row.ref.id]}
         <div class="qa__convert" data-attention-convert-confirmed={row.ref.id}>
@@ -1446,11 +1467,8 @@
     width: 4.5rem;
     min-height: 2.75rem;
   }
-  .qa__expenses summary {
-    min-height: 2.75rem;
-    display: flex;
-    align-items: center;
-    cursor: pointer;
+  .qa__expenses h4 {
+    margin-block: .5rem;
     font-weight: 700;
     font-size: 0.85rem;
   }

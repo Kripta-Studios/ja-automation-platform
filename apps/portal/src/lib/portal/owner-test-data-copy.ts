@@ -47,7 +47,7 @@ const copy = {
   files: ['{count} stored file(s) (PDFs, receipts) will be removed.', 'Se borrarán {count} archivo(s) guardado(s) (PDF, recibos).', '{count} arquivo(s) armazenado(s) (PDFs, recibos) serão removidos.'],
   nothing: ['Nothing else depends on it.', 'Nada más depende de esto.', 'Nada mais depende disto.'],
   blocked: ['This cannot be deleted yet', 'Todavía no se puede eliminar', 'Ainda não pode ser excluído'],
-  reason: ['Reason (kept in the audit history)', 'Motivo (queda en el historial de auditoría)', 'Motivo (fica no histórico de auditoria)'],
+  reason: ['Reason (optional, kept in the audit history)', 'Motivo (opcional, queda en el historial de auditoría)', 'Motivo (opcional, fica no histórico de auditoria)'],
   reasonPlaceholder: ['e.g. Created to try the portal', 'p. ej. Creado para probar el portal', 'ex.: Criado para testar o portal'],
   confirm: ['Type {word} to confirm', 'Escribe {word} para confirmar', 'Digite {word} para confirmar'],
   delete: ['Delete for good', 'Eliminar definitivamente', 'Excluir definitivamente'],

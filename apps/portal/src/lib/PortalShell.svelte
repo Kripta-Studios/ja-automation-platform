@@ -3965,7 +3965,6 @@
       <input
         id={`project-reactivate-reason-${row.id}`}
         name="reason"
-        required
         placeholder={projectCopy(locale, 'reactivateReason')}
       />
       <button type="submit" class="secondary-button"
@@ -4381,7 +4380,7 @@
                       </select>
                     </label>
                     <label>{projectCopy(locale, 'correctionReason')}
-                      <input name="reason" minlength="3" maxlength="500" required />
+                      <input name="reason" maxlength="500" />
                     </label>
                     <button class="secondary-button">{projectCopy(locale, 'correctDocument')}</button>
                   </form>
@@ -4564,9 +4563,7 @@
                           documentFormValues.documentId === String(document.id)
                             ? (documentFormValues.reason ?? '')
                             : ''}
-                          minlength="3"
                           maxlength="500"
-                          required
                         />
                       </label>
                       <button type="submit" class="preview-link preview-link-danger"
@@ -4664,7 +4661,7 @@
                         <input type="hidden" name="documentId" value={String(document.id)} />
                         <label
                           >{projectCopy(locale, 'restoreReason')}
-                          <input name="reason" minlength="3" maxlength="500" required />
+                          <input name="reason" maxlength="500" />
                         </label>
                         <button type="submit" class="preview-link"
                           >{projectCopy(locale, 'restoreDocument')}</button
@@ -6390,7 +6387,6 @@
                     <label class="wide-field"
                       >{translate('Removal reason')}<input
                         name="reason"
-                        required
                         maxlength="2000"
                         value={assignmentEditValue('reason', assignment.id)}
                       /></label
@@ -6492,7 +6488,6 @@
                           <input
                             id={`project-close-reason-${row.id}`}
                             name="reason"
-                            required
                             placeholder={translate('Reason')}
                           />
                           <button type="submit" class="secondary-button"
@@ -6537,7 +6532,6 @@
                           <input
                             id={`project-finish-reason-${row.id}`}
                             name="reason"
-                            required
                             placeholder={translate('Reason')}
                           />
                           <label class="lifecycle-close-date"
@@ -6574,7 +6568,6 @@
                           <input
                             id={`project-archive-reason-${row.id}`}
                             name="reason"
-                            required
                             placeholder={translate('Reason')}
                           />
                           <button type="submit" class="danger"
@@ -6597,7 +6590,6 @@
                           <input
                             id={`project-restore-reason-${row.id}`}
                             name="reason"
-                            required
                             placeholder={translate('Reason')}
                           />
                           <button type="submit" class="secondary-button"
@@ -6765,7 +6757,6 @@
                       <input
                         id={`client-status-reason-${client.id}`}
                         name="reason"
-                        required
                         placeholder={translate('Reason')}
                       />
                       <button type="submit" class="secondary-button">
@@ -6789,7 +6780,6 @@
                       <input
                         id={`client-restore-reason-${client.id}`}
                         name="reason"
-                        required
                         placeholder={translate('Reason')}
                       />
                       <button type="submit" class="secondary-button"
@@ -6812,7 +6802,6 @@
                       <input
                         id={`client-archive-reason-${client.id}`}
                         name="reason"
-                        required
                         placeholder={translate('Reason')}
                       />
                       <button type="submit" class="danger">{translate('Archive client')}</button>

@@ -2035,15 +2035,7 @@ export const projectActions = {
         { status: ['problem.client.transitionStatusInvalid'] },
         extras,
       );
-    const reason = data.get('reason')?.toString().trim();
-    if (!reason)
-      return inputFailure(
-        'CLIENT_TRANSITION_REASON_REQUIRED',
-        'problem.client.transitionReasonRequired',
-        'Enter a reason for changing the client status.',
-        { reason: ['problem.client.transitionReasonRequired'] },
-        extras,
-      );
+    const reason = data.get('reason')?.toString().trim() ?? '';
     const context = openPortalRepository(locals);
     try {
       const result = context.repository.transitionClient(context.principal, {
@@ -2116,15 +2108,7 @@ export const projectActions = {
         { status: ['problem.project.transitionStatusInvalid'] },
         extras,
       );
-    const reason = data.get('reason')?.toString().trim();
-    if (!reason)
-      return inputFailure(
-        'PROJECT_TRANSITION_REASON_REQUIRED',
-        'problem.project.transitionReasonRequired',
-        'Enter a reason for changing the project status.',
-        { reason: ['problem.project.transitionReasonRequired'] },
-        extras,
-      );
+    const reason = data.get('reason')?.toString().trim() ?? '';
     const closeDate = data.get('closeDate')?.toString().trim() ?? '';
     if (closeDate && !/^\d{4}-\d{2}-\d{2}$/.test(closeDate))
       return inputFailure(
@@ -2194,15 +2178,7 @@ export const projectActions = {
         extras,
         'review_updated_record',
       );
-    const reason = formData.get('reason')?.toString().trim();
-    if (!reason)
-      return inputFailure(
-        'CLIENT_TRANSITION_REASON_REQUIRED',
-        'problem.client.transitionReasonRequired',
-        'Enter a reason for archiving the client.',
-        { reason: ['problem.client.transitionReasonRequired'] },
-        extras,
-      );
+    const reason = formData.get('reason')?.toString().trim() ?? '';
     const context = openPortalRepository(locals);
     try {
       context.repository.transitionClient(context.principal, {
@@ -2548,15 +2524,7 @@ export const projectActions = {
         extras,
         'review_assignments',
       );
-    const reason = formData.get('reason')?.toString().trim();
-    if (!reason)
-      return inputFailure(
-        'ASSIGNMENT_REMOVAL_REASON_REQUIRED',
-        'problem.assignment.removalReasonRequired',
-        'Enter a reason for removing the assignment.',
-        { reason: ['problem.assignment.removalReasonRequired'] },
-        extras,
-      );
+    const reason = formData.get('reason')?.toString().trim() ?? '';
     const context = openPortalRepository(locals);
     try {
       const resolved = context.repository.removeAssignment(context.principal, id, {

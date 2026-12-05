@@ -1,3 +1,4 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { canManageBilling, newId, type Principal } from '@ja/domain';
 import { add, applyBasisPoints, money, type Currency } from '@ja/money';
@@ -478,9 +479,9 @@ export class AssignmentExpensePolicyRepository {
       throw new ValidationError('Only a worker-paid expense can reimburse a worker');
     if ((normalizedPayer === 'client') !== (input.clientRecovery === 'client_direct'))
       throw new ValidationError('Client-paid expenses require client-direct treatment');
-    const reason = input.reason.trim();
-    if (reason.length < 3 || reason.length > 2000)
-      throw new ValidationError('Policy reason must be 3 to 2000 characters');
+    const reason = storedAuditReason(input.reason, 3);
+    if (reason.length > 2000)
+      throw new ValidationError('Policy note must be at most 2000 characters');
     return runImmediateTransaction(this.sqlite, 'assignment-expense-policy', () => {
       const assignment = this.sqlite
         .prepare(

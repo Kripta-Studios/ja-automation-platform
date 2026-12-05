@@ -1434,6 +1434,24 @@
     localeOverride = resolveStandaloneLocale($page.url.searchParams.get('lang'), data.locale);
     persistStandaloneLocale(locale);
     applyStandaloneDocumentLocale(locale);
+    const query = $page.url.searchParams;
+    if ((canEditDraft || canCorrectIssued) && (query.has('editLineId') || query.has('editSourceId'))) {
+      const explicitLine = query.get('editLineId');
+      const sourceType = query.get('editSourceType');
+      const sourceId = query.get('editSourceId');
+      const matching = editableLines.filter(line => explicitLine ? String(line.id) === explicitLine :
+        ['expense','time'].includes(sourceType ?? '') && String(line.source_type) === sourceType && String(line.source_id) === sourceId);
+      void tick().then(() => {
+        const list = document.querySelector<HTMLDetailsElement>('[data-invoice-edit-lines]');
+        if (!list) return;
+        list.open = true;
+        const buttons = Array.from(list.querySelectorAll<HTMLButtonElement>('[data-invoice-line-edit]'));
+        const first = buttons.find(button => matching.some(line => String(line.id) === button.dataset.invoiceLineEdit));
+        if (matching.length === 1 && first) void openPreviewField('line', first);
+        else if (first) first.focus();
+        else list.querySelector('summary')?.focus();
+      });
+    }
     const onStorage = (event: StorageEvent) => {
       if (event.key === 'ja.portal.locale' || event.key === 'ja-portal-locale')
         localeOverride = resolveStandaloneLocale(event.newValue);
@@ -1640,9 +1658,11 @@
           {/if}
         </div>
       {/if}
-      {#if invoiceState === 'draft'}
+      {#if !isOwner && invoiceState === 'draft' && preview.lines.length > 0}
+        <p>{billingFixText(locale, 'financeDiscardOwnerOnly')}</p>
+      {:else if invoiceState === 'draft' || (isOwner && invoiceState === 'approved')}
         <details class="invoice-lifecycle__more">
-          <summary>{q('moreActions')}</summary>
+          <summary id="invoice-remove">{ia('deleteDraft')}</summary>
           <form
             method="POST"
             action="?/deleteInvoice"
@@ -1656,12 +1676,12 @@
           >
             <input type="hidden" name="invoiceId" value={invoiceId} />
             <input type="hidden" name="version" value={String(invoice.version ?? '')} />
-            <p>{q('discardHelp')}</p>
+            <p>{ia('draftFinance')}</p>
             <label>
               <span>{q('discardReason')}</span>
-              <input name="reason" required minlength="3" maxlength="2000" />
+              <input name="reason" maxlength="2000" />
             </label>
-            <button type="submit" class="secondary-button">{q('discard')}</button>
+            <button type="submit" class="secondary-button">{ia('deleteDraft')}</button>
           </form>
         </details>
       {/if}

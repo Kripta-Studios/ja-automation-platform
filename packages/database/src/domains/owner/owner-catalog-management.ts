@@ -128,9 +128,9 @@ export class OwnerCatalogManagement {
         (input.operation === 'create' && input.kind === 'document')
       )
         throw new ValidationError('Invalid operation');
-      const reason = input.reason.trim();
-      if (reason.length < 3 || reason.length > 2000)
-        throw new ValidationError('A reason between 3 and 2000 characters is required');
+      const reason = (input.reason ?? '').trim();
+      if (reason.length > 2000)
+        throw new ValidationError('The reason is limited to 2000 characters');
       const before =
         input.operation === 'create'
           ? null

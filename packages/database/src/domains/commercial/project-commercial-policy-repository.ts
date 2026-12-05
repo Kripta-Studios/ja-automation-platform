@@ -602,7 +602,6 @@ export class ProjectCommercialPolicyRepository {
     assertIsoDate(input.effectiveFrom, 'Effective from', validation);
     if (typeof input.enabled !== 'boolean') return validation('Overhead switch must be a boolean');
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
-    if (!reason) return validation('Write why you change it');
     if (reason.length > 500) return validation('The reason is too long (500 characters at most)');
     if (!hasR4OverheadSchema(this.deps.sqlite)) return conflict(R4_SCHEMA_MISSING_MESSAGE);
     return this.deps.transaction(() => {

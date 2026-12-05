@@ -527,14 +527,6 @@ export const approvalDecisionSchema = z
     decision: z.enum(['approved', 'needs_changes', 'rejected']),
     // Same rule as every other send-back note: 3 to 2,000 characters.
     reason: z.string().trim().max(2000).optional(),
-  })
-  .superRefine((value, context) => {
-    if (value.decision !== 'approved' && (value.reason?.length ?? 0) < 3)
-      context.addIssue({
-        code: 'custom',
-        path: ['reason'],
-        message: 'A reason is required',
-      });
   });
 
 export const financeDecisionSchema = z.object({
@@ -616,7 +608,7 @@ export const projectLegalEntityAssignmentInputSchema = z
       (value) => (value === '' || value === undefined ? undefined : value),
       isoDateSchema.optional(),
     ),
-    reason: z.string().trim().min(5).max(2000),
+    reason: z.string().trim().max(2000).default(''),
     idempotencyKey: z.string().trim().min(8).max(240),
   })
   .strict()
@@ -655,7 +647,7 @@ export const expenseCommercialClassificationInputSchema = z
     ]),
     markupBps: z.coerce.number().int().min(0).max(10_000).default(0),
     taxBps: z.coerce.number().int().min(0).max(100_000).default(0),
-    reason: z.string().trim().min(1).max(2000),
+    reason: z.string().trim().max(2000).default(''),
     idempotencyKey: z.string().trim().min(8).max(240),
     overrideExpensePolicy: z
       .enum(['true'])
@@ -699,7 +691,7 @@ export const compensationPaymentReversalInputSchema = z
   .object({
     paymentEventId: uuidSchema,
     reversedOn: isoDateSchema,
-    reason: z.string().trim().min(3).max(2000),
+    reason: z.string().trim().max(2000).default(''),
     idempotencyKey: z.string().trim().min(8).max(240),
   })
   .strict();
@@ -1047,7 +1039,7 @@ export const accountingPackPeriodSchema = z.object({
 });
 export const voidInvoiceSchema = z.object({
   invoiceId: invoiceRecordIdSchema,
-  reason: z.string().trim().min(5).max(2000),
+  reason: z.string().trim().max(2000).default(''),
   idempotencyKey: z.string().trim().min(8).max(200),
 });
 export const invitationInputSchema = z.object({
@@ -1116,7 +1108,7 @@ export const invoiceAdjustmentSchema = z.object({
     .string()
     .regex(/^\d+$/)
     .transform((value) => BigInt(value)),
-  reason: z.string().trim().min(5).max(2000),
+  reason: z.string().trim().max(2000).default(''),
 });
 
 export const paymentInputSchema = z.object({
@@ -1136,7 +1128,7 @@ export const paymentReversalInputSchema = z.object({
   amountMinor: minorUnitsSchema.transform((value) => BigInt(value)),
   effectiveOn: isoDateSchema,
   reasonCode: z.enum(['bank_return', 'duplicate', 'entry_correction', 'other']),
-  reason: z.string().trim().min(1).max(2000),
+  reason: z.string().trim().max(2000).default(''),
   idempotencyKey: z.string().trim().min(8).max(200),
 });
 
@@ -1318,12 +1310,4 @@ export const reportDecisionSchema = z
     id: uuidSchema,
     decision: z.enum(['approved', 'needs_changes']),
     reason: optionalText(2000),
-  })
-  .superRefine((value, context) => {
-    if (value.decision === 'needs_changes' && (value.reason?.length ?? 0) < 3)
-      context.addIssue({
-        code: 'custom',
-        path: ['reason'],
-        message: 'A reason is required',
-      });
   });

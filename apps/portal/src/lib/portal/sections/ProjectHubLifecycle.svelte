@@ -65,7 +65,7 @@
 
   async function confirm(event: SubmitEvent) {
     event.preventDefault();
-    if (!open || busy || !reason.trim()) return;
+    if (!open || busy) return;
     busy = true;
     const body = new FormData();
     body.set('projectId', projectId);
@@ -152,7 +152,6 @@
         {/if}
         <label
           >{h('reason')}<input
-            required
             maxlength="2000"
             bind:value={reason}
             data-hub-life-reason
@@ -165,7 +164,7 @@
           <button
             type="submit"
             class="primary-button"
-            disabled={busy || !reason.trim()}
+            disabled={busy}
             data-hub-life-confirm
             >{h(
               open === 'closing' ? 'lifeBeginClose' : open === 'closed' ? 'lifeClose' : 'lifeReactivate',

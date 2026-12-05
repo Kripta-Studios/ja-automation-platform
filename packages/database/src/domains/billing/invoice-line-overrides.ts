@@ -1,3 +1,4 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId } from '@ja/domain';
 import type { ExtraItemKind } from '../commercial/extra-items.ts';
@@ -25,7 +26,7 @@ export type InvoiceOverrideInput = Readonly<{
   >;
   tax?: Readonly<{ mode: 'profile'; taxProfileId: string }> | Readonly<{ mode: 'exempt' }> | null;
   purchaseNo?: string | null;
-  /** Per diem / allowance days added to or removed from this invoice (R3), reason required. */
+  /** Per diem / allowance days added to or removed from this invoice (R3), optional note. */
   extras?: ReadonlyArray<InvoiceExtraAdjustmentInput>;
 }>;
 
@@ -193,8 +194,6 @@ function resolveExtraAdjustments(
       throw new InvoiceOverrideValidationError('Change either days or nights of one item, not both');
     if (!addUnits.length && !removeUnits.length && !addQuantity && !removeQuantity) continue;
     const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
-    if (reason.length < 3)
-      throw new InvoiceOverrideValidationError('Say why the days change (at least 3 characters)');
     if (reason.length > 2000) throw new InvoiceOverrideValidationError('The reason is too long');
     extras.push({
       workerId: item.workerId,
@@ -697,7 +696,7 @@ export function persistInvoiceExtraAdjustments(
       JSON.stringify(item.removeUnits) === JSON.stringify(removeUnits) &&
       (item.addQuantity ?? 0) === addQuantity &&
       (item.removeQuantity ?? 0) === removeQuantity &&
-      item.reason === row.reason
+      storedAuditReason(item.reason, 3) === row.reason
     ) {
       wanted.delete(key);
       continue;
@@ -729,7 +728,7 @@ export function persistInvoiceExtraAdjustments(
       item.itemName,
       JSON.stringify(storedUnits(item.addUnits, item.addQuantity)),
       JSON.stringify(storedUnits(item.removeUnits, item.removeQuantity)),
-      item.reason,
+      storedAuditReason(item.reason, 3),
       item.createdBy ?? input.actorUserId,
       input.timestamp,
     );

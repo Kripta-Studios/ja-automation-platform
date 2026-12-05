@@ -1483,14 +1483,12 @@
                 : undefined}
             />
           </Field>
-          <Field id="project-reimbursement-reason" label={translate('Reason')} required>
+          <Field id="project-reimbursement-reason" label={translate('Reason')}>
             <input
               id="project-reimbursement-reason"
               name="reason"
               value={failedValue('setProjectReimbursementDefault', 'reason') ?? ''}
-              minlength="3"
               maxlength="2000"
-              required
             />
           </Field>
           {#if reimbursementProblem && failedConfigurationAction?.actionName === 'setProjectReimbursementDefault' && failedValue('setProjectReimbursementDefault', 'projectId') === String(data.selectedProjectId)}
@@ -1594,7 +1592,6 @@
               <Field
                 id={`worker-reimbursement-reason-${rowValue(person, 'assignmentId')}`}
                 label={translate('Reason')}
-                required
               >
                 <input
                   id={`worker-reimbursement-reason-${rowValue(person, 'assignmentId')}`}
@@ -1604,9 +1601,7 @@
                     'setWorkerReimbursementOverride',
                     'reason',
                   ) ?? ''}
-                  minlength="3"
                   maxlength="2000"
-                  required
                 />
               </Field>
               {#if reimbursementProblem && failedConfigurationAction?.actionName === 'setWorkerReimbursementOverride' && failedValue('setWorkerReimbursementOverride', 'projectMemberId') === rowValue(person, 'assignmentId')}
@@ -1861,12 +1856,10 @@
               />
             </Field>
           </FieldGroup>
-          <Field id="expense-policy-reason" label={translate('Reason')} required>
+          <Field id="expense-policy-reason" label={translate('Reason')}>
             <textarea
               id="expense-policy-reason"
               name="reason"
-              required
-              minlength="3"
               maxlength="2000"
             ></textarea>
           </Field>
@@ -2161,10 +2154,9 @@
             <Field
               id="authority-reason"
               label={translate('Reason for this revision')}
-              required
               data-field="reason"
             >
-              <textarea id="authority-reason" name="reason" required minlength="5" maxlength="2000"
+              <textarea id="authority-reason" name="reason" maxlength="2000"
                 >{canonicalRevisionValue('reason')}</textarea
               >
             </Field>
@@ -2267,9 +2259,8 @@
             id="finance-legal-entity-reason"
             label={translate('Reason')}
             help={translate('Record why this project issuing authority was assigned.')}
-            required
           >
-            <textarea id="finance-legal-entity-reason" name="reason" minlength="5" required
+            <textarea id="finance-legal-entity-reason" name="reason"
               >{failedValue('assignProjectLegalEntity', 'reason') ?? ''}</textarea
             >
           </Field>

@@ -30,7 +30,7 @@ const LIMITS = { classify: 50, mark_external: 200, revert_external: 200, delete:
 const bodySchema = z
   .object({
     operation: z.enum(['classify', 'mark_external', 'revert_external', 'delete', 'reopen', 'edit']),
-    reason: z.string().trim().min(3).max(2000),
+    reason: z.string().trim().max(2000).default(''),
     reference: z.string().trim().max(200).optional(),
     change: change.optional(),
     fillMissingRefundOnly: z.boolean().optional(),

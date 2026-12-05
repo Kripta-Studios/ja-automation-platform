@@ -1,3 +1,4 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
 import { closeoutSummaryPdf, CLOSEOUT_SUMMARY_RENDERER_VERSION } from './closeout-summary-pdf.ts';
 import { createHash } from 'node:crypto';
 import {
@@ -1198,9 +1199,9 @@ export class ProjectCloseoutService {
       .get(principal.userId) as { role: string; status: string } | undefined;
     if (!persisted || persisted.status !== 'active' || persisted.role !== 'owner_admin')
       throw this.deps.accessDenied('Active Owner role required');
-    const clean = reason.trim();
-    if (clean.length < 1 || clean.length > 2000)
-      throw this.deps.validation('Reopen reason is required');
+    const clean = (reason ?? '').trim();
+    if (clean.length > 2000)
+      throw this.deps.validation('Reopen reason is too long');
     this.sqlite.exec('BEGIN IMMEDIATE');
     try {
       const row = this.sqlite

@@ -47,7 +47,10 @@ describe('components', () => {
     expect(source).toContain("t('cancelConfirm', { number: invoiceNumber })");
     expect(source).toContain("t('cancelYes')");
     expect(source).toContain("t('cancelNo')");
-    expect(source).toContain("reason = t('cancelReasonDefault')");
+    expect(source).toContain("reason = openReplacement ? t('cancelReasonDefault') : ''");
+    expect(source).toContain('if (openReplacement && result.newInvoice)');
+    expect(source).toContain("t('cancelFinance')");
+    expect(source).not.toContain('reason.trim().length');
     expect(source).toContain('idempotencyKey = cancelIdempotencyKey(invoiceId, version)');
     expect(source).toContain('aria-labelledby="cancel-invoice-title"');
     expect(source).toContain("method: 'POST'");

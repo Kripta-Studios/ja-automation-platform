@@ -138,6 +138,16 @@ function issueLabor(env: ReturnType<typeof setup>, key: string) {
   return issued;
 }
 
+it('links a recorded hour to the invoice that holds it and preserves the actual description', () => {
+  const env = setup();
+  const id = env.time(period.periodStart,60);
+  const scope = {projectId:env.f.project.id,...period};
+  const get = () => quickInvoicePreview(env.context(env.owner),scope).hourRecords?.find(row => row.id === id);
+  expect(get()).toMatchObject({workerId:env.worker.userId,category:'regular',financeAccepted:true,containingInvoice:null,invoicedOutside:false});
+  const issued = issueLabor(env,'hour-row-issued');
+  expect(get()).toMatchObject({id,category:'regular',summary:'Final billing labor',containingInvoice:{id:issued.invoiceId,state:'issued'}});
+});
+
 describe('F1 expense terms after issued labor invoices', () => {
   it('classifies an expense dated inside an issued labor-only period, from the earliest un-invoiced expense', () => {
     const env = setup();

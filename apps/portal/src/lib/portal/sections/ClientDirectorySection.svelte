@@ -731,7 +731,6 @@
                   <label
                     >{translate('Reason')}<input
                       name="reason"
-                      required
                       maxlength="2000"
                       autocomplete="off"
                     /></label

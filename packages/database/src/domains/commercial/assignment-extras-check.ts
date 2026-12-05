@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { currentInvoiceColumnSql } from '../billing/invoice-current-version.ts';
 import {
   AssignmentExtrasResolver,
   assignmentExtrasVersions,
@@ -74,8 +75,17 @@ export type ExtrasCheckNights = Readonly<{
 }>;
 
 type HeldExtraUnit = {
-  key: string; kind: string; name: string | null; counted: string; unit: string;
-  memberId: string | null; clientMinor: string | null; invoiceId: string; invoice: string;
+  key: string;
+  kind: string;
+  name: string | null;
+  counted: string;
+  unit: string;
+  memberId: string | null;
+  clientMinor: string | null;
+  invoiceId: string;
+  lineId: string;
+  invoiceState: string;
+  invoice: string;
 };
 export type ExtrasCheck = Readonly<{
   projectMemberId: string;
@@ -124,7 +134,13 @@ function quantityNights(sqlite: DatabaseSync, member: Member): ExtrasCheckNights
           AND e.spent_on>=? AND (? IS NULL OR e.spent_on<=?)
         ORDER BY e.spent_on,e.id`,
     )
-    .all(member.project_id, member.user_id, member.starts_on, member.ends_on, member.ends_on) as Array<{
+    .all(
+      member.project_id,
+      member.user_id,
+      member.starts_on,
+      member.ends_on,
+      member.ends_on,
+    ) as Array<{
     id: string;
     spent_on: string;
     quantity: number;
@@ -179,7 +195,7 @@ function invoicedUnits(sqlite: DatabaseSync, projectId: string, workerId: string
               json_extract(line.snapshot_json,'$.extraBasis') basis,
               json_extract(line.snapshot_json,'$.extraItemKind') item_kind,
               json_extract(line.snapshot_json,'$.extraItemName') item_name,
-              unit.value unit, invoice.id invoice_id, invoice.invoice_number number, invoice.state state,
+              unit.value unit, line.id line_id, invoice.id invoice_id, ${currentInvoiceColumnSql(sqlite, 'invoice', 'invoice_number')} number, invoice.state state,
               json_extract(line.snapshot_json,'$.projectMemberId') member_id,
               CAST(json_extract(line.snapshot_json,'$.rateMinor') AS TEXT) rate_minor
          FROM invoice_line line JOIN invoice ON invoice.id=line.invoice_id,
@@ -187,7 +203,7 @@ function invoicedUnits(sqlite: DatabaseSync, projectId: string, workerId: string
         WHERE invoice.project_id=? AND invoice.state NOT IN ('void','cancelled','superseded')
           AND line.source_type='billing_adjustment'
           AND json_extract(line.snapshot_json,'$.extraKind') IS NOT NULL
-          AND json_extract(line.snapshot_json,'$.workerId')=?`,
+          AND COALESCE(json_extract(line.snapshot_json,'$.workerId'),json_extract(line.snapshot_json,'$.worker_id'))=?`,
     )
     .all(projectId, workerId) as Array<{
     kind: string;
@@ -196,22 +212,42 @@ function invoicedUnits(sqlite: DatabaseSync, projectId: string, workerId: string
     item_name: string | null;
     unit: string;
     number: string | null;
-    state: string; invoice_id: string; member_id: string | null; rate_minor: string | null;
+    state: string;
+    invoice_id: string;
+    line_id: string;
+    member_id: string | null;
+    rate_minor: string | null;
   }>;
   const labels = new Map<string, string>();
   const units: HeldExtraUnit[] = [];
   for (const row of rows) {
     const key = billedItemKey(row);
-    if (!key || !['day', 'month'].includes(row.basis)) continue;
+    const basis = row.basis ?? 'day';
+    if (!key || !['day', 'month'].includes(basis)) continue;
     const invoice = row.number ?? `draft (${row.state})`;
-    labels.set(`${key}:${row.basis}:${row.unit}`, invoice);
-    units.push({key, kind: row.item_kind ?? key, name: row.item_name, counted: row.basis, unit: row.unit,
-      memberId: row.member_id, clientMinor: row.rate_minor, invoiceId: row.invoice_id, invoice});
+    labels.set(`${key}:${basis}:${row.unit}`, invoice);
+    units.push({
+      key,
+      kind: row.item_kind ?? key,
+      name: row.item_name,
+      counted: basis,
+      unit: row.unit,
+      memberId: row.member_id,
+      clientMinor: row.rate_minor,
+      invoiceId: row.invoice_id,
+      lineId: row.line_id,
+      invoiceState: row.state,
+      invoice,
+    });
   }
-  return {labels, units};
+  return { labels, units };
 }
 
-export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: string, includeHeldUnits = false): ExtrasCheck {
+export function assignmentExtrasCheck(
+  sqlite: DatabaseSync,
+  projectMemberId: string,
+  includeHeldUnits = false,
+): ExtrasCheck {
   const member = sqlite
     .prepare(
       'SELECT id,project_id,user_id,starts_on,ends_on,bill_to_client FROM project_member WHERE id=?',
@@ -292,7 +328,9 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
       const unit = item.counted === 'month' ? month : date;
       if (!columns.has(key))
         columns.set(key, { key, kind: item.kind, name: item.name, counted: item.counted });
-      const invoicedOn = item.clientUnitMinor ? (invoiced.labels.get(`${key}:${item.counted}:${unit}`) ?? null) : null;
+      const invoicedOn = item.clientUnitMinor
+        ? (invoiced.labels.get(`${key}:${item.counted}:${unit}`) ?? null)
+        : null;
       items.push({
         key,
         kind: item.kind,
@@ -310,7 +348,10 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
     const workerDay = items.reduce((sum, item) => sum + BigInt(item.workerMinor ?? 0), 0n);
     if (extras && workerDay > 0n) {
       const byCurrency = dayStatus === 'approved' ? totals.worker : totals.workerWaiting;
-      byCurrency.set(extras.workerCurrency, (byCurrency.get(extras.workerCurrency) ?? 0n) + workerDay);
+      byCurrency.set(
+        extras.workerCurrency,
+        (byCurrency.get(extras.workerCurrency) ?? 0n) + workerDay,
+      );
     }
     if (dayStatus === 'approved') {
       totals.approvedDays += 1;
@@ -365,8 +406,15 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
     daysBeforeExtras,
     firstExtrasFrom,
     ...(nights.length ? { nights } : {}),
-    ...(includeHeldUnits ? { heldUnits: invoiced.units.filter(row => row.memberId
-      ? row.memberId === member.id : row.unit >= member.starts_on.slice(0,row.unit.length)
-        && (!member.ends_on || row.unit <= member.ends_on.slice(0,row.unit.length))) } : {}),
+    ...(includeHeldUnits
+      ? {
+          heldUnits: invoiced.units.filter((row) =>
+            row.memberId
+              ? row.memberId === member.id
+              : row.unit >= member.starts_on.slice(0, row.unit.length) &&
+                (!member.ends_on || row.unit <= member.ends_on.slice(0, row.unit.length)),
+          ),
+        }
+      : {}),
   };
 }

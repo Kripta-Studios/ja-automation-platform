@@ -47,7 +47,7 @@ const LIMITS = { mark_external: 200, revert_external: 200, delete: 50, reopen: 5
 const bodySchema = z
   .object({
     operation: z.enum(['mark_external', 'revert_external', 'delete', 'reopen', 'edit']),
-    reason: z.string().trim().min(3).max(2000),
+    reason: z.string().trim().max(2000).default(''),
     reference: z.string().trim().max(200).optional(),
     /** mark_external: one total invoiced outside for the selection, split by hours. */
     income: externalIncomeBody.optional(),

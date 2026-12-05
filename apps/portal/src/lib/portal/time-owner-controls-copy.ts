@@ -88,12 +88,7 @@ const copy = {
     '¿Eliminar estas horas definitivamente? No se puede deshacer.',
     'Excluir estas horas definitivamente? Não é possível desfazer.',
   ],
-  reasonPlaceholder: ['At least 3 characters', 'Mínimo 3 caracteres', 'Mínimo 3 caracteres'],
-  reasonRequired: [
-    'Enter a reason of at least 3 characters.',
-    'Escribe un motivo de al menos 3 caracteres.',
-    'Escreva um motivo de pelo menos 3 caracteres.',
-  ],
+  reasonPlaceholder: ['Optional note', 'Nota opcional', 'Nota opcional'],
   hoursInvalid: [
     'Enter hours greater than 0 and no more than 24, or a valid start and end time.',
     'Introduce horas mayores que 0 y no más de 24, o una hora de inicio y fin válidas.',

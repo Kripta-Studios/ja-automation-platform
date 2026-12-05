@@ -7,14 +7,69 @@ import type { PortalLocale } from '$lib/portal-i18n';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
-  listHeading: ['Per diem, allowances and hotel nights', 'Dietas, complementos y noches de hotel', 'Ajudas de custo, subsídios e noites de hotel'],
-  pickReason: ['Selected invoice allowance units for {unit}', 'Selección de unidades facturables del complemento para {unit}', 'Seleção de unidades do subsídio para faturação em {unit}'],
-  saveChoiceError: ['Could not update the invoice selection.', 'No se pudo actualizar la selección de la factura.', 'Não foi possível atualizar a seleção da fatura.'],
-  loadingItems: ['Loading project allowances…', 'Cargando los complementos del proyecto…', 'A carregar os subsídios do projeto…'],
-  additional: ['Additional unit on this invoice', 'Unidad adicional en esta factura', 'Unidade adicional nesta fatura'],
-  draftHours: ['Time entry is a draft', 'Registro de horas en borrador', 'Registo de horas em rascunho'],
-  returnedHours: ['Time entry was returned for correction', 'Registro de horas devuelto para corrección', 'Registo de horas devolvido para correção'],
-  emptyProjectUnits: ['No recorded allowance days or hotel nights on this project. Check the assignment terms or add a unit below.', 'Este proyecto no tiene dietas ni noches de hotel registradas. Revisa las condiciones de la asignación o añade una unidad abajo.', 'Este projeto não tem dias de subsídios nem noites de hotel registados. Reveja as condições da afetação ou acrescente uma unidade abaixo.'],
+  repeatWarning: [
+    'Invoice {invoice} already charges {amount} for {unit}. Confirm to add another client charge of {amount} for this unit.',
+    'La factura {invoice} ya cobra {amount} por {unit}. Confirma para añadir otro cargo al cliente de {amount} por esta unidad.',
+    'A fatura {invoice} já cobra {amount} por {unit}. Confirme para acrescentar uma nova cobrança de {amount} por esta unidade.',
+  ],
+  repeatWhy: ['Optional note', 'Nota opcional', 'Nota opcional'],
+  heldDraft: [
+    'Open the draft to change this unit.',
+    'Abre el borrador para cambiar esta unidad.',
+    'Abra o rascunho para alterar esta unidade.',
+  ],
+  noRepeatAmount: [
+    'The current invoice version has no separate amount for this unit.',
+    'La versión actual de la factura no tiene un importe separado para esta unidad.',
+    'A versão atual da fatura não tem um valor separado para esta unidade.',
+  ],
+  confirmAgain: [
+    'Confirm additional charge',
+    'Confirmar cargo adicional',
+    'Confirmar cobrança adicional',
+  ],
+  cancelAgain: ['Cancel', 'Cancelar', 'Cancelar'],
+  repeatSelected: [
+    'Additional charge selected',
+    'Cargo adicional seleccionado',
+    'Cobrança adicional selecionada',
+  ],
+
+  listHeading: [
+    'Per diem, allowances and hotel nights',
+    'Dietas, complementos y noches de hotel',
+    'Ajudas de custo, subsídios e noites de hotel',
+  ],
+  saveChoiceError: [
+    'Could not update the invoice selection.',
+    'No se pudo actualizar la selección de la factura.',
+    'Não foi possível atualizar a seleção da fatura.',
+  ],
+  loadingItems: [
+    'Loading project allowances…',
+    'Cargando los complementos del proyecto…',
+    'A carregar os subsídios do projeto…',
+  ],
+  additional: [
+    'Additional unit on this invoice',
+    'Unidad adicional en esta factura',
+    'Unidade adicional nesta fatura',
+  ],
+  draftHours: [
+    'Time entry is a draft',
+    'Registro de horas en borrador',
+    'Registo de horas em rascunho',
+  ],
+  returnedHours: [
+    'Time entry was returned for correction',
+    'Registro de horas devuelto para corrección',
+    'Registo de horas devolvido para correção',
+  ],
+  emptyProjectUnits: [
+    'No recorded allowance days or hotel nights on this project. Check the assignment terms or add a unit below.',
+    'Este proyecto no tiene dietas ni noches de hotel registradas. Revisa las condiciones de la asignación o añade una unidad abajo.',
+    'Este projeto não tem dias de subsídios nem noites de hotel registados. Reveja as condições da afetação ou acrescente uma unidade abaixo.',
+  ],
 
   noEditableAssignments: [
     'This project has no active assignment to edit.',
@@ -44,17 +99,12 @@ const copy = {
 
   extraDays: ['Days', 'Días', 'Dias'],
   extraDaysHelp: [
-    'Add or remove days for this invoice only. A reason is needed.',
-    'Añade o quita días solo en esta factura. Hace falta un motivo.',
-    'Adicione ou retire dias só nesta fatura. É preciso um motivo.',
+    'Add or remove days for this invoice only.',
+    'Añade o quita días solo en esta factura.',
+    'Adicione ou retire dias só nesta fatura.',
   ],
   daysField: ['Days on this invoice', 'Días en esta factura', 'Dias nesta fatura'],
-  reason: ['Why? (not printed)', '¿Por qué? (no se imprime)', 'Por quê? (não é impresso)'],
-  reasonNeeded: [
-    'Say why the days change.',
-    'Indica por qué cambian los días.',
-    'Diga por que os dias mudam.',
-  ],
+  reason: ['Optional note (not printed)', 'Nota opcional (no se imprime)', 'Nota opcional (não é impressa)'],
   addDay: ['Add a day', 'Añadir un día', 'Adicionar um dia'],
   removeDay: ['Remove', 'Quitar', 'Retirar'],
   putBack: ['Put back', 'Volver a poner', 'Repor'],
@@ -73,9 +123,9 @@ const copy = {
   // Hotel allowance counted by nights (owner decision 2026-12-05).
   hotelNights: ['Hotel nights', 'Noches de hotel', 'Noites de hotel'],
   nightsHelp: [
-    'Add or remove hotel nights for this invoice only, at the client price per night. A reason is needed.',
-    'Añade o quita noches de hotel solo en esta factura, al precio por noche del cliente. Hace falta un motivo.',
-    'Adicione ou retire noites de hotel só nesta fatura, pelo preço por noite do cliente. É preciso um motivo.',
+    'Add or remove hotel nights for this invoice only, at the client price per night.',
+    'Añade o quita noches de hotel solo en esta factura, al precio por noche del cliente.',
+    'Adicione ou retire noites de hotel só nesta fatura, pelo preço por noite do cliente.',
   ],
   nightsPerson: ['Person', 'Persona', 'Pessoa'],
   nightsChange: [
@@ -90,20 +140,15 @@ const copy = {
     'Las noches quitadas quedan pendientes para otra factura.',
     'As noites retiradas ficam em aberto para outra fatura.',
   ],
-  reasonNeededNights: [
-    'Say why the nights change.',
-    'Indica por qué cambian las noches.',
-    'Diga por que as noites mudam.',
-  ],
   nightsRow: [
     '{item}, {name}: {change} nights on this invoice',
     '{item}, {name}: {change} noches en esta factura',
     '{item}, {name}: {change} noites nesta fatura',
   ],
   projectPicker: [
-    'Choose project allowance days and hotel nights',
-    'Elegir días de viáticos y noches de hotel del proyecto',
-    'Escolher dias de diárias e noites de hotel do projeto',
+    'Add an allowance day or adjust hotel nights',
+    'Añadir un día de dieta o ajustar las noches de hotel',
+    'Adicionar um dia de subsídio ou ajustar as noites de hotel',
   ],
   assignment: ['Person and assignment', 'Persona y asignación', 'Pessoa e alocação'],
   item: ['Allowance', 'Complemento', 'Adicional'],

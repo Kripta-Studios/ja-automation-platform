@@ -497,9 +497,7 @@
     <textarea
       id="correction-draft-reason"
       name="reason"
-      minlength="3"
       maxlength="2000"
-      required
       value={fieldValue('reason', '__reason')}
     ></textarea>
   </label>

@@ -9,6 +9,7 @@
 </script>
 
 <script lang="ts">
+  import QuickInvoiceCurrency from './QuickInvoiceCurrency.svelte';
   import MetricExplanation from '$lib/portal/ui/MetricExplanation.svelte';
   import { SvelteDate, SvelteMap } from 'svelte/reactivity';
   /**
@@ -50,12 +51,16 @@
     type QuickInvoiceCopyKey,
   } from '../billing-quick-invoice-copy';
   import InvoiceAssignmentExtrasEditor from './InvoiceAssignmentExtrasEditor.svelte';
+  import InvoiceHourActions from './InvoiceHourActions.svelte';
+  import InvoiceRepeatCharge from './InvoiceRepeatCharge.svelte';
+  import type { QuickInvoicePreview } from '../../server/billing-quick-invoice';
   import InvoiceWorkerRates from './InvoiceWorkerRates.svelte';
   import ProjectInvoiceExtraPicker from './ProjectInvoiceExtraPicker.svelte';
   import QuickInvoiceAttention, {
     type AttentionClient,
     type AttentionItem,
     type ExpenseRow,
+    type RepeatCharge,
     type RunResult,
   } from './QuickInvoiceAttention.svelte';
 
@@ -217,6 +222,7 @@
   };
   type Entry = { ref: { type: 'time'; id: string; version: number }; date: string; minutes: number; state: string; summary: string };
   type Preview = {
+    hourRecords?: QuickInvoicePreview['hourRecords'];
     rateSources?: { workerId:string; name:string; date:string; category?:string }[];
     /** R3 "Bill to" options (offices, contacts, default recipients); null before migration 0104. */
     billTo?: BillToOptions | null;
@@ -385,6 +391,8 @@
   /** Unclassified expenses left out of this invoice (sent with every request). */
   let excludedExpenses = $state<string[]>([]);
   let includedExpenses = $state<string[]>([]);
+  let repeatCharges = $state<RepeatCharge[]>([]);
+  let repeatError = $state('');
   /** Split by PO: invoices issued (or drafts saved) in the last action. */
   let doneInvoices = $state<Issued[]>([]);
   let doneCurrency = $state('');
@@ -654,6 +662,8 @@
     resetOverrides();
     excludedExpenses = [];
     includedExpenses = [];
+    repeatCharges = [];
+    repeatError = '';
     doneInvoices = [];
     expenseInvoice = 'setting';
     extrasOn = null;
@@ -672,7 +682,7 @@
   }
 
   function applyChoice(choice: PeriodChoice): void {
-    resetOverrides();
+    resetOverrides(true);
     autoPeriod = false;
     autoAdjusted = false;
     choiceId = choice.id;
@@ -682,7 +692,7 @@
   }
 
   function applyCustom(): void {
-    resetOverrides();
+    resetOverrides(true);
     autoPeriod = false;
     autoAdjusted = false;
     choiceId = 'custom';
@@ -722,7 +732,7 @@
     const left = leaveOutPayload();
     if (left) params.set('leaveOut', JSON.stringify(left));
     try {
-      const response = includedExpenses.length || excludedExpenses.length
+      const response = repeatCharges.length || includedExpenses.length || excludedExpenses.length
         ? await fetch(api, {
             method: 'POST',
             signal: current.signal,
@@ -734,7 +744,7 @@
               ...(extrasOn ? { extrasOn } : {}),
               ...(sent ? { overrides: sent } : {}),
               ...(left ? { leaveOut: left } : {}),
-              includedExpenseIds: includedExpenses, excludedExpenseIds: excludedExpenses,
+              repeatCharges, includedExpenseIds: includedExpenses, excludedExpenseIds: excludedExpenses,
             }),
           })
         : await fetch(`${api}?${params}`, { signal: current.signal, headers: { accept: 'application/json' } });
@@ -829,6 +839,8 @@
   function finishExpenseSelection(currency: string): void {
     doneCurrency = currency;
     includedExpenses = [];
+    repeatCharges = [];
+    repeatError = '';
     excludedExpenses = [];
     autoPeriod = false;
     autoStream = false;
@@ -837,13 +849,21 @@
 
   let expenseWindowProject = '';
   function watchExpenseWindow() {
+    // Pin the reviewed scope even when the first preview had no billable work.
+    autoPeriod = false;
+    autoStream = false;
+    autoFallback = null;
     expenseWindowProject = projectId;
   }
   function refreshReturnedExpense() {
-    if (!expenseWindowProject) return;
-    const openedProject = expenseWindowProject;
-    expenseWindowProject = '';
-    if (openedProject !== projectId || creating || issuing) return;
+    if (!expenseWindowProject || document.visibilityState === 'hidden') return;
+    if (expenseWindowProject !== projectId) {
+      expenseWindowProject = '';
+      return;
+    }
+    if (creating || issuing) return;
+    // The operator may switch back before saving and finish in the expense tab later.
+    // Keep watching this project while the invoice is open.
     termsRevision++;
     schedulePreview(0);
   }
@@ -870,6 +890,7 @@
           ...(overridesPayload() ? { overrides: overridesPayload() } : {}),
           ...(excludedExpenses.length ? { excludedExpenseIds: excludedExpenses } : {}),
           ...(includedExpenses.length ? { includedExpenseIds: includedExpenses } : {}),
+          ...(repeatCharges.length ? { repeatCharges } : {}),
           ...(choiceId === 'custom' ? { customDates: true } : {}),
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
           ...splitGuard(),
@@ -968,6 +989,7 @@
           ...(overridesPayload() ? { overrides: overridesPayload() } : {}),
           ...(excludedExpenses.length ? { excludedExpenseIds: excludedExpenses } : {}),
           ...(includedExpenses.length ? { includedExpenseIds: includedExpenses } : {}),
+          ...(repeatCharges.length ? { repeatCharges } : {}),
           ...(choiceId === 'custom' ? { customDates: true } : {}),
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
           ...payload,
@@ -1053,6 +1075,7 @@
           ...(overridesPayload() ? { overrides: overridesPayload() } : {}),
           ...(excludedExpenses.length ? { excludedExpenseIds: excludedExpenses } : {}),
           ...(includedExpenses.length ? { includedExpenseIds: includedExpenses } : {}),
+          ...(repeatCharges.length ? { repeatCharges } : {}),
           ...(choiceId === 'custom' ? { customDates: true } : {}),
           ...(leaveOutPayload() ? { leaveOut: leaveOutPayload() } : {}),
           ...splitGuard(),
@@ -1150,6 +1173,26 @@
     void loadPreview();
   }
 
+  async function setRepeatCharge(change: RepeatCharge, selected: boolean) {
+    const currentProject = projectId;
+    const before = repeatCharges;
+    const compatible = repeatCharges.filter(item => {
+      if (item.invoiceId !== change.invoiceId || item.lineId !== change.lineId) return true;
+      return Boolean(item.unit && change.unit && item.unit !== change.unit);
+    });
+    repeatCharges = selected ? [...compatible, change] : compatible;
+    repeatError = '';
+    autoPeriod = false;
+    autoStream = false;
+    autoFallback = null;
+    await loadPreview();
+    if (selected && previewFailed && currentProject === projectId) {
+      repeatCharges = before;
+      await loadPreview();
+      repeatError = t('repeatFailed');
+    }
+  }
+
   let lastGoodOverrides: Overrides | null = null;
   let overrideError = $state('');
 
@@ -1185,8 +1228,9 @@
     lastGoodOverrides = JSON.parse(JSON.stringify(overrides)) as Overrides;
   }
 
-  function resetOverrides(): void {
-    overrides = noOverrides();
+  function resetOverrides(keepSelectedUnits = false): void {
+    const extras = keepSelectedUnits ? overrides.extras : undefined;
+    overrides = { ...noOverrides(), ...(extras?.length ? { extras } : {}) };
     leaveOut = { hours: [], expenses: [] };
     lastGoodOverrides = null;
     overrideError = '';
@@ -1300,10 +1344,6 @@
     );
     if (changes.some((entry) => (parseHours(edit.entryHours[entry.ref.id] ?? '') ?? 0) <= 0)) {
       edit.error = t('hoursInvalid');
-      return;
-    }
-    if (changes.length && edit.reason.trim().length < 10) {
-      edit.error = t('correctionReasonShort');
       return;
     }
     edit.saving = true;
@@ -1443,7 +1483,7 @@
     overrides.people.length + (overrides.tax ? 1 : 0) + (overrides.extras?.length ?? 0),
   );
 
-  // R3 "Days on this invoice": add or remove per diem / allowance days, reason required.
+  // R3 "Days on this invoice": add or remove per diem / allowance days.
   const dx = (key: InvoiceExtraDaysCopyKey, params: Record<string, string | number> = {}) =>
     invoiceExtraDaysText(locale, key, params);
   // One key per named item (R1): its kind, or 'other:<name>'.
@@ -1523,10 +1563,6 @@
       (candidate) => !(candidate.workerId === workerId && itemKeyOf(candidate) === key),
     );
     const changed = Boolean(value && (value.add.length || value.remove.length));
-    if (value && changed && value.reason.trim().length < 3) {
-      extraEdit.error = dx('reasonNeeded');
-      return;
-    }
     const next =
       value && changed
         ? [
@@ -1547,7 +1583,7 @@
     else editing = '';
   }
 
-  // Hotel nights on this invoice (owner decision 2026-12-05): + / − nights, reason required.
+  // Hotel nights on this invoice (owner decision 2026-12-05): + / − nights.
   let nightsEdit = $state({ workerId: '', change: 0, reason: '', error: '' });
   function openNights(): void {
     if (editing === 'nights') {
@@ -1580,10 +1616,6 @@
     const others = (overrides.extras ?? []).filter(
       (candidate) => !(candidate.workerId === workerId && itemKeyOf(candidate) === 'hotel'),
     );
-    if (change !== 0 && reason.trim().length < 3) {
-      nightsEdit.error = dx('reasonNeededNights');
-      return;
-    }
     const next =
       change !== 0
         ? [
@@ -1887,18 +1919,19 @@
 </script>
 
 <svelte:window onfocus={refreshReturnedExpense} />
+<svelte:document onvisibilitychange={refreshReturnedExpense} />
 
 {#snippet receiptAttention(pickerOnly: boolean)}
   {#if preview}
               <QuickInvoiceAttention
-                {locale} {pickerOnly} onOpenReceipt={watchExpenseWindow}
+                {locale} {pickerOnly} {repeatCharges} onRepeatCharge={setRepeatCharge} onOpenReceipt={watchExpenseWindow}
                 nothingToBill={preview.state === 'empty'}
                 role={preview.capabilities.role || role}
                 currency={preview.currency}
                 attention={pickerOnly ? [] : preview.state === 'existing' ? existingExpenseSetup : preview.attention}
                 expenseRows={preview.expenseRows}
                 client={preview.client}
-                disabled={previewLoading || issuing || creating || termsSaving || (pickerOnly && preview.state === 'existing')}
+                disabled={previewLoading || issuing || creating || termsSaving}
                 bind:purchaseNo
                 {run}
                 {newKey}
@@ -1913,16 +1946,20 @@
 {/snippet}
 
 {#snippet projectCharges()}
-  {#if preview && preview.state !== 'existing' && preview.stream && preview.stream.streamType !== 'milestone'}
+  {#if preview?.stream && preview.stream.streamType !== 'milestone'}
     <section class="quick-invoice__project-charges" data-quick-invoice-project-charges aria-label={t('expenses')}>
       <p>{t('receiptProjectScope')}</p>
+      {#if repeatError}<p role="alert">{repeatError}</p>{/if}
       <a class="quick-invoice__link" href={`${base}/app/expenses?action=record-expense&project=${encodeURIComponent(projectId)}&lang=${locale}`}
         target="_blank" rel="noopener" onclick={watchExpenseWindow}>{t('addReceipt')}</a>
+      <small>{t('returnToExpenseInvoice')}</small>
       {@render receiptAttention(true)}
       {#key projectId}
+          {#if preview.state !== 'existing'}
             <InvoiceAssignmentExtrasEditor {projectId} {locale} {periodStart} disabled={previewLoading || creating || issuing || termsSaving}
               onSaving={value => termsSaving = value} onSaved={refreshAssignmentPreview} />
-            <ProjectInvoiceExtraPicker {projectId} {locale} {termsRevision} busy={previewLoading || creating || issuing || termsSaving}
+          {/if}
+            <ProjectInvoiceExtraPicker {projectId} {locale} {termsRevision} {repeatCharges} onRepeatCharge={setRepeatCharge} busy={previewLoading || creating || issuing || termsSaving}
               includedUnits={(workerId, key) => [...(preview?.groups ?? []), ...(preview?.companion?.groups ?? [])]
                 .filter((group) => group.workerId === workerId && groupItemKey(group) === key)
                 .flatMap((group) => group.unitList ?? [])}
@@ -1940,7 +1977,7 @@
                 await setNights(workerId, change, reason);
                 return nightsEdit.error;
               }}
-              chooseReceipt={setExcluded} applyLabel={t('apply')}
+              applyLabel={t('apply')}
             />
 
       {/key}
@@ -1976,7 +2013,7 @@
           <div class="quick-invoice__chosen" data-quick-invoice-project={project.id}>
             <div>
               <strong>{project.number} · {project.name}</strong>
-              <span>{project.client} · {project.currency}</span>
+              <span>{project.client} · <QuickInvoiceCurrency {locale} {projectId} currency={project.currency} issuerId={preview?.issuerLegalEntityId} openStream={onStreamSettings && preview?.stream ? () => onStreamSettings?.(preview!.stream!.id) : undefined} /></span>
             </div>
             <button
               type="button"
@@ -2100,6 +2137,27 @@
               {/if}
             </div>
         </section>
+        {#if preview?.hourRecords?.length}
+          <details data-invoice-hour-records>
+            <summary>{t('hourRecords')} ({preview.hourRecords.length})</summary>
+            <ul>{#each preview.hourRecords as source (source.id)}
+              <li><p><strong>{source.workerName}</strong> · {source.date} · {hours(source.minutes ?? 0)} h · {translateControlledValue(locale,'timeCategory',source.category)}</p>
+                {#if source.summary}<p>{source.summary}</p>{/if}
+                <InvoiceHourActions {projectId} {source} {locale} role={preview.capabilities.role}
+                  disabled={previewLoading || creating || issuing || termsSaving}
+                  onSaving={value => termsSaving = value} onSaved={refreshAssignmentPreview} />
+                {#if source.containingInvoice}
+                  {#each source.repeatLines ?? [] as original (original.lineId)}
+                    <InvoiceRepeatCharge sourceId={source.id} sourceName={original.description} {original}
+                      invoiceNumber={source.containingInvoice.number} status={source.containingInvoice.state}
+                      currency={preview.currency} {locale} {repeatCharges} onRepeatCharge={setRepeatCharge}
+                      disabled={previewLoading || creating || issuing || termsSaving} />
+                  {/each}
+                {/if}
+              </li>
+            {/each}</ul>
+          </details>
+        {/if}
         {#if preview && preview.state !== 'existing' && preview.stream?.streamType !== 'milestone'}
           {#key projectId}
             <InvoiceWorkerRates {projectId} {locale} workers={preview.rateSources ?? []}
@@ -2169,6 +2227,17 @@
         {#if preview?.expenseChoice?.streams === 'labor_only' && preview.expenseChoice.hasProjectExpenses}
           <a class="quick-invoice__linkbtn" href={`${base}/app/projects/${encodeURIComponent(projectId)}?tab=settings&group=billing&lang=${locale}`}>{t('fix_billing_setup')}</a>
         {/if}
+        {#if repeatCharges.length}
+          <section aria-label={t('additionalCharges')} data-quick-invoice-repeat-selections>
+            <h4>{t('additionalCharges')}</h4>
+            <ul>{#each repeatCharges as charge (JSON.stringify([charge.invoiceId, charge.lineId, charge.unit]))}
+              <li>{charge.reason}{charge.unit ? ' · ' + charge.unit : ''}
+                <button type="button" class="quick-invoice__link" disabled={creating || issuing || previewLoading}
+                  onclick={() => void setRepeatCharge(charge, false)}>{t('removeRepeat')}</button>
+              </li>
+            {/each}</ul>
+          </section>
+        {/if}
         {#if previewLoading && !preview}
           <p class="quick-invoice__muted" role="status">{t('calculating')}</p>
         {:else if previewFailed}
@@ -2217,7 +2286,7 @@
                 data-quick-invoice-shown-total={shown.totalMinor}
               >
                 <span>{preview.projected && shown === preview.projected ? t('ifApproved') : split ? t('amountHeadingSplit') : t('amountHeading')}</span>
-                <strong>{money(split ? split.totalMinor : shown.totalMinor)}</strong>
+                <strong><QuickInvoiceCurrency display={money(split ? split.totalMinor : shown.totalMinor)} {locale} {projectId} currency={preview.currency} issuerId={preview?.issuerLegalEntityId} openStream={onStreamSettings && preview?.stream ? () => onStreamSettings?.(preview!.stream!.id) : undefined} /></strong>
                 <MetricExplanation label={t('explainTotal')} text={split
                   ? quickInvoiceFormat(locale, 'splitCalculation', { parts: split.parts.map(part => money(part.totalMinor)).join(' + '), total: money(split.totalMinor) })
                   : quickInvoiceFormat(locale, 'totalCalculation', { subtotal: money(shown.subtotalMinor), tax: money(shown.taxMinor), total: money(shown.totalMinor) })} />

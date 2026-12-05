@@ -57,12 +57,11 @@
   const recalculated = $derived(costWasRecalculated(ledger));
 
   let dialog = $state<HTMLDialogElement>();
-  let reasonInput = $state<HTMLTextAreaElement>();
+
   let preview = $state<Preview | null>(null);
   let loading = $state(false);
   let loadFailed = $state(false);
   let reason = $state('');
-  let reasonError = $state(false);
   let busy = $state(false);
   let failure = $state('');
   let showPrevious = $state(false);
@@ -111,7 +110,6 @@
   async function start(): Promise<void> {
     preview = null;
     reason = '';
-    reasonError = false;
     failure = '';
     requestKey = costRecalcRequestKey('recalc');
     dialog?.showModal();
@@ -126,11 +124,6 @@
   async function confirm(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (busy || !preview?.eligible || !preview.current) return;
-    if (!reason.trim()) {
-      reasonError = true;
-      reasonInput?.focus();
-      return;
-    }
     busy = true;
     failure = '';
     try {
@@ -235,18 +228,14 @@
           <label class="cost-recalc-dialog__field">
             <span>{t('reason')}</span>
             <textarea
-              bind:this={reasonInput}
               bind:value={reason}
               name="reason"
               rows="2"
               maxlength="500"
-              required
-              aria-invalid={reasonError}
-              oninput={() => (reasonError = false)}
               data-cost-recalc-reason
             ></textarea>
           </label>
-          {#if reasonError}<p class="cost-recalc-dialog__error" role="alert">{t('reasonEmpty')}</p>{/if}
+
         {/if}
       {/if}
       {#if failure}<p class="cost-recalc-dialog__error" role="alert">{failure}</p>{/if}

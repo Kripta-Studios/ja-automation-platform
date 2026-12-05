@@ -192,7 +192,7 @@ export const invoiceAdjustments = sqliteTable('invoice_adjustment', {
 });
 
 /**
- * Per diem / allowance days added to or removed from one draft invoice, with a required reason
+ * Per diem / allowance days added to or removed from one draft invoice, with an optional note
  * (migration 0104). Append-only: only superseded_at may be set, and only while the invoice is
  * an unissued draft; rows are retained once it leaves draft.
  */

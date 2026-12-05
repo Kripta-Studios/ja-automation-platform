@@ -1,3 +1,5 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
+import { liveCreditNote } from '../billing/invoice-void-release.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { canManageBilling, type Principal } from '@ja/domain';
 import { AccessDeniedError, ConflictError, ValidationError } from '../../repository.ts';
@@ -37,7 +39,7 @@ export const REVISION_FIELDS_FOR_FIX = REVISION_FIELDS as unknown as readonly [R
 const COLLECTIBLE = ['issued', 'sent', 'partially_paid', 'paid', 'overdue'] as const;
 /** States shown as "Cancelled" and hidden from lists unless asked for. */
 export const CANCELLED_INVOICE_STATES = ['void', 'cancelled'] as const;
-export const CANCEL_REASON_DEFAULT = 'Replaced by a new invoice';
+export const CANCEL_REASON_DEFAULT = storedAuditReason(undefined);
 
 export type InvoiceLifecycleBlockCode = 'HAS_PAYMENTS' | 'HAS_CREDIT_NOTE' | 'CHANGED' | 'NOT_ISSUED';
 
@@ -270,18 +272,6 @@ function bookedCollectionBalance(sqlite: DatabaseSync, invoiceId: string): bigin
     sum('SELECT CAST(amount_minor AS TEXT) amount FROM payment WHERE invoice_id=?') -
     sum('SELECT CAST(amount_minor AS TEXT) amount FROM invoice_payment_reversal_event WHERE invoice_id=?')
   );
-}
-
-function liveCreditNote(sqlite: DatabaseSync, invoiceId: string) {
-  return sqlite
-    .prepare(
-      `SELECT a.adjustment_invoice_id id,credit.invoice_number number
-         FROM invoice_adjustment a JOIN invoice credit ON credit.id=a.adjustment_invoice_id
-        WHERE a.original_invoice_id=? AND a.adjustment_type='credit'
-          AND credit.state NOT IN ('void','cancelled','superseded')
-        ORDER BY a.created_at LIMIT 1`,
-    )
-    .get(invoiceId) as { id: string; number: string | null } | undefined;
 }
 
 function extrasBilled(sqlite: DatabaseSync, invoiceId: string) {

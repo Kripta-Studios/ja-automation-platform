@@ -60,7 +60,7 @@
         <dt>{o('clientPrice')}</dt><dd>{rules.client_overtime_method==='multiplier'?o('priceMultiplierValue',{value:bps(rules.client_overtime_multiplier_bps)}):rules.client_overtime_method==='fixed_rate'?journeyMoney(String(rules.client_overtime_rate_minor),currency,locale):o('priceRateCard')}</dd>
         <dt>{o('workerPay')}</dt><dd>{rules.worker_overtime_pay==='flat'?o('optSame'):o('workerMultiplierValue',{value:bps(rules.worker_overtime_multiplier_bps)})}</dd>
       </dl>
-      <label>{t('reason')}<input required maxlength="500" bind:value={reason}/></label>
+      <label>{t('reason')}<input maxlength="500" bind:value={reason}/></label>
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
     <div><button type="button" class="secondary-button" disabled={busy} onclick={()=>{if(preview){preview=null;reason='';}else open=false;}}>{o('cancel')}</button>

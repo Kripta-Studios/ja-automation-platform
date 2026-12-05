@@ -50,6 +50,7 @@
   const t = (key: InvoiceActionsCopyKey, params: Record<string, string | number> = {}) =>
     invoiceActionsText(locale, key, params);
   let cancelOpen = $state(false);
+  let openReplacement = $state(false);
 </script>
 
 {#if canFix || canCancel || canDeleteForGood}
@@ -74,10 +75,15 @@
             class="secondary-button"
             aria-describedby="invoice-cancel-help"
             aria-haspopup="dialog"
-            onclick={() => (cancelOpen = true)}
+            onclick={() => { openReplacement = true; cancelOpen = true; }}
             data-invoice-cancel-replace>{t('cancel')}</button
           >
           <p id="invoice-cancel-help">{t('cancelHelp')}</p>
+        </div>
+        <div class="invoice-after-issue__action">
+          <button type="button" class="secondary-button" id="invoice-remove" aria-haspopup="dialog"
+            onclick={() => { openReplacement = false; cancelOpen = true; }}
+            data-invoice-cancel-only>{t('cancelOnly')}</button>
         </div>
       {/if}
     </div>
@@ -107,6 +113,7 @@
       {sentTo}
       {paymentsHref}
       {creditNoteHref}
+      {openReplacement}
       bind:open={cancelOpen}
       ondone={(message) => oncancelled?.(message)}
     />

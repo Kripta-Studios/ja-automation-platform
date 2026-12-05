@@ -13,6 +13,7 @@ import {
   AssignmentExpensePolicyRepository,
   AssignmentExtrasResolver,
   assignmentExtrasCheck,
+  repeatableInvoiceLines,
   assignmentExtrasVersions,
   extraItemKey,
   ConflictError,
@@ -45,6 +46,8 @@ import { InvoiceLineLabels, NOT_BILLED_TIME_ENTRY_SQL, nextInvoicePeriod } from 
 import { clientBillingIssues } from '../portal/client-billing-issues';
 
 import { combinedInvoiceProfit, quickInvoiceProfit, type QuickInvoiceProfit } from './invoice-profit';
+import { createHash } from 'node:crypto';
+import { canonicalJson, resolveRepeatCharges, recordAuditEvent, type RepeatCharge } from '@ja/database';
 type Context = ReturnType<typeof openPortalRepository>;
 type Row = Record<string, unknown>;
 
@@ -221,6 +224,7 @@ export type QuickInvoicePreview = {
   /** Invoice-only changes in force for this preview (none: null). */
   overrides: QuickInvoiceOverrides | null;
   /** Per-person parts of this invoice (hours, overtime, per diem, allowance, expenses). */
+  hourRecords?: (Pick<InvoiceCompositionSource, 'id' | 'workerId' | 'workerName' | 'date' | 'minutes' | 'category' | 'summary' | 'approvalState' | 'financeAccepted' | 'billabilityState' | 'billingState' | 'invoicedOutside' | 'containingInvoice'> & { repeatLines: { invoiceId: string; revision: number; lineId: string; description: string; amountMinor: string }[] })[];
   rateSources?: { workerId:string; name:string; date:string; category?:string }[];
   components?: QuickInvoicePersonComponents[];
   /** People whose hours / expenses are left out (echoed). */
@@ -348,6 +352,7 @@ export type QuickInvoiceAttentionPerson = {
 };
 
 export type QuickInvoiceExpenseRow = {
+  repeatCharge?: {invoiceId: string; revision: number; lineId: string; amountMinor: string};
   ref: InvoiceCompositionSourceRef;
   label: string;
   /** Canonical category code (shown through the localized category label). */
@@ -588,6 +593,7 @@ export function quickInvoiceProjectExtras(context: Context, projectId: string) {
        FROM project_member m JOIN user u ON u.id=m.user_id WHERE m.project_id=?
        ORDER BY u.name,m.starts_on,m.id`,
   ).all(projectId) as { id: string; workerId: string; billable: number; name: string }[];
+  const repeatByInvoice = new Map<string, ReturnType<typeof repeatableInvoiceLines>>();
   return members.map((member) => {
     const check = assignmentExtrasCheck(context.sqlite, member.id, true);
     const terms = new Map<string, { key: string; kind: string; name: string | null; counted: string }>();
@@ -599,7 +605,7 @@ export function quickInvoiceProjectExtras(context: Context, projectId: string) {
         });
       }
     type Unit = { key: string; kind: string; name: string | null; counted: string; unit: string; clientMinor: string | null;
-      status: string; invoice: string | null; invoiceId: string | null };
+      status: string; invoice: string | null; invoiceId: string | null; lineId: string | null; invoiceState: string | null; repeat: { revision:number; amountMinor:string } | null };
     const units = new Map<string, Unit>();
     for (const day of check.days) {
       for (const term of terms.values()) {
@@ -609,12 +615,20 @@ export function quickInvoiceProjectExtras(context: Context, projectId: string) {
         const match = day.items.find(item => item.key === term.key && item.counted === term.counted);
         if (!match && units.has(id)) continue;
         units.set(id, {...term, unit, clientMinor: match?.clientMinor ?? null, status: day.status,
-          invoice: match?.invoiced ?? null, invoiceId: null});
+          invoice: match?.invoiced ?? null, invoiceId: null, lineId: null, invoiceState: null, repeat:null});
       }
     }
     for (const held of check.heldUnits ?? []) {
       const id = held.key + ':' + held.unit;
-      units.set(id, {...held, clientMinor: held.clientMinor ?? units.get(id)?.clientMinor ?? null, status:'approved'});
+      let candidates = repeatByInvoice.get(held.invoiceId);
+      if (!candidates) {
+        candidates = repeatableInvoiceLines(context.sqlite,projectId,held.invoiceId);
+        repeatByInvoice.set(held.invoiceId,candidates);
+      }
+      const line = candidates.find(row => row.lineId === held.lineId);
+      const amountMinor = line?.unitAmounts[held.unit];
+      units.set(id, {...held, clientMinor: amountMinor ?? held.clientMinor ?? units.get(id)?.clientMinor ?? null,
+        status:'approved',repeat:line && amountMinor ? { revision:line.revision, amountMinor } : null});
     }
     return {
       id: member.id, workerId: member.workerId, name: member.name, billable: Boolean(member.billable),
@@ -1056,7 +1070,7 @@ function groupLines(
     } else {
       key = `fee:${line.sourceType}:${line.description.replace(/^\d{4}-\d{2}-\d{2} · /u, '')}`;
       group = {
-        kind: 'fee',
+        kind: line.sourceType === 'repeat_expense' ? 'expense' : 'fee',
         label: line.description.replace(/^\d{4}-\d{2}-\d{2} · /u, ''),
         detail: '',
         minutes: 0,
@@ -1131,6 +1145,7 @@ export function invoicePurchaseNo(invoice: Row): string | null {
 }
 
 export type QuickInvoiceInput = {
+  repeatCharges?: readonly RepeatCharge[];
   projectId: string;
   periodStart: string;
   periodEnd: string;
@@ -1551,8 +1566,9 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
   const openExtras =
     stream.streamType !== 'milestone' &&
     ((readiness as { assignmentExtras?: readonly unknown[] }).assignmentExtras?.length ?? 0) > 0;
+  const repeatCount = context.repository.repeatChargesForStream(input.projectId,stream.id,input.periodStart,input.periodEnd).length;
   let forceSelection =
-    (Boolean(input.forceSelection) || Boolean(includedExpenseIds?.length) || leaveOut !== null) && stream.streamType !== 'milestone';
+    (repeatCount > 0 || Boolean(input.forceSelection) || Boolean(includedExpenseIds?.length) || leaveOut !== null) && stream.streamType !== 'milestone';
   if (readiness.existingInvoiceId && readiness.existingInvoiceState && readiness.existingInvoiceState !== 'draft') {
     // Work logged later inside an already invoiced period (late entries, new people) is still
     // billable: price only what no invoice holds yet instead of pointing at the old invoice.
@@ -1635,7 +1651,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
       includedExpenseIds,
     );
     mode = 'selection';
-    if (!selection.length && !openExtras)
+    if (!selection.length && !openExtras && !repeatCount)
       return {
         preview: {
           ...base,
@@ -1663,7 +1679,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
       includedExpenseIds,
     );
     mode = 'selection';
-    if (!selection.length && !openExtras)
+    if (!selection.length && !openExtras && !repeatCount)
       return {
         preview: {
           ...base,
@@ -1804,7 +1820,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
           ? null
           : Number(invoice.payment_terms_days),
       provisionalNumber: numberPreview?.number ? String(numberPreview.number) : null,
-      sourceCount: dryRun.lines.filter((line) => ['time', 'expense', 'milestone'].includes(line.sourceType))
+      sourceCount: dryRun.lines.filter((line) => line.sourceType.startsWith('repeat_') || ['time', 'expense', 'milestone'].includes(line.sourceType))
         .length,
       warnings: [...excluded, ...issuer],
       issuerLegalEntityId: invoice.issuer_legal_entity_id ? String(invoice.issuer_legal_entity_id) : null,
@@ -2202,7 +2218,12 @@ function buildAttention(
       'SELECT client_treatment,billing_treatment,markup_bps,category FROM expense WHERE id=?',
     );
     const policies = new AssignmentExpensePolicyRepository(context.sqlite);
+    const frozenReceipts = new Map<string,ReturnType<typeof repeatableInvoiceLines>>();
     for (const source of projectExpenses) {
+      const holder = source.containingInvoice?.id;
+      if (holder && !frozenReceipts.has(holder)) frozenReceipts.set(holder, repeatableInvoiceLines(context.sqlite,input.projectId,holder));
+      const prior = holder ? frozenReceipts.get(holder)?.filter(line => line.sourceType==='expense' && line.sourceId===source.id && line.currency===String(source.currency)) : undefined;
+      const repeat = prior?.length === 1 ? prior[0] : undefined;
       const row = (detail.get(source.id) ?? {}) as Row;
       let policyAvailable = false;
       if (source.classificationState === 'unclassified')
@@ -2225,8 +2246,9 @@ function buildAttention(
           : null;
       const outsidePeriod = source.date < input.periodStart || source.date > input.periodEnd;
       expenseRows.push({
+        ...(repeat ? {repeatCharge:{invoiceId:repeat.invoiceId, revision:repeat.revision, lineId:repeat.lineId, amountMinor:repeat.subtotalMinor}} : {}),
         outsidePeriod,
-        selected: !excluded.has(source.id) && !leaveOut?.(source) && (!outsidePeriod || picked.has(source.id)) &&
+        selected: source.approvalState === 'approved' && !excluded.has(source.id) && !leaveOut?.(source) && (!outsidePeriod || picked.has(source.id)) &&
           source.blockers.length === 0 && source.containingInvoice === null,
         ref: { type: 'expense', id: source.id, version: source.version },
         // The screen puts the category in words (localized); never the stored code.
@@ -2445,6 +2467,7 @@ function compute(context: Context, input: QuickInvoiceInput): Computed {
   };
   let inventory: InvoiceCompositionSource[] = [];
   let projectExpenses: InvoiceCompositionSource[] = [];
+  let hourRecords: QuickInvoicePreview['hourRecords'] = [];
   let pending: InvoiceCompositionSource[] = [];
   let unsent: InvoiceCompositionSource[] = [];
   let awaitingReview: InvoiceCompositionSource[] = [];
@@ -2460,7 +2483,18 @@ function compute(context: Context, input: QuickInvoiceInput): Computed {
         includeAllProjectExpenses: true,
       }).sources,
     ];
-    projectExpenses = allSources.filter(source => source.type === 'expense' && ['submitted', 'approved', 'locked'].includes(source.approvalState));
+    const previousHourInvoices = new Map<string, ReturnType<typeof repeatableInvoiceLines>>();
+    hourRecords = allSources.filter(row => row.type === 'time').map(({
+      id,workerId,workerName,date,minutes,category,summary,approvalState,financeAccepted,billabilityState,billingState,invoicedOutside,containingInvoice,
+    }) => {
+      if (containingInvoice && !previousHourInvoices.has(containingInvoice.id))
+        previousHourInvoices.set(containingInvoice.id, repeatableInvoiceLines(context.sqlite,input.projectId,containingInvoice.id));
+      const repeatLines = (containingInvoice ? previousHourInvoices.get(containingInvoice.id) : [])?.filter(
+        line => line.sourceType === 'time' && line.sourceId === id && line.currency === preview.currency && line.issuerId === preview.issuerLegalEntityId
+      ).map(line => ({ invoiceId:line.invoiceId, revision:line.revision, lineId:line.lineId, description:line.description, amountMinor:line.subtotalMinor })) ?? [];
+      return {id,workerId,workerName,date,minutes,category,summary,approvalState,financeAccepted,billabilityState,billingState,invoicedOutside,containingInvoice,repeatLines};
+    });
+    projectExpenses = allSources.filter(source => source.type === 'expense' && source.approvalState !== 'void');
     const picked = new Set(input.includedExpenseIds ?? []);
     inventory = preview.state === 'existing' ? [] : allSources.filter(source =>
       source.type !== 'expense' || (source.date >= preview.periodStart && source.date <= preview.periodEnd) || picked.has(source.id));
@@ -2558,6 +2592,7 @@ function compute(context: Context, input: QuickInvoiceInput): Computed {
           ? null
           : lateWork(context, input.projectId, preview.periodStart),
       overrides: normalizedOverrides(input),
+      hourRecords,
       rateSources: [...new Map(inventory.filter((source) => source.type === 'time' && !source.containingInvoice
         && !['void','rejected','cancelled'].includes(source.approvalState)
         && !input.leaveOut?.hours.includes(source.workerId)).map((source) => [
@@ -2664,7 +2699,7 @@ function splitByPurchaseOrder(
     | undefined;
   // Fixed fees, caps and included hours belong to the project as a whole: never split them.
   if (model && ['hybrid', 'capped_tm'].includes(model.billing_model)) return null;
-  if (base.lines.some((line) => !['time', 'expense', 'billing_adjustment'].includes(line.sourceType))) return null;
+  if (base.lines.some((line) => !line.sourceType.startsWith('repeat_') && !['time', 'expense', 'billing_adjustment'].includes(line.sourceType))) return null;
   const refs =
     base.selection ??
     eligibleSelection(context, {
@@ -2676,6 +2711,7 @@ function splitByPurchaseOrder(
   const byId = new Map(inventory.map((source) => [`${source.type}:${source.id}`, source]));
   const billed = new Set(base.lines.map((line) => `${line.sourceType}:${line.sourceId}`));
   const groups = new Map<string, { poKey: string | null; refs: InvoiceCompositionSourceRef[]; people: Map<string, { workerId: string; name: string; minutes: number }> }>();
+  const repeatsByPo = new Map<string, RepeatCharge[]>();
   for (const ref of refs) {
     const source = byId.get(`${ref.type}:${ref.id}`);
     if (!source) return null;
@@ -2692,18 +2728,21 @@ function splitByPurchaseOrder(
     group.people.set(source.workerId, person);
     groups.set(key, group);
   }
+  for (const repeat of context.repository.repeatChargesForStream(input.projectId,stream.id,preview.periodStart,preview.periodEnd)) {
+    const key = repeat.purchaseNo ?? '';
+    if (!groups.has(key)) groups.set(key,{poKey:repeat.purchaseNo,refs:[],people:new Map()});
+    const rows = repeatsByPo.get(key) ?? [];
+    rows.push(repeat.reference);
+    repeatsByPo.set(key,rows);
+  }
   if (groups.size < 2) return null;
   const parts: QuickInvoiceSplitPart[] = [];
   for (const group of [...groups.values()].sort((a, b) =>
     a.poKey === null ? 1 : b.poKey === null ? -1 : a.poKey.localeCompare(b.poKey),
   )) {
-    const dryRun = context.repository.invoiceDraftDryRun(
-      context.principal,
-      stream.id,
-      preview.periodStart,
-      preview.periodEnd,
-      group.refs,
-    );
+    const repeatCharges = repeatsByPo.get(group.poKey ?? '') ?? [];
+    const dryRun = context.repository.withRepeatCharges(repeatCharges, () => context.repository.invoiceDraftDryRun(
+      context.principal, stream.id, preview.periodStart, preview.periodEnd, group.refs));
     if (!dryRun.ok) return null;
     const invoice = dryRun.preview.invoice as Row;
     parts.push({
@@ -2714,8 +2753,8 @@ function splitByPurchaseOrder(
       subtotalMinor: dryRun.totals.subtotalMinor,
       taxMinor: dryRun.totals.taxMinor,
       totalMinor: dryRun.totals.totalMinor,
-      refs: group.refs,
-    } as QuickInvoiceSplitPart & { refs: InvoiceCompositionSourceRef[] });
+      refs: group.refs, repeatCharges,
+    } as QuickInvoiceSplitPart & { refs: InvoiceCompositionSourceRef[]; repeatCharges: RepeatCharge[] });
   }
   const totalMinor = parts.reduce((sum, part) => sum + BigInt(part.totalMinor), 0n).toString();
   return {
@@ -2879,6 +2918,7 @@ function companionInput(input: QuickInvoiceInput, main: QuickInvoicePreview, bil
         : null,
     excludedExpenseIds: input.excludedExpenseIds ?? [],
     includedExpenseIds: input.includedExpenseIds ?? [],
+    repeatCharges: input.repeatCharges,
     leaveOut: input.leaveOut ?? null,
   };
 }
@@ -3038,7 +3078,7 @@ function mergeCompanionComponents(
 
 export function quickInvoicePreview(context: Context, input: QuickInvoiceInput): QuickInvoicePreview {
   authorize(context);
-  return context.repository.withExtrasPlacement(extrasOnOf(input), () => previewWithPlacement(context, input));
+  return context.repository.withRepeatCharges(input.repeatCharges, () => context.repository.withExtrasPlacement(extrasOnOf(input), () => previewWithPlacement(context, input)));
 }
 
 function previewWithPlacement(context: Context, input: QuickInvoiceInput): QuickInvoicePreview {
@@ -3053,11 +3093,14 @@ function previewWithPlacement(context: Context, input: QuickInvoiceInput): Quick
     });
     const pair = plan.separate ? companionPreview(context, scoped, preview, simulated) : null;
     const companion = pair?.companion ?? null;
+    const pairedExpenseRows = pair
+      ? [...new Map([...preview.expenseRows, ...pair.preview.expenseRows].map(row => [row.ref.id, row])).values()]
+      : [];
     const merged = pair
       ? {
           attention: mergeCompanionAttention(preview.attention, pair.preview.attention),
-          expenseRows: [...preview.expenseRows, ...pair.preview.expenseRows],
-          expenseRowsTotal: preview.expenseRowsTotal + pair.preview.expenseRowsTotal,
+          expenseRows: pairedExpenseRows,
+          expenseRowsTotal: pairedExpenseRows.length,
         }
       : null;
     // Phantom streams of a simulated rearrangement are never offered as a choice.
@@ -3146,7 +3189,7 @@ type CreateInput = QuickInvoiceInput & {
 export function quickInvoiceCreate(context: Context, input: CreateInput): QuickInvoiceCreateResult {
   authorize(context);
   // Per diem / allowance placement of this invoice: recorded on both drafts of the pair.
-  return context.repository.withExtrasPlacement(extrasOnOf(input), () => createWithPlacement(context, input));
+  return context.repository.withRepeatCharges(input.repeatCharges, () => context.repository.withExtrasPlacement(extrasOnOf(input), () => createWithPlacement(context, input)));
 }
 
 function createWithPlacement(context: Context, input: CreateInput): QuickInvoiceCreateResult {
@@ -3162,6 +3205,17 @@ function createWithPlacement(context: Context, input: CreateInput): QuickInvoice
     return { ok: false, reason, preview: quickInvoicePreview(context, input) };
   };
   try {
+    const commandHash = input.repeatCharges?.length ? createHash('sha256').update(canonicalJson({actor:context.principal.userId, input})).digest('hex') : null;
+    const priorCommand = sqlite.prepare(`SELECT details_json FROM audit_event WHERE action='invoice.draft_details_update' AND json_extract(details_json,'$.field')='repeat_create'
+        AND json_extract(details_json,'$.requestKey')=? LIMIT 1`).get(input.requestKey);
+    if (priorCommand) {
+      const previous = JSON.parse(String(priorCommand.details_json));
+      if (previous.hash !== commandHash || previous.projectId !== input.projectId)
+        throw new ConflictError('Invoice request key was already used for a different selection.');
+      sqlite.exec('COMMIT');
+      committed = true;
+      return { ...previous.result, created: false };
+    }
     const plan = expensePlan(context, input);
     let scoped: CreateInput = input;
     if (plan.convert) {
@@ -3222,6 +3276,17 @@ function createWithPlacement(context: Context, input: CreateInput): QuickInvoice
           title,
         });
       }
+    if (input.repeatCharges?.length) {
+      const expected = new Set(resolveRepeatCharges(sqlite,input.projectId,input.repeatCharges).map((charge) => charge.id));
+      for (const id of ids) {
+        for (const row of sqlite.prepare("SELECT source_id FROM invoice_line WHERE invoice_id=? AND source_type LIKE 'repeat_%'").all(id))
+          if (!expected.delete(String(row.source_id))) throw new ConflictError('A charge was selected for more than one invoice.');
+      }
+      if (expected.size) throw new ConflictError('Some repeated charges are outside the selected invoice stream. Review the invoice preview.');
+      recordAuditEvent(sqlite,context.principal,'invoice.draft_details_update','invoice',main.result.invoiceId,
+        { field:'repeat_create', projectId: input.projectId, requestKey: input.requestKey, hash: commandHash, result: { ...main.result,
+          ...(ids.length > 1 ? {invoiceIds:ids} : {}), companion } });
+    }
     sqlite.exec('COMMIT');
     committed = true;
     return {
@@ -3280,14 +3345,15 @@ function createInTransaction(context: Context, input: CreateInput): InnerCreate 
       return { ok: false, reason: 'amount_changed' };
     const ids: string[] = [];
     split.parts.forEach((part, index) => {
-      const created = context.repository.createSelectedInvoiceDraft(context.principal, {
+      const repeated = (part as QuickInvoiceSplitPart & {repeatCharges?: RepeatCharge[]}).repeatCharges;
+      const created = context.repository.withRepeatCharges(repeated,() => context.repository.createSelectedInvoiceDraft(context.principal, {
         projectId: input.projectId,
         billingRuleId: stream.id,
         periodStart: preview.periodStart,
         periodEnd: preview.periodEnd,
         sources: splitRefs(part),
         requestKey: `${input.requestKey}:po:${index}`,
-      });
+      }));
       const saved = sqlite
         .prepare("SELECT state,CAST(total_minor AS TEXT) total FROM invoice WHERE id=?")
         .get(created.id) as { state: string; total: string } | undefined;

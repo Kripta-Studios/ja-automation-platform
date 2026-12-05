@@ -1,3 +1,4 @@
+import { storedAuditReason } from './core/optional-audit-reason.ts';
 import { datedPolicyTable } from './domains/commercial/policy-dates.ts';
 import { CORRECTABLE_PROJECT_DOCUMENT_SQL } from './domains/documents/project-document-corrections.ts';
 import { assertNotBackOffice } from './core/back-office-read.ts';
@@ -140,7 +141,7 @@ import type {
   UnusedIssuingAuthorityReplacementInput,
   UnusedIssuingAuthorityReplacementResult,
 } from './domains/finance/unused-issuing-authority-replacement.ts';
-import { releaseVoidInvoiceSources } from './domains/billing/invoice-void-release.ts';
+import { liveCreditNote, releaseVoidInvoiceSources } from './domains/billing/invoice-void-release.ts';
 import { resolveAccountingPackProjectLegalEntity } from './domains/finance/accounting-pack-revision-service.ts';
 import {
   INVOICED_OUTSIDE_PACK_VERSION,
@@ -8090,7 +8091,7 @@ export class V3Repository {
       'Only the owner or finance can cancel an invoice.',
     );
     this.assertLiveSession(principal);
-    const normalizedReason = requireText(reason, 'Void reason', 2000);
+    const normalizedReason = requireText(storedAuditReason(reason), 'Void reason', 2000);
     const normalizedKey = idempotencyKey.trim();
     if (normalizedKey.length < 8 || normalizedKey.length > 200)
       throw new V3ValidationError('Void idempotency key is required');
@@ -8117,6 +8118,8 @@ export class V3Repository {
         )
         .get(invoiceId) as { id: string; state: string } | undefined;
       if (!invoice) throw new V3ValidationError('Issued invoice required');
+      if (liveCreditNote(this.sqlite, invoiceId))
+        throw new V3ValidationError('Cancel the linked credit note before voiding this invoice');
       if (this.invoiceBookedCollectionBalance(invoiceId) !== 0n)
         throw new V3ValidationError(
           'Invoice collections must be fully reversed before the invoice can be voided',
@@ -12954,9 +12957,9 @@ export class V3Repository {
     this.assertLiveSession(principal);
     if (principal.role === 'auditor_read_only')
       throw new V3AccessDeniedError('Read-only auditors cannot archive documents');
-    const cleanReason = reason.trim();
-    if (cleanReason.length < 3 || cleanReason.length > 500)
-      throw new V3ValidationError('Document archive reason must be 3–500 characters');
+    const cleanReason = (reason ?? '').trim();
+    if (cleanReason.length > 500)
+      throw new V3ValidationError('Document archive reason must be at most 500 characters');
     this.transaction(() => {
       const document = this.sqlite
         .prepare('SELECT project_id,owner_id,state,archived_at FROM document WHERE id=?')
@@ -13043,9 +13046,9 @@ export class V3Repository {
     this.assertLiveSession(principal);
     if (principal.role !== 'owner_admin')
       throw new V3AccessDeniedError('Only the owner can restore archived documents');
-    const cleanReason = reason.trim();
-    if (cleanReason.length < 3 || cleanReason.length > 500)
-      throw new V3ValidationError('Document restore reason must be 3–500 characters');
+    const cleanReason = (reason ?? '').trim();
+    if (cleanReason.length > 500)
+      throw new V3ValidationError('Document restore reason must be at most 500 characters');
     this.transaction(() => {
       const document = this.sqlite
         .prepare('SELECT project_id,state,archived_at FROM document WHERE id=?')

@@ -142,7 +142,7 @@ describe('R2 cancel and make a new one', () => {
     const preview = cancelInvoicePreview(s.f.sqlite, s.owner, invoiceId);
     expect(preview.blocked).toBeNull();
     expect(preview.willRelease).toMatchObject({ time: 2, expense: 0, milestone: 0 });
-    expect(preview.reasonDefault).toBe('Replaced by a new invoice');
+    expect(preview.reasonDefault).toBe('No reason provided.');
 
     const result = cancelInvoiceAndPrepareReplacement(s.f.sqlite, s.owner, invoiceId, {
       expectedVersion: Number(before.version),
@@ -151,7 +151,7 @@ describe('R2 cancel and make a new one', () => {
     expect(result).toMatchObject({
       cancelledInvoiceId: invoiceId,
       cancelledNumber: before.invoice_number,
-      reason: 'Replaced by a new invoice',
+      reason: 'No reason provided.',
       released: { time: 2, expense: 0, milestone: 0, extraDays: 0, extraMonths: 0 },
       replayed: false,
       newInvoice: {
@@ -196,7 +196,7 @@ describe('R2 cancel and make a new one', () => {
       .prepare("SELECT action,metadata_json FROM audit_event WHERE entity_id=? AND action='invoice.void'")
       .all(invoiceId) as Row[];
     expect(audit).toHaveLength(1);
-    expect(JSON.parse(String(audit[0]!.metadata_json))).toMatchObject({ reason: 'Replaced by a new invoice' });
+    expect(JSON.parse(String(audit[0]!.metadata_json))).toMatchObject({ reason: 'No reason provided.' });
     // The records are ready to invoice again.
     expect(quickInvoicePreview(s.context(s.finance), { projectId: s.f.project.id, ...period }).state).toBe('ready');
   });
@@ -256,6 +256,8 @@ describe('R2 cancel and make a new one', () => {
       reason: 'Goodwill',
       idempotencyKey: 'r2-credit-0001',
     });
+    for (const repository of [s2.f.repository, s2.f.v3])
+      expect(() => repository.voidInvoice(s2.finance, second, '', 'linked-credit-blocked')).toThrow(/credit note/);
     try {
       cancelInvoiceAndPrepareReplacement(s2.f.sqlite, s2.owner, second, {
         expectedVersion: Number(s2.row(second).version),

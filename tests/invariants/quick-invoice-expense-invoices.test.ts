@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import {
   AccessDeniedError,
   ConflictError,
@@ -155,6 +156,41 @@ const expenseHolders = (env: Env, expenseId: string) =>
     .all(expenseId) as Array<{ invoice_id: string }>;
 
 describe('project expense picker', () => {
+  it('keeps audit-only excluded receipts selectable after their project invoice is issued', () => {
+    const env = setup({ include: true });
+    env.f.repository.createInvoiceNumberPolicy(env.owner, {
+      legalEntityId: env.entity.id, prefix: 'TEST', digits: 6, effectiveFrom: '2026-01-01',
+      accountantApprovedAt: '2026-01-01T00:00:00Z',
+    });
+    const charged = env.expense('2026-08-03', 1000n);
+    const omitted = env.expense('2026-09-10', 5000n);
+    const ctx = env.context(env.owner);
+    const scope = { projectId: env.f.project.id, billingRuleId: env.labor.id,
+      periodStart: '2026-08-03', periodEnd: '2026-08-03', customDates: true };
+    const first = quickInvoicePreview(ctx, scope);
+    expect(quickInvoiceCreate(ctx, { ...scope, expectedTotalMinor: first.totalMinor, requestKey: 'receipt-manifest-draft' }).ok).toBe(true);
+    const invoiceId = expenseHolders(env, charged)[0]!.invoice_id;
+    env.f.sqlite.prepare(`INSERT INTO invoice_commercial_source_manifest(
+      manifest_id,invoice_id,source_type,source_id,disposition,reason_code,source_hash,created_at)
+      VALUES (?,?, 'expense',?, 'excluded','outside_selected_period',?,?)`)
+      .run('excluded-receipt-example', invoiceId, omitted, createHash('sha256').update(JSON.stringify({
+        sourceType: 'expense', sourceId: omitted, sourceVersion: null, snapshots: [],
+      })).digest('hex'), new Date().toISOString());
+    env.f.repository.approveInvoiceDraft(env.finance, invoiceId);
+    env.f.repository.issueInvoice(env.finance, invoiceId, 'en');
+    const recorded = env.f.repository.invoiceCompositionSources(env.owner, { ...scope, includeAllProjectExpenses: true }).sources.find(row => row.id === omitted)!;
+    expect({ blockers: recorded.blockers, held: recorded.containingInvoice, state: recorded.billingState }).toEqual({ blockers: [], held: null, state: 'unlocked' });
+    const chosen = quickInvoicePreview(ctx, { ...scope, includedExpenseIds: [omitted] });
+    expect(chosen.expenseRows).toContainEqual(expect.objectContaining({
+      ref: expect.objectContaining({ id: omitted }), outsidePeriod: true,
+      locked: false, selected: true, containingInvoice: null,
+    }));
+    expect(chosen.subtotalMinor).toBe('5000');
+    expect(quickInvoiceCreate(ctx, { ...scope, includedExpenseIds: [omitted], expectedTotalMinor: chosen.totalMinor,
+      requestKey: 'receipt-manifest-next-draft' }).ok).toBe(true);
+    expect(expenseHolders(env, omitted)).toHaveLength(1);
+    expect(expenseHolders(env, omitted)[0]!.invoice_id).not.toBe(invoiceId);
+  });
   it('lists project receipts and creates a draft from only the checked expenses across dates', () => {
     const env = setup({ include: true });
     const retained = env.expense('2026-08-03', 1000n);
@@ -179,6 +215,10 @@ describe('project expense picker', () => {
     expect(expenseHolders(env, skipped)).toHaveLength(0);
     const later = { ...scope, periodStart: '2026-09-10', periodEnd: '2026-09-11', includedExpenseIds: [skipped], excludedExpenseIds: [] };
     const outsideOnly = quickInvoicePreview(ctx, later);
+    expect(outsideOnly.expenseRows).toContainEqual(expect.objectContaining({
+      ref: expect.objectContaining({ id: retained }), selected: false, locked: true,
+      containingInvoice: expect.objectContaining({ id: expenseHolders(env, retained)[0]!.invoice_id, state: 'draft' }),
+    }));
     expect(outsideOnly.subtotalMinor, JSON.stringify(outsideOnly.warnings)).toBe('5000');
     expect(quickInvoiceCreate(ctx, { ...later, expectedTotalMinor: outsideOnly.totalMinor, requestKey: 'expense-picker-outside-only' }).ok).toBe(true);
     expect(expenseHolders(env, skipped)).toHaveLength(1);

@@ -310,9 +310,6 @@
   function isSignatoryEvent(reportId: string): boolean {
     return eventType(reportId) === 'awaiting_signatory';
   }
-  function isReturnEvent(reportId: string): boolean {
-    return ['returned', 'disputed'].includes(eventType(reportId));
-  }
   function defaultRetryKey(report: ReviewReport): string {
     const sequence = Number(report.followup.latestEvent?.sequenceNo ?? 0) + 1;
     return `${report.reportId}-event-${sequence}`;
@@ -883,8 +880,6 @@
                           locale={locale as PortalLocale}
                           id={`reason-${report.reportId}`}
                           label={copy.reason}
-                          hint={isReturnEvent(report.reportId) ? copy.requiredForReturn : ''}
-                          required={isReturnEvent(report.reportId)}
                           rows={3}
                           value={submittedValue(report.reportId, 'reason')}
                         />

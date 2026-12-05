@@ -36,7 +36,7 @@ import { externalIncomeBody, externalIncomeEdit } from '$lib/server/external-inc
  */
 const headers = { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' };
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,199}$/u);
-const reason = z.string().trim().min(3).max(2000);
+const reason = z.string().trim().max(2000).default('');
 const version = z.number().int().min(1);
 const releaseDraft = z.boolean().optional();
 const draftInvoiceId = id.optional();

@@ -156,13 +156,6 @@ export const actions: Actions = {
           'recordCaseReview',
           saved,
         );
-      if (!reason)
-        return workflowInputFailure(
-          400,
-          'problem.digitalWorkers.reasonMissing',
-          'recordCaseReview',
-          saved,
-        );
       new DigitalWorkersRepository(context.sqlite).recordCaseReview(context.principal, {
         caseId: params.id,
         expectedVersion,

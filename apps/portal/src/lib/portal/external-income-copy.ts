@@ -50,7 +50,7 @@ const copy = {
   change: ['Change the amount', 'Cambiar el importe', 'Alterar o valor'],
   remove: ['Remove the amount', 'Quitar el importe', 'Remover o valor'],
   save: ['Save the amount', 'Guardar el importe', 'Salvar o valor'],
-  reason: ['Reason', 'Motivo', 'Motivo'],
+  reason: ['Reason (optional)', 'Motivo (opcional)', 'Motivo (opcional)'],
   invalid: [
     'Enter the amount, more than 0, and the invoice date.',
     'Escribe el importe, mayor que 0, y la fecha de la factura.',

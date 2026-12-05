@@ -454,9 +454,7 @@
                     >{t('Correction reason')}<textarea
                       name="reason"
                       value={fieldValue(row, 'reason', 'text')}
-                      minlength="3"
                       maxlength="2000"
-                      required
                     ></textarea></label
                   >
                   <label class="confirmation"
@@ -579,9 +577,7 @@
       >{t(row ? 'Correction reason' : 'Reason')}<textarea
         name="reason"
         value={fieldValue(row, 'reason', 'text')}
-        minlength="3"
         maxlength="2000"
-        required
       ></textarea></label
     >
     <label class="confirmation"

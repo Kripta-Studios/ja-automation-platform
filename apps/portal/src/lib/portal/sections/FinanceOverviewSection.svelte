@@ -3234,9 +3234,7 @@
                         <textarea
                           name="reason"
                           rows="2"
-                          minlength={policyRequired ? 10 : 1}
                           maxlength="2000"
-                          required
                         ></textarea>
                       </label>
                       <button
@@ -3896,7 +3894,6 @@
                               />
                               <input
                                 name="reason"
-                                minlength="3"
                                 maxlength="2000"
                                 placeholder={translate('Reason for reversal')}
                                 aria-label={translate('Reason for reversal')}
@@ -3906,7 +3903,6 @@
                                   'reason',
                                   '',
                                 )}
-                                required
                               />
                               {#if financeProblem && failedReversalFor(paymentId)}
                                 <div data-finance-problem tabindex="-1">

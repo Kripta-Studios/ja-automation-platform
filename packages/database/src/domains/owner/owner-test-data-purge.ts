@@ -449,8 +449,8 @@ export class OwnerTestDataPurge {
   ): { plan: TestDataPlan; storageKeys: string[]; auditEntityId: string } {
     this.assertOwner(principal);
     const reason = str(input.reason).trim();
-    if (reason.length < 3 || reason.length > 2000)
-      throw new ValidationError('A reason between 3 and 2000 characters is required');
+    if (reason.length > 2000)
+      throw new ValidationError('The reason is limited to 2000 characters');
     return runImmediateTransaction(this.sqlite, 'owner-test-data-purge', () => {
       this.assertOwner(principal);
       const plan = this.plan(target);

@@ -1,11 +1,12 @@
 <script lang="ts">
   import MetricExplanation from '$lib/portal/ui/MetricExplanation.svelte';
   import { expenseExplanation } from '$lib/portal/expense-explanations';
-  function revealOwnerAction(id: string) {
+  function revealOwnerAction(id: string, field?: string) {
     const panel = document.getElementById(id);
     if (panel instanceof HTMLDetailsElement) {
       panel.open = true;
-      panel.querySelector('summary')?.focus();
+      const target = field ? panel.querySelector<HTMLElement>(field) : null;
+      (target ?? panel.querySelector('summary'))?.focus();
     }
   }
 
@@ -245,6 +246,8 @@
     expenseStatusVariant[expenseStatus(state, withRecordPayback)];
   const statusLabel = $derived(statusText(statusForDisplay));
   /** B5: an editable draft opens in the Expenses edit sheet. */
+  const sourceEditAllowed = $derived(Boolean(data.ownerControls && (data.user?.role === 'owner_admin' || data.ownerControls.backOffice) && !data.ownerControls.blocks.edit && record.approval_state !== 'void'));
+  const editExpenseField = (field: string) => revealOwnerAction('owner-expense-edit',field);
   const editDraftHref = $derived(
     (data as { canEditDraft?: boolean }).canEditDraft
       ? `${base}/app/expenses?edit=${encodeURIComponent(String(record.id))}&lang=${encodeURIComponent(locale)}`
@@ -655,6 +658,7 @@
     window.print();
   }
   onMount(() => {
+    if (window.location.hash === '#owner-expense-edit') revealOwnerAction('owner-expense-edit');
     window.addEventListener('pagehide', rememberScroll);
     const correctionForm = document.querySelector<HTMLFormElement>(
       'form[data-correction-draft-form]',
@@ -936,9 +940,7 @@
             ><span>{t('Why withdraw this draft?')}</span><input
               id="expense-withdraw-reason"
               name="reason"
-              minlength="3"
               maxlength="2000"
-              required
               value={detailForm?.actionName === 'withdrawCorrectionDraft'
                 ? (detailForm.values?.reason ?? '')
                 : ''}
@@ -967,9 +969,7 @@
             <input
               id="crew-expense-withdraw-reason"
               name="reason"
-              minlength="3"
               maxlength="2000"
-              required
               value={detailForm?.actionName === 'withdrawCrewExpenseDraft'
                 ? (detailForm.values?.reason ?? '')
                 : ''}
@@ -1130,8 +1130,6 @@
                 ><span>{t('Correction reason')}</span><textarea
                   id="correction-draft-reason"
                   name="reason"
-                  required
-                  minlength="3"
                   maxlength="2000"
                   value={detailForm?.actionName === 'createCorrectionDraft'
                     ? (detailForm.values?.reason ?? '')
@@ -1177,14 +1175,17 @@
     <section class="record-detail-grid">
       {#if canViewExpenseAmount}
         <article>
-          <span>{t('AMOUNT')}</span><strong
-            >{money(record.amount_minor, String(record.currency))}</strong
-          >
+          <span>{t('AMOUNT')}</span>
+          {#if sourceEditAllowed}
+            <a href="#owner-expense-edit" onclick={(event) => { event.preventDefault(); editExpenseField('[data-owner-expense-amount], [data-owner-expense-unit]'); }}>{money(record.amount_minor, String(record.currency))}</a>
+            <a href="#owner-expense-edit" onclick={(event) => { event.preventDefault(); editExpenseField('[data-owner-expense-currency]'); }}>{record.currency}</a>
+          {:else}<strong>{money(record.amount_minor, String(record.currency))}</strong>{/if}
         </article>
       {/if}
       <article>
-        <span>{t('CATEGORY')}</span><strong>{controlled('expenseCategory', record.category)}</strong
-        >
+        <span>{t('CATEGORY')}</span>
+        {#if sourceEditAllowed}<a href="#owner-expense-edit" onclick={(event) => { event.preventDefault(); editExpenseField('[data-owner-expense-category]'); }}>{controlled('expenseCategory',record.category)}</a>
+        {:else}<strong>{controlled('expenseCategory',record.category)}</strong>{/if}
       </article>
       {#if canViewFinance}
         <article>
@@ -1214,12 +1215,12 @@
           <span>{record.who_paid ? controlled('role', record.who_paid) : t('worker paid')}</span>
         {/if}
       </div>
-      <p>{record.description ?? t('No description was recorded.')}</p>
+      <p>{#if sourceEditAllowed}<a href="#owner-expense-edit" onclick={(event) => { event.preventDefault(); editExpenseField('[data-owner-expense-description]'); }}>{record.description || t('Description')}</a>{:else}{record.description ?? t('No description was recorded.')}{/if}</p>
       <dl class="record-facts">
-        {#if record.vendor}
+        {#if record.vendor || sourceEditAllowed}
           <div>
             <dt>{t('Vendor')}</dt>
-            <dd>{record.vendor}</dd>
+            <dd>{#if sourceEditAllowed}<a href="#owner-expense-edit" onclick={(event) => { event.preventDefault(); editExpenseField('[data-owner-expense-vendor]'); }}>{record.vendor || t('Vendor')}</a>{:else}{record.vendor}{/if}</dd>
           </div>
         {/if}
         {#if record.occurred_time_local}

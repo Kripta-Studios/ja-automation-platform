@@ -1161,7 +1161,7 @@
             </p>
             <label>
               {t('Reason for evidence attachment')}
-              <textarea name="reason" required maxlength="2000" rows="3"
+              <textarea name="reason" maxlength="2000" rows="3"
                 >{resultForm?.operation === 'sign'
                   ? (resultForm.values?.reason ?? '')
                   : recoveredSignInputs.conformityId === String(customerConformity?.id ?? '')
@@ -1209,7 +1209,7 @@
                 <input type="hidden" name="conformityId" value={customerConformity.id} />
                 <label>
                   {t('Reason for invalidation')}
-                  <textarea name="reason" required maxlength="2000" rows="3"
+                  <textarea name="reason" maxlength="2000" rows="3"
                     >{resultForm?.operation === 'invalidateSignoff'
                       ? (resultForm.values?.reason ?? '')
                       : ''}</textarea
@@ -1399,14 +1399,12 @@
             <Field
               id="period-followup-reason"
               label={followupCopy.reason}
-              required={['returned', 'disputed'].includes(followupEventType)}
             >
               <textarea
                 id="period-followup-reason"
                 name="reason"
                 maxlength="2000"
                 rows="3"
-                required={['returned', 'disputed'].includes(followupEventType)}
                 >{followupFormValue('reason')}</textarea
               >
             </Field>

@@ -10,6 +10,7 @@ import { externalIncomeServerText } from './external-income-copy';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  receiptCurrency: ['Receipt currency', 'Moneda del recibo', 'Moeda do recibo'],
   classifySelected: ['Set client charges and worker refunds', 'Configurar cobro y reembolso', 'Definir cobrança e reembolso'],
   chargeCustomer: ['Charge the client', 'Cobrar al cliente', 'Cobrar do cliente'],
   refundWorker: ['Refund the worker', 'Reembolsar al trabajador', 'Reembolsar ao trabalhador'],
@@ -92,11 +93,7 @@ const copy = {
   charge: ['Charge to client', 'Cobrar al cliente', 'Cobrar do cliente'],
   chargeYes: ['Charge to client', 'Cobrar al cliente', 'Cobrar do cliente'],
   chargeNo: ['Not charged', 'No se cobra', 'Não cobrado'],
-  reason: [
-    'Reason (saved in the history)',
-    'Motivo (queda en el historial)',
-    'Motivo (fica no histórico)',
-  ],
+  reason: ['Reason (optional)', 'Motivo (opcional)', 'Motivo (opcional)'],
   reasonPlaceholder: ['Why is this changing?', '¿Por qué cambia?', 'Por que está mudando?'],
   save: ['Save changes', 'Guardar cambios', 'Salvar alterações'],
   saveApprove: ['Save and approve', 'Guardar y aprobar', 'Salvar e aprovar'],
@@ -142,11 +139,6 @@ const copy = {
   approvedDone: ['Saved and approved.', 'Guardado y aprobado.', 'Salvo e aprovado.'],
   reopenedDone: ['Reopened as draft.', 'Reabierto como borrador.', 'Reaberto como rascunho.'],
   saving: ['Saving…', 'Guardando…', 'Salvando…'],
-  reasonRequired: [
-    'Write a reason of at least 3 characters.',
-    'Escribe un motivo de al menos 3 caracteres.',
-    'Escreva um motivo de pelo menos 3 caracteres.',
-  ],
   useQuantity: [
     'Quantity x unit amount',
     'Cantidad x importe por unidad',

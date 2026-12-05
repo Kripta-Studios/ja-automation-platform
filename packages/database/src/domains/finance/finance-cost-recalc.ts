@@ -371,7 +371,6 @@ function uniqueIds(invoiceIds: readonly string[]): string[] {
 
 function cleanReason(reason: unknown): string {
   const text = typeof reason === 'string' ? reason.trim() : '';
-  if (!text) throw new ValidationError('Write why you recalculate the cost');
   if (text.length > 500) throw new ValidationError('The reason is too long (500 characters at most)');
   return text;
 }

@@ -1,3 +1,4 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Principal } from '@ja/domain';
 import { ConflictError, ValidationError } from '../../repository.ts';
@@ -16,9 +17,8 @@ export function discardOwnerInvoice(
 ) {
   return runImmediateTransaction(sqlite, 'owner-invoice-management', () => {
     new OwnerRecordManagement(sqlite).assertOwner(principal);
-    if (reason.trim().length < 3 || reason.length > 2000)
-      throw new ValidationError('A deletion reason is required');
-    discardUnissuedInvoiceInTransaction(sqlite, principal, id, reason, expectedVersion);
+    if (reason.length > 2000) throw new ValidationError('Use a note of at most 2000 characters.');
+    discardUnissuedInvoiceInTransaction(sqlite, principal, id, storedAuditReason(reason), expectedVersion);
   });
 }
 
@@ -83,7 +83,7 @@ export function discardUnissuedInvoiceInTransaction(
       locks.length &&
       sqlite
         .prepare(
-          'SELECT 1 FROM invoice WHERE id<>? AND project_id=? AND stream_type=? AND period_start=? AND period_end=?',
+          "SELECT 1 FROM invoice WHERE id<>? AND project_id=? AND stream_type=? AND period_start=? AND period_end=? AND state NOT IN ('void','cancelled','superseded')",
         )
         .get(
           id,

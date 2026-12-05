@@ -372,7 +372,7 @@ export const documentActions = {
         values,
         ['documentId'],
       );
-    if (reason.length < 3 || reason.length > 500)
+    if (reason.length > 500)
       return documentInputFailure(
         400,
         'DOCUMENT_ARCHIVE_REASON_REQUIRED',
@@ -431,7 +431,7 @@ export const documentActions = {
         values,
         ['documentId'],
       );
-    if (reason.length < 3 || reason.length > 500)
+    if (reason.length > 500)
       return documentInputFailure(
         400,
         'DOCUMENT_ARCHIVE_REASON_REQUIRED',

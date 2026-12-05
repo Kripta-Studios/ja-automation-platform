@@ -9,7 +9,7 @@ import type { ResolvedExtraAdjustment } from './invoice-line-overrides.ts';
  *
  * The client side of such an item is billed from the worker's expense: "Hotel · 5 nights x
  * 100.00" (quantity x the item's client unit, `expense.assignment_extra_item_id`). On one
- * invoice the owner can change that count, with a required reason (stored in
+ * invoice the owner can change that count, with an optional note (stored in
  * `invoice_extra_adjustment`, see `QUANTITY_TOKEN`):
  *
  * - Added nights are their own line "Hotel allowance · Name · +1 night x 100.00", on this

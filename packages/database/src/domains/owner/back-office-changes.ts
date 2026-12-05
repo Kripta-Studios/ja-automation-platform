@@ -64,6 +64,7 @@ type ExpenseRow = {
   vendor: string | null;
   description: string | null;
   amount_minor: number;
+  currency: string;
   quantity: number | null;
   unit_amount_minor: number | null;
   assignment_extra_item_id: string | null;
@@ -93,8 +94,8 @@ type TimeRow = {
 
 function cleanReason(value: string): string {
   const reason = String(value ?? '').trim();
-  if (reason.length < 3 || reason.length > 2000)
-    throw new ValidationError('A reason between 3 and 2000 characters is required');
+  if (reason.length > 2000)
+    throw new ValidationError('The note must be 2000 characters or fewer');
   return reason;
 }
 
@@ -348,7 +349,7 @@ export class BackOfficeChanges {
   private expenseRow(id: string): ExpenseRow {
     const row = this.sqlite
       .prepare(
-        `SELECT id,project_id,worker_id,spent_on,category,vendor,description,amount_minor,quantity,
+        `SELECT id,project_id,worker_id,spent_on,category,vendor,description,amount_minor,currency,quantity,
                 unit_amount_minor,assignment_extra_item_id,client_treatment,approval_state,version
            FROM expense WHERE id=?`,
       )
@@ -406,12 +407,15 @@ export class BackOfficeChanges {
           'Charge to client and the Extras item of an approved expense are set when the owner approves the change.',
         );
       if (!isStrictIsoCalendarDate(input.spentOn)) throw new ValidationError('Enter a valid date');
+      if (input.currency !== undefined && input.currency !== row.currency && input.amountMinor === undefined && input.unitAmountMinor == null)
+        throw new ValidationError('Enter the receipt amount in the selected currency');
       const amounts = this.proposedAmounts(row, input);
       const after = {
         spent_on: input.spentOn,
         category: String(input.category ?? '').trim(),
         vendor: String(input.vendor ?? '').trim(),
         description: String(input.description ?? '').trim(),
+        currency: input.currency ?? row.currency,
         amount_minor: amounts.amountMinor,
         quantity: amounts.quantity,
         unit_amount_minor: amounts.unitAmountMinor,
@@ -421,6 +425,7 @@ export class BackOfficeChanges {
         category: row.category,
         vendor: row.vendor ?? '',
         description: row.description ?? '',
+        currency: row.currency,
         amount_minor: Number(row.amount_minor),
         quantity: row.quantity == null ? null : Number(row.quantity),
         unit_amount_minor: row.unit_amount_minor == null ? null : Number(row.unit_amount_minor),
@@ -435,7 +440,7 @@ export class BackOfficeChanges {
       // Total, quantity and unit travel together so the correction keeps amount = quantity x unit.
       if (
         changedFields.some((field) =>
-          ['amount_minor', 'quantity', 'unit_amount_minor'].includes(field),
+          ['currency', 'amount_minor', 'quantity', 'unit_amount_minor'].includes(field),
         )
       )
         Object.assign(patch, {

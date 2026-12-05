@@ -672,13 +672,6 @@ export const actions: Actions = {
           'updateWorkItem',
           saved,
         );
-      if (!reason)
-        return workflowInputFailure(
-          400,
-          'problem.digitalWorkers.reasonMissing',
-          'updateWorkItem',
-          saved,
-        );
       if (
         !['open', 'in_progress', 'ready_for_review', 'accepted', 'waived', 'cancelled'].includes(
           status,

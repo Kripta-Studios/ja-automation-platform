@@ -2101,7 +2101,7 @@
                 <input type="hidden" name="decision" value="rejected" />
                 <label>
                   <span>{t('rejectReason')}</span>
-                  <input name="reason" minlength="3" required autocomplete="off" />
+                  <input name="reason" autocomplete="off" />
                 </label>
                 <div class="aq-sendback-actions">
                   <button type="submit" class="aq-primary" disabled={busyKey !== null}

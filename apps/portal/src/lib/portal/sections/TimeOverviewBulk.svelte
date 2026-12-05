@@ -191,7 +191,7 @@
     if (preset === 'other') return otherText.trim();
     return b(preset as TimeBulkCopyKey);
   });
-  const reasonValid = $derived(reasonText.length >= 3 && reasonText.length <= 2000);
+  const reasonValid = $derived(reasonText.length <= 2000);
   const needsAck = $derived(outcome === 'delete' || outcome === 'reopen');
   const editValid = $derived(outcome !== 'edit' || editChange !== null);
   const ready = $derived(
@@ -731,7 +731,6 @@
                 name="ovb-other"
                 rows="3"
                 maxlength="2000"
-                required
                 bind:value={otherText}
                 disabled={saving}
                 aria-invalid={showErrors && !reasonValid ? 'true' : undefined}

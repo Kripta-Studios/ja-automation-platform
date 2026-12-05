@@ -18,6 +18,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test:unit": "vitest run --exclude '**/tests/integration/**' --exclude '**/tests/e2e/**' --exclude '**/tests/reporting-artifacts.test.ts'",
     "test:reporting": "vitest run tests/reporting-artifacts.test.ts",
+    "bench:finance": "R4_ACCEPTANCE=1 vitest run tests/performance/finance-acceptance.ts",
     "test:integration": "JA_TEST_DB_TEMPLATE=1 vitest run tests/integration --no-file-parallelism",
     "test:e2e": "playwright test",
     "test:invariants": "vitest run tests/invariants",

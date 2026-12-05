@@ -260,6 +260,7 @@ test('Owner reopens a settled period from the hours row and corrects it through 
     },
   });
   expect(edit.ok()).toBe(true);
+  await page.context().clearCookies();
   await signIn(page, 'worker');
   const forbidden = await page.goto(portal(`/finance/settlements/${settlementId}?lang=es`));
   expect(forbidden?.status()).toBe(403);

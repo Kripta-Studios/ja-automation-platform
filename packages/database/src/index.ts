@@ -1374,6 +1374,18 @@ export {
   type OwnerEditChanges,
 } from './domains/owner/owner-edit-notice.ts';
 export {
+  EXTERNAL_INCOME_SCHEMA_MISSING_MESSAGE,
+  EXTERNALLY_INVOICED_EXPENSE_SQL,
+  cleanExternalIncome,
+  hasExternalIncomeSchema,
+  readExternalIncome,
+  resetExternalIncomeSchemaDetection,
+  splitByMinutes,
+  type ExternalIncome,
+  type ExternalIncomeInput,
+  type ExternalIncomeSource,
+} from './domains/owner/external-invoice-income.ts';
+export {
   OWNER_EXPENSE_BLOCK_CODES,
   OwnerExpenseBatchBlockedError,
   OwnerExpenseBlockedError,

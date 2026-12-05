@@ -20,7 +20,8 @@ export type FinanceTotals = {
   noPayCount: number;
   toDecide: { count: number; costMinor: string };
   unconverted: Array<{ currency: string; amountMinor: string }>;
-  outside: { costMinor: string; minutes: number };
+  /** `incomeMinor`: income typed as invoiced outside (open point 26), already in income. */
+  outside: { costMinor: string; minutes: number; incomeMinor?: string };
 };
 
 export type FinanceSummaryCurrency = FinanceTotals & {

@@ -1417,6 +1417,8 @@ export type ProjectFinanceEconomics = Readonly<{
     marginBps: string | null;
     overheadMinor: string | null;
     profitAfterOverheadMinor: string | null;
+    /** Open point 26: income typed as invoiced outside the system (already in incomeMinor). */
+    outsideIncomeMinor?: string | null;
   }>;
   lines: readonly Readonly<Record<string, unknown>>[];
 }>;
@@ -1447,7 +1449,28 @@ function projectFinanceEngineSummaryRows(
           ),
         ]
       : []),
+    // Appended only when there is such income, so earlier workbooks stay identical.
+    ...(totals.outsideIncomeMinor && totals.outsideIncomeMinor !== '0'
+      ? [
+          summaryMoneyRow(
+            ENGINE_SECTION,
+            'Income invoiced outside the system',
+            currency,
+            locale,
+            totals.outsideIncomeMinor,
+          ),
+        ]
+      : []),
   ];
+}
+
+/** Item text of a line invoiced outside the system: "Invoiced outside the system · REF". */
+function engineLineItem(line: Readonly<Record<string, unknown>>, locale: ReportLocale): string {
+  const name = line.name === null || line.name === undefined ? '' : String(line.name);
+  const flags = Array.isArray(line.flags) ? line.flags.map(String) : [];
+  if (!flags.includes('invoiced_outside')) return name;
+  const label = projectFinanceCaption('Invoiced outside the system', locale);
+  return name ? `${label} · ${name}` : label;
 }
 
 const ENGINE_STATE: Readonly<Record<string, string>> = {
@@ -1471,7 +1494,7 @@ function projectFinanceEngineLineRows(
       side: projectFinanceCaption(text(line.side) === 'cost' ? 'Cost' : 'Income', locale),
       kind: text(line.kind) === 'extra' && line.extraKind ? `extra:${text(line.extraKind)}` : text(line.kind),
       worker: text(line.workerName),
-      item: text(line.name),
+      item: engineLineItem(line, locale),
       quantity: minutes ? minutesAsHours(line.quantity) : text(line.quantity),
       unit: minutes ? 'h' : text(line.unit),
       unitPrice:

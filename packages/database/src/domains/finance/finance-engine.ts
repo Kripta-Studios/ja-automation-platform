@@ -14,6 +14,7 @@
  * | Cost extras (worker side)    | workerExtraCharges (same as My Pay)                        |
  * | Refunds, company expenses    | projectFinanceCore expense economics + rule 3.5             |
  * | Issued invoice cost          | finance_internal_cost_snapshot (R4 kinds, else old kinds)   |
+ * | Income invoiced outside      | external_invoice_income (typed by owner/finance, point 26)  |
  *
  * Money is bigint inside and decimal strings in the lines. One conversion (and one half-up
  * rounding) per cost line, at the ECB rate of the work or expense date (`proposeExchangeRate`,
@@ -27,6 +28,10 @@ import { EXTRA_ITEM_KINDS, extraItemLabel } from '../commercial/extra-items.ts';
 import { withCommercialRuleSnapshot } from '../commercial/assignment-commercial-terms.ts';
 import { proposeExchangeRate } from '../fx/exchange-rates.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-external-mark.ts';
+import {
+  EXTERNALLY_INVOICED_EXPENSE_SQL,
+  hasExternalIncomeSchema,
+} from '../owner/external-invoice-income.ts';
 import { PortalRepository } from '../../repository.ts';
 import { V3Repository, type FinanceEngineCollector } from '../../v3-repository.ts';
 import {
@@ -533,6 +538,18 @@ export class FinanceEngine {
           .all(projectId, from, to) as Array<{ id: string }>
       ).map((row) => row.id),
     );
+    // Open point 26: hours invoiced outside whose outside amount was typed. Their income is
+    // that amount and their cost counts in Profit (flag `invoiced_outside`, basis invoiced).
+    const pricedOutside = this.externalIncomeLines(projectId, from, to, currency);
+    const pricedTime = new Set(
+      pricedOutside.filter((line) => line.source.kind === 'time').map((line) => line.source.id),
+    );
+    const pricedExpense = new Set(
+      pricedOutside.filter((line) => line.source.kind === 'expense').map((line) => line.source.id),
+    );
+    for (const id of pricedTime) outside.delete(id);
+    // Income is a finance read: without a principal (the issue transaction) only cost is built.
+    if (principal) for (const line of pricedOutside) push(line);
     const fixedOrInternal =
       project.billing_model === 'internal' ||
       (project.billing_model === 'all_in' && project.fixed_price_minor !== null);
@@ -721,13 +738,17 @@ export class FinanceEngine {
       const date = String(entry.workDate);
       const invoiceId = entry.invoiceId ? String(entry.invoiceId) : null;
       const onIssued = issued(invoiceId);
+      const priced = pricedTime.has(id);
       const basis: EconomicLineBasis = outside.has(id)
         ? 'outside'
-        : entry.billabilityState === 'non_billable'
-          ? 'not_billable'
-          : onIssued
-            ? 'invoiced'
-            : 'not_invoiced';
+        : priced
+          ? 'invoiced'
+          : entry.billabilityState === 'non_billable'
+            ? 'not_billable'
+            : onIssued
+              ? 'invoiced'
+              : 'not_invoiced';
+      const pricedFlags: EconomicLineFlag[] = priced ? ['invoiced_outside'] : [];
       if (Number(entry.actualMinutes ?? 0) > 0) {
         const days = daysByWorker.get(workerId) ?? new Map();
         const day = days.get(date) ?? { basis: new Set(), invoices: new Set() };
@@ -802,7 +823,7 @@ export class FinanceEngine {
           ...convertCost(this.rates, amount, payCurrency, currency, date),
           basis,
           termSource: item.configured ? 'person' : null,
-          flags: item.configured ? [] : ['no_pay_set'],
+          flags: item.configured ? pricedFlags : [...pricedFlags, 'no_pay_set'],
         });
       });
       if (overheadOn.has(date)) {
@@ -828,7 +849,7 @@ export class FinanceEngine {
             state: 'final',
             basis,
             termSource: 'project',
-            flags: [],
+            flags: pricedFlags,
           });
       }
     }
@@ -850,7 +871,7 @@ export class FinanceEngine {
           ...convertCost(this.rates, round.amount, round.currency, currency, round.date),
           basis: round.basis,
           termSource: 'project',
-          flags: [],
+          flags: round.basis === 'invoiced' && round.invoiceId === null ? ['invoiced_outside'] : [],
         });
       }
 
@@ -891,7 +912,7 @@ export class FinanceEngine {
       if (onIssued && invoiceId && frozenR4.has(invoiceId)) continue;
       const kind: EconomicLineKind = paidBy === 'worker' ? 'expense_refund' : 'company_expense';
       const workerId = expense.workerId ? String(expense.workerId) : null;
-      const basis: EconomicLineBasis = onIssued ? 'invoiced' : 'not_invoiced';
+      const basis: EconomicLineBasis = onIssued || pricedExpense.has(id) ? 'invoiced' : 'not_invoiced';
       if (onIssued && invoiceId) {
         const old = this.oldSnapshotAmount(invoiceId, 'expense', id);
         if (old !== null) {
@@ -938,6 +959,7 @@ export class FinanceEngine {
         ...line,
         basis,
         termSource: null,
+        ...(pricedExpense.has(id) ? { flags: [...line.flags, 'invoiced_outside' as const] } : {}),
       });
     }
 
@@ -964,6 +986,81 @@ export class FinanceEngine {
       invoices,
       overheadOn: overheadOn.size > 0,
     };
+  }
+
+  /**
+   * Open point 26: one income line per time entry or expense invoiced outside the system with
+   * its outside amount typed, while the mark is live. Amount in the outside invoice's
+   * currency, converted once at the ECB rate of the outside invoice date (an estimate; the
+   * same currency is final). The line date is the work or expense date, so the income sits in
+   * the same period as its cost. Without the table: no lines (today's rule).
+   */
+  private externalIncomeLines(
+    projectId: string,
+    from: string,
+    to: string,
+    projectCurrency: string,
+  ): Array<Omit<EconomicLine, 'id' | 'projectId' | 'clientId' | 'convertedCurrency' | 'workerName'>> {
+    if (!hasExternalIncomeSchema(this.sqlite)) return [];
+    type Row = {
+      source_id: string;
+      worker_id: string | null;
+      day: string;
+      minutes: number | null;
+      category: string | null;
+      description: string | null;
+      version: number;
+      amount_minor: number | bigint;
+      currency: string;
+      invoice_date: string;
+      reference: string | null;
+    };
+    const time = this.sqlite
+      .prepare(
+        `SELECT t.id source_id,t.worker_id,t.work_date day,t.minutes,t.category,NULL description,t.version,
+                x.amount_minor,x.currency,x.invoice_date,x.reference
+           FROM external_invoice_income x JOIN time_entry t ON t.id=x.time_entry_id
+          WHERE t.project_id=? AND t.work_date BETWEEN ? AND ? AND ${EXTERNALLY_INVOICED_TIME_SQL}
+          ORDER BY t.work_date,t.id`,
+      )
+      .all(projectId, from, to) as Row[];
+    const expenses = this.sqlite
+      .prepare(
+        `SELECT e.id source_id,e.worker_id,e.spent_on day,NULL minutes,NULL category,e.description,e.version,
+                x.amount_minor,x.currency,x.invoice_date,x.reference
+           FROM external_invoice_income x JOIN expense e ON e.id=x.expense_id
+          WHERE e.project_id=? AND e.spent_on BETWEEN ? AND ? AND ${EXTERNALLY_INVOICED_EXPENSE_SQL}
+          ORDER BY e.spent_on,e.id`,
+      )
+      .all(projectId, from, to) as Row[];
+    const lines: Array<Omit<EconomicLine, 'id' | 'projectId' | 'clientId' | 'convertedCurrency' | 'workerName'>> = [];
+    for (const [kind, rows] of [
+      ['time', time],
+      ['expense', expenses],
+    ] as const)
+      for (const row of rows) {
+        const amount = BigInt(row.amount_minor);
+        const isTime = kind === 'time';
+        lines.push({
+          invoiceId: null,
+          workerId: row.worker_id,
+          date: iso(row.day),
+          source: { kind, id: row.source_id, version: Number(row.version ?? 1) },
+          side: 'income',
+          kind: isTime ? (HOURS_KIND[String(row.category ?? 'regular')] ?? 'hours') : 'expense_recharge',
+          name: row.reference,
+          quantity: isTime ? String(row.minutes ?? 0) : '1',
+          unit: isTime ? 'minute' : 'unit',
+          unitMinor: null,
+          amountMinor: amount.toString(),
+          currency: row.currency,
+          ...convertCost(this.rates, amount, row.currency, projectCurrency, row.invoice_date),
+          basis: 'invoiced',
+          termSource: null,
+          flags: ['invoiced_outside'],
+        });
+      }
+    return lines;
   }
 
   private pushExtraUnits(

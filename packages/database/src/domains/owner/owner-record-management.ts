@@ -6,6 +6,7 @@ import { runImmediateTransaction } from '../../core/transaction.ts';
 import { recordAuditEvent } from '../../core/audit.ts';
 import { V3Repository } from '../../v3-repository.ts';
 import { autoRevertExternalInvoiceMark } from './owner-time-external-mark.ts';
+import { removeExternalIncome } from './external-invoice-income.ts';
 
 export const ownerRecordTypes = [
   'expense',
@@ -263,6 +264,22 @@ export class OwnerRecordManagement {
         )
         .all(table, input.id);
       const timestamp = new Date().toISOString();
+      // An amount typed as invoiced outside ends when the record is reopened or deleted.
+      if (table === 'time_entry' || table === 'expense')
+        removeExternalIncome(
+          this.sqlite,
+          principal,
+          table === 'time_entry' ? 'time' : 'expense',
+          input.id,
+          {
+            projectId: String(before.project_id),
+            workerId: before.worker_id ? String(before.worker_id) : null,
+            reason: `${input.operation === 'delete' ? 'Deleted' : 'Reopened as draft'}: ${reason}`.slice(
+              0,
+              2000,
+            ),
+          },
+        );
       const timeLinks =
         table === 'time_entry'
           ? this.sqlite

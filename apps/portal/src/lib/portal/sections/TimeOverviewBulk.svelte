@@ -27,6 +27,8 @@
   import { groupBlocked, ownerBlockNotice, type BlockedGroup } from '../owner-block-fix';
   import type { OverviewBulkOp } from '../time-overview-types';
   import type { OverviewSelection } from './time-overview-selection.svelte';
+  import ExternalIncomeFields from '../ExternalIncomeFields.svelte';
+  import { externalIncomeServerText, externalIncomeText } from '../external-income-copy';
 
   let {
     part,
@@ -102,6 +104,11 @@
   let preset = $state<string>('');
   let otherText = $state('');
   let reference = $state('');
+  // Open point 26: optional ONE total invoiced outside for the selection, split by hours.
+  let incomeAmount = $state('');
+  let incomeCurrency = $state('');
+  let incomeDate = $state(new Date().toISOString().slice(0, 10));
+  let incomeInvalid = $state(false);
   let acknowledged = $state(false);
   let saving = $state(false);
   let showErrors = $state(false);
@@ -223,6 +230,8 @@
     failure = null;
     showErrors = false;
     reference = '';
+    incomeAmount = '';
+    incomeInvalid = false;
     acknowledged = false;
     otherText = '';
     if (op) chooseOutcome(op);
@@ -254,6 +263,7 @@
   type BatchResponse = {
     success?: boolean;
     code?: string;
+    message?: string;
     applied?: Array<{ id: string; version: number | null }>;
     count?: number;
     minutes?: number;
@@ -290,11 +300,23 @@
       showErrors = true;
       return;
     }
+    const operation = outcome;
+    const typedIncome = operation === 'mark_external' ? incomeAmount.trim() : '';
+    incomeInvalid = false;
+    if (
+      typedIncome &&
+      (!/^\d{1,12}(?:[.,]\d{1,2})?$/u.test(typedIncome) || !incomeDate || !incomeCurrency)
+    ) {
+      incomeInvalid = true;
+      failure = externalIncomeText(locale, 'invalid');
+      await tick();
+      document.querySelector<HTMLElement>('[data-bulk-problem]')?.focus();
+      return;
+    }
     consent = { ...consent, ...next };
     saving = true;
     blocked = null;
     failure = null;
-    const operation = outcome;
     const items = selected.map((item) => ({ id: item.id, version: item.version }));
     const ref = reference.trim();
     try {
@@ -302,6 +324,9 @@
         operation,
         reason: reasonText,
         ...(operation === 'mark_external' && ref ? { reference: ref.slice(0, 200) } : {}),
+        ...(typedIncome
+          ? { income: { amount: typedIncome, currency: incomeCurrency, invoiceDate: incomeDate } }
+          : {}),
         ...(operation === 'edit' && editChange ? { change: editChange } : {}),
         ...(operation === 'edit' && consent.releaseDraft ? { releaseDraft: true } : {}),
         ...(operation === 'edit' && consent.ensureAssignment ? { ensureAssignment: true } : {}),
@@ -330,6 +355,8 @@
         blockedTotal = items.length;
       } else if (status === 401 || status === 403) {
         failure = b('forbidden');
+      } else if (data.message && externalIncomeServerText(locale, data.message)) {
+        failure = `${b('failed')} ${externalIncomeServerText(locale, data.message)}`;
       } else if (status === 409 && data.code) {
         failure = `${b('failed')} ${timeBulkBlockText(locale, data.code)}`;
       } else {
@@ -793,6 +820,15 @@
               data-testid="ov-bulk-reference"
             />
           </label>
+          <ExternalIncomeFields
+            {locale}
+            bind:amount={incomeAmount}
+            bind:currency={incomeCurrency}
+            bind:date={incomeDate}
+            help="helpBulk"
+            invalid={incomeInvalid}
+            idPrefix="ovb-income"
+          />
         {/if}
 
         <p class="ovb-summary" data-testid="ov-bulk-summary" data-portal-live-text>

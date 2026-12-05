@@ -55,6 +55,7 @@
     not_invoiced: 'rowNotInvoiced',
     not_billable: 'rowNotBilled',
     outside: 'rowOutside',
+    invoiced_outside: 'rowOutsideIncome',
     no_worker: 'rowNoWorker',
   };
 

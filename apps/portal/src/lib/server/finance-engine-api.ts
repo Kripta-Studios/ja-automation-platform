@@ -102,7 +102,9 @@ const R4_PER_PROJECT = [
 ] as const;
 const R4_GLOBAL = [
   `SELECT 'fx',max(rate_date),count(*) FROM exchange_rate`,
-  `SELECT 'xm',count(*),max(rowid) FROM audit_event WHERE action IN ('time.external_invoice_mark','time.external_invoice_revert')`,
+  `SELECT 'xm',count(*),max(rowid) FROM audit_event WHERE action IN ('time.external_invoice_mark','time.external_invoice_revert',
+     'expense.external_invoice_mark','expense.external_invoice_revert',
+     'time.external_invoice_income','expense.external_invoice_income')`,
 ] as const;
 
 function safeRows(sqlite: DatabaseSync, sql: string): Array<Record<string, unknown>> {

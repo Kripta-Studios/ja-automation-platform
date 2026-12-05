@@ -31,6 +31,18 @@ import {
   type OwnerEnsureAssignment,
 } from './owner-assignment-cover.ts';
 import { notifyWorkerOfOwnerEdit } from './owner-edit-notice.ts';
+import {
+  EXTERNAL_INCOME_SCHEMA_MISSING_MESSAGE,
+  cleanExternalIncome,
+  hasExternalIncomeSchema,
+  readExternalIncome,
+  removeExternalIncome,
+  saveExternalIncome,
+  splitByMinutes,
+  type CleanExternalIncome,
+  type ExternalIncome,
+  type ExternalIncomeInput,
+} from './external-invoice-income.ts';
 
 export {
   EXTERNALLY_INVOICED_TIME_SQL,
@@ -200,6 +212,16 @@ export type OwnerTimeDraftInvoice = Readonly<{
 
 export type OwnerTimeControlStatus = Readonly<{
   externalInvoice: ExternalInvoiceMark | null;
+  /**
+   * Open point 26: the amount typed as invoiced outside (income in Money), only while the mark
+   * is live. Visible to every reader of the panel (income is not pay); typed by owner/finance.
+   */
+  externalIncome: ExternalIncome | null;
+  /** The database has the table for the amount (else the field is hidden). */
+  externalIncomeAvailable: boolean;
+  canEditExternalIncome: boolean;
+  /** Default currency of the amount. */
+  projectCurrency: string;
   canMarkExternal: boolean;
   markExternalBlock: string | null;
   canRevertExternal: boolean;
@@ -286,7 +308,11 @@ export type OwnerTimeBatchResult = {
 
 type BatchExtra = { batch: { batchId: string; index: number; size: number } };
 /** Internal: the batch already took the entries off their drafts. */
-type ApplyExtra = BatchExtra & { releasedFrom?: string[] };
+type ApplyExtra = BatchExtra & {
+  releasedFrom?: string[];
+  /** The entry's share of the batch's amount invoiced outside (split by hours). */
+  income?: { value: CleanExternalIncome; totalMinor: bigint } | null;
+};
 
 type MarkEvent = {
   action: string;
@@ -1072,8 +1098,19 @@ export class OwnerTimeControls {
     const edit = ops.edit;
     // The panel's "Delete or reopen" is offered when either verb is possible.
     const manage = ops.delete && ops.reopen ? ops.delete : null;
+    const incomeAvailable = hasExternalIncomeSchema(this.sqlite);
+    const project = this.sqlite
+      .prepare('SELECT currency FROM project WHERE id=?')
+      .get(row.project_id) as { currency: string } | undefined;
     return {
       externalInvoice,
+      externalIncome:
+        externalInvoice && incomeAvailable
+          ? (readExternalIncome(this.sqlite, 'time', [row.id]).get(row.id) ?? null)
+          : null,
+      externalIncomeAvailable: incomeAvailable,
+      canEditExternalIncome: incomeAvailable && !backOffice && Boolean(externalInvoice),
+      projectCurrency: project?.currency ?? 'USD',
       canMarkExternal: mark === null,
       markExternalBlock: mark?.message ?? null,
       canRevertExternal: !backOffice && Boolean(externalInvoice) && billing === null,
@@ -1235,6 +1272,8 @@ export class OwnerTimeControls {
       reason: string;
       reference?: string | null;
       releaseDraft?: boolean;
+      /** Optional: what the client was invoiced outside (income in Money). */
+      income?: ExternalIncomeInput | null;
     },
     extra?: ApplyExtra,
   ): { id: string; version: number; releasedDrafts?: DraftReleaseResult[] } {
@@ -1244,6 +1283,13 @@ export class OwnerTimeControls {
       const reference = String(input.reference ?? '').trim();
       if (reference.length > 200)
         throw new ValidationError('The external invoice reference can have up to 200 characters');
+      const income = extra?.income
+        ? extra.income.value
+        : input.income
+          ? cleanExternalIncome({ ...input.income, reference: input.income.reference ?? reference })
+          : null;
+      if (income && !hasExternalIncomeSchema(this.sqlite))
+        throw new ConflictError(EXTERNAL_INCOME_SCHEMA_MISSING_MESSAGE);
       let row = this.row(input.timeEntryId);
       if (row.version !== input.version) throw this.staleError();
       let facts = this.factsOf(row);
@@ -1296,6 +1342,17 @@ export class OwnerTimeControls {
         after: { billabilityState: 'non_billable', version: row.version + 1 },
         ...this.batchAudit(principal, { ...(extra ?? ({} as ApplyExtra)), releasedFrom }),
       });
+      if (income)
+        saveExternalIncome(this.sqlite, principal, 'time', row.id, income, {
+          projectId: row.project_id,
+          workerId: row.worker_id,
+          reason,
+          expectedVersion: null,
+          batch: extra?.income && extra.batch.size > 1
+            ? { batchId: extra.batch.batchId, totalMinor: extra.income.totalMinor }
+            : null,
+          extra: this.batchAudit(principal, extra),
+        });
       return release.released.length
         ? { id: row.id, version: row.version + 1, releasedDrafts: release.released }
         : { id: row.id, version: row.version + 1 };
@@ -1335,6 +1392,13 @@ export class OwnerTimeControls {
           row.version,
         );
       if (changed.changes !== 1) throw this.staleError();
+      // The amount typed as invoiced outside ends with the mark.
+      removeExternalIncome(this.sqlite, principal, 'time', row.id, {
+        projectId: row.project_id,
+        workerId: row.worker_id,
+        reason: `Invoiced outside undone: ${reason}`.slice(0, 2000),
+        extra: this.batchAudit(principal, extra),
+      });
       recordAuditEvent(
         this.sqlite,
         principal,
@@ -1364,6 +1428,51 @@ export class OwnerTimeControls {
         },
       );
       return { id: row.id, version: row.version + 1 };
+    });
+  }
+
+  /**
+   * Open point 26: type, change or remove the amount the client was invoiced outside for hours
+   * marked "invoiced outside the system" (owner and plain finance). `income: null` removes it
+   * (the hours go back to "not in profit"). `incomeVersion` is the amount's own version (null
+   * when there is none yet); the entry itself does not change.
+   */
+  setExternalIncome(
+    principal: Principal,
+    input: {
+      timeEntryId: string;
+      reason: string;
+      income: ExternalIncomeInput | null;
+      incomeVersion: number | null;
+    },
+  ): { id: string; externalIncome: ExternalIncome | null } {
+    return runImmediateTransaction(this.sqlite, 'owner-time-controls', () => {
+      this.assertCanMarkInvoicedOutside(principal);
+      const reason = cleanReason(input.reason);
+      if (!hasExternalIncomeSchema(this.sqlite))
+        throw new ConflictError(EXTERNAL_INCOME_SCHEMA_MISSING_MESSAGE);
+      const row = this.row(input.timeEntryId);
+      const facts = this.factsOf(row);
+      const mark = this.externalMark(row, facts);
+      if (!mark) throw this.blockedError(block('not_external', MESSAGES.notExternal), row, facts, principal);
+      const context = {
+        projectId: row.project_id,
+        workerId: row.worker_id,
+        reason,
+        expectedVersion: input.incomeVersion,
+      };
+      if (input.income === null) {
+        removeExternalIncome(this.sqlite, principal, 'time', row.id, context);
+        return { id: row.id, externalIncome: null };
+      }
+      const value = cleanExternalIncome({
+        ...input.income,
+        reference: input.income.reference ?? mark.reference,
+      });
+      return {
+        id: row.id,
+        externalIncome: saveExternalIncome(this.sqlite, principal, 'time', row.id, value, context),
+      };
     });
   }
 
@@ -1830,6 +1939,11 @@ export class OwnerTimeControls {
       releaseDraft?: boolean;
       /** Edit: extend the assignments of rows on days they do not cover (plan 06 §11). */
       ensureAssignment?: boolean;
+      /**
+       * mark_external, optional (open point 26): ONE total invoiced outside for the whole
+       * selection (one project), split over the entries by their hours.
+       */
+      income?: ExternalIncomeInput | null;
       items: ReadonlyArray<{ id: string; version: number }>;
     },
   ): OwnerTimeBatchResult {
@@ -1864,6 +1978,12 @@ export class OwnerTimeControls {
       throw new ValidationError('A change is only used to edit hours');
     const change = operation === 'edit' ? cleanChange(input.change) : null;
     const releaseDraft = input.releaseDraft === true && operation !== 'revert_external';
+    if (operation !== 'mark_external' && input.income !== undefined && input.income !== null)
+      throw new ValidationError('An amount invoiced outside is only used for invoiced outside');
+    const income =
+      operation === 'mark_external' && input.income
+        ? cleanExternalIncome({ ...input.income, reference: input.income.reference ?? reference })
+        : null;
 
     return runImmediateTransaction(this.sqlite, 'owner-time-batch', () => {
       this.assertOwnerOrFinance(principal);
@@ -1918,6 +2038,21 @@ export class OwnerTimeControls {
 
       const batchId = newId();
       const size = items.length;
+      // One total invoiced outside, split by hours (largest remainder: the parts add up).
+      let shares: Map<string, bigint> | null = null;
+      if (income) {
+        if (!hasExternalIncomeSchema(this.sqlite))
+          throw new ConflictError(EXTERNAL_INCOME_SCHEMA_MISSING_MESSAGE);
+        const projects = new Set(items.map((item) => rows.get(item.id)!.project_id));
+        if (projects.size > 1)
+          throw new ValidationError('Type the amount invoiced outside for one project at a time');
+        shares = splitByMinutes(
+          income.amountMinor,
+          items.map((item) => ({ id: item.id, minutes: Number(rows.get(item.id)!.minutes) })),
+        );
+        if ([...shares.values()].some((share) => share <= 0n))
+          throw new ValidationError('The amount is too small to split over these hours');
+      }
       // Per diem days before the change, per person and project, over the touched dates.
       const ranges = new Map<
         string,
@@ -1971,6 +2106,13 @@ export class OwnerTimeControls {
         const extra: ApplyExtra = {
           batch: { batchId, index, size },
           releasedFrom: releasedFromOf.get(item.id),
+          income:
+            income && shares
+              ? {
+                  value: { ...income, amountMinor: shares.get(item.id)! },
+                  totalMinor: income.amountMinor,
+                }
+              : null,
         };
         minutes += Number(row.minutes);
         if (operation === 'mark_external') {

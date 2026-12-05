@@ -58,6 +58,18 @@ export function financeLineText(locale: string, money: Money) {
   function groupText(group: FinanceLineGroupData): string {
     const amount = money(group.amountMinor, group.currency);
     const name = group.workerName ?? '';
+    // Open point 26: the amount typed as invoiced outside the system.
+    if (group.side === 'income' && group.flags.includes('invoiced_outside'))
+      return t('lineOutsideIncome', {
+        name: name || '—',
+        detail: [
+          group.unit === 'minute' ? `${financeHours(group.quantity)} h` : t('kindExpense'),
+          group.name,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        amount,
+      });
     if (
       group.side === 'cost' &&
       ['hours', 'overtime', 'double_time', 'travel'].includes(group.kind) &&

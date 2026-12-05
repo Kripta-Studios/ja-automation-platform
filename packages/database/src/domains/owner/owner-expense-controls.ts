@@ -25,6 +25,16 @@ import {
   type OwnerEnsureAssignment,
 } from './owner-assignment-cover.ts';
 import { notifyWorkerOfOwnerEdit } from './owner-edit-notice.ts';
+import {
+  EXTERNAL_INCOME_SCHEMA_MISSING_MESSAGE,
+  cleanExternalIncome,
+  hasExternalIncomeSchema,
+  readExternalIncome,
+  removeExternalIncome,
+  saveExternalIncome,
+  type ExternalIncome,
+  type ExternalIncomeInput,
+} from './external-invoice-income.ts';
 import { QUANTITY_FORM_MAX, normalizeExpenseQuantity } from '../expenses/expense-quantity.ts';
 import {
   draftHolders,
@@ -198,6 +208,15 @@ export type OwnerExpenseControlStatus = Readonly<{
   amountMinor: number;
   currency: string;
   externalInvoice: OwnerExpenseExternalMark | null;
+  /**
+   * Open point 26: the amount typed as invoiced outside (income in Money), only while the mark
+   * is live. Visible to every reader of the panel; typed by owner and plain finance.
+   */
+  externalIncome: ExternalIncome | null;
+  externalIncomeAvailable: boolean;
+  canEditExternalIncome: boolean;
+  /** Default currency of the amount. */
+  projectCurrency: string;
   /** Delete voids the expense (it has a classification history) instead of removing it. */
   deleteVoids: boolean;
   blocks: Readonly<Record<OwnerExpenseOperation, OwnerExpenseBlock | null>>;
@@ -913,12 +932,24 @@ export class OwnerExpenseControls {
     ) as Record<OwnerExpenseOperation, OwnerExpenseBlock | null>;
     const backOffice = isBackOfficeUser(this.sqlite, principal);
     if (backOffice) this.backOfficeBlocks(blocks, row, facts);
+    const externalInvoice = this.externalMark(row, facts);
+    const incomeAvailable = hasExternalIncomeSchema(this.sqlite);
+    const project = this.sqlite
+      .prepare('SELECT currency FROM project WHERE id=?')
+      .get(row.project_id) as { currency: string } | undefined;
     return {
       version: row.version,
       approvalState: row.approval_state,
       amountMinor: Number(row.amount_minor),
       currency: row.currency,
-      externalInvoice: this.externalMark(row, facts),
+      externalInvoice,
+      externalIncome:
+        externalInvoice && incomeAvailable
+          ? (readExternalIncome(this.sqlite, 'expense', [row.id]).get(row.id) ?? null)
+          : null,
+      externalIncomeAvailable: incomeAvailable,
+      canEditExternalIncome: incomeAvailable && !backOffice && Boolean(externalInvoice),
+      projectCurrency: project?.currency ?? row.currency,
       deleteVoids: facts.classificationHistory,
       blocks,
       draftInvoice: this.draftInvoiceOf(facts),
@@ -1037,6 +1068,8 @@ export class OwnerExpenseControls {
       reason: string;
       reference?: string | null;
       releaseDraft?: boolean;
+      /** Optional: what the client was invoiced outside for this expense (income in Money). */
+      income?: ExternalIncomeInput | null;
     },
     extra?: ApplyExtra,
   ): { id: string; version: number; releasedDrafts?: DraftReleaseResult[] } {
@@ -1046,6 +1079,11 @@ export class OwnerExpenseControls {
       const reference = String(input.reference ?? '').trim();
       if (reference.length > 200)
         throw new ValidationError('The external invoice reference can have up to 200 characters');
+      const income = input.income
+        ? cleanExternalIncome({ ...input.income, reference: input.income.reference ?? reference })
+        : null;
+      if (income && !hasExternalIncomeSchema(this.sqlite))
+        throw new ConflictError(EXTERNAL_INCOME_SCHEMA_MISSING_MESSAGE);
       let row = this.row(input.expenseId);
       if (row.version !== input.version) throw this.staleError();
       let facts = this.factsOf(row);
@@ -1094,6 +1132,14 @@ export class OwnerExpenseControls {
         },
         ...this.batchAudit(principal, { ...(extra ?? {}), releasedFrom }),
       });
+      if (income)
+        saveExternalIncome(this.sqlite, principal, 'expense', row.id, income, {
+          projectId: row.project_id,
+          workerId: row.worker_id,
+          reason,
+          expectedVersion: null,
+          extra: this.batchAudit(principal, extra),
+        });
       return release.released.length
         ? { id: row.id, version: after.version, releasedDrafts: release.released }
         : { id: row.id, version: after.version };
@@ -1142,6 +1188,13 @@ export class OwnerExpenseControls {
         overrideExpensePolicy: true,
       });
       const after = this.row(row.id);
+      // The amount typed as invoiced outside ends with the mark.
+      removeExternalIncome(this.sqlite, principal, 'expense', row.id, {
+        projectId: row.project_id,
+        workerId: row.worker_id,
+        reason: `Invoiced outside undone: ${reason}`.slice(0, 2000),
+        extra: this.batchAudit(principal, extra),
+      });
       recordAuditEvent(
         this.sqlite,
         principal,
@@ -1164,6 +1217,51 @@ export class OwnerExpenseControls {
         },
       );
       return { id: row.id, version: after.version };
+    });
+  }
+
+  /**
+   * Open point 26: type, change or remove the amount the client was invoiced outside for an
+   * expense marked "invoiced outside the system" (owner and plain finance). `income: null`
+   * removes it. `incomeVersion` is the amount's own version (null when there is none yet).
+   */
+  setExternalIncome(
+    principal: Principal,
+    input: {
+      expenseId: string;
+      reason: string;
+      income: ExternalIncomeInput | null;
+      incomeVersion: number | null;
+    },
+  ): { id: string; externalIncome: ExternalIncome | null } {
+    return runImmediateTransaction(this.sqlite, 'owner-expense-controls', () => {
+      this.assertCanMarkInvoicedOutside(principal);
+      const reason = cleanReason(input.reason);
+      if (!hasExternalIncomeSchema(this.sqlite))
+        throw new ConflictError(EXTERNAL_INCOME_SCHEMA_MISSING_MESSAGE);
+      const row = this.row(input.expenseId);
+      const facts = this.factsOf(row);
+      const mark = this.externalMark(row, facts);
+      if (!mark)
+        throw this.blockedError(block('not_external', MESSAGES.notExternal), row, facts, principal);
+      const context = {
+        projectId: row.project_id,
+        workerId: row.worker_id,
+        reason,
+        expectedVersion: input.incomeVersion,
+      };
+      if (input.income === null) {
+        removeExternalIncome(this.sqlite, principal, 'expense', row.id, context);
+        return { id: row.id, externalIncome: null };
+      }
+      const value = cleanExternalIncome({
+        ...input.income,
+        reference: input.income.reference ?? mark.reference,
+      });
+      return {
+        id: row.id,
+        externalIncome: saveExternalIncome(this.sqlite, principal, 'expense', row.id, value, context),
+      };
     });
   }
 

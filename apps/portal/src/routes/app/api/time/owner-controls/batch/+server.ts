@@ -10,6 +10,7 @@ import {
   ValidationError,
 } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
+import { externalIncomeBody } from '$lib/server/external-income-input';
 
 /**
  * One change for many time entries (Owner request 2026-12-04, BBS Mexico; R2 plan 06 §5, §8):
@@ -48,6 +49,8 @@ const bodySchema = z
     operation: z.enum(['mark_external', 'revert_external', 'delete', 'reopen', 'edit']),
     reason: z.string().trim().min(3).max(2000),
     reference: z.string().trim().max(200).optional(),
+    /** mark_external: one total invoiced outside for the selection, split by hours. */
+    income: externalIncomeBody.optional(),
     change: change.optional(),
     releaseDraft: z.boolean().optional(),
     ensureAssignment: z.boolean().optional(),
@@ -60,6 +63,10 @@ const bodySchema = z
   .refine((body) => body.reference === undefined || body.operation === 'mark_external', {
     message: 'reference is only allowed for mark_external',
     path: ['reference'],
+  })
+  .refine((body) => body.income === undefined || body.operation === 'mark_external', {
+    message: 'income is only allowed for mark_external',
+    path: ['income'],
   })
   .refine((body) => (body.operation === 'edit') === (body.change !== undefined), {
     message: 'change is required for edit and only allowed there',
@@ -135,6 +142,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
       operation: input.operation,
       reason: input.reason,
       reference: input.operation === 'mark_external' ? (input.reference ?? null) : undefined,
+      income: input.operation === 'mark_external' ? (input.income ?? null) : undefined,
       change: input.operation === 'edit' ? input.change : undefined,
       releaseDraft: input.releaseDraft === true,
       ensureAssignment: input.operation === 'edit' && input.ensureAssignment === true,

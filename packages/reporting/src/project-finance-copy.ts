@@ -305,6 +305,11 @@ const captions: Readonly<Record<string, readonly [string, string]>> = {
   Overhead: ['Gastos generales', 'Custos gerais'],
   'Profit after overhead': ['Ganancia después de gastos generales', 'Lucro depois dos custos gerais'],
   'Income and cost lines': ['Líneas de ingresos y costes', 'Linhas de receita e custo'],
+  'Invoiced outside the system': ['Facturado fuera del sistema', 'Faturado fora do sistema'],
+  'Income invoiced outside the system': [
+    'Ingresos facturados fuera del sistema',
+    'Receita faturada fora do sistema',
+  ],
   Date: ['Fecha', 'Data'],
   Side: ['Lado', 'Lado'],
   Type: ['Tipo', 'Tipo'],

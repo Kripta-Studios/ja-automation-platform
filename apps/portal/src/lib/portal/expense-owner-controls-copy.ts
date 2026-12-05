@@ -1,4 +1,5 @@
 import type { PortalLocale } from '$lib/portal-i18n';
+import { externalIncomeServerText } from './external-income-copy';
 
 /**
  * Owner/Finance controls on one expense (R2, plan 06 section 3.2; catalogue plan 12, 4.14):
@@ -433,7 +434,11 @@ export function expenseOwnerBlockText(
 }
 
 export function expenseOwnerControlsReason(locale: PortalLocale | string, message: string): string {
-  return expenseOwnerControlsServerCopy[message]?.[index(locale)] ?? message;
+  return (
+    expenseOwnerControlsServerCopy[message]?.[index(locale)] ??
+    externalIncomeServerText(locale, message) ??
+    message
+  );
 }
 
 /** The label of a fix button (OwnerExpenseFixAction). */

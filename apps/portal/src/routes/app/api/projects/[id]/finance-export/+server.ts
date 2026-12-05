@@ -216,6 +216,7 @@ function engineEconomics(
         marginBps: totals.marginBps,
         overheadMinor: totals.overheadMinor,
         profitAfterOverheadMinor: totals.profitAfterOverheadMinor,
+        outsideIncomeMinor: totals.outside.incomeMinor,
       },
       lines: economics.lines.map((line) => lineJson(line) as unknown as Record<string, unknown>),
     };

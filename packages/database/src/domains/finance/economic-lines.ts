@@ -49,7 +49,12 @@ export type EconomicLineFlag =
   | 'conversion_not_confirmed'
   | 'old_cost_rule'
   | 'claim_replaced'
-  | 'no_pay_set';
+  | 'no_pay_set'
+  /**
+   * Open point 26: work or an expense invoiced outside the system whose outside amount was
+   * typed. Its income line (the typed amount) and its cost lines count in Profit.
+   */
+  | 'invoiced_outside';
 
 export type EconomicLine = Readonly<{
   /** Stable: `${source.kind}:${source.id}:${side}:${kind}:${n}`. */
@@ -178,6 +183,8 @@ export type EconomicTotals = {
   toDecideCostMinor: bigint;
   outsideCostMinor: bigint;
   outsideMinutes: number;
+  /** Income typed as invoiced outside (already inside incomeMinor / invoicedIncomeMinor). */
+  outsideIncomeMinor: bigint;
   unconverted: Map<string, bigint>;
   oldCostRule: boolean;
   noPayCount: number;
@@ -200,6 +207,7 @@ export function emptyTotals(currency: string): EconomicTotals {
     toDecideCostMinor: 0n,
     outsideCostMinor: 0n,
     outsideMinutes: 0,
+    outsideIncomeMinor: 0n,
     unconverted: new Map(),
     oldCostRule: false,
     noPayCount: 0,
@@ -234,6 +242,7 @@ export function addLine(totals: EconomicTotals, line: EconomicLine): void {
   }
   if (line.side === 'income') {
     totals.incomeMinor += value;
+    if (line.flags.includes('invoiced_outside')) totals.outsideIncomeMinor += value;
     if (line.basis === 'invoiced') totals.invoicedIncomeMinor += value;
     else totals.notInvoicedIncomeMinor += value;
     return;
@@ -277,7 +286,8 @@ export type EconomicTotalsJson = {
   noPayCount: number;
   toDecide: { count: number; costMinor: string };
   unconverted: Array<{ currency: string; amountMinor: string }>;
-  outside: { costMinor: string; minutes: number };
+  /** `incomeMinor`: income typed as invoiced outside, already counted in income. */
+  outside: { costMinor: string; minutes: number; incomeMinor: string };
 };
 
 export function totalsJson(totals: EconomicTotals): EconomicTotalsJson {
@@ -303,7 +313,11 @@ export function totalsJson(totals: EconomicTotals): EconomicTotalsJson {
     unconverted: [...totals.unconverted.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([currency, amount]) => ({ currency, amountMinor: amount.toString() })),
-    outside: { costMinor: totals.outsideCostMinor.toString(), minutes: totals.outsideMinutes },
+    outside: {
+      costMinor: totals.outsideCostMinor.toString(),
+      minutes: totals.outsideMinutes,
+      incomeMinor: totals.outsideIncomeMinor.toString(),
+    },
   };
 }
 
@@ -311,7 +325,12 @@ export type BreakdownBy = 'project' | 'client' | 'month' | 'invoice' | 'worker';
 export const BREAKDOWN_BY: readonly BreakdownBy[] = ['project', 'client', 'month', 'invoice', 'worker'];
 
 /** Fixed rows at the end of a breakdown (plan 10.1). */
-export type BreakdownFixedKey = 'not_invoiced' | 'not_billable' | 'outside' | 'no_worker';
+export type BreakdownFixedKey =
+  | 'not_invoiced'
+  | 'not_billable'
+  | 'invoiced_outside'
+  | 'outside'
+  | 'no_worker';
 
 /**
  * Row key of a line for one breakdown tab. By invoice: an issued invoice is its own row;
@@ -335,6 +354,8 @@ export function breakdownKey(
       return line.workerId ?? 'no_worker';
     case 'invoice':
       if (line.invoiceId && issuedInvoices.has(line.invoiceId)) return line.invoiceId;
+      // Open point 26: invoiced outside with the amount typed (in profit): its own row.
+      if (line.flags.includes('invoiced_outside')) return 'invoiced_outside';
       return line.basis === 'not_billable' ? 'not_billable' : 'not_invoiced';
   }
 }
@@ -342,6 +363,7 @@ export function breakdownKey(
 export const FIXED_ROW_KEYS: ReadonlySet<string> = new Set([
   'not_invoiced',
   'not_billable',
+  'invoiced_outside',
   'outside',
   'no_worker',
 ]);
@@ -388,6 +410,8 @@ export function groupKeyOf(line: EconomicLine): string {
     line.currency,
     line.rateSource,
     line.basis,
+    // Appended only when set, so the keys of every other group stay as they were.
+    ...(line.flags.includes('invoiced_outside') ? ['invoiced_outside'] : []),
   ]);
 }
 

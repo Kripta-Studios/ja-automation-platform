@@ -12,6 +12,9 @@
   } from '$lib/portal/expense-owner-controls-copy';
   import { expenseCopy } from '$lib/portal/sections/expense-copy';
   import { backOfficeText } from '$lib/portal/back-office-copy';
+  import ExternalIncomeFields from '$lib/portal/ExternalIncomeFields.svelte';
+  import ExternalIncomePanel from '$lib/portal/ExternalIncomePanel.svelte';
+  import { externalIncomeServerText, externalIncomeText } from '$lib/portal/external-income-copy';
 
   /**
    * R2 (plan 06, section 3.2): the hours verbs on one expense. "Invoiced outside" and its undo
@@ -40,6 +43,18 @@
       markedAt: string;
       markedByName: string | null;
     } | null;
+    /** Open point 26: the amount invoiced outside (income), while the mark is live. */
+    externalIncome?: {
+      amountMinor: string;
+      currency: string;
+      invoiceDate: string;
+      reference: string | null;
+      version: number;
+      batchTotalMinor: string | null;
+    } | null;
+    externalIncomeAvailable?: boolean;
+    canEditExternalIncome?: boolean;
+    projectCurrency?: string;
     deleteVoids: boolean;
     blocks: Record<
       'mark_external' | 'revert_external' | 'delete' | 'reopen' | 'edit' | 'edit_and_approve',
@@ -119,6 +134,14 @@
 
   let outsideReason = $state('');
   let outsideReference = $state('');
+  // Open point 26: optional amount invoiced outside, sent with the mark.
+  let incomeAmount = $state('');
+  let incomeCurrency = $state('');
+  let incomeDate = $state(new Date().toISOString().slice(0, 10));
+  let incomeInvalid = $state(false);
+  $effect.pre(() => {
+    if (!incomeCurrency) incomeCurrency = status.projectCurrency ?? status.currency;
+  });
   let editDate = $state('');
   let editCategory = $state('');
   let editVendor = $state('');
@@ -229,7 +252,8 @@
           response.status === 409 && body.code
             ? expenseOwnerBlockText(locale, body.code, { number: body.invoice?.number ?? '' })
             : body.message
-              ? expenseOwnerControlsReason(locale, body.message)
+              ? (externalIncomeServerText(locale, body.message) ??
+                expenseOwnerControlsReason(locale, body.message))
               : c('failedUnknown');
         message = c('failed', { reason: reasonText });
         fix = body.fix ?? null;
@@ -237,6 +261,7 @@
       }
       outsideReason = '';
       outsideReference = '';
+      incomeAmount = '';
       editReason = '';
       manageReason = '';
       message = '';
@@ -285,13 +310,35 @@
 
   function submitOutside(event: SubmitEvent) {
     event.preventDefault();
-    if (status.externalInvoice) void send('revert_external', {}, outsideReason);
-    else
-      void send(
-        'mark_external',
-        outsideReference.trim() ? { reference: outsideReference.trim() } : {},
-        outsideReason,
-      );
+    if (status.externalInvoice) {
+      void send('revert_external', {}, outsideReason);
+      return;
+    }
+    incomeInvalid = false;
+    const typed = incomeAmount.trim();
+    if (typed && (!/^\d{1,12}(?:[.,]\d{1,2})?$/u.test(typed) || !incomeDate)) {
+      incomeInvalid = true;
+      form = 'outside';
+      failed = true;
+      message = externalIncomeText(locale, 'invalid');
+      return;
+    }
+    void send(
+      'mark_external',
+      {
+        ...(outsideReference.trim() ? { reference: outsideReference.trim() } : {}),
+        ...(typed
+          ? {
+              income: {
+                amount: typed,
+                currency: incomeCurrency || status.projectCurrency || status.currency,
+                invoiceDate: incomeDate,
+              },
+            }
+          : {}),
+      },
+      outsideReason,
+    );
   }
 
   /** Quantity and unit of the form, or null when either is not valid. */
@@ -480,6 +527,17 @@
             })}
             {#if status.externalInvoice.reference}· {status.externalInvoice.reference}{/if}
           </p>
+          {#if status.externalIncomeAvailable}
+            <ExternalIncomePanel
+              {locale}
+              kind="expense"
+              {id}
+              income={status.externalIncome ?? null}
+              canEdit={status.canEditExternalIncome === true}
+              projectCurrency={status.projectCurrency ?? status.currency}
+              onchanged={onchanged ? () => onchanged('external_income') : undefined}
+            />
+          {/if}
         {:else}
           <p class="eoc-help">{c('helpOutside')}</p>
         {/if}
@@ -495,6 +553,17 @@
                   bind:value={outsideReference}
                 /></label
               >
+              {#if status.externalIncomeAvailable}
+                <ExternalIncomeFields
+                  {locale}
+                  bind:amount={incomeAmount}
+                  bind:currency={incomeCurrency}
+                  bind:date={incomeDate}
+                  help="helpExpense"
+                  invalid={incomeInvalid}
+                  idPrefix="eoc-income"
+                />
+              {/if}
             {/if}
             <label
               ><span>{c('reason')}</span><input

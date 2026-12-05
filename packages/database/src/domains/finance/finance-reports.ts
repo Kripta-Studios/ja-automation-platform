@@ -168,7 +168,7 @@ export type FinanceBreakdown = {
   nextCursor: string | null;
 };
 
-const FIXED_ORDER = ['not_invoiced', 'not_billable', 'no_worker', 'outside'];
+const FIXED_ORDER = ['not_invoiced', 'not_billable', 'no_worker', 'invoiced_outside', 'outside'];
 
 export function financeBreakdown(
   engine: FinanceEngine,

@@ -408,6 +408,10 @@
             </p>{/each}
           {#if big(notes.outside.costMinor) > 0n}<p class="money__muted" data-money-outside>
               {t('rowOutside')}: {t('outsideHelp', { amount: money(notes.outside.costMinor, row.currency) })}
+              {t('outsideHelpFix')}
+            </p>{/if}
+          {#if big(notes.outside.incomeMinor) > 0n}<p class="money__muted" data-money-outside-income>
+              {t('outsideIncomeNote', { amount: money(notes.outside.incomeMinor ?? '0', row.currency) })}
             </p>{/if}
           {#if notes.oldCostRule}<p class="money__muted" data-money-old-rule>
               <span class="money__tag">{t('costOld')}</span> {t('costOldHelp')}

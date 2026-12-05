@@ -1,4 +1,5 @@
 import type { PortalLocale } from '$lib/portal-i18n';
+import { externalIncomeServerText } from './external-income-copy';
 
 /**
  * Owner/Finance controls on approved hours (owner request 2026-12-04, BBS Mexico): plain
@@ -568,7 +569,11 @@ export function timeOwnerControlsText(
 
 /** A server message in the viewer's language (the English text when it is not known). */
 export function timeOwnerControlsReason(locale: PortalLocale, message: string): string {
-  return timeOwnerControlsServerCopy[message]?.[index(locale)] ?? message;
+  return (
+    timeOwnerControlsServerCopy[message]?.[index(locale)] ??
+    externalIncomeServerText(locale, message) ??
+    message
+  );
 }
 
 /** Work-date style ("4 Dec 2026", "4 dic 2026", "4 de dez. de 2026") for a timestamp. */

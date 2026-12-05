@@ -19,6 +19,9 @@
     ownerBlockMessage,
     type OwnerBlockFix,
   } from '$lib/portal/owner-block-fix';
+  import ExternalIncomeFields from '$lib/portal/ExternalIncomeFields.svelte';
+  import ExternalIncomePanel from '$lib/portal/ExternalIncomePanel.svelte';
+  import { externalIncomeServerText, externalIncomeText } from '$lib/portal/external-income-copy';
 
   /**
    * Owner/Finance controls on approved hours (owner request 2026-12-04, BBS Mexico):
@@ -35,6 +38,18 @@
     canMarkExternal: boolean;
     markExternalBlock: string | null;
     canRevertExternal: boolean;
+    /** Open point 26: the amount invoiced outside (income), while the mark is live. */
+    externalIncome?: {
+      amountMinor: string;
+      currency: string;
+      invoiceDate: string;
+      reference: string | null;
+      version: number;
+      batchTotalMinor: string | null;
+    } | null;
+    externalIncomeAvailable?: boolean;
+    canEditExternalIncome?: boolean;
+    projectCurrency?: string;
     canOwnerEdit: boolean;
     ownerEditBlock: string | null;
     canOwnerManage: boolean;
@@ -81,7 +96,8 @@
 
   const c = (key: TimeOwnerControlsCopyKey, params: Record<string, string | number> = {}) =>
     timeOwnerControlsText(locale, key, params);
-  const reasonText = (message: string) => timeOwnerControlsReason(locale, message);
+  const reasonText = (message: string) =>
+    externalIncomeServerText(locale, message) ?? timeOwnerControlsReason(locale, message);
   const isOwner = $derived(role === 'owner_admin');
   const canonicalCategories = ['regular', 'overtime', 'travel', 'standby'] as const;
   /** Same words as the entry page (Work / Overtime / Travel / Standby, then controlled values). */
@@ -132,6 +148,14 @@
   // "Invoiced outside the system"
   let externalReason = $state('');
   let externalReference = $state('');
+  // Open point 26: optional amount invoiced outside, sent with the mark.
+  let incomeAmount = $state('');
+  let incomeCurrency = $state('');
+  let incomeDate = $state(new Date().toISOString().slice(0, 10));
+  let incomeInvalid = $state(false);
+  $effect.pre(() => {
+    if (!incomeCurrency) incomeCurrency = status.projectCurrency ?? 'USD';
+  });
   let revertReason = $state('');
   // Owner edit (initial values from the entry; the form is re-created after each save)
   let editDate = $state('');
@@ -268,6 +292,7 @@
       }
       externalReason = '';
       externalReference = '';
+      incomeAmount = '';
       revertReason = '';
       editReason = '';
       manageReason = '';
@@ -317,9 +342,27 @@
 
   function submitExternal(event: SubmitEvent) {
     event.preventDefault();
+    incomeInvalid = false;
+    const typed = incomeAmount.trim();
+    if (typed && (!/^\d{1,12}(?:[.,]\d{1,2})?$/u.test(typed) || !incomeDate)) {
+      incomeInvalid = true;
+      fail('mark_external', externalIncomeText(locale, 'invalid'));
+      return;
+    }
     void send(
       'mark_external',
-      externalReference.trim() ? { reference: externalReference.trim() } : {},
+      {
+        ...(externalReference.trim() ? { reference: externalReference.trim() } : {}),
+        ...(typed
+          ? {
+              income: {
+                amount: typed,
+                currency: incomeCurrency || status.projectCurrency || 'USD',
+                invoiceDate: incomeDate,
+              },
+            }
+          : {}),
+      },
       externalReason,
     );
   }
@@ -480,6 +523,17 @@
             <p>{c('referenceLabel')}: {status.externalInvoice.reference}</p>
           {/if}
           <p>{c('reasonLabel')}: {status.externalInvoice.reason}</p>
+          {#if status.externalIncomeAvailable}
+            <ExternalIncomePanel
+              {locale}
+              kind="time"
+              {id}
+              income={status.externalIncome ?? null}
+              canEdit={status.canEditExternalIncome === true}
+              projectCurrency={status.projectCurrency ?? 'USD'}
+              onchanged={onchanged ? () => onchanged('external_income') : undefined}
+            />
+          {/if}
         </div>
         {#if status.canRevertExternal}
           <details class="otc-block" open={activeForm === 'revert_external'}>
@@ -541,6 +595,16 @@
                     bind:value={externalReference}
                   />
                 </label>
+                {#if status.externalIncomeAvailable}
+                  <ExternalIncomeFields
+                    {locale}
+                    bind:amount={incomeAmount}
+                    bind:currency={incomeCurrency}
+                    bind:date={incomeDate}
+                    invalid={incomeInvalid}
+                    idPrefix="otc-income"
+                  />
+                {/if}
                 <label>
                   <span>{c('reasonLabel')}</span>
                   <input

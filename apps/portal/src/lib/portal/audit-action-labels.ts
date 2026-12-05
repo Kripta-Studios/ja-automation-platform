@@ -272,6 +272,9 @@ const SPECIAL: Record<string, Tuple> = {
   'expense.owner_edit_approve': ['Expense edited and approved by the owner', 'Gasto editado y aprobado por el propietario', 'Despesa editada e aprovada pelo proprietário'],
   'expense.external_invoice_mark': ['Expense marked as invoiced outside the system', 'Gasto marcado como facturado fuera del sistema', 'Despesa marcada como faturada fora do sistema'],
   'expense.external_invoice_revert': ['Expense made billable again', 'Gasto vuelto a facturable', 'Despesa tornada faturável novamente'],
+  // Open point 26: the amount invoiced outside (typed, changed or removed).
+  'time.external_invoice_income': ['Amount invoiced outside saved for hours', 'Importe facturado fuera guardado para horas', 'Valor faturado fora salvo para horas'],
+  'expense.external_invoice_income': ['Amount invoiced outside saved for an expense', 'Importe facturado fuera guardado para un gasto', 'Valor faturado fora salvo para uma despesa'],
   'invoice.draft_source_release': ['Records taken off a draft invoice', 'Registros quitados de un borrador de factura', 'Registros retirados de um rascunho de fatura'],
   'expense.create': ['Expense recorded', 'Registro de gasto', 'Registro de despesa'],
   'user.bootstrap': ['First administrator set up', 'Configuración del primer administrador', 'Configuração do primeiro administrador'],

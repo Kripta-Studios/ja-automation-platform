@@ -10,6 +10,7 @@ import {
   ValidationError,
 } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
+import { externalIncomeBody, externalIncomeEdit } from '$lib/server/external-income-input';
 
 /**
  * Owner/Finance controls on hours (owner request 2026-12-04, BBS Mexico; R2 plan 06):
@@ -21,6 +22,8 @@ import { openPortalRepository } from '$lib/server/portal-repository';
  * `releaseDraft: true` (mark_external, edit, delete, reopen) is the consent to take the hours
  * off their draft invoice in the same transaction; without it the answer is 409
  * on_draft_invoice with the draft in `invoice` and `fix.action='release_draft'`.
+ * - external_income: type, change or remove the amount invoiced outside on hours already
+ *   marked (Owner, Finance; open point 26). mark_external takes it too, as `income`.
  * Every operation needs a reason and writes one audit event. Failures keep `message` and add a
  * stable `code` (block code, 'validation', 'forbidden' or 'error'), the blocking `invoice`
  * and the next step `fix` ({ action, href } with href relative to the portal base path).
@@ -50,9 +53,11 @@ const bodySchema = z.discriminatedUnion('operation', [
       reason,
       reference: z.string().trim().max(200).optional(),
       releaseDraft,
+      income: externalIncomeBody.optional(),
     })
     .strict(),
   z.object({ operation: z.literal('revert_external'), version, reason }).strict(),
+  z.object({ operation: z.literal('external_income'), ...externalIncomeEdit }).strict(),
   z.object({ operation: z.literal('delete'), version, reason, releaseDraft }).strict(),
   z.object({ operation: z.literal('reopen'), version, reason, releaseDraft }).strict(),
   z
@@ -134,7 +139,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
   const backOffice = role === 'finance_admin' && Boolean(locals.user.backOffice);
   if (
     role !== 'owner_admin' &&
-    !['mark_external', 'revert_external'].includes(input.operation) &&
+    !['mark_external', 'revert_external', 'external_income'].includes(input.operation) &&
     !(backOffice && input.operation === 'edit')
   )
     return json(
@@ -157,6 +162,14 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         reason: input.reason,
         reference: input.reference ?? null,
         releaseDraft: input.releaseDraft === true,
+        income: input.income ?? null,
+      });
+    else if (input.operation === 'external_income')
+      result = controls.setExternalIncome(context.principal, {
+        timeEntryId: entry.data,
+        reason: input.reason,
+        income: input.income,
+        incomeVersion: input.incomeVersion,
       });
     else if (input.operation === 'revert_external')
       result = controls.revertInvoicedExternally(context.principal, {

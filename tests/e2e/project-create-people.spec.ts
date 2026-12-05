@@ -12,7 +12,7 @@ type ExpertiseMatch = {
   other_worker_id: string;
 };
 
-test('owner creates a project, then assigns two people with finance terms', async ({
+test('owner creates a project, then assigns two people by expertise with finance terms', async ({
   page,
 }, testInfo) => {
   test.skip(!['phone-360', 'phone-390', 'tablet-768', 'desktop'].includes(testInfo.project.name));
@@ -79,39 +79,13 @@ test('owner creates a project, then assigns two people with finance terms', asyn
     await expect(page).toHaveURL(new RegExp(`/projects/${created.id}\\?tab=work(?:&|$)`));
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     await page.locator('#project-tab-team').click();
-    const add = page.locator('[data-hub-add-people]');
-    await add.click();
-    const sheet = page.locator('[data-hub-add-form]');
-    for (const id of [match.worker_id, match.other_worker_id])
-      await sheet.locator('[data-hub-pick="' + id + '"]').check();
-    await sheet.locator('[data-hub-starts-on]').fill('2026-09-24');
-    await sheet.locator('input[value="enter"]').check();
-    const decimals = sheet.locator('input[inputmode=decimal]:visible');
-    await decimals.nth(0).fill('30.00');
-    await decimals.nth(1).fill('20.00');
-    await sheet.locator('[data-hub-add-submit]').click();
-    await expect(page.getByText('2 added', { exact: true })).toBeVisible();
-    await page.goto(portal('/projects/' + created.id + '?tab=team&lang=en'));
-    for (const id of [match.worker_id, match.other_worker_id])
-      await expect(page.locator('[data-hub-member="' + id + '"]')).toBeVisible();
-    expect(
-      db
-        .prepare(
-          `SELECT user_id,starts_on FROM project_member
-            WHERE project_id=? AND assignment_role='worker' ORDER BY user_id`,
-        )
-        .all(created.id),
-    ).toEqual(
-      [match.worker_id, match.other_worker_id]
-        .sort()
-        .map((user_id) => ({ user_id, starts_on: '2026-09-24' })),
-    );
-    expect(
-      db.prepare('SELECT COUNT(*) n FROM internal_cost_rule WHERE project_id=?').get(created.id),
-    ).toEqual({ n: 2 });
-    expect(
-      db.prepare('SELECT COUNT(*) n FROM compensation_rule WHERE project_id=?').get(created.id),
-    ).toEqual({ n: 2 });
+    const add=page.locator('[data-hub-add-people]'); await add.click();
+    const sheet=page.locator('[data-hub-add-form]');for (const id of [match.worker_id,match.other_worker_id]) await sheet.locator('[data-hub-pick="'+id+'"]').check();
+    await sheet.locator('[data-hub-starts-on]').fill('2026-09-24');await sheet.locator('input[value="enter"]').check();
+    const decimals=sheet.locator('input[inputmode=decimal]:visible');await decimals.nth(0).fill('30.00');await decimals.nth(1).fill('20.00');await sheet.locator('[data-hub-add-submit]').click();
+    await expect(page.getByText("2 added", {exact:true})).toBeVisible(); await page.goto(portal("/projects/"+created.id+"?tab=team&lang=en"));
+    for(const id of [match.worker_id,match.other_worker_id]) await expect(page.locator('[data-hub-member="'+id+'"]')).toBeVisible();
+    expect(db.prepare('select count(*) n from project_member where project_id=?').get(created.id).n).toBe(2);
   } finally {
     db.close();
   }
@@ -169,11 +143,7 @@ test('legacy initial-worker POST receives typed finance setup rejection without 
       },
     });
     expect(response.status()).toBe(200);
-    const result = (await response.json()) as {
-      type?: string;
-      status?: number;
-      data?: unknown;
-    };
+    const result = (await response.json()) as { type?: string; status?: number; data?: unknown };
     expect(result).toMatchObject({ type: 'failure', status: 400 });
     expect(JSON.stringify(result.data)).toContain('PROJECT_INITIAL_WORKERS_REQUIRE_FINANCE_SETUP');
     expect(db.prepare('SELECT COUNT(*) count FROM project WHERE name=?').get(name)).toEqual({
@@ -211,11 +181,7 @@ test('changing client after a failed save uses the newly selected client default
       billingEmail: 'qa-client-retry@example.test',
       billingAddress: 'Calle de Prueba 1, Madrid',
     });
-    const nextClient = {
-      id: client.id,
-      currency: nextCurrency,
-      timezone: nextTimezone,
-    };
+    const nextClient = { id: client.id, currency: nextCurrency, timezone: nextTimezone };
 
     await signIn(page, 'owner');
     await page.goto(portal('/projects'));

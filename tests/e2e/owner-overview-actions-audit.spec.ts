@@ -5,10 +5,13 @@ import { signIn, portal, e2eCredentials, e2eLifecycleFixturesFor } from './auth.
 import { readE2EFixturePointer } from './environment.js';
 import { liveSessionPrincipal } from './support/live-session.js';
 
-test('Owner selects approvals in the general expense overview', async ({ page }, testInfo) => {
+test('Owner selects approvals in the general expense overview', async ({
+  page,
+}, testInfo) => {
   await signIn(page, 'owner');
   const db = createDatabase(readE2EFixturePointer().databasePath);
   const vendor = `Owner CRUD ${randomUUID()}`;
+  let id: string;
   const projectId = e2eLifecycleFixturesFor(testInfo.project.name).project.id;
   try {
     const repo = new PortalRepository(db.sqlite);
@@ -16,14 +19,11 @@ test('Owner selects approvals in the general expense overview', async ({ page },
       db.sqlite.prepare('SELECT id FROM user WHERE email=?').get(e2eCredentials.owner.email)!.id,
     );
     const owner = liveSessionPrincipal(db.sqlite, repo, ownerId);
+    const projectId = e2eLifecycleFixturesFor(testInfo.project.name).project.id;
     const worker = db.sqlite
       .prepare('SELECT id FROM user WHERE email=?')
       .get(e2eCredentials.worker.email)!;
-    repo.assignWorker(owner, {
-      projectId,
-      workerId: String(worker.id),
-      startsOn: '2026-01-01',
-    });
+    repo.assignWorker(owner, { projectId, workerId: String(worker.id), startsOn: '2026-01-01' });
     const workerPrincipal = liveSessionPrincipal(db.sqlite, repo, String(worker.id));
     const entry = repo.createExpense(workerPrincipal, {
       projectId,
@@ -36,27 +36,18 @@ test('Owner selects approvals in the general expense overview', async ({ page },
       whoPaid: 'worker',
       receiptRequired: false,
     });
-    const id = entry.id;
+    id = entry.id;
     repo.submitExpense(workerPrincipal, id, 1);
     repo.operationalApproveExpense(owner, id, 'approved');
   } finally {
     db.sqlite.close();
   }
 
-  await page.goto(
-    portal(
-      '/expenses?view=overview&period=custom&from=2026-08-01&to=2026-08-31&group=project&project=' +
-        projectId +
-        '&lang=en',
-    ),
-  );
+  await page.goto(portal('/expenses?view=overview&period=custom&from=2026-08-01&to=2026-08-31&group=project&project='+projectId+'&lang=en'));
   await page.locator('[data-expense-overview-group] > a').first().click();
-  const item = page.locator('.ov-items li').filter({ hasText: vendor });
+  const item=page.locator('.ov-items li').filter({hasText:vendor});
   await item.locator('input[type=checkbox]').check();
-  const bar = page.locator('[data-expense-bulk-bar]');
-  await expect(bar).toBeVisible();
-  await bar.locator('[data-expense-bulk-op=edit]').click();
-  await expect(bar.locator('input[value=category]')).toBeChecked();
-  await bar.locator('[data-expense-bulk-op=delete]').click();
-  await expect(bar.locator('input[required]')).toBeVisible();
+  const bar=page.locator('[data-expense-bulk-bar]');await expect(bar).toBeVisible();
+  await bar.locator('[data-expense-bulk-op=edit]').click();await expect(bar.locator('input[value=category]')).toBeChecked();
+  await bar.locator('[data-expense-bulk-op=delete]').click();await expect(bar.locator('input[required]')).toBeVisible();
 });

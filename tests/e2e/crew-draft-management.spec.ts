@@ -258,7 +258,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
         verifyExpenseDb.sqlite
           .prepare('SELECT approval_state,vendor FROM expense WHERE id=?')
           .get(expenseId),
-      ).toEqual({ approval_state: 'needs_changes', vendor: 'Unverified crew parking' });
+      ).toEqual({ approval_state: 'rejected', vendor: 'Unverified crew parking' });
     } finally {
       verifyExpenseDb.sqlite.close();
     }

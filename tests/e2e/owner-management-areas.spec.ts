@@ -55,10 +55,7 @@ for (const kind of ['project_milestone', 'technical_change'] as const) {
       .getByRole('navigation', { name: 'Management areas' })
       .locator('[aria-current="page"]');
     await expect(activeArea).toHaveCount(1);
-    await expect(activeArea).toHaveAttribute(
-      'href',
-      `/j-aautomation/app/manage?area=${kind}&lang=en`,
-    );
+    await expect(activeArea).toHaveAttribute('href', `/j-aautomation/app/manage?area=${kind}&lang=en`);
     const addRecord = page.getByText('Add record', { exact: true });
     await expect(addRecord).toHaveCSS('border-top-style', 'solid');
     expect(
@@ -96,12 +93,9 @@ for (const kind of ['project_milestone', 'technical_change'] as const) {
     await row.locator('textarea[name="reason"]').fill('Correct browser record');
     await row.locator('input[name="confirmed"]').check();
     await row.getByRole('button', { name: 'Save changes' }).click();
-    row = page.locator('article').filter({
-      has: page.getByRole('heading', {
-        name: name + ' updated',
-        exact: true,
-      }),
-    });
+    row = page
+      .locator('article')
+      .filter({ has: page.getByRole('heading', { name: name + ' updated', exact: true }) });
     await expect(row).toBeVisible();
     await row.getByText('Edit', { exact: true }).click();
     await row.locator('textarea[name="reason"]').fill('Delete browser record');

@@ -5,8 +5,11 @@ import {
   AssignmentExtrasRepository,
   claimCoverSkippedDays,
   currentCurrencyConversion,
+  recordCurrencyConversion,
   storeEcbRates,
 } from '@ja/database';
+import { draftInvoiceTemplateSnapshot } from '../../apps/portal/src/lib/server/invoice-draft-preview.ts';
+import { renderInvoiceTemplate } from '../../packages/invoice-templates/src/index.ts';
 import { applyProjectExpenseConditions } from '../../apps/portal/src/lib/server/expense-conditions.ts';
 import {
   closeB5LifecycleSecurityFixture,
@@ -448,12 +451,57 @@ describe('expense quantity x unit on both sides (plan 02 section 11)', { timeout
     expect(
       f.sqlite.prepare('SELECT assignment_extra_item_id FROM expense WHERE id=?').get(meals),
     ).toEqual({ assignment_extra_item_id: itemId });
+    // Correct the receipt's exchange rate after owner approval. Its cost moves in EUR,
+    // while the four client units still use the price frozen on the assignment item.
+    const conversion = currentCurrencyConversion(f.sqlite, 'expense', meals, 'EUR');
+    recordCurrencyConversion(f.sqlite, f.finance, {
+      sourceKind: 'expense', sourceId: meals, targetCurrency: 'EUR', rate: '0.9',
+      rateSource: 'manual', expectedCurrentId: conversion!.id, idempotencyKey: 'correct-meal-fx',
+    });
+    expect(f.state(meals)).toMatchObject({
+      project_currency_amount_minor: '14400', billing_amount_minor: '20000', reimbursement_amount_minor: '16000',
+    });
     const dry = f.repository.invoiceDraftDryRun(f.finance, f.rule.id, '2026-08-01', '2026-08-31');
-    if (!dry.ok) throw new Error(`Dry run blocked: ${JSON.stringify(dry.reasons)}`);
-    expect(dry.lines.map((line) => [line.sourceId, line.subtotalMinor])).toEqual([
-      [meals, '20000'],
-    ]);
+    if (!dry.ok) throw new Error(JSON.stringify(dry.reasons));
+    expect(dry.lines).toMatchObject([{ sourceId: meals, quantityNumerator: 4, unitPriceMinor: '5000', subtotalMinor: '20000' }]);
   });
+
+  it('keeps the original units of USD receipts and displays exact EUR unit rates, including fractions of a cent', () => {
+    const f = setup();
+    f.ecb(DAY, '1.25');
+    const exact = f.expense('ground_transport', 15000n, 'USD', DAY, { quantity: 3, unitAmountMinor: 5000n });
+    const fractional = f.expense('other', 303n, 'USD', DAY, { quantity: 3, unitAmountMinor: 101n });
+    for (const id of [exact, fractional]) {
+      f.repository.operationalApproveExpense(f.owner, id, 'approved', undefined, { confirmation: ECB_08 });
+    }
+    const dry = f.repository.invoiceDraftDryRun(f.finance, f.rule.id, '2026-08-01', '2026-08-31');
+    if (!dry.ok) throw new Error(JSON.stringify(dry.reasons));
+    expect(dry.totals.subtotalMinor).toBe('12242');
+    expect(dry.lines).toHaveLength(2);
+    expect(dry.lines.find(line => line.sourceId === exact)).toMatchObject({
+      quantityNumerator: 3, unitPriceMinor: '4000', subtotalMinor: '12000',
+    });
+    const draft = f.repository.createInvoiceDraft(f.finance, f.rule.id, '2026-08-01', '2026-08-31');
+    const preview = f.repository.invoicePreview(f.finance, draft.id);
+    const snapshot = draftInvoiceTemplateSnapshot(preview, 'es');
+    const html = renderInvoiceTemplate(snapshot).lineBody;
+    const row = html.split('<tr ').find(part => part.includes('data-invoice-source-id="' + fractional + '"'));
+    expect(row).toContain('3,00</td>');
+    expect(row).toMatch(/2,42[^<]*÷ 3/u);
+    expect(row).toContain('3 x USD 1.01');
+    // Old issued snapshots have their original one-lot row and never acquire the new display.
+    const historical = snapshot.lines!.map(line => {
+      if (line.source_id !== fractional) return line;
+      const facts = JSON.parse(String(line.snapshot_json));
+      delete facts.billedExpenseUnits;
+      return { ...line, snapshot_json: JSON.stringify(facts) };
+    });
+    const oldHtml = renderInvoiceTemplate({ ...snapshot, lines: historical }).lineBody;
+    expect(oldHtml).not.toContain('÷ 3');
+    const oldRow = oldHtml.split('<tr ').find(part => part.includes('data-invoice-source-id="' + fractional + '"'));
+    expect(oldRow).toContain('1,00</td>');
+    expect(f.sqlite.prepare('SELECT count(*) n FROM invoice_source WHERE invoice_id=?').get(draft.id)).toEqual({ n: 2 });
+  }, SLOW);
 
   it('charges a quantity expense with no item at cost and keeps single amounts unchanged', () => {
     const f = setup();

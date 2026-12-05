@@ -17,6 +17,8 @@
   import LocalDictation from '$lib/portal/local-dictation/LocalDictation.svelte';
   import LocalDocumentText from '$lib/portal/local-document-text/LocalDocumentText.svelte';
   import { expenseCategories } from '$lib/portal/expense-categories';
+  import { ownUnitPriceFor, type OwnExpenseUnitPrice } from '$lib/portal/own-unit-price';
+  import { minorToInputText } from '$lib/portal/payment-money';
   import { minutesToProjectHours } from '$lib/portal/sections/project-budget-input';
   import DecimalHoursInput from '$lib/portal/ui/DecimalHoursInput.svelte';
   import { captureTimeCategories, isCaptureTimeCategory } from '$lib/portal/time-categories';
@@ -284,6 +286,23 @@
   ].filter(([, value]) => String(value).trim());
   $: selectedProject = data.projects.find((item) => item.id === projectId);
   $: if (selectedProject && !currency && !touched) currency = selectedProject.currency;
+  /**
+   * Plan 02 §11 rule 4: the amount starts at the person's OWN worker unit of the Extras item
+   * counted by quantity for this category (his pay currency). Typed amounts are never replaced.
+   */
+  let prefilledAmount = '';
+  $: applyOwnUnitPrice(ownUnitPriceFor(data.ownUnitPrices, projectId, expenseCategory));
+  function applyOwnUnitPrice(price: OwnExpenseUnitPrice | null): void {
+    if (amount.trim() && !(prefilledAmount && amount === prefilledAmount)) return;
+    if (price) {
+      amount = minorToInputText(price.unitMinor, price.payCurrency);
+      prefilledAmount = amount;
+      currency = price.payCurrency;
+    } else if (prefilledAmount) {
+      if (amount === prefilledAmount) amount = '';
+      prefilledAmount = '';
+    }
+  }
 
   function values(): Record<string, string | boolean> {
     return {

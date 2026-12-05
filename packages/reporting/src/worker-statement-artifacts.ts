@@ -377,6 +377,32 @@ export function assertWorkerStatementSnapshot(
     )
       throw new Error('WORKER_STATEMENT_SNAPSHOT_INVALID');
   }
+  // Own extras (answer 6 of 2026-12-04): quantity x worker unit = total in the pay currency,
+  // a complete and consistent triple, or the snapshot is refused.
+  if (snapshot.ownExtras !== undefined) {
+    if (!Array.isArray(snapshot.ownExtras)) throw new Error('WORKER_STATEMENT_SNAPSHOT_INVALID');
+    for (const entry of snapshot.ownExtras) {
+      const extra = (entry ?? {}) as Record<string, unknown>;
+      if (
+        !entry ||
+        typeof entry !== 'object' ||
+        Array.isArray(entry) ||
+        !['approved', 'pending'].includes(String(extra.state)) ||
+        !requiredString(extra.line) ||
+        !['day', 'month'].includes(String(extra.basis)) ||
+        !requiredInteger(extra.units) ||
+        Number(extra.units) < 1 ||
+        !safeMinor(extra.unitMinor) ||
+        extra.unitMinor === '0' ||
+        !safeMinor(extra.amountMinor) ||
+        BigInt(extra.unitMinor) * BigInt(Number(extra.units)) !== BigInt(extra.amountMinor) ||
+        !requiredString(extra.payCurrency) ||
+        !/^[A-Z]{3}$/u.test(extra.payCurrency) ||
+        (extra.projectId !== undefined && !requiredString(extra.projectId))
+      )
+        throw new Error('WORKER_STATEMENT_SNAPSHOT_INVALID');
+    }
+  }
 }
 
 /** Return canonical JSON and its digest for a worker-safe snapshot. */

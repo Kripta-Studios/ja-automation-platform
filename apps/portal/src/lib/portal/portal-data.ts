@@ -313,6 +313,8 @@ export type PortalData = {
   expenseView?: 'capture' | 'overview';
   expenseOverview?: ExpenseOverviewData;
   expenseCapture?: { weeks: number; from: string; olderCount: number };
+  /** Plan 02 §11 rule 4: own worker unit prices that prefill "Amount each" (own extras only). */
+  ownUnitPrices?: Array<{ projectId: string; category: string; unitMinor: string; payCurrency: string }>;
   weekDraftRecords?: PortalRow[];
   timeFilter?: {
     category: string;
@@ -385,9 +387,16 @@ export type PortalData = {
       itemName?: string | null;
       basis: 'day' | 'month';
       units: number;
-      rateMinor: string;
-      amountMinor: string;
-      currency: string;
+      /** Owner-side only (never in a worker payload). */
+      rateMinor?: string;
+      /** Own total of the item (worker unit x units), in `payCurrency` for a worker. */
+      amountMinor?: string;
+      /** Owner-side only (never in a worker payload). */
+      currency?: string;
+      /** Own worker unit (answer 6 of 2026-12-04). */
+      unitMinor?: string;
+      /** The person's pay currency on the project. */
+      payCurrency?: string;
     }>;
   };
   finance?: {

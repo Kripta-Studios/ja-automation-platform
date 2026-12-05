@@ -5058,6 +5058,12 @@ export class V3Repository {
           rateMinor: charge.rateMinor.toString(),
           amountMinor: charge.amountMinor.toString(),
           currency: charge.currency,
+          // Answer 6 of 2026-12-04 (plan 02 §12.1): the worker sees his own extras as
+          // quantity x unit in his pay currency. The worker unit and the pay currency under
+          // their own names, so the worker allowlist never has to name `rateMinor` or the
+          // ambiguous `currency`. Charges in another currency were filtered out above.
+          unitMinor: charge.rateMinor.toString(),
+          payCurrency: charge.currency,
         })),
       ),
       label: 'Estimated project compensation',

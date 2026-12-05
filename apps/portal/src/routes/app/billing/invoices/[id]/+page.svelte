@@ -376,6 +376,7 @@
   /** "Put them on the hours / expenses invoice" on an open draft (plan 04 §6.5); null = no button. */
   type ExtrasMoveOffer = {
     placement: 'hours' | 'expenses';
+    missingHoursDraft?: boolean;
     current: 'hours' | 'expenses';
     deletesThis: boolean;
     deletesOther: boolean;
@@ -1600,12 +1601,19 @@
             type="button"
             class="secondary-button"
             onclick={() => extrasMoveDialog?.showModal()}
+            disabled={extrasMove.missingHoursDraft}
+            aria-describedby={extrasMove.missingHoursDraft ? 'invoice-extras-missing-hours' : undefined}
             data-invoice-extras-move-open
             >{expenseInvoiceText(
               locale,
               extrasMove.placement === 'hours' ? 'extrasToHours' : 'extrasToExpenses',
             )}</button
           >
+          {#if extrasMove.missingHoursDraft}
+            <p class="invoice-lifecycle__notice" id="invoice-extras-missing-hours">
+              {expenseInvoiceText(locale, 'extrasMissingHoursDraft')}
+            </p>
+          {/if}
         </div>
       {/if}
       {#if invoiceState === 'draft'}
@@ -1634,7 +1642,7 @@
         </details>
       {/if}
     </section>
-    {#if invoiceState === 'draft' && extrasMove}
+    {#if invoiceState === 'draft' && extrasMove && !extrasMove.missingHoursDraft}
       <dialog
         bind:this={extrasMoveDialog}
         class="invoice-issue-dialog no-print"

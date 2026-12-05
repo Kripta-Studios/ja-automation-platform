@@ -29,6 +29,16 @@ describe('invoice page: move per diem and allowances', () => {
     expect(source).toContain("'extrasMoveDeletesThis'");
   });
 
+  it('explains how to create a missing hours draft and omits the submission dialog', () => {
+    const source = page();
+    expect(source).toContain('disabled={extrasMove.missingHoursDraft}');
+    expect(source).toContain("aria-describedby={extrasMove.missingHoursDraft ? 'invoice-extras-missing-hours'");
+    expect(source).toContain('id="invoice-extras-missing-hours"');
+    expect(source).toContain("extrasMove && !extrasMove.missingHoursDraft}");
+    for (const [locale, action] of [['en', 'New invoice'], ['es', 'Nueva factura'], ['pt', 'Nova fatura']] as const)
+      expect(expenseInvoiceText(locale, 'extrasMissingHoursDraft')).toContain(action);
+  });
+
   it('has the plan texts in en, es and pt', () => {
     expect(expenseInvoiceText('en', 'extrasToHours')).toBe('Put them on the hours invoice');
     expect(expenseInvoiceText('es', 'extrasToExpenses')).toBe('Ponerlos en la factura de gastos');

@@ -21,6 +21,7 @@ type Context = { sqlite: DatabaseSync; repository: PortalRepository; principal: 
 export type InvoiceExtrasMoveOffer = {
   /** Where the button puts per diem and allowances. */
   placement: ExtrasPlacement;
+  missingHoursDraft?: boolean;
   /** Where they are now, for this draft's dates. */
   current: ExtrasPlacement;
   /** The move leaves this draft with nothing, so it is deleted (after confirmation). */
@@ -93,8 +94,8 @@ function draftOfStream(sqlite: DatabaseSync, ids: readonly string[], stream: str
 
 /**
  * The button to show on this invoice page, or null: issued or approved invoices, other roles,
- * projects with expenses on the same invoice, drafts where a move would change nothing, and a
- * draft that would be emptied while no open draft of the other invoice exists to receive them.
+ * projects with expenses on the same invoice, drafts where a move would change nothing, and
+ * moves away from an empty draft. A missing hours draft is shown as a disabled offer.
  * The answer comes from running the real move in a savepoint that is always rolled back.
  */
 export function invoiceExtrasMoveOffer(context: Context, invoiceId: string): InvoiceExtrasMoveOffer | null {
@@ -124,9 +125,10 @@ export function invoiceExtrasMoveOffer(context: Context, invoiceId: string): Inv
       if (!rebuilt || extrasLineCount(sqlite, rebuilt) === 0) return null;
     }
     const deletesThis = moved.deletedInvoiceIds.includes(draft.id);
-    // Deleting this draft with no draft to receive them would only delete it: no button (the
-    // other invoice is made with New invoice, where the same choice is offered).
-    if (deletesThis && !draftOfStream(sqlite, moved.invoiceIds, placementStream(placement))) return null;
+    const receiver = draftOfStream(sqlite, moved.invoiceIds, placementStream(placement));
+    if (carrier && placement === 'hours' && !receiver)
+      return { placement, current, missingHoursDraft: true, deletesThis: false, deletesOther: false };
+    if (deletesThis && !receiver) return null;
     return {
       placement,
       current,
@@ -163,6 +165,7 @@ export function moveInvoiceExtrasFromDraft(
     periodStart: draft.period_start!,
     periodEnd: draft.period_end!,
     placement: input.placement,
+    requireHoursDraft: draft.stream_type === 'expense' && input.placement === 'hours',
     deleteEmptyDraft: input.deleteEmptyDraft,
   });
   const deletedThis = moved.deletedInvoiceIds.includes(draft.id);

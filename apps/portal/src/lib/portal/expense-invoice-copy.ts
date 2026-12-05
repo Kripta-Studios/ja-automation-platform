@@ -26,6 +26,11 @@ const copy = {
   extrasExpenses: ['The expenses invoice', 'La factura de gastos', 'A fatura de despesas'],
   extrasHours: ['The hours invoice', 'La factura de horas', 'A fatura de horas'],
   extrasHelp: ['They are never taxed.', 'Nunca llevan impuesto.', 'Nunca têm imposto.'],
+  extrasMissingHoursDraft: [
+    'There is no open hours draft for these dates. In Billing, choose New invoice and create a draft hours invoice for this project and period. Then return here to move the extras.',
+    'Falta un borrador de horas para estas fechas. En Facturación, selecciona Nueva factura y crea un borrador de horas para este proyecto y periodo. Después vuelve aquí para mover los viáticos y complementos.',
+    'Falta um rascunho de horas para estas datas. Em Faturamento, selecione Nova fatura e crie um rascunho de horas para este projeto e período. Depois volte aqui para mover a diária e os adicionais.',
+  ],
   extrasToHours: ['Put them on the hours invoice', 'Ponerlos en la factura de horas', 'Colocar na fatura de horas'],
   extrasToExpenses: ['Put them on the expenses invoice', 'Ponerlos en la factura de gastos', 'Colocar na fatura de despesas'],
   // Invoice page of an open draft: move them (plan 04 §6.5); a draft left with nothing is deleted

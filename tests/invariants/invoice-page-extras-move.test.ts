@@ -339,12 +339,27 @@ describe('invoice page: move per diem and allowances on an open draft', () => {
     ).toEqual({ via: 'moveInvoiceExtras' });
   });
 
-  it('an expenses draft holding only per diem with no hours draft to receive them: no button', () => {
+  it.each([false, true])('requires a matching hours draft even when other expenses remain (%s)', (hasExpense) => {
     const env = setup();
-    const { finance, context } = env;
+    const { f, finance, context, perDiemDays } = env;
     env.days();
+    if (hasExpense) env.expense('2026-08-09', 3000n, 'Taxi');
     const expenses = env.draft('expense');
-    expect(invoiceExtrasMoveOffer(context(finance), expenses)).toBeNull();
+    const before = audits(f);
+    const expectedVersion = version(f, expenses);
+    expect(invoiceExtrasMoveOffer(context(finance), expenses)).toMatchObject({
+      placement: 'hours', current: 'expenses', missingHoursDraft: true, deletesThis: false,
+    });
+    expect(() => moveInvoiceExtrasFromDraft(context(finance), expenses, {
+      placement: 'hours', expectedVersion, deleteEmptyDraft: true,
+    })).toThrow(ConflictError);
+    expect(perDiemDays(expenses)).toHaveLength(3);
+    expect(version(f, expenses)).toBe(expectedVersion);
+    expect(audits(f)).toBe(before);
+    env.draft('labor');
+    const available = invoiceExtrasMoveOffer(context(finance), expenses);
+    expect(available?.placement).toBe('hours');
+    expect(available?.missingHoursDraft).toBeFalsy();
   });
 
   it('issued or approved invoices, other roles and a single shared invoice show nothing', () => {

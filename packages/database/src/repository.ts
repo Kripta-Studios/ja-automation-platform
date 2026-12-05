@@ -10179,6 +10179,7 @@ export class PortalRepository {
       periodEnd: string;
       placement: 'hours' | 'expenses';
       deleteEmptyDraft?: boolean;
+      requireHoursDraft?: boolean;
     }>,
   ): { invoiceIds: string[]; deletedInvoiceIds: string[] } {
     this.assertActive(principal);
@@ -10204,6 +10205,8 @@ export class PortalRepository {
         stream_type: string;
         snapshot_json: string | null;
       }>;
+      if (input.requireHoursDraft && !drafts.some((draft) => draft.stream_type === 'labor'))
+        throw new ConflictError('Create a matching hours draft before moving per diem and allowances.');
       const stamp = now();
       for (const draft of drafts) {
         const snapshot = invoicePresentationObject(draft.snapshot_json);

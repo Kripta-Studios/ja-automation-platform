@@ -4,6 +4,7 @@ import {
   InvoiceLifecycleBlockedError,
   cancelInvoiceAndPrepareReplacement,
   cancelInvoicePreview,
+  cancelledInvoiceSettings,
   filterInvoicesForList,
   includeCancelledFromQuery,
   invoiceReplacementStates,
@@ -118,7 +119,7 @@ function setup() {
     f.sqlite
       .prepare('UPDATE invoice SET snapshot_json=? WHERE id=?')
       .run(
-        JSON.stringify({ ...snapshot, invoiceTitle: 'Overhaul line 3', recipients: { to: ['clarissa@khs.example'], cc: [] } }),
+        JSON.stringify({ ...snapshot, invoiceTitle: 'Overhaul line 3', recipients: { to: ['clarissa@khs.example'], cc: ['copy@khs.example'] } }),
         created.invoiceId,
       );
     f.repository.issueReviewedInvoice(finance, created.invoiceId, preview.totalMinor);
@@ -163,7 +164,7 @@ describe('R2 cancel and make a new one', () => {
           lineGrouping: 'worker',
           extrasOn: 'setting',
           title: 'Overhaul line 3',
-          recipients: { to: ['clarissa@khs.example'], cc: [] },
+          recipients: { to: ['clarissa@khs.example'], cc: ['copy@khs.example'] },
         },
       },
     });
@@ -172,6 +173,13 @@ describe('R2 cancel and make a new one', () => {
       ['extrasOn', 'lineGrouping', 'officeId', 'purchaseNo', 'recipients', 'title'].sort(),
     );
     expect(result.newInvoice.prefill.officeId).toBeNull();
+    const settings = cancelledInvoiceSettings(s.f.sqlite, s.owner, s.f.project.id, invoiceId);
+    expect(settings).toMatchObject({
+      title: 'Overhaul line 3', recipients: { to: ['clarissa@khs.example'], cc: ['copy@khs.example'] },
+    });
+    expect(cancelledInvoiceSettings(s.f.sqlite, s.owner, 'unrelated-project', invoiceId)).toBeNull();
+    expect(() => cancelledInvoiceSettings(s.f.sqlite, s.worker, s.f.project.id, invoiceId))
+      .toThrow(AccessDeniedError);
     const after = s.row(invoiceId);
     expect(after.state).toBe('void');
     // History unchanged: snapshot, number, total and PDF hash.

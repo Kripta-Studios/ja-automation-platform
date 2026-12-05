@@ -281,3 +281,22 @@ test('Owner reopens a settled period from the hours row and corrects it through 
     await workerContext.close();
   }
 });
+test('Owner audits approved time edit and delete end to end', async ({page},info) => {
+ const {ids}=seedApprovedHours(info,3); const id=ids[0]!;
+ await signIn(page,'owner'); await page.goto(portal('/time/'+id+'?lang=en'));
+ const details=page.locator('details').filter({has:page.locator('[data-owner-time-edit]')}).last();
+ if (!await details.locator('[name=hours]').isVisible()) await details.locator('summary').first().click();
+ await details.locator('[name=hours]').fill('6:30'); await details.locator('[name=reason]').fill('Owner browser test approved correction');
+ const edit=page.waitForResponse(r=>r.url().includes('/owner-controls')&&r.request().method()==='POST'); await details.locator('[data-owner-time-edit-submit]').click(); expect((await edit).ok()).toBe(true);
+ const db=createDatabase(readE2EFixturePointer().databasePath); try {expect(db.sqlite.prepare('select minutes from time_entry where id=?').get(id)?.minutes).toBe(390);} finally { db.sqlite.close(); }
+ await page.reload(); const manage=page.locator('details').filter({has:page.locator('[data-owner-time-delete]')}).last(); if(!await manage.locator('[data-owner-time-delete]').isVisible()) await manage.locator('summary').first().click();
+ await manage.locator('[name=reason]').fill('Remove synthetic test time'); page.once('dialog',dialog=>dialog.accept()); const del=page.waitForResponse(r=>r.url().includes('/owner-controls')&&r.request().method()==='POST'); await manage.locator('[data-owner-time-delete]').click(); expect((await del).ok()).toBe(true); await expect(page).toHaveURL(/deleted=1/);
+});test('Owner records external income in the collections ledger',async({page},info)=>{
+ const {ids}=seedApprovedHours(info,3); const reference='EX-DEEP-'+Date.now();await signIn(page,'owner');await page.goto(portal('/time/'+ids[0]+'?lang=en'));
+ const box=page.locator('details').filter({has:page.locator('[data-external-invoice-mark]')}).last();await box.locator('summary').first().click();await box.locator('[name=reference]').fill(reference);
+ await box.locator('[name=incomeAmount]').fill('319.90'); await box.locator('[name=incomeCurrency]').selectOption('USD');await box.locator('[name=incomeDate]').fill('2026-11-25');await box.locator('[name=reason]').fill('Synthetic external revenue');
+ await box.locator('[data-external-invoice-mark]').click();await expect(page.locator('[data-external-income-amount-shown]')).toContainText('319.90');
+ await page.goto(portal('/ledger?lang=en'));const tile=page.locator('#collections-ledger-outside');
+ if(!await tile.locator('[data-ledger-outside]').isVisible())await tile.getByRole('heading').click();
+ await expect(tile.locator('[data-ledger-outside-row]').filter({hasText:reference})).toContainText('319.90');
+});

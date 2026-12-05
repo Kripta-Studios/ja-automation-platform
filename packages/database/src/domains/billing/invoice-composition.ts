@@ -1,3 +1,4 @@
+import { datedPolicyTable } from '../commercial/policy-dates.ts';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Principal } from '@ja/domain';
@@ -301,7 +302,7 @@ export class InvoiceCompositionService {
       row.category === 'travel' &&
       this.sqlite
         .prepare(
-          `SELECT travel_client_billable FROM project_commercial_policy WHERE project_id=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?) ORDER BY effective_from DESC,version DESC LIMIT 1`,
+          `SELECT travel_client_billable FROM ${datedPolicyTable(this.sqlite)} WHERE project_id=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?) ORDER BY effective_from DESC,version DESC LIMIT 1`,
         )
         .get(row.project_id, row.date, row.date)?.travel_client_billable === 0
     )

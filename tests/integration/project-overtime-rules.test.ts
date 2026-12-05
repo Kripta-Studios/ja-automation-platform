@@ -171,6 +171,48 @@ describe('project overtime rules (weekly limit, double-time weekday)', () => {
     );
   });
 
+  it('corrects historical overtime on both sides of the first ordinary policy, only after owner preview', () => {
+    const f = setup();
+    const source = f.repository.createProject(f.owner, {
+      costCenterCode:'HIST-OT',clientId:f.client.id,name:'Sibling rules',timezone:'Europe/Madrid',
+      currency:'EUR',billingModel:'tm',startDate:'2026-01-01',
+    });
+    f.repository.createProjectCommercialPolicy(f.owner,{
+      projectId:source.id,effectiveFrom:'2026-07-01',overtimeEnabled:false,overtimeThresholdMinutes:null,
+      travelClientBillable:false,customerSignoffRequired:true,weeklyThresholdMinutes:2400,weekStartDay:SATURDAY,
+      doubleTimeWeekdays:[FRIDAY],doubleTimeMultiplierBps:20000,clientOvertimeMethod:'multiplier',clientOvertimeMultiplierBps:15000,
+    });
+    const first=f.policy('2026-08-03');
+    const week=f.fiftyHourWeek();
+    const range={projectId:f.project.id,sourceProjectId:source.id,from:week.start,to:week.end};
+    expect(()=>f.repository.previewHistoricalOvertime(f.finance,range)).toThrow('Owner');
+    expect(()=>f.repository.previewHistoricalOvertime(f.worker,range)).toThrow('Owner');
+    const preview=f.repository.previewHistoricalOvertime(f.owner,range);
+    expect(preview.segments.map(x=>[x.start,x.end])).toEqual([['2026-08-01','2026-08-02'],['2026-08-03','2026-08-07']]);
+    expect(()=>f.repository.applyHistoricalOvertime(f.owner,range,preview.token,'')).toThrow('historicalReason');
+    f.repository.applyHistoricalOvertime(f.owner,range,preview.token,'Correct the open week');
+    expect(()=>f.repository.applyHistoricalOvertime(f.owner,range,preview.token,'Stale')).toThrow('historicalChanged');
+    expect(f.repository.resolveProjectCommercialPolicy(f.owner,f.project.id,'2026-08-03')).toMatchObject({
+      weeklyThresholdMinutes:2400,clientOvertimeMultiplierBps:15000,travelClientBillable:true,customerSignoffRequired:false,
+    });
+    expect(f.repository.resolveProjectCommercialPolicy(f.owner,f.project.id,'2026-08-08').id).toBe(first.id);
+    expect(f.dryRun(week.start,week.end).totals.subtotalMinor).toBe('345000');
+    const again=f.repository.previewHistoricalOvertime(f.owner,range);
+    f.repository.applyHistoricalOvertime(f.owner,range,again.token,'Second reviewed correction');
+    const next=f.policy('2026-08-15');
+    expect(next.supersedesPolicyId).toBe(first.id);
+    const single={...range,from:'2026-08-11',to:'2026-08-11'};
+    const one=f.repository.previewHistoricalOvertime(f.owner,single);
+    f.repository.applyHistoricalOvertime(f.owner,single,one.token,'One day');
+    expect(f.repository.resolveProjectCommercialPolicy(f.owner,f.project.id,'2026-08-11').clientOvertimeMultiplierBps).toBe(15000);
+    expect(f.repository.resolveProjectCommercialPolicy(f.owner,f.project.id,'2026-08-12').id).toBe(first.id);
+    const outside={...range,from:'2026-08-18',to:'2026-08-19'};
+    const open=f.repository.previewHistoricalOvertime(f.owner,outside);
+    f.sqlite.prepare("INSERT INTO billing_lock(id,project_id,stream_type,period_start,period_end,acquired_at) VALUES('ot-lock',?,'labor','2026-08-20','2026-08-20',?)")
+      .run(f.project.id,new Date().toISOString());
+    expect(()=>f.repository.applyHistoricalOvertime(f.owner,outside,open.token,'Lock acquired since preview')).toThrow('historicalLocked');
+  });
+
   it('prints overtime and double time as separate translated rows per worker', () => {
     const f = setup();
     f.khs('2026-07-01');

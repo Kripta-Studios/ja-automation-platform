@@ -1,3 +1,4 @@
+import { datedPolicyTable } from './domains/commercial/policy-dates.ts';
 import { CORRECTABLE_PROJECT_DOCUMENT_SQL } from './domains/documents/project-document-corrections.ts';
 import { assertNotBackOffice } from './core/back-office-read.ts';
 import {
@@ -2537,7 +2538,7 @@ export class V3Repository {
     const row = readStatement(
         this.sqlite,
         `SELECT id,overtime_enabled,overtime_threshold_minutes,travel_client_billable
-         FROM project_commercial_policy
+         FROM ${datedPolicyTable(this.sqlite)}
          WHERE project_id=? AND effective_from<=?
            AND (effective_to IS NULL OR effective_to>=?)
          ORDER BY effective_from DESC,version DESC,id DESC LIMIT 1`,
@@ -2806,7 +2807,7 @@ export class V3Repository {
         this.sqlite,
         `SELECT worker_overtime_pay,worker_overtime_multiplier_bps,
                 weekly_overtime_threshold_minutes,week_start_day,double_time_weekdays
-         FROM project_commercial_policy
+         FROM ${datedPolicyTable(this.sqlite)}
          WHERE project_id=? AND effective_from<=?
            AND (effective_to IS NULL OR effective_to>=?)
          ORDER BY effective_from DESC,version DESC,id DESC LIMIT 1`,
@@ -8587,7 +8588,7 @@ export class V3Repository {
                AND NOT (
                  category='travel' AND COALESCE((
                    SELECT pcp.travel_client_billable
-                   FROM project_commercial_policy pcp
+                   FROM ${datedPolicyTable(this.sqlite)} pcp
                    WHERE pcp.project_id=time_entry.project_id
                      AND pcp.effective_from<=time_entry.work_date
                      AND (pcp.effective_to IS NULL OR pcp.effective_to>=time_entry.work_date)

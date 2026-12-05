@@ -1,3 +1,4 @@
+import { datedPolicyTable } from './policy-dates.ts';
 import { ALL_WORK_DATES, invoiceRoundingFrom } from '../billing/invoice-rounding.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { ValidationError } from '../../repository.ts';
@@ -431,7 +432,7 @@ export class CommercialTerms {
                   double_time_multiplier_bps,client_overtime_method,client_overtime_multiplier_bps,
                   CAST(client_overtime_rate_minor AS TEXT) client_overtime_rate_minor,
                   worker_overtime_pay,worker_overtime_multiplier_bps
-             FROM project_commercial_policy
+             FROM ${datedPolicyTable(this.sqlite)}
             WHERE project_id=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)
             ORDER BY effective_from DESC,version DESC,id DESC LIMIT 1`,
         )

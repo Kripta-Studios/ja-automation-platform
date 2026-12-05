@@ -1,3 +1,5 @@
+import { historicalOvertimePreview, recordHistoricalOvertime, type HistoricalOvertimeInput } from './domains/commercial/historical-overtime.ts';
+import { datedPolicyTable } from './domains/commercial/policy-dates.ts';
 import { ALL_WORK_DATES, invoiceRoundingFrom } from './domains/billing/invoice-rounding.ts';
 import { CORRECTABLE_PROJECT_DOCUMENT_SQL } from './domains/documents/project-document-corrections.ts';
 import {
@@ -2015,6 +2017,22 @@ export class PortalRepository {
     if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
     this.assertLiveSession(principal);
     return this.commercialPolicies.copyProjectOvertimeRules(principal, input);
+  }
+
+  private assertHistoricalOvertimeOwner(principal: Principal) {
+    this.assertActive(principal);
+    if (principal.role !== 'owner_admin') throw new AccessDeniedError('Owner role required');
+    this.assertLiveSession(principal);
+  }
+
+  previewHistoricalOvertime(principal: Principal, input: HistoricalOvertimeInput) {
+    this.assertHistoricalOvertimeOwner(principal);
+    return historicalOvertimePreview(this.sqlite, input);
+  }
+
+  applyHistoricalOvertime(principal: Principal, input: HistoricalOvertimeInput, token: string, reason: string) {
+    this.assertHistoricalOvertimeOwner(principal);
+    return this.transaction(() => recordHistoricalOvertime(this.sqlite, principal, input, token, reason));
   }
 
   /** R4 plan 08 3.4: "Add overhead per hour" (Project settings > Money). */
@@ -7519,7 +7537,7 @@ export class PortalRepository {
                 weekly_overtime_threshold_minutes,week_start_day,double_time_weekdays,
                 double_time_multiplier_bps,client_overtime_method,client_overtime_multiplier_bps,
                 client_overtime_rate_minor
-         FROM project_commercial_policy
+         FROM ${datedPolicyTable(this.sqlite)}
          WHERE project_id=? AND effective_from<=?
            AND (effective_to IS NULL OR effective_to>=?)
          ORDER BY effective_from DESC,version DESC,id DESC LIMIT 1`,
@@ -12336,7 +12354,7 @@ export class PortalRepository {
     if (saved?.layout === 'worker' || saved?.layout === 'detailed' || saved?.layout === 'hour_type')
       return saved.layout;
     const overtime = this.sqlite.prepare(
-      `SELECT 1 FROM project_commercial_policy WHERE project_id=?
+      `SELECT 1 FROM ${datedPolicyTable(this.sqlite)} WHERE project_id=?
         AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)
         AND (overtime_enabled=1 OR weekly_overtime_threshold_minutes IS NOT NULL OR double_time_weekdays<>0) LIMIT 1`,
     ).get(projectId, to, from);
@@ -13028,7 +13046,7 @@ export class PortalRepository {
     const policy = this.sqlite
       .prepare(
         `SELECT customer_signoff_required
-         FROM project_commercial_policy
+         FROM ${datedPolicyTable(this.sqlite)}
          WHERE project_id=? AND effective_from<=?
            AND (effective_to IS NULL OR effective_to>=?)
          ORDER BY effective_from DESC,version DESC,id DESC LIMIT 1`,

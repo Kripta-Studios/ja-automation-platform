@@ -384,6 +384,7 @@ const REVIEWED_B5_MIGRATION_NAMES: Readonly<Record<number, string>> = {
   105: 'finance_engine_cost_lines',
   106: 'back_office_messages',
   107: 'external_invoice_income',
+  108: 'historical_overtime_coverage',
 };
 
 const MIGRATION_CONTRACT_VERSION = 'ja-migration-contract-v1';
@@ -392,7 +393,7 @@ const MIGRATION_CONTRACT_MANIFEST_RELATIVE_PATH = 'contracts/ja-b5-migration-con
 // startup.  The manifest is a release artifact: changing it without changing
 // this constant fails closed before any migration SQL can run.
 export const MIGRATION_CONTRACT_MANIFEST_SHA256 =
-  'b870b4ca5fc1a779d43715bff7216bb55a4f9f97eb72685350bc057f55dbb0a9';
+  '6de29d26e2661a1b243e44828a4d6317b9d38dd18faee65aca5695b2e5f40f21';
 
 type MigrationContractEntry = Readonly<{
   version: number;

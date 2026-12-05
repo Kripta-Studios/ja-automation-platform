@@ -147,16 +147,18 @@ test('owner grants project crew; chief logs shared and individual actual hours',
     await entry.getByLabel('Work performed').fill('Final panel checks');
     await entry.getByLabel('Send for approval now').uncheck(); // keep as draft
     await entry.getByLabel('These are separate hours. Save them anyway.').check();
+    await expect(entry.getByLabel('Send for approval now')).not.toBeChecked();
     await entry.getByRole('button', { name: 'Save 2 people' }).click();
     await expect(chiefPage.locator('.entry-list li')).toHaveCount(4);
     const checkDb = createDatabase(readE2EFixturePointer().databasePath);
     try {
       const rows = checkDb.sqlite
         .prepare(
-          "SELECT worker_id,minutes FROM time_entry WHERE project_id=? AND activity_summary='Final panel checks' ORDER BY worker_id",
+          "SELECT worker_id,minutes,approval_state FROM time_entry WHERE project_id=? AND activity_summary='Final panel checks' ORDER BY worker_id",
         )
-        .all(projectId) as { worker_id: string; minutes: number }[];
+        .all(projectId) as { worker_id: string; minutes: number; approval_state: string }[];
       expect(rows).toHaveLength(2);
+      expect(rows.map((row) => row.approval_state)).toEqual(['draft', 'draft']);
       expect(Object.fromEntries(rows.map((row) => [row.worker_id, row.minutes]))).toEqual({
         [firstId]: 120,
         [secondId]: 90,

@@ -130,6 +130,11 @@
   let allocationPreviewSync = 0;
   let crewFilterForm = $state<HTMLFormElement>();
   let pendingOperation = $state<string | null>(null);
+  let sendCrewForApproval = $state(
+    untrack(() => form?.operation !== 'createBatch' || form.values?.submit === 'yes'),
+  );
+  let crewSaveUnconfirmed = $state(false);
+  let retriedBatchId: string | null = null;
   let confirmedActionRedirect: string | null = null;
   function hasUnsavedCrewEntries(): boolean {
     if (!crewEntryForm) return false;
@@ -394,6 +399,8 @@
     selected = everyoneAssigned();
     mode = 'shared';
     separateWorkConfirmed = false;
+    sendCrewForApproval = true;
+    crewSaveUnconfirmed = false;
     resetCrewEntryControls(
       Array.from(crewEntryForm?.elements ?? []).filter(
         (control): control is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
@@ -627,7 +634,7 @@
     else if (rect.bottom > window.innerHeight - 16)
       window.scrollBy({ top: rect.bottom - window.innerHeight + 16, behavior: 'instant' });
   }
-  const preserveCrewForm: SubmitFunction = ({ formElement, cancel, submitter }) => {
+  const preserveCrewForm: SubmitFunction = ({ formElement, formData, cancel, submitter }) => {
     const operation = formElement.dataset.crewOperation ?? '';
     if (pendingOperation) {
       cancel();
@@ -652,11 +659,25 @@
     }
     if (operation !== 'createBatch') clearCrewEntries();
     if (operation !== 'allocateReceipt') clearReceiptAllocation();
+    crewSaveUnconfirmed = false;
     pendingOperation = operation;
     const scrollTop = window.scrollY;
     rememberScroll();
     return async ({ result, update }) => {
+      let replayBatch = false;
       try {
+        if (operation === 'createBatch' && result.type === 'error' && !result.status) {
+          // A lost response can follow a committed batch. The server replays the
+          // same request id and payload, including the original approval choice.
+          const batchId = String(formData.get('requestId') ?? '');
+          if (batchId && batchId !== retriedBatchId && formElement.isConnected) {
+            retriedBatchId = batchId;
+            replayBatch = true;
+          } else {
+            crewSaveUnconfirmed = true;
+          }
+          return;
+        }
         if (result.type === 'redirect') {
           if (operation === 'grant') {
             grantMembers = [];
@@ -678,11 +699,14 @@
             );
             return;
           }
-          clearCrewEntries();
-          clearReceiptAllocation();
           confirmedActionRedirect = destination.href;
         }
         await update({ reset: false });
+        if (result.type === 'redirect') {
+          clearCrewEntries();
+          clearReceiptAllocation();
+          retriedBatchId = null;
+        }
         if (result.type === 'failure') {
           await tick();
           showFieldProblems(result.data, result.status);
@@ -692,6 +716,11 @@
       } finally {
         confirmedActionRedirect = null;
         pendingOperation = null;
+        if (replayBatch) {
+          await tick();
+          if (formElement.isConnected)
+            formElement.requestSubmit(submitter instanceof HTMLButtonElement ? submitter : undefined);
+        }
       }
     };
   };
@@ -814,8 +843,6 @@
       crewTimeCategories.some((c) => c === plan.category)
     )
       category.value = plan.category;
-    const send = field('submit');
-    if (send instanceof HTMLInputElement) send.checked = true;
     copiedFrom = data.copySource?.date ?? '';
   }
   let copiedFrom = $state('');
@@ -1741,14 +1768,17 @@
             {/if}
             <!-- #38: on a phone the send option and Save stay in view (sticky bar). -->
             <div class="crew-save-bar" data-crew-save-bar>
+              {#if crewSaveUnconfirmed}
+                <p class="notice error" role="alert">
+                  {t('We could not confirm the save. Check the register before submitting again.')}
+                </p>
+              {/if}
               <label class="check"
                 ><input
                   type="checkbox"
                   name="submit"
                   value="yes"
-                  checked={form?.operation === 'createBatch'
-                    ? submittedValue('submit') === 'yes'
-                    : true}
+                  bind:checked={sendCrewForApproval}
                 />{t('Send for approval now')}</label
               >
               <p class="hint">

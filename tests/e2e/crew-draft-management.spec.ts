@@ -69,8 +69,22 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     await create.getByLabel('Hours per member').fill('1');
     await create.getByLabel('Work performed').fill('Initial field work');
     await create.getByLabel('Send for approval now').uncheck(); // keep as draft
+    // Drop the response after the action commits. A retry must reuse both
+    // the request id and the unchecked approval choice.
+    const posted: URLSearchParams[] = [];
+    await chiefPage.route('**/crew?*/createBatch*', async (route) => {
+      posted.push(new URLSearchParams(route.request().postData() ?? ''));
+      if (posted.length > 1) return route.continue();
+      await route.fetch();
+      return route.abort('failed');
+    });
     await create.getByRole('button', { name: 'Save 1 person' }).click();
     await expect(chiefPage.locator('.entry-list li')).toHaveCount(1);
+    expect(posted).toHaveLength(2);
+    expect(posted[0]!.get('requestId')).toBeTruthy();
+    expect(posted[1]!.toString()).toBe(posted[0]!.toString());
+    expect(posted[0]!.has('submit')).toBe(false);
+    await chiefPage.unroute('**/crew?*/createBatch*');
     await chiefPage.locator('.entry-list li').getByRole('link', { name: 'Edit draft' }).click();
     await expect(chiefPage.getByRole('heading', { name: 'Edit draft' })).toBeVisible();
     const edit = chiefPage.locator('form[action^="?/update"]');
@@ -99,16 +113,25 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     }
 
     // A returned source remains visible after its append-only correction exists.
-    const secondCreate = chiefPage.locator('form[action^="?/createBatch"]');
-    // Everyone starts selected; tick only the workers this case needs.
-    for (const box of await secondCreate.locator('input[name=workerIds]').all())
-      await box.uncheck();
-    await secondCreate.locator(`input[name=workerIds][value="${workerId}"]`).check();
-    await secondCreate.getByLabel('Hours per member').fill('0.1');
     const returnedSummary = `${workerName} returned synthetic crew work`;
-    await secondCreate.getByLabel('Work performed').fill(returnedSummary);
-    await secondCreate.getByLabel('Send for approval now').uncheck(); // keep as draft
-    await secondCreate.getByRole('button', { name: 'Save 1 person' }).click();
+    const nativeContext = await browser.newContext({
+      javaScriptEnabled: false,
+      storageState: await chiefContext.storageState(),
+    });
+    try {
+      const nativePage = await nativeContext.newPage();
+      await nativePage.goto(portal(`/crew?project=${projectId}&date=${today}`));
+      const secondCreate = nativePage.locator('form[action^="?/createBatch"]');
+      await secondCreate.getByLabel('Hours per member').fill('0.1');
+      await secondCreate.getByLabel('Work performed').fill(returnedSummary);
+      await secondCreate.getByLabel('Send for approval now').uncheck();
+      await secondCreate.getByRole('button', { name: 'Save 1 person' }).click();
+      await expect(nativePage.locator('.entry-list li').filter({ hasText: returnedSummary }))
+        .toContainText('Edit draft');
+    } finally {
+      await nativeContext.close();
+    }
+    await chiefPage.reload();
     const returnedRow = chiefPage.locator('.entry-list li').filter({ hasText: returnedSummary });
     await expect(returnedRow).toBeVisible();
     const originalHref = await returnedRow

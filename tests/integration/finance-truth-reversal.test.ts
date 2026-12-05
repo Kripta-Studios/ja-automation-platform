@@ -941,7 +941,11 @@ describe('Client Essential finance truth and payment reversals', () => {
       collectedMinor: (total - 100n).toString(),
       outstandingMinor: '100',
       paymentStatus: 'partially_paid',
-      directCostMinor: '4000',
+      // R4 (plan 08 6.4): an engine-frozen invoice costs the worker's pay frozen at issue
+      // (50 % labor-share rule on the 10,000 labor line, frozen as a 'pay' row), not the
+      // legacy internal cost rule (4,000/h).
+      directCostMinor: '5000',
+      costBasis: 'pay',
       directCostComplete: true,
       directCostMissingSourceIds: [],
     });
@@ -964,7 +968,9 @@ describe('Client Essential finance truth and payment reversals', () => {
     expect(v3.masterLedger(finance, { projectId: project.id, end: '2026-08-31' })[0]).toMatchObject(
       {
         expectedCollectionDate: null,
-        directCostMinor: '4000',
+        // Frozen: editing the internal cost rule afterwards changes nothing.
+        directCostMinor: '5000',
+        costBasis: 'pay',
         directCostComplete: true,
         directCostMissingSourceIds: [],
       },

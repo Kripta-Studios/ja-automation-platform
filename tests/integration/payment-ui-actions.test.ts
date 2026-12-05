@@ -17,6 +17,10 @@ const sectionActions = readFileSync(
   resolve(root, 'apps/portal/src/routes/app/[section]/section-actions.ts'),
   'utf8',
 );
+const invoiceFinance = readFileSync(
+  resolve(root, 'apps/portal/src/lib/portal/invoice-finance.ts'),
+  'utf8',
+);
 const sectionLoad = readFileSync(
   resolve(root, 'apps/portal/src/routes/app/[section]/section-load.ts'),
   'utf8',
@@ -100,7 +104,11 @@ describe('Client Essential payment billing action boundary', () => {
 
   it('registers the action and exposes authoritative ledger history rather than reimplementing totals', () => {
     expect(sectionActions).toContain('reversePayment: billingActions.reversePayment');
-    expect(sectionLoad).toContain('ledger: context.v3.masterLedger(context.principal)');
+    // R5: the authoritative ledger only passes through the back-office pay-visibility
+    // filter (ledgerFor strips cost / profit / margin); totals are never recomputed here.
+    expect(sectionLoad).toContain(
+      'ledger: ledgerFor(context.principal, context.v3.masterLedger(context.principal))',
+    );
     expect(sectionLoad).toContain("paymentCommandToken: randomBytes(32).toString('base64url')");
     // Billing and collection views are extracted sections; keep the shell
     // wiring assertion while checking the controls where they actually render.
@@ -112,7 +120,10 @@ describe('Client Essential payment billing action boundary', () => {
     expect(billingSection).toContain('name="reasonCode"');
     expect(billingSection).toContain('max={minorToDecimal(');
     expect(billingSection).toContain('paymentReversals');
-    expect(collectionsLedgerSection).toContain('directCostComplete');
+    // R4 moved the ledger-row cost completeness read into the shared invoiceFinanceCell
+    // helper (Cost / Profit / Margin); the section must still render from it.
+    expect(collectionsLedgerSection).toContain('invoiceFinanceCell(row)');
+    expect(invoiceFinance).toContain('row.directCostComplete === false');
   });
 
   it('uses a displayed command token for successive partial payments and hides void reversals', () => {

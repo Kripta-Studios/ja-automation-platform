@@ -1259,7 +1259,14 @@ describe('V3 finance and privacy paths', () => {
         'public-inquiry.received',
         'inquiry-1',
         'outbox-key-1',
-        JSON.stringify({ inquiryId: 'inquiry-1', kind: 'contact', emailConfirmed: true }),
+        // Consent is the confirmed flag plus the fingerprint of the accepted preview
+        // (core/email-policy.ts); rows without both are quarantined, never sent.
+        JSON.stringify({
+          inquiryId: 'inquiry-1',
+          kind: 'contact',
+          emailConfirmed: true,
+          emailFingerprint: 'f'.repeat(64),
+        }),
         now,
         now,
       );
@@ -1271,6 +1278,7 @@ describe('V3 finance and privacy paths', () => {
           inquiryId: 'inquiry-1',
           kind: 'contact',
           emailConfirmed: true,
+          emailFingerprint: 'f'.repeat(64),
         });
       }),
     ).resolves.toMatchObject({ processed: 1, failed: 0, permanentlyFailed: 0 });
@@ -1290,7 +1298,15 @@ describe('V3 finance and privacy paths', () => {
       .prepare(
         'INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at) VALUES(?,?,?,?,?,?,?)',
       )
-      .run('event-2', 'invoice.send.requested', 'invoice-1', 'outbox-key-2', '{}', now, now);
+      .run(
+        'event-2',
+        'invoice.email.requested',
+        'invoice-1',
+        'outbox-key-2',
+        JSON.stringify({ emailConfirmed: true, emailFingerprint: 'e'.repeat(64) }),
+        now,
+        now,
+      );
     await expect(
       v3.runDueOutbox(1, () => {
         throw new Error('receiver unavailable');

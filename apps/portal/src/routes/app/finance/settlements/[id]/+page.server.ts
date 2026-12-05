@@ -11,8 +11,6 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       context.principal,
       params.id,
     );
-    const language = url.searchParams.get('lang');
-    const locale = language === 'es' || language === 'pt' ? language : 'en';
     const candidate = url.searchParams.get('time') ?? '';
     const entryId =
       candidate &&
@@ -29,7 +27,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
         )
         ? candidate
         : null;
-    return { settlement, id: params.id, locale, entryId };
+    return { settlement, id: params.id, entryId };
   } catch (caught) {
     if (caught instanceof AccessDeniedError) error(403);
     if (caught instanceof ValidationError) error(404);

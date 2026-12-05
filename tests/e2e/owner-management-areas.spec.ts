@@ -55,7 +55,10 @@ for (const kind of ['project_milestone', 'technical_change'] as const) {
       .getByRole('navigation', { name: 'Management areas' })
       .locator('[aria-current="page"]');
     await expect(activeArea).toHaveCount(1);
-    await expect(activeArea).toHaveAttribute('href', `?area=${kind}`);
+    await expect(activeArea).toHaveAttribute(
+      'href',
+      `/j-aautomation/app/manage?area=${kind}&lang=en`,
+    );
     const addRecord = page.getByText('Add record', { exact: true });
     await expect(addRecord).toHaveCSS('border-top-style', 'solid');
     expect(
@@ -63,9 +66,9 @@ for (const kind of ['project_milestone', 'technical_change'] as const) {
     ).toBeGreaterThanOrEqual(44);
     await addRecord.click();
     const create = page
-      .locator('form[action^="?/manageCatalog"]')
+      .locator('form[data-management-record-id=""]')
       .filter({ has: page.locator('input[name="id"][value=""]') });
-    const save = create.getByRole('button', { name: 'Save changes' });
+    const save = create.getByRole('button', { name: 'Create record' });
     await expect(save).toHaveCSS('border-top-style', 'solid');
     expect(await save.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(
       'rgba(0, 0, 0, 0)',
@@ -81,7 +84,7 @@ for (const kind of ['project_milestone', 'technical_change'] as const) {
     else await create.locator('input[name="change_made"]').fill('Verified operational change');
     await create.locator('textarea[name="reason"]').fill('Create browser test record');
     await create.locator('input[name="confirmed"]').check();
-    await create.getByRole('button', { name: 'Save changes' }).click();
+    await create.getByRole('button', { name: 'Create record' }).click();
     let row = page
       .locator('article')
       .filter({ has: page.getByRole('heading', { name, exact: true }) });
@@ -93,9 +96,12 @@ for (const kind of ['project_milestone', 'technical_change'] as const) {
     await row.locator('textarea[name="reason"]').fill('Correct browser record');
     await row.locator('input[name="confirmed"]').check();
     await row.getByRole('button', { name: 'Save changes' }).click();
-    row = page
-      .locator('article')
-      .filter({ has: page.getByRole('heading', { name: name + ' updated', exact: true }) });
+    row = page.locator('article').filter({
+      has: page.getByRole('heading', {
+        name: name + ' updated',
+        exact: true,
+      }),
+    });
     await expect(row).toBeVisible();
     await row.getByText('Edit', { exact: true }).click();
     await row.locator('textarea[name="reason"]').fill('Delete browser record');

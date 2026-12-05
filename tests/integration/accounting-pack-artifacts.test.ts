@@ -10,7 +10,8 @@ import { createDatabase, V3Repository } from '@ja/database';
 import {
   ACCOUNTING_PACK_DATA_TEMPLATE_VERSION,
   ACCOUNTING_PACK_PDF_TEMPLATE_VERSION,
-  SPREADSHEET_TEMPLATE_VERSION,
+  ACCOUNTING_PACK_COST_FX_SCHEMA,
+  accountingPackExportTemplateVersion,
   type Principal,
 } from '@ja/domain';
 import { runArtifactJobs } from '@ja/reporting';
@@ -533,10 +534,10 @@ describe('Accounting Pack artifact lifecycle', () => {
       packId: pack.id,
       templateVersions: {
         pdf: ACCOUNTING_PACK_PDF_TEMPLATE_VERSION,
-        xlsx: SPREADSHEET_TEMPLATE_VERSION,
+        xlsx: accountingPackExportTemplateVersion('xlsx', ACCOUNTING_PACK_COST_FX_SCHEMA),
         invoice_csv: ACCOUNTING_PACK_DATA_TEMPLATE_VERSION,
-        expense_csv: ACCOUNTING_PACK_DATA_TEMPLATE_VERSION,
-        json: ACCOUNTING_PACK_DATA_TEMPLATE_VERSION,
+        expense_csv: accountingPackExportTemplateVersion('expense_csv', ACCOUNTING_PACK_COST_FX_SCHEMA),
+        json: accountingPackExportTemplateVersion('json', ACCOUNTING_PACK_COST_FX_SCHEMA),
       },
     });
     expect(

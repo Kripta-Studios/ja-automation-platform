@@ -51,6 +51,17 @@ const copy = {
     'Tarifa por hora al cliente ({currency}, opcional)',
     'Tarifa horária do cliente ({currency}, opcional)',
   ],
+  copySettings: [
+    'Copy settings from another project of this client',
+    'Copiar la configuración de otro proyecto de este cliente',
+    'Copiar a configuração de outro projeto deste cliente',
+  ],
+  copySourceProject: ['Project to copy from', 'Proyecto de origen', 'Projeto de origem'],
+  copySettingsHelp: [
+    'Copies rates, overtime, extras, tax and invoice settings from {project}. Later changes there do not follow.',
+    'Copia tarifas, horas extra, extras, impuesto y facturas de {project}. Los cambios posteriores allí no se copian.',
+    'Copia tarifas, horas extras, extras, imposto e faturas de {project}. Mudanças futuras lá não são copiadas.',
+  ],
   clientRateHint: [
     'Used to price approved hours on invoices. Rates per worker can be added later.',
     'Se usa para valorar las horas aprobadas en las facturas. Luego puedes añadir tarifas por trabajador.',

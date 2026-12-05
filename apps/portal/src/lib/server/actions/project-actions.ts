@@ -23,6 +23,7 @@ import {
   V3ValidationError,
   ValidationError,
   ProjectPersonDefaultsRepository,
+  createProjectWithCopiedSettings,
   ProjectExtraDefaultsRepository,
   SupplierWorkforceRepository,
   archiveClientContact,
@@ -1212,6 +1213,8 @@ export const projectActions = {
       initialWorkerIds,
       initialWorkersStartOn: data.get('initialWorkersStartOn')?.toString() ?? undefined,
     });
+    const copySource = String(values.copySettingsFrom ?? '').trim();
+    delete values.copySettingsFrom;
     // Optional project-wide client hourly rate shown on the simplified form.
     const clientHourlyRate = String(values.clientHourlyRate ?? '').trim();
     delete values.clientHourlyRate;
@@ -1322,6 +1325,7 @@ export const projectActions = {
     const parsed = projectInputSchema.safeParse(values);
     const retainedValues = {
       ...values,
+      copySettingsFrom: copySource,
       costCenterCode: enteredCostCenter,
       clientHourlyRate,
       personDefaultsJson,
@@ -1379,10 +1383,12 @@ export const projectActions = {
     const context = openPortalRepository(locals);
     try {
       const result = withAssignmentFinanceTransaction(context.sqlite, () => {
-        const created = context.repository.createProject(context.principal, {
-          ...parsed.data,
-          initialWorkerIds: [],
-        });
+        const input = { ...parsed.data, initialWorkerIds: [] };
+        if (copySource && (clientHourlyRateMinor !== null || defaults.data || assignments.data.length))
+          throw new ValidationError('Choose copied settings or manual starting rates and assignments.');
+        const created = copySource
+          ? createProjectWithCopiedSettings(context.sqlite, context.repository, context.principal, input, copySource)
+          : context.repository.createProject(context.principal, input);
         if (clientHourlyRateMinor !== null)
           context.v3.createClientLaborRate(context.principal, {
             projectId: created.id,

@@ -180,6 +180,7 @@ export type PortalData = {
   canReviewTime?: boolean;
   overview?: TimeOverviewData;
   contacts?: PortalRow[];
+  projectSettingsCopyChoices?: Array<{ id: string; client_id: string; name: string; currency: string }>;
   projectOfficeChoices?: { id: string; client_id: string; name: string }[];
   /** People directory (projects?view=team) projections; see team-directory-load.ts. */
   teamStats?: PortalRow[];

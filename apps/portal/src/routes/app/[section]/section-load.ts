@@ -1469,6 +1469,13 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             context.principal.role === 'worker' || teamView || !projectPeopleLoaded
               ? []
               : context.repository.listAllClientContacts(context.principal),
+          projectSettingsCopyChoices:
+            projectWorkflowFrom(url) === 'new-project' &&
+            ['owner_admin', 'finance_admin'].includes(context.principal.role)
+              ? context.sqlite.prepare(
+                  'SELECT id,client_id,name,currency FROM project ORDER BY created_at DESC,id DESC',
+                ).all() as Array<{ id: string; client_id: string; name: string; currency: string }>
+              : [],
           projectOfficeChoices:
             projectWorkflowFrom(url) === 'new-project' &&
             canManageClients(context.principal) &&

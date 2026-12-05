@@ -3,7 +3,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
-import { portal, signIn } from './auth.js';
+import { PortalRepository } from '@ja/database';
+import type { Currency } from '@ja/money';
+import { liveSessionPrincipal } from './support/live-session.js';
+import { e2eCredentials, portal, signIn } from './auth.js';
 import { e2eRoot, readE2EFixturePointer } from './environment.js';
 
 const evidenceDir = join(e2eRoot, 'docs/evidence/error-warning-candidate/owner-billing-management');
@@ -87,6 +90,124 @@ function isolatedIssuedInvoice(viewport: string) {
     db.close();
   }
 }
+
+
+test('Owner corrects a sent invoice and confirms deletion of a paid invoice after reviewing its payments', async ({ page }) => {
+  await signIn(page, 'owner');
+  const db = database();
+  try {
+    const sent = isolatedIssuedInvoice('sent');
+    db.prepare("UPDATE invoice SET state='sent', sent_at=issued_at WHERE id=?").run(sent.id);
+    await page.goto(portal('/billing/invoices/' + sent.id + '?lang=en'));
+    await page.locator('[data-invoice-fix]').click();
+    await expect(page.locator('#invoice-issued-correction')).toHaveAttribute('open', '');
+    await page.locator('[data-invoice-title-input]').fill('Corrected owner fixture');
+    const fixed = page.waitForResponse((response) => response.url().endsWith('/' + sent.id + '/fix') && response.request().method() === 'POST');
+    await page.locator('[data-invoice-title-save]').click();
+    expect((await fixed).status()).toBe(200);
+    await expect(page.locator('[data-invoice-title-field] [role=status]')).toBeVisible();
+    await page.reload();
+    await expect(page.locator('[data-invoice-title-input]')).toHaveValue('Corrected owner fixture');
+    await expect(page.locator('[data-invoice-version="2"]')).toContainText(sent.number);
+    await expect(page.locator('[data-invoice-version="1"]')).toContainText(sent.number);
+    expect(db.prepare('SELECT state,invoice_number FROM invoice WHERE id=?').get(sent.id))
+      .toEqual({ state: 'sent', invoice_number: sent.number });
+    expect(db.prepare("SELECT count(*) n FROM outbox_event WHERE topic='invoice.email.requested' AND aggregate_id=?").get(sent.id)).toEqual({ n: 0 });
+
+    const paid = isolatedIssuedInvoice('paid');
+    const row = db.prepare('SELECT currency,issued_at,CAST(total_minor AS TEXT) amount FROM invoice WHERE id=?').get(paid.id)!;
+    const total = BigInt(String(row.amount));
+    expect(total).toBeGreaterThan(1n);
+    const repo = new PortalRepository(db);
+    const user = db.prepare('SELECT id FROM user WHERE email=?').get(e2eCredentials.owner.email)!;
+    const owner = liveSessionPrincipal(db, repo, String(user.id));
+    const amounts = [total / 2n, total - total / 2n];
+    for (const [index, amount] of amounts.entries()) {
+      repo.recordPayment(owner, { invoiceId: paid.id, amountMinor: amount, currency: String(row.currency) as Currency,
+        receivedAt: String(row.issued_at), reference: 'Fixture payment ' + index, idempotencyKey: paid.id + '-' + index });
+    }
+    expect(db.prepare('SELECT state FROM invoice WHERE id=?').get(paid.id)).toEqual({ state: 'paid' });
+    await page.goto(portal('/billing/invoices/' + paid.id + '?lang=en'));
+    await page.locator('[data-invoice-more] summary').click();
+    await page.locator('[data-invoice-delete-review]').click();
+    const warning = page.locator('[data-invoice-delete-payments="2"]');
+    await expect(warning).toBeVisible();
+    const lines = warning.locator('[data-invoice-delete-payment]');
+    await expect(lines).toHaveCount(2);
+    const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: String(row.currency) });
+    const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(String(row.issued_at)));
+    expect((await lines.locator('strong').allTextContents()).sort()).toEqual(
+      amounts.map((amount) => money.format(Number(amount) / 100)).sort(),
+    );
+    await expect(lines.nth(0)).toContainText(date);
+    await expect(lines.nth(1)).toContainText(date);
+    await expect(warning).toContainText(money.format(Number(total) / 100));
+    await page.locator('[data-invoice-delete-reason]').fill('Remove synthetic paid invoice');
+    const typed = page.locator('[data-invoice-delete-confirm]');
+    const confirm = page.locator('[data-invoice-delete-yes]');
+    await typed.fill('WRONG');
+    await expect(confirm).toBeDisabled();
+    await typed.fill(paid.number);
+    await expect(confirm).toBeEnabled();
+    const deleted = page.waitForResponse((response) => response.url().endsWith('/' + paid.id + '/delete-for-good') && response.request().method() === 'POST');
+    await confirm.click();
+    expect((await deleted).status()).toBe(200);
+    expect(db.prepare('SELECT id FROM invoice WHERE id=?').get(paid.id)).toBeUndefined();
+    expect(db.prepare('SELECT COUNT(*) n FROM payment WHERE invoice_id=?').get(paid.id)).toEqual({ n: 0 });
+    const audit = db.prepare("SELECT details_json FROM audit_event WHERE entity_id=? AND action LIKE 'owner.test_data%' ORDER BY rowid DESC LIMIT 1").get(paid.id);
+    expect(JSON.parse(String(audit?.details_json)).payments).toMatchObject({ count: 2, totalMinor: total.toString() });
+  } finally {
+    db.close();
+  }
+});
+
+test('Owner reviews a draft expense release and follows the invoice for an issued expense', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop');
+  await signIn(page, 'owner');
+  const db = database();
+  try {
+    const candidates = db.prepare(
+      "SELECT e.id, s.invoice_id FROM expense e JOIN invoice_source s ON s.source_id=e.id AND s.source_type='expense' JOIN invoice i ON i.id=s.invoice_id WHERE i.state='draft' AND e.approval_state='approved' AND e.invoice_id IS NULL ORDER BY e.id",
+    ).all();
+    let target: { expenseId: string; invoiceId: string } | undefined;
+    for (const candidate of candidates) {
+      const expenseId = String(candidate.id);
+      const response = await page.request.get(portal('/api/expenses/' + expenseId + '/owner-controls'));
+      expect(response.ok()).toBeTruthy();
+      const status = await response.json();
+      if ((status.status ?? status).blocks?.edit?.fix?.action === 'release_draft') {
+        target = { expenseId, invoiceId: String(candidate.invoice_id) };
+        break;
+      }
+    }
+    if (!target) throw new Error('Disposable browser fixture requires a releasable expense on a draft invoice');
+    const { expenseId, invoiceId } = target;
+    await page.goto(portal('/expenses/' + expenseId + '?lang=en'));
+    await page.locator('a[href="#owner-expense-edit"]').click();
+    const form = page.locator('[data-owner-expense-edit]');
+    await form.locator('textarea').fill('Browser fixture: correct draft expense description');
+    await form.locator('input[minlength="3"]').fill('Correct the fixture description');
+    await form.locator('[data-owner-expense-edit-submit]').click();
+    const consent = form.locator('[data-owner-expense-draft-ask]');
+    await expect(consent).toBeVisible();
+    const link = () => db.prepare("SELECT invoice_id FROM invoice_source WHERE invoice_id=? AND source_type='expense' AND source_id=?").get(invoiceId, expenseId);
+    expect(link()).toEqual({ invoice_id: invoiceId });
+    await consent.getByRole('button').click();
+    await expect.poll(link).toBeUndefined();
+    expect(db.prepare('SELECT description FROM expense WHERE id=?').get(expenseId)).toEqual({ description: 'Browser fixture: correct draft expense description' });
+
+    // Model the issued link on the same disposable expense. The UI must direct corrections to its invoice.
+    const issued = isolatedIssuedInvoice('expense');
+    db.prepare('UPDATE expense SET invoice_id=? WHERE id=? AND invoice_id IS NULL').run(issued.id, expenseId);
+    await page.reload();
+    await page.locator('a[href="#owner-expense-edit"]').click();
+    const fix = page.locator('#owner-expense-edit [data-owner-expense-fix]');
+    await expect(fix).toBeVisible();
+    await expect(fix).toHaveAttribute('href', new RegExp('/billing/invoices/' + issued.id + '(?:[?#]|$)'));
+    await fix.click();
+    await expect(page).toHaveURL(new RegExp('/billing/invoices/' + issued.id));
+  } finally { db.close(); }
+});
 
 async function openInvoice(page: Page, id: string, viewport: string) {
   if (viewport === 'phone-390') {

@@ -394,9 +394,15 @@ describe('Owner expense edit and R1 quantity x unit (migration 0102)', () => {
     expect(() =>
       f.sqlite.prepare('UPDATE expense SET quantity=2,amount_minor=8000 WHERE id=?').run(id),
     ).toThrow(/immutable/u);
+    const confirmed = { amountMinor: undefined, quantity: 2, releaseDraft: true };
+    expect(() => f.controls.editExpense(f.owner, editOf(f, id, { ...confirmed, draftInvoiceId: 'other-draft' }))).toThrow(/changed/i);
+    const batch = { operation: 'delete' as const, reason: 'Remove incorrect expense', releaseDraft: true };
+    expect(() => f.controls.applyBatch(f.owner, { ...batch, items: [{ id, version: f.version(id), draftInvoiceId:  'other-draft' }] })).toThrow();
+    expect(onDraft().map(row => row.invoice_id)).toEqual([draft.id]);
+    expect(f.row(id)).toEqual(before);
     const result = f.controls.editExpense(
       f.owner,
-      editOf(f, id, { amountMinor: undefined, quantity: 2, releaseDraft: true }),
+      editOf(f, id, { ...confirmed, draftInvoiceId: draft.id }),
     ) as { releasedDrafts?: Array<{ invoiceId: string }> };
     expect(result.releasedDrafts?.map((entry) => entry.invoiceId)).toEqual([draft.id]);
     expect(onDraft()).toEqual([]);

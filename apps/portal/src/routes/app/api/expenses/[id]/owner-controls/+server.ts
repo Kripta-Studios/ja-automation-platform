@@ -35,6 +35,7 @@ const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,199}$/u);
 const reason = z.string().trim().min(3).max(2000);
 const version = z.number().int().min(1);
 const releaseDraft = z.boolean().optional();
+const draftInvoiceId = id.optional();
 const editFields = {
   version,
   reason,
@@ -59,6 +60,7 @@ const bodySchema = z.discriminatedUnion('operation', [
       reason,
       reference: z.string().trim().max(200).optional(),
       releaseDraft,
+      draftInvoiceId,
       income: externalIncomeBody.optional(),
     })
     .strict(),
@@ -74,9 +76,9 @@ const bodySchema = z.discriminatedUnion('operation', [
     })
     .strict(),
   z.object({ operation: z.literal('undo_delete'), version, reason }).strict(),
-  z.object({ operation: z.literal('delete'), version, reason, releaseDraft }).strict(),
-  z.object({ operation: z.literal('reopen'), version, reason, releaseDraft }).strict(),
-  z.object({ operation: z.literal('edit'), ...editFields, releaseDraft }).strict(),
+  z.object({ operation: z.literal('delete'), version, reason, releaseDraft, draftInvoiceId }).strict(),
+  z.object({ operation: z.literal('reopen'), version, reason, releaseDraft, draftInvoiceId }).strict(),
+  z.object({ operation: z.literal('edit'), ...editFields, releaseDraft, draftInvoiceId }).strict(),
   z.object({ operation: z.literal('edit_and_approve'), ...editFields }).strict(),
 ]);
 
@@ -127,7 +129,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         version: input.version,
         reason: input.reason,
         reference: input.reference ?? null,
-        releaseDraft: input.releaseDraft === true,
+        draftInvoiceId: input.draftInvoiceId, releaseDraft: input.releaseDraft === true,
         income: input.income ?? null,
       });
     else if (input.operation === 'undo_delete')
@@ -167,12 +169,12 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         input.operation === 'edit' && backOffice
           ? new BackOfficeChanges(context.sqlite, { expenses: controls }).editExpense(
               context.principal,
-              { ...values, releaseDraft: input.releaseDraft === true },
+              { ...values, draftInvoiceId: input.draftInvoiceId, releaseDraft: input.releaseDraft === true },
             )
           : input.operation === 'edit'
             ? controls.editExpense(context.principal, {
                 ...values,
-                releaseDraft: input.releaseDraft === true,
+                draftInvoiceId: input.draftInvoiceId, releaseDraft: input.releaseDraft === true,
               })
             : controls.editAndApprove(context.principal, values);
     } else
@@ -181,7 +183,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         version: input.version,
         operation: input.operation,
         reason: input.reason,
-        releaseDraft: input.releaseDraft === true,
+        draftInvoiceId: input.draftInvoiceId, releaseDraft: input.releaseDraft === true,
       });
     return json({ success: true, operation: input.operation, result }, { headers });
   } catch (caught) {

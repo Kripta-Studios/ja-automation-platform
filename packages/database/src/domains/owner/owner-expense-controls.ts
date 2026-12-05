@@ -266,6 +266,7 @@ export type OwnerExpenseEditInput = Readonly<{
   assignmentExtraItemId?: string | null;
   clientTreatment?: 'reimbursable' | 'non_billable';
   releaseDraft?: boolean;
+  draftInvoiceId?: string;
   /** Extend (or create) the assignment when the expense lands on a day it does not cover. */
   ensureAssignment?: boolean;
 }>;
@@ -1056,6 +1057,12 @@ export class OwnerExpenseControls {
     };
   }
 
+  private confirmDraft(input: { releaseDraft?: boolean; draftInvoiceId?: string }, facts: Facts): boolean {
+    if (!input.releaseDraft) return false;
+    if (!input.draftInvoiceId || facts.holder?.invoiceId !== input.draftInvoiceId) throw this.staleError();
+    return true;
+  }
+
   private release(
     principal: Principal,
     row: ExpenseRow,
@@ -1100,6 +1107,7 @@ export class OwnerExpenseControls {
       reason: string;
       reference?: string | null;
       releaseDraft?: boolean;
+      draftInvoiceId?: string;
       /** Optional: what the client was invoiced outside for this expense (income in Money). */
       income?: ExternalIncomeInput | null;
     },
@@ -1119,7 +1127,7 @@ export class OwnerExpenseControls {
       let row = this.row(input.expenseId);
       if (row.version !== input.version) throw this.staleError();
       let facts = this.factsOf(row);
-      const releaseDraft = input.releaseDraft === true;
+      const releaseDraft = this.confirmDraft(input, facts);
       const blocked = this.markBlock(row, facts, releaseDraft);
       if (blocked) throw this.blockedError(blocked, row, facts, principal);
       const release = this.release(principal, row, facts, releaseDraft, 'mark_external', reason);
@@ -1470,6 +1478,7 @@ export class OwnerExpenseControls {
       operation: 'delete' | 'reopen';
       reason: string;
       releaseDraft?: boolean;
+      draftInvoiceId?: string;
     },
     extra?: ApplyExtra,
   ): {
@@ -1486,7 +1495,7 @@ export class OwnerExpenseControls {
       let row = this.row(input.expenseId);
       if (row.version !== input.version) throw this.staleError();
       let facts = this.factsOf(row);
-      const releaseDraft = input.releaseDraft === true;
+      const releaseDraft = this.confirmDraft(input, facts);
       const blocked = this.manageBlock(row, facts, input.operation, releaseDraft);
       if (blocked) throw this.blockedError(blocked, row, facts, principal);
       const release = this.release(principal, row, facts, releaseDraft, input.operation, reason);
@@ -1853,7 +1862,7 @@ export class OwnerExpenseControls {
       let row = this.row(input.expenseId);
       if (row.version !== input.version) throw this.staleError();
       let facts = this.factsOf(row);
-      const releaseDraft = input.releaseDraft === true;
+      const releaseDraft = this.confirmDraft(input, facts);
       const blocked = this.editBlock(row, facts, releaseDraft);
       if (blocked) throw this.blockedError(blocked, row, facts, principal);
       const release = this.release(principal, row, facts, releaseDraft, 'edit', reason);
@@ -1895,7 +1904,7 @@ export class OwnerExpenseControls {
       if (approved && switches.approvedEditsNeedOwner)
         throw new AccessDeniedError(BACK_OFFICE_CANNOT);
       let facts = this.factsOf(row);
-      const releaseDraft = input.releaseDraft === true;
+      const releaseDraft = this.confirmDraft(input, facts);
       const blocked = this.editBlock(row, facts, releaseDraft);
       if (blocked) throw this.blockedError(blocked, row, facts, principal);
       const release = this.release(principal, row, facts, releaseDraft, 'edit', reason);
@@ -1965,7 +1974,7 @@ export class OwnerExpenseControls {
       reference?: string | null;
       change?: unknown;
       releaseDraft?: boolean;
-      items: ReadonlyArray<{ id: string; version: number }>;
+      items: ReadonlyArray<{ id: string; version: number; draftInvoiceId?: string | null }>;
     },
   ): OwnerExpenseBatchResult {
     const operation = input?.operation;
@@ -2031,7 +2040,7 @@ export class OwnerExpenseControls {
         const rowFacts = row ? facts.get(row.id) : undefined;
         let found = !row
           ? block('not_found', MESSAGES.notFound)
-          : row.version !== item.version
+          : row.version !== item.version || (releaseDraft && (rowFacts?.holder?.invoiceId ?? null) !== (item.draftInvoiceId ?? null))
             ? block('stale', MESSAGES.stale)
             : this.operationBlock(operation, row, rowFacts!, isOwner, releaseDraft);
         if (!found && row && change) {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ConflictError, R4_SCHEMA_MISSING_MESSAGE, financePeriod, financeSummary } from '@ja/database';
+import { ConflictError, financePeriod, financeSummary } from '@ja/database';
 import {
   closeFinanceEngineFixture,
   createFinanceEngineFixture,
@@ -14,7 +14,7 @@ import {
 const fixtures: FinanceEngineFixture[] = [];
 afterEach(() => fixtures.splice(0).forEach(closeFinanceEngineFixture));
 
-function setup(options: Parameters<typeof createFinanceEngineFixture>[0] = { r4Schema: true }) {
+function setup(options: Parameters<typeof createFinanceEngineFixture>[0] = {}) {
   const f = createFinanceEngineFixture(options);
   fixtures.push(f);
   f.setup({ roundHoursUp: false });
@@ -129,21 +129,8 @@ describe('Add overhead per hour', () => {
     ).toEqual({ n: 1 });
   });
 
-  it('answers the R4 schema message while the database update is missing', () => {
-    const f = setup({ r4Schema: false });
-    expect(f.repository.projectOverheadState(f.owner, f.project.id).available).toBe(false);
-    expect(() =>
-      f.repository.setProjectOverhead(f.owner, {
-        projectId: f.project.id,
-        enabled: true,
-        effectiveFrom: '2026-11-15',
-        reason: 'x',
-      }),
-    ).toThrow(R4_SCHEMA_MISSING_MESSAGE);
-  });
-
   it('does not create a first policy (that would end the legacy time rules)', () => {
-    const f = setup({ r4Schema: true, weeklyRules: false });
+    const f = setup({ weeklyRules: false });
     expect(f.repository.projectOverheadState(f.owner, f.project.id)).toMatchObject({ hasPolicy: false });
     expect(() =>
       f.repository.setProjectOverhead(f.owner, {

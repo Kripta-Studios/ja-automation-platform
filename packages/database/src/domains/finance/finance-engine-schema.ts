@@ -1,13 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 /**
- * Runtime detection of the R4 schema (docs/r-migrations/R4-schema.sql). The numbered
- * migration is created by the lead at integration; until it is applied every R4 write is
- * skipped and every R4 read falls back to today's behaviour:
- * - the invoice freeze writes the 0020 kinds (`time`, `expense`) exactly as before;
- * - issued invoices are read through those kinds (label "Cost frozen with the old rule");
- * - the overhead overlay is off.
- * Results are cached per connection once present (columns are never dropped).
+ * Runtime detection of the R4 schema (migration 0105_finance_engine_cost_lines). Every
+ * database built by this release has it; the checks stay so a code path never writes columns
+ * a database copy restored from before 0105 lacks (it then keeps the previous behaviour:
+ * the freeze writes the 0020 kinds only, issued invoices are read through those kinds, the
+ * overhead overlay is off). Results are cached per connection once present.
  */
 const ready = new WeakMap<DatabaseSync, { snapshot: boolean; overhead: boolean }>();
 

@@ -21,7 +21,7 @@ afterEach(() => fixtures.splice(0).forEach(closeFinanceEngineFixture));
 describe('Home "This month" = Money', () => {
   it('returns the same summary for Home and for Money without a period', () => {
     clearFinanceEngineCache();
-    const f = createFinanceEngineFixture({ r4Schema: true });
+    const f = createFinanceEngineFixture();
     fixtures.push(f);
     f.setup({ roundHoursUp: false });
     f.time('2026-12-01', 480);

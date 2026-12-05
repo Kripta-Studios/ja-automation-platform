@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { AssignmentExtrasRepository, FinanceEngine, resetR4SchemaDetection } from '@ja/database';
+import { AssignmentExtrasRepository, FinanceEngine } from '@ja/database';
 import {
   closeB5LifecycleSecurityFixture,
   createB5LifecycleSecurityFixture,
@@ -36,15 +34,10 @@ export const AL_JOMAIH_ENTRIES: ReadonlyArray<readonly [string, string, number]>
   ['2026-12-02', 'regular', 659],
 ];
 
-export const R4_SCHEMA_SQL = readFileSync(
-  join(import.meta.dirname, '..', '..', 'docs', 'r-migrations', 'R4-schema.sql'),
-  'utf8',
-);
-
 export type FinanceEngineFixture = ReturnType<typeof createFinanceEngineFixture>;
 
 export function createFinanceEngineFixture(
-  options: Readonly<{ r4Schema?: boolean; weeklyRules?: boolean; legalEntity?: boolean }> = {},
+  options: Readonly<{ weeklyRules?: boolean; legalEntity?: boolean }> = {},
 ) {
   const base = createB5LifecycleSecurityFixture();
   const f = {
@@ -53,10 +46,6 @@ export function createFinanceEngineFixture(
     finance: stepUpB5Principal(base.sqlite, base.finance, 'finance-engine'),
     worker: stepUpB5Principal(base.sqlite, base.worker, 'finance-engine'),
   };
-  if (options.r4Schema) {
-    f.sqlite.exec(R4_SCHEMA_SQL);
-    resetR4SchemaDetection(f.sqlite);
-  }
   for (const [day, rate] of Object.entries(ECB_USD_PER_EUR))
     f.sqlite
       .prepare(
@@ -200,6 +189,24 @@ export function createFinanceEngineFixture(
       perDiemWorkerMinor: workerMinor,
     });
 
+  /** R1 pay currency of the person on the project (project_member.pay_currency; null = project). */
+  const payCurrency = (currency: string | null) =>
+    f.sqlite
+      .prepare('UPDATE project_member SET pay_currency=? WHERE project_id=? AND user_id=?')
+      .run(currency, f.project.id, f.worker.userId);
+
+  /**
+   * Per diem whose worker side is in `workerCurrency` (R1: assignment_extra.worker_currency is
+   * the pay currency when the Extras are saved) while the hours stay paid in the project
+   * currency, as for a version saved before the pay currency changed back.
+   */
+  const perDiemPaidIn = (workerCurrency: string, clientMinor: string, workerMinor: string, version = 0) => {
+    payCurrency(workerCurrency);
+    const saved = perDiem(clientMinor, workerMinor, version);
+    payCurrency(null);
+    return saved;
+  };
+
   /**
    * An approved expense paid by the worker. `classify` makes it billable at cost with the
    * given confirmed project-currency amount (decided outside this test's scope).
@@ -257,7 +264,7 @@ export function createFinanceEngineFixture(
 
   const engine = () => new FinanceEngine(f.sqlite);
 
-  return { ...f, member, billing, setup, time, perDiem, expense, issue, engine };
+  return { ...f, member, billing, setup, time, perDiem, perDiemPaidIn, payCurrency, expense, issue, engine };
 }
 
 export function closeFinanceEngineFixture(fixture: { sqlite: unknown } & B5LifecycleSecurityFixture): void {

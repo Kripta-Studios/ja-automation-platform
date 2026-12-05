@@ -11,8 +11,8 @@ import {
 const fixtures: FinanceEngineFixture[] = [];
 afterEach(() => fixtures.splice(0).forEach(closeFinanceEngineFixture));
 
-function khs(r4Schema: boolean) {
-  const f = createFinanceEngineFixture({ r4Schema });
+function khs() {
+  const f = createFinanceEngineFixture();
   fixtures.push(f);
   f.setup({ roundHoursUp: true, roundPaidHoursUp: true });
   // As in production: the cost rule holds the same figure as the pay rule (plan 08 3.4).
@@ -23,8 +23,8 @@ function khs(r4Schema: boolean) {
     hourlyRateMinor: 3000n,
     effectiveFrom: '2026-07-01',
   });
-  if (r4Schema) f.sqlite.exec("ALTER TABLE assignment_extra ADD COLUMN worker_currency TEXT DEFAULT 'USD'");
-  f.perDiem('5000', '4000');
+  // R1: the per diem worker side is in USD (assignment_extra.worker_currency), hours in EUR.
+  f.perDiemPaidIn('USD', '5000', '4000');
   for (const [date, category, minutes] of AL_JOMAIH_ENTRIES) f.time(date, minutes, category);
   return f;
 }
@@ -40,9 +40,9 @@ const rows = (f: FinanceEngineFixture, invoiceId: string) =>
     )
     .all(invoiceId) as Row[];
 
-describe('freeze per invoice (R4 schema present)', () => {
+describe('freeze per invoice', () => {
   it('writes the cost lines with currency, rate and date inside the issue, plus the mirror rows', () => {
-    const f = khs(true);
+    const f = khs();
     const live = totalsJson(
       totalsOf(f.engine().projectEconomics(f.project.id, '2026-11-27', '2026-12-02', f.finance).lines, 'EUR'),
     );
@@ -103,7 +103,7 @@ describe('freeze per invoice (R4 schema present)', () => {
   });
 
   it('frozen rows stay append-only', () => {
-    const f = khs(true);
+    const f = khs();
     const invoiceId = f.issue('2026-11-27', '2026-12-02');
     expect(() =>
       f.sqlite.prepare('UPDATE finance_internal_cost_snapshot SET amount_minor=0 WHERE invoice_id=?').run(invoiceId),
@@ -125,27 +125,5 @@ describe('freeze per invoice (R4 schema present)', () => {
       'supplier_bill',
       'overhead',
     ]);
-  });
-});
-
-describe('without the R4 schema (before the lead adds the migration)', () => {
-  it('the freeze writes only the old kinds and the invoice reads "Cost frozen with the old rule"', () => {
-    const f = khs(false);
-    const invoiceId = f.issue('2026-11-27', '2026-12-02');
-    const kinds = f.sqlite
-      .prepare('SELECT DISTINCT source_kind FROM finance_internal_cost_snapshot')
-      .all() as Array<{ source_kind: string }>;
-    expect(kinds.map((row) => row.source_kind)).toEqual(['time']);
-    const lines = f.engine().projectEconomics(f.project.id, '2026-11-27', '2026-12-02', f.finance).lines;
-    const cost = lines.filter((line) => line.side === 'cost');
-    expect(cost.every((line) => line.flags.includes('old_cost_rule') && line.state === 'frozen')).toBe(true);
-    // Old rule: hours at the cost per hour of that day (62:54 x 30.00), no rounding, no extras.
-    expect(cost.filter((line) => line.kind === 'extra')).toEqual([]);
-    expect(cost.reduce((sum, line) => sum + BigInt(line.convertedMinor!), 0n)).toBe(188_700n);
-    const ledger = (f.v3.masterLedger(f.finance) as Array<Record<string, unknown>>).find(
-      (row) => row.invoiceId === invoiceId,
-    )!;
-    expect(ledger.costBasis).toBe('old_rule');
-    expect(ledger.costFrozenAt).toBe(ledger.issueDate);
   });
 });

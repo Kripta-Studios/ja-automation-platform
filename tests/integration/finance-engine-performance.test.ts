@@ -62,7 +62,7 @@ async function timed(handler: typeof summaryGet, path: string) {
 const period = 'period=custom&from=2026-01-01&to=2026-12-02';
 
 beforeAll(() => {
-  f = createFinanceEngineFixture({ r4Schema: true });
+  f = createFinanceEngineFixture();
   f.setup({ roundHoursUp: true, roundPaidHoursUp: true });
   f.perDiem('5000', '4000');
   const template = f.time('2026-01-05', 480);

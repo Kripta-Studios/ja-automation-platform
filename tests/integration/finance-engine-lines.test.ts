@@ -140,9 +140,8 @@ describe('finance engine: Al Jomaih (plan 08 9.1)', () => {
 describe('finance engine: currencies (plan 08 9.2, 9.3)', () => {
   it('40.00 USD paid and 50.00 EUR invoiced per day: 107.24 EUR cost, 42.76 EUR profit, estimate', () => {
     const f = setup({ weeklyRules: false });
-    // R1 stand-in: the Extras worker side is in USD (assignment_extra.worker_currency).
-    f.sqlite.exec("ALTER TABLE assignment_extra ADD COLUMN worker_currency TEXT DEFAULT 'USD'");
-    f.perDiem('5000', '4000');
+    // R1: the Extras worker side is in USD (assignment_extra.worker_currency).
+    f.perDiemPaidIn('USD', '5000', '4000');
     f.time('2026-11-08', 420, 'travel');
     f.time('2026-11-09', 480, 'travel');
     f.time('2026-11-10', 540, 'regular');

@@ -354,6 +354,21 @@ export class ProjectBillingSetupRepository {
     return row?.roundHoursUp === 1;
   }
 
+  /** First billing setup uses the default recorded at project creation. A saved revision always wins. */
+  invoiceHoursRoundingForSetup(principal: Principal, projectId: string): boolean {
+    this.assertReadable(principal);
+    const row = this.sqlite.prepare(
+      `SELECT COALESCE(
+         (SELECT COALESCE(json_extract(config_json,'$.roundHoursUp'),0)
+          FROM project_billing_setup_revision WHERE project_id=? ORDER BY version DESC LIMIT 1),
+         (SELECT json_extract(details_json,'$.defaultInvoiceHoursRounding') FROM audit_event
+          WHERE project_id=? AND action='project.create' AND entity_type='project' AND entity_id=project_id LIMIT 1),
+         0
+       ) AS enabled`,
+    ).get(projectId, projectId) as { enabled: number };
+    return row.enabled === 1;
+  }
+
   /** "Also round up the hours you pay" as last saved in the project's billing setup. */
   roundsPaidHoursUp(principal: Principal, projectId: string): boolean {
     this.assertReadable(principal);

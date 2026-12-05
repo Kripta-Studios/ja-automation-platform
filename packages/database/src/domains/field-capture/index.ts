@@ -10,6 +10,7 @@ import {
 } from '../../repository.ts';
 import { assertLiveSession } from '../../core/authorization.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
+import { QUANTITY_FORM_MAX } from '../expenses/expense-quantity.ts';
 
 export type CaptureInput = Readonly<{
   requestKey: string;
@@ -36,6 +37,12 @@ export type CaptureInput = Readonly<{
     description: string;
     currency: string;
     amountMinor: string;
+    /**
+     * Plan 02 section 11: several of the same thing ("4 meals x 40.00"). Both set, or both
+     * absent (a single amount, unchanged); amountMinor is then exactly quantity x unit.
+     */
+    quantity?: number;
+    unitAmountMinor?: string;
     whoPaid: string;
     vendor?: string;
   }>;
@@ -140,6 +147,21 @@ export function validateCapture(input: CaptureInput): CaptureInput {
       throw new ValidationError('Supported currency required');
     if (!/^[1-9]\d{0,14}$/u.test(input.expense.amountMinor))
       throw new ValidationError('Expense amount must be positive');
+    const { quantity, unitAmountMinor } = input.expense;
+    if (quantity !== undefined || unitAmountMinor !== undefined) {
+      if (
+        quantity !== undefined &&
+        (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > QUANTITY_FORM_MAX)
+      )
+        throw new ValidationError('Expense quantity must be a whole number from 1 to 999');
+      if (
+        quantity === undefined ||
+        unitAmountMinor === undefined ||
+        !/^[1-9]\d{0,14}$/u.test(unitAmountMinor) ||
+        BigInt(quantity) * BigInt(unitAmountMinor) !== BigInt(input.expense.amountMinor)
+      )
+        throw new ValidationError('Expense amount must equal quantity x unit amount');
+    }
     if (
       !['worker', 'company_card', 'company_direct', 'client', 'third_party'].includes(
         input.expense.whoPaid,
@@ -270,6 +292,12 @@ export function createFieldCapture(
         description: input.expense.description,
         currency: input.expense.currency as Currency,
         amountMinor: BigInt(input.expense.amountMinor),
+        ...(input.expense.quantity !== undefined && input.expense.unitAmountMinor !== undefined
+          ? {
+              quantity: input.expense.quantity,
+              unitAmountMinor: BigInt(input.expense.unitAmountMinor),
+            }
+          : {}),
         whoPaid: input.expense.whoPaid,
         vendor: input.expense.vendor,
         receiptRequired: false,

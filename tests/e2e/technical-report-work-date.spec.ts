@@ -40,7 +40,8 @@ test('technical report detail displays the recorded work date after reload', asy
   await page.getByLabel('Search register', { exact: true }).fill(systemName);
   const record = page.locator('.report-register-link').filter({ hasText: systemName });
   await expect(record).toHaveCount(1);
-  await expect(record).toContainText(workDate);
+  const displayedDate = await page.evaluate((day) => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(day + 'T00:00:00Z')), workDate);
+  await expect(record).toContainText(displayedDate);
   await record.click();
   await expect(page.locator('.record-detail-header')).toContainText(workDate);
   await page.reload({ waitUntil: 'networkidle' });

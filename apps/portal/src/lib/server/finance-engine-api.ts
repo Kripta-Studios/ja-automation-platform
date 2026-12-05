@@ -244,15 +244,15 @@ export function moneyFinanceSummary(
 ): FinanceSummary | null {
   if (!canReadFinanceEngine(context.principal)) return null;
   try {
-    const engine = new FinanceEngine(context.sqlite);
     const period = financePeriod(
       ['this_month', 'last_month', 'this_year', 'last_year'].includes(periodKey ?? '') ? periodKey : 'this_month',
       today,
     );
     const key = JSON.stringify([context.principal.userId, context.principal.role, period]);
-    return summaryCache(context.sqlite, key, () =>
-      financeSummary(engine, context.principal, period, {}, cachedEconomicsLoader(context, engine)),
-    );
+    return summaryCache(context.sqlite, key, () => {
+      const engine = new FinanceEngine(context.sqlite);
+      return financeSummary(engine, context.principal, period, {}, cachedEconomicsLoader(context, engine));
+    });
   } catch (error) {
     console.error('finance summary unavailable', error instanceof Error ? error.message : error);
     return null;

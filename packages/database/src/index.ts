@@ -907,7 +907,7 @@ export function openDatabase(
   if (!path.startsWith(':')) mkdirSync(dirname(resolve(path)), { recursive: true });
   const sqlite = new DatabaseSync(path);
   sqlite.exec(
-    'PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;',
+    'PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;',
   );
   const defensive = sqlite as DatabaseSync & { enableDefensive?: (enabled: boolean) => void };
   defensive.enableDefensive?.(true);
@@ -915,6 +915,17 @@ export function openDatabase(
 }
 
 export function migrate(sqlite: DatabaseSync): void {
+  // Portal and jobs may start together; a schema writer can outlive the request lock budget.
+  const { timeout } = sqlite.prepare('PRAGMA busy_timeout').get() as { timeout: number };
+  sqlite.exec('PRAGMA busy_timeout=' + Math.max(timeout, 60_000));
+  try {
+    applyMigrations(sqlite);
+  } finally {
+    sqlite.exec('PRAGMA busy_timeout=' + timeout);
+  }
+}
+
+function applyMigrations(sqlite: DatabaseSync): void {
   const configured = process.env.JA_MIGRATIONS_PATH;
   const candidates = configured
     ? [resolve(configured)]

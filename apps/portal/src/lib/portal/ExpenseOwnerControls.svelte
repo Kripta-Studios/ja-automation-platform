@@ -250,7 +250,7 @@
           message = '';
           pending = {
             operation,
-            payload: { ...payload, releaseDraft: true, reasonText: reason },
+            payload: { ...payload, releaseDraft: true, draftInvoiceId: body.invoice?.id, reasonText: reason },
             label: body.invoice?.number || status.draftInvoice?.label || '',
             invoiceId: body.invoice?.id ?? status.draftInvoice?.invoiceId ?? null,
           };

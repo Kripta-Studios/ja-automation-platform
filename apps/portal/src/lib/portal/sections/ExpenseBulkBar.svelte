@@ -86,6 +86,7 @@
   let canUndo = $state(false);
   let blocked = $state<Blocked[] | null>(null);
   let blockedTotal = $state(0);
+  let confirmedHolders = $state<Record<string, string>>({});
   let drafts = $state<Array<{ id: string; label: string }> | null>(null);
   let applyButton = $state<HTMLButtonElement | null>(null);
 
@@ -140,7 +141,10 @@
           ...(op === 'mark_external' && reference.trim() ? { reference: reference.trim() } : {}),
           ...(change ? { change } : {}),
           ...(releaseDraft ? { releaseDraft: true } : {}),
-          items: selected.map((item) => ({ id: item.id, version: item.version })),
+          items: selected.map((item) => ({
+            id: item.id, version: item.version,
+            ...(releaseDraft ? { draftInvoiceId: confirmedHolders[item.id] ?? null } : {}),
+          })),
         }),
       });
       const body = (await response.json().catch(() => ({}))) as {
@@ -169,10 +173,12 @@
           (item) => item.code === 'on_draft_invoice' && item.fix?.action === 'release_draft',
         );
         if (onlyDrafts && !releaseDraft && body.drafts?.length) {
+          confirmedHolders = Object.fromEntries(body.blocked.flatMap(row => row.invoice ? [[row.id, row.invoice.id]] : []));
           drafts = body.drafts;
           blocked = null;
           return;
         }
+        drafts = null;
         blocked = body.blocked;
         blockedTotal = selected.length;
         return;

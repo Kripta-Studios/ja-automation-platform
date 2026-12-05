@@ -35,7 +35,7 @@ const bodySchema = z
     change: change.optional(),
     releaseDraft: z.boolean().optional(),
     items: z
-      .array(z.object({ id, version: z.number().int().min(1) }).strict())
+      .array(z.object({ id, version: z.number().int().min(1), draftInvoiceId: id.nullable().optional() }).strict())
       .min(1)
       .max(200),
   })

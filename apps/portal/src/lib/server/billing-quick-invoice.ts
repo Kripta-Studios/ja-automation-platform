@@ -16,6 +16,7 @@ import {
   ValidationError,
   assertLiveSession,
   setInvoiceDraftPresentation,
+  billedHoursKey,
   clientExtraCharges,
   currentCurrencyConversion,
   expenseArrangementStart,
@@ -35,7 +36,7 @@ import {
 import { periodForCadence, type BillingCadence } from '@ja/billing-engine';
 import type { openPortalRepository } from './portal-repository';
 import { personDisplayName } from '../portal/display-name';
-import { InvoiceLineLabels, nextInvoicePeriod } from '@ja/database';
+import { InvoiceLineLabels, NOT_BILLED_TIME_ENTRY_SQL, nextInvoicePeriod } from '@ja/database';
 import { clientBillingIssues } from '../portal/client-billing-issues';
 
 import { quickInvoiceProfit, type QuickInvoiceProfit } from './invoice-profit';
@@ -114,8 +115,13 @@ export type QuickInvoiceGroup = {
   overrideHours?: boolean;
   /** Assignment extras line (kind 'fee'): per diem or safety allowance, in days or months. */
   extraKind?: 'per_diem' | 'allowance';
+  /** The named item of the line (R1): its kind ('per_diem', 'safety', 'hotel', ...) and own name. */
+  extraItemKind?: string;
+  extraItemName?: string | null;
   extraBasis?: 'day' | 'month';
   units?: number;
+  /** The days (YYYY-MM-DD) or months (YYYY-MM) the extras line charges, for "Days on this invoice". */
+  unitList?: string[];
   /**
    * Extras of days the project already invoiced (the extras were added later, finance review
    * 2026-11-29): listed as "Extras not billed yet".
@@ -142,6 +148,16 @@ export type QuickInvoiceOverrides = {
   people: Array<{ workerId: string; category: string | null; rateMinor: string | null; billedMinutes: number | null }>;
   tax: { mode: 'profile'; taxProfileId: string } | { mode: 'exempt' } | null;
   purchaseNo: string | null;
+  /** Days of a named extras item added or removed on this invoice (R3); absent when none. */
+  extras?: Array<{
+    workerId: string;
+    /** Named item kind (R1): 'per_diem', 'safety', 'hotel', ... or 'other' with `itemName`. */
+    itemKind: string;
+    itemName?: string;
+    addDays: string[];
+    removeDays: string[];
+    reason: string;
+  }>;
 };
 
 export type QuickInvoicePreview = {
@@ -511,7 +527,7 @@ function unbilledExtrasFrom(context: Context): Map<string, string> {
   const days = context.sqlite.prepare(
     `SELECT DISTINCT worker_id workerId,work_date date FROM time_entry
       WHERE project_id=? AND approval_state IN ('approved','locked') AND minutes>0
-        AND billability_state IN ('pending','billable')`,
+        AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}`,
   );
   for (const projectId of projectIds) {
     try {
@@ -550,7 +566,7 @@ export function quickInvoiceProjects(context: Context): QuickInvoiceProject[] {
         .prepare(
           `SELECT project_id projectId,SUM(minutes) minutes,MIN(work_date) firstDate FROM time_entry
             WHERE approval_state IN ('approved','locked') AND invoice_id IS NULL
-              AND billability_state IN ('pending','billable')
+              AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
               AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
                      WHERE source.source_type='time' AND source.source_id=time_entry.id
                        AND invoice.state NOT IN ('void','cancelled','superseded'))
@@ -573,7 +589,7 @@ export function quickInvoiceProjects(context: Context): QuickInvoiceProject[] {
                   MIN(CASE WHEN approval_state IN ('submitted','approved','locked') OR worker_id=? THEN work_date END) sentFrom
              FROM time_entry
             WHERE approval_state IN ('draft','submitted','needs_changes','approved','locked') AND invoice_id IS NULL
-              AND billability_state IN ('pending','billable')
+              AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
               AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
                      WHERE source.source_type='time' AND source.source_id=time_entry.id
                        AND invoice.state NOT IN ('void','cancelled','superseded'))
@@ -861,7 +877,11 @@ function groupLines(
     let group: Omit<QuickInvoiceGroup, 'amountMinor'> & { amount: bigint };
     if (line.sourceType === 'time') {
       const worker = String(snapshot.worker_id ?? '');
-      const category = String(snapshot.commercialCategory ?? snapshot.category ?? 'regular');
+      // Travel is its own row and its own "billed hours" key (R3).
+      const category = billedHoursKey(
+        String(snapshot.category ?? ''),
+        String(snapshot.commercialCategory ?? snapshot.category ?? 'regular'),
+      );
       const unit = String(snapshot.customerBillingUnit ?? 'hourly');
       key = `labor:${worker}:${category}:${unit}:${line.unitPriceMinor}`;
       group = {
@@ -917,8 +937,19 @@ function groupLines(
         amount: 0n,
         workerId: worker,
         extraKind,
+        extraItemKind:
+          typeof snapshot.extraItemKind === 'string'
+            ? snapshot.extraItemKind
+            : extraKind === 'per_diem'
+              ? 'per_diem'
+              : 'safety',
+        extraItemName:
+          snapshot.extraItemKind === 'other' && typeof snapshot.extraItemName === 'string'
+            ? snapshot.extraItemName
+            : null,
         extraBasis: snapshot.extraBasis === 'month' ? 'month' : 'day',
         units: 0,
+        unitList: [],
         ...(notBilledYet ? { notBilledYet } : {}),
       };
     } else {
@@ -946,7 +977,11 @@ function groupLines(
     }
     if (line.sourceType === 'billing_adjustment')
       current.minutes += Number(snapshot.topUpMinutes ?? 0);
-    if (current.extraKind) current.units = (current.units ?? 0) + Number(line.quantityNumerator);
+    if (current.extraKind) {
+      current.units = (current.units ?? 0) + Number(line.quantityNumerator);
+      const units = Array.isArray(snapshot.extraUnits) ? snapshot.extraUnits.map(String) : [];
+      current.unitList = [...new Set([...(current.unitList ?? []), ...units])].sort();
+    }
     groups.set(key, current);
   }
   const order = { labor: 0, fee: 1, expense: 2 } as const;
@@ -1036,7 +1071,10 @@ function leftOutSource(input: QuickInvoiceInput) {
 
 function hasOverrides(input: QuickInvoiceInput): boolean {
   const value = input.overrides;
-  return Boolean(value && ((value.people?.length ?? 0) > 0 || value.tax || value.purchaseNo?.trim()));
+  return Boolean(
+    value &&
+      ((value.people?.length ?? 0) > 0 || value.tax || value.purchaseNo?.trim() || (value.extras?.length ?? 0) > 0),
+  );
 }
 
 function normalizedOverrides(input: QuickInvoiceInput): QuickInvoiceOverrides | null {
@@ -1053,6 +1091,19 @@ function normalizedOverrides(input: QuickInvoiceInput): QuickInvoiceOverrides | 
       })),
     tax: value.tax ?? null,
     purchaseNo: value.purchaseNo?.trim() || null,
+    ...(value.extras?.length
+      ? {
+          extras: value.extras.map((item) => ({
+            workerId: item.workerId,
+            // 'allowance' (the pre-R1 slot) is the item "Safety allowance".
+            itemKind: item.itemKind === 'allowance' ? 'safety' : item.itemKind,
+            ...(item.itemKind === 'other' && item.itemName?.trim() ? { itemName: item.itemName.trim() } : {}),
+            addDays: [...(item.addUnits ?? [])],
+            removeDays: [...(item.removeUnits ?? [])],
+            reason: item.reason?.trim() ?? '',
+          })),
+        }
+      : {}),
   };
 }
 
@@ -1125,7 +1176,7 @@ function nearbyApprovedDates(
         WHERE project_id=? AND (work_date<? OR work_date>?)
           AND (approval_state IN ('submitted','approved','locked')
             OR (approval_state IN ('draft','needs_changes') AND worker_id=?)) AND invoice_id IS NULL
-          AND billability_state IN ('pending','billable')
+          AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
           AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
                  WHERE source.source_type='time' AND source.source_id=time_entry.id
                    AND invoice.state NOT IN ('void','cancelled','superseded'))
@@ -1175,7 +1226,7 @@ function openStreamCounts(
       `SELECT
          (SELECT COUNT(*) FROM time_entry WHERE project_id=? AND work_date BETWEEN ? AND ?
             AND approval_state IN ('submitted','approved') AND invoice_id IS NULL
-            AND billability_state IN ('pending','billable') AND ${live('time', 'time_entry')}) time,
+            AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL} AND ${live('time', 'time_entry')}) time,
          (SELECT COUNT(*) FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ?
             AND approval_state IN ('submitted','approved') AND invoice_id IS NULL
             AND ${live('expense', 'expense')}) expense`,
@@ -1287,7 +1338,7 @@ function lateWork(context: Context, projectId: string, before: string): QuickInv
       `SELECT COALESCE(SUM(minutes),0) minutes,MIN(work_date) first,MAX(work_date) last FROM time_entry
         WHERE project_id=? AND work_date<?
           AND approval_state IN ('draft','submitted','needs_changes','approved','locked') AND invoice_id IS NULL
-          AND billability_state IN ('pending','billable')
+          AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
           AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
                  WHERE source.source_type='time' AND source.source_id=time_entry.id
                    AND invoice.state NOT IN ('void','cancelled','superseded'))
@@ -2914,8 +2965,14 @@ type CreateInput = QuickInvoiceInput & {
   lineGrouping?: 'worker' | 'detailed';
   /** R2: title on the invoice (snapshot only, max 120, one line). Empty = no title. */
   title?: string | null;
-  /** R2: Send to / CC chosen on New invoice (snapshot only; nothing is sent here). */
-  recipients?: { to?: string[]; cc?: string[] } | null;
+  /** R3 "Bill to" for this invoice only: an office, or null = no office (client address). */
+  officeId?: string | null;
+  /**
+   * R2/R3 "Send to" / CC for this invoice only (snapshot only; nothing is sent here). Absent or
+   * null = the default recipients (project / office / client); a list (may be empty) = this
+   * invoice's own choice.
+   */
+  recipients?: { to?: readonly string[]; cc?: readonly string[] } | null;
 };
 
 /**
@@ -2979,14 +3036,20 @@ function createWithPlacement(context: Context, input: CreateInput): QuickInvoice
     // The line layout chosen on New invoice is saved on every draft of this action.
     for (const invoiceId of ids)
       context.repository.setInvoiceDraftLineGrouping(context.principal, invoiceId, input.lineGrouping ?? 'worker');
-    // Title and recipients go on every draft of this action, in the same transaction. Absent
-    // or empty values add no snapshot key, so the draft is exactly what it was before R2.
+    // The "Bill to" office and the recipients chosen there go on every draft of this action, in
+    // the same transaction (frozen at issue). Absent values add no snapshot key.
+    if (input.officeId !== undefined || input.recipients)
+      for (const invoiceId of ids)
+        context.repository.setInvoiceDraftBillTo(context.principal, invoiceId, {
+          ...(input.officeId !== undefined ? { office: { officeId: input.officeId } } : {}),
+          ...(input.recipients
+            ? { recipients: { to: input.recipients.to ?? [], cc: input.recipients.cc ?? [] } }
+            : {}),
+        });
+    // So is the title. Absent or empty adds no snapshot key, so the draft is exactly what it was
+    // before R2.
     const title = typeof input.title === 'string' && input.title.trim() ? input.title : undefined;
-    const recipients =
-      input.recipients && ((input.recipients.to?.length ?? 0) > 0 || (input.recipients.cc?.length ?? 0) > 0)
-        ? input.recipients
-        : undefined;
-    if (title !== undefined || recipients !== undefined)
+    if (title !== undefined)
       for (const invoiceId of ids) {
         const current = sqlite.prepare('SELECT version FROM invoice WHERE id=?').get(invoiceId) as
           | { version: number }
@@ -2994,8 +3057,7 @@ function createWithPlacement(context: Context, input: CreateInput): QuickInvoice
         if (!current) throw new ConflictError('Invoice draft could not be created');
         setInvoiceDraftPresentation(sqlite, context.principal, invoiceId, {
           expectedVersion: Number(current.version),
-          ...(title !== undefined ? { title } : {}),
-          ...(recipients !== undefined ? { recipients } : {}),
+          title,
         });
       }
     sqlite.exec('COMMIT');

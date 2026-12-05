@@ -586,10 +586,17 @@ export function clientExtraCharges(
     projectId: string;
     invoiceId: string;
     workedDays: ReadonlyArray<Readonly<{ workerId: string; date: string }>>;
+    /** Days added to / removed from this invoice (plan 04 section 14, R3). */
+    adjustments?: ReadonlyArray<ExtraUnitsAdjustment>;
   }>,
 ): ExtraCharge[] {
   const resolver = new AssignmentExtrasResolver(sqlite, input.projectId);
-  if (resolver.none) return [];
+  const adjustments = input.adjustments ?? [];
+  if (resolver.none) {
+    if (adjustments.some((item) => item.addUnits.length))
+      throw new ExtraAdjustmentError('Nobody on this project has per diem or an allowance to add days to');
+    return [];
+  }
   const buckets = new Map<string, Bucket>();
   const days = [...input.workedDays].sort(
     (x, y) => x.date.localeCompare(y.date) || x.workerId.localeCompare(y.workerId),
@@ -600,15 +607,95 @@ export function clientExtraCharges(
     for (const item of extras.items)
       addUnit(buckets, item, day.workerId, extras, item.clientUnitMinor, day.date);
   }
+  // Added days are charged like counted days, at the terms in force on that day.
+  for (const item of adjustments)
+    for (const unit of item.addUnits) addAdjustedUnit(buckets, resolver, item, unit);
   const cache = new Map<string, Map<string, Set<string>>>();
-  return finishCharges(buckets, 'client', (bucket) => {
-    let done = cache.get(bucket.workerId);
+  const billed = (workerId: string, itemKey: string, basis: ExtraBasis) => {
+    let done = cache.get(workerId);
     if (!done) {
-      done = billedUnits(sqlite, input.projectId, input.invoiceId, bucket.workerId);
-      cache.set(bucket.workerId, done);
+      done = billedUnits(sqlite, input.projectId, input.invoiceId, workerId);
+      cache.set(workerId, done);
     }
-    return done.get(`${extraItemKey(bucket.item)}\u0000${bucket.basis}`) ?? new Set();
+    return done.get(`${itemKey}\u0000${basis}`) ?? new Set<string>();
+  };
+  // An added day another live invoice already charged is refused, never billed twice.
+  for (const item of adjustments)
+    for (const unit of item.addUnits)
+      if (billed(item.workerId, item.itemKey, unit.length === 7 ? 'month' : 'day').has(unit))
+        throw new ExtraAdjustmentError(`${unit} is already billed on another invoice`);
+  return finishCharges(buckets, 'client', (bucket) => {
+    const itemKey = extraItemKey(bucket.item);
+    const done = billed(bucket.workerId, itemKey, bucket.basis);
+    // Removed days are not charged here and stay open for a later invoice.
+    const removed = adjustments.find(
+      (item) => item.workerId === bucket.workerId && item.itemKey === itemKey,
+    )?.removeUnits;
+    return removed?.length ? new Set([...done, ...removed]) : done;
   });
+}
+
+/**
+ * Units of one named item (plan 02 section 2.3) added to or removed from one invoice: days
+ * (YYYY-MM-DD) of an item counted by day, months (YYYY-MM) of an item counted by month.
+ * `itemKey` is `extraItemKey` of the item (its kind, or 'other:<name>').
+ */
+export type ExtraUnitsAdjustment = Readonly<{
+  workerId: string;
+  itemKey: string;
+  addUnits: readonly string[];
+  removeUnits: readonly string[];
+}>;
+
+/** A days adjustment that cannot be applied (no such extra on that day, already billed...). */
+export class ExtraAdjustmentError extends Error {}
+
+function adjustedItemOn(extras: AssignmentExtras | null, itemKey: string): ExtraItem | null {
+  return extras?.items.find((item) => extraItemKey(item) === itemKey) ?? null;
+}
+
+function chargedToClient(item: ExtraItem | null): item is ExtraItem {
+  return Boolean(item && item.clientUnitMinor !== null && BigInt(item.clientUnitMinor) > 0n);
+}
+
+function addAdjustedUnit(
+  buckets: Map<string, Bucket>,
+  resolver: AssignmentExtrasResolver,
+  adjustment: ExtraUnitsAdjustment,
+  unit: string,
+) {
+  const label = extraItemLabel(
+    adjustment.itemKey.startsWith('other:')
+      ? { kind: 'other', name: adjustment.itemKey.slice('other:'.length) }
+      : { kind: adjustment.itemKey },
+  );
+  if (unit.length === 7) {
+    // A month of a monthly item: the terms of its first day that carries one.
+    const [year, month] = unit.split('-').map(Number) as [number, number];
+    const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    let daily = false;
+    for (let day = 1; day <= days; day += 1) {
+      const date = `${unit}-${String(day).padStart(2, '0')}`;
+      const extras = resolver.on(adjustment.workerId, date);
+      const item = adjustedItemOn(extras, adjustment.itemKey);
+      if (!extras || !chargedToClient(item)) continue;
+      if (item.counted !== 'month') {
+        daily ||= item.counted === 'day';
+        continue;
+      }
+      addUnit(buckets, item, adjustment.workerId, extras, item.clientUnitMinor, date);
+      return;
+    }
+    if (daily) throw new ExtraAdjustmentError(`${label} is added by day, not by month`);
+    throw new ExtraAdjustmentError(`This person has no monthly ${label} in ${unit}`);
+  }
+  const extras = resolver.on(adjustment.workerId, unit);
+  const item = adjustedItemOn(extras, adjustment.itemKey);
+  if (extras && chargedToClient(item) && item.counted === 'month')
+    throw new ExtraAdjustmentError(`${label} is added by month, not by day`);
+  if (!extras || !chargedToClient(item) || item.counted !== 'day')
+    throw new ExtraAdjustmentError(`This person has no daily ${label} on ${unit}`);
+  addUnit(buckets, item, adjustment.workerId, extras, item.clientUnitMinor, unit);
 }
 
 /**

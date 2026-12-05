@@ -34,6 +34,22 @@ export const clientContacts = sqliteTable('client_contact', {
   contactType: text('contact_type').notNull().default('general'),
   isBillingContact: integer('is_billing_contact', { mode: 'boolean' }),
   isPrimary: integer('is_primary', { mode: 'boolean' }),
+  /** Office of the client this contact works at; NULL = the client as a whole (migration 0104). */
+  officeId: text('office_id'),
   version: integer('version').notNull().default(1),
   ...lifecycle,
+});
+
+/** Offices of a client (migration 0104): invoice address, tax id and main contact. Archived, never deleted. */
+export const clientOffices = sqliteTable('client_office', {
+  id: text('id').primaryKey(),
+  clientId: text('client_id').notNull(),
+  name: text('name').notNull(),
+  billingAddress: text('billing_address').notNull(),
+  taxId: text('tax_id'),
+  defaultContactId: text('default_contact_id'),
+  archivedAt: text('archived_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  version: integer('version').notNull().default(1),
 });

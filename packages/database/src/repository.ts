@@ -46,7 +46,12 @@ import {
 } from './domains/billing/invoice-current-version.ts';
 import {
   InvoiceOverrideValidationError,
+  billedHoursKey,
   describeInvoiceOverrides,
+  extraAdjustmentComponent,
+  extraAdjustmentItemKey,
+  invoiceExtraAdjustmentRows,
+  persistInvoiceExtraAdjustments,
   hasInvoiceOverrides,
   invoiceOverrideRows,
   loadInvoiceOverrides,
@@ -68,6 +73,7 @@ import {
 } from './domains/billing/extras-placement.ts';
 import {
   AssignmentExtrasResolver,
+  ExtraAdjustmentError,
   clientExtraCharges,
   extraChargeDescription,
   extraChargeFingerprint,
@@ -76,6 +82,10 @@ import {
   overtimeRateFromExtra,
   type ExtraCharge,
 } from './domains/commercial/assignment-extras.ts';
+import {
+  NOT_BILLED_TIME_ENTRY_SQL,
+  notBilledUninvoicedTimeIds,
+} from './domains/commercial/bill-to-client.ts';
 import {
   executePurge,
   planPurge,
@@ -128,7 +138,17 @@ import {
   ClientRepository,
   type ClientContactInput,
   type ClientInput,
+  type ClientRepositoryDependencies,
 } from './domains/clients/client-repository.ts';
+import {
+  ClientOfficeRepository,
+  clientOfficesAvailable,
+  draftBillToChoice,
+  normalizeInvoiceRecipients,
+  resolveInvoiceBillTo,
+  type ClientOfficeInput,
+  type ResolvedBillTo,
+} from './domains/clients/client-offices.ts';
 import { PlanningRepository } from './domains/planning/planning-repository.ts';
 import {
   ProjectCommercialPolicyRepository,
@@ -217,6 +237,7 @@ import {
   ensureIssuerReady,
   issuerHasCanonicalRevision,
 } from './domains/billing/issuer-readiness.ts';
+import { groupCurrencyCopy, setIssuerGroup } from './domains/billing/issuer-group.ts';
 import { pendingTimeFinanceReviewSourceIds } from './domains/billing/time-finance-review.ts';
 import {
   formatDocumentNumber,
@@ -265,7 +286,15 @@ import {
   type InvoiceCompositionScope,
   type InvoiceCompositionSourceRef,
 } from './domains/billing/invoice-composition.ts';
-import { V3Repository } from './v3-repository.ts';
+import {
+  V3Repository,
+  malwareScannerRequired,
+  scannerStatusAllowsPrivateDownload,
+} from './v3-repository.ts';
+import {
+  buildReceiptsAppendixSnapshot,
+  receiptsAppendixSettingsOf,
+} from './domains/invoices/invoice-receipts-snapshot.ts';
 
 /**
  * An expense J&A recovers from a supplier (on a live invoice to the supplier, or deducted from
@@ -898,6 +927,7 @@ function dailyMinimumTopUp(rate: Money, workedMinutes: number, minimumMinutes: n
 export class PortalRepository {
   private readonly sqlite: DatabaseSync;
   private readonly clients: ClientRepository;
+  private readonly offices: ClientOfficeRepository;
   private readonly planning: PlanningRepository;
   private readonly commercialPolicies: ProjectCommercialPolicyRepository;
   private readonly expenseClassifications: ExpenseCommercialClassificationRepository;
@@ -942,7 +972,7 @@ export class PortalRepository {
 
   constructor(sqlite: DatabaseSync) {
     this.sqlite = sqlite;
-    this.clients = new ClientRepository({
+    const clientDependencies: ClientRepositoryDependencies = {
       sqlite,
       transaction: (work) => this.transaction(work),
       assertActive: (principal) => this.assertActive(principal),
@@ -961,7 +991,9 @@ export class PortalRepository {
       validation: (message) => {
         throw new ValidationError(message);
       },
-    });
+    };
+    this.clients = new ClientRepository(clientDependencies);
+    this.offices = new ClientOfficeRepository(clientDependencies);
     this.workforce = new WorkforceRepository({
       sqlite,
       transaction: (work) => this.transaction(work),
@@ -1415,6 +1447,118 @@ export class PortalRepository {
     return this.clients.listAllClientContacts(principal);
   }
 
+  listClientOffices(principal: Principal, clientId: string, options: { includeArchived?: boolean } = {}) {
+    return this.offices.listClientOffices(principal, clientId, options);
+  }
+
+  listAllClientOffices(principal: Principal) {
+    return this.offices.listAllClientOffices(principal);
+  }
+
+  saveClientOffice(
+    principal: Principal,
+    input: ClientOfficeInput & { officeId?: string; expectedVersion?: number },
+  ) {
+    return this.offices.saveClientOffice(principal, input);
+  }
+
+  archiveClientOffice(principal: Principal, officeId: string) {
+    return this.offices.archiveClientOffice(principal, officeId);
+  }
+
+  restoreClientOffice(principal: Principal, officeId: string) {
+    return this.offices.restoreClientOffice(principal, officeId);
+  }
+
+  /** Office and recipients an invoice resolves to now (draft) — finance roles only. */
+  invoiceBillTo(principal: Principal, invoiceId: string): ResolvedBillTo {
+    this.assertReadable(principal);
+    if (!canManageBilling(principal) && principal.role !== 'auditor_read_only')
+      throw new AccessDeniedError('Finance role required');
+    if (!this.sqlite.prepare('SELECT 1 FROM invoice WHERE id=?').get(invoiceId))
+      throw new ValidationError('Invoice not found');
+    return resolveInvoiceBillTo(this.sqlite, invoiceId);
+  }
+
+  /**
+   * "Bill to" of an unissued draft (plan 04 section 10.2): another office, or no office (the
+   * client address), and who receives it (a list, possibly empty). `undefined` leaves a part as
+   * it is; `'default'` goes back to the project / office / client. Presentation only: lines and
+   * amounts do not change. Frozen with the invoice when it is issued.
+   */
+  setInvoiceDraftBillTo(
+    principal: Principal,
+    invoiceId: string,
+    input: Readonly<{
+      office?: 'default' | { officeId: string | null };
+      recipients?: 'default' | { to: readonly string[]; cc?: readonly string[] };
+    }>,
+  ): { id: string; billTo: ResolvedBillTo; changed: boolean } {
+    this.assertActive(principal);
+    if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
+    return this.transaction(() => {
+      const invoice = this.sqlite
+        .prepare(
+          'SELECT i.id,i.state,i.project_id,i.snapshot_json,p.client_id,p.client_office_id FROM invoice i JOIN project p ON p.id=i.project_id WHERE i.id=?',
+        )
+        .get(invoiceId) as
+        | {
+            id: string;
+            state: string;
+            project_id: string;
+            snapshot_json: string | null;
+            client_id: string;
+            client_office_id: string | null;
+          }
+        | undefined;
+      if (!invoice) throw new ValidationError('Invoice not found');
+      if (invoice.state !== 'draft')
+        throw new ConflictError('Only an unissued draft can change who it is billed to');
+      const before = draftBillToChoice(invoice.snapshot_json);
+      const snapshot: Record<string, unknown> = { ...invoicePresentationObject(invoice.snapshot_json) };
+      if (input.office === 'default') delete snapshot.billTo;
+      else if (input.office) {
+        const officeId = input.office.officeId?.trim() || null;
+        if (officeId) {
+          const office = this.sqlite
+            .prepare('SELECT client_id,archived_at FROM client_office WHERE id=?')
+            .get(officeId) as { client_id: string; archived_at: string | null } | undefined;
+          if (!office || office.client_id !== invoice.client_id)
+            throw new ValidationError('Office must belong to the invoice client');
+          if (office.archived_at && officeId !== (before.officeId ?? invoice.client_office_id))
+            throw new ValidationError('This office is archived. Restore it first.');
+        }
+        snapshot.billTo = { officeId };
+      }
+      if (input.recipients === 'default') delete snapshot.recipients;
+      else if (input.recipients)
+        // A list without `cc` keeps the copy addresses already chosen (R2 send fields).
+        snapshot.recipients = normalizeInvoiceRecipients(
+          { to: input.recipients.to, cc: input.recipients.cc ?? before.recipients?.cc ?? [] },
+          (message) => {
+            throw new ValidationError(message);
+          },
+        );
+      const after = draftBillToChoice(snapshot);
+      const changed = JSON.stringify(before) !== JSON.stringify(after);
+      if (changed) {
+        const updated = this.sqlite
+          .prepare(
+            "UPDATE invoice SET snapshot_json=?,updated_at=?,version=version+1 WHERE id=? AND state='draft' AND invoice_number IS NULL AND issued_at IS NULL",
+          )
+          .run(JSON.stringify(snapshot), now(), invoice.id);
+        if (updated.changes !== 1) throw new ConflictError('Invoice changed. Reload before saving.');
+        this.audit(principal, 'invoice.draft_details_update', 'invoice', invoice.id, {
+          projectId: invoice.project_id,
+          field: 'billTo',
+          before,
+          after,
+        });
+      }
+      return { id: invoice.id, billTo: resolveInvoiceBillTo(this.sqlite, invoice.id), changed };
+    });
+  }
+
   /**
    * Owner decision 2026-11-16: an owner_admin may permanently delete a client
    * or project with all dependent history (time, expenses, reports, invoices,
@@ -1825,7 +1969,7 @@ export class PortalRepository {
       }
       this.sqlite
         .prepare(
-          'UPDATE project SET onsite_manager=?,site_location=?,onsite_contact_id=? WHERE id=?',
+          `UPDATE project SET ${siteSettings.map(([column]) => `${column}=?`).join(',')} WHERE id=?`,
         )
         .run(...siteSettings.map(([, value]) => value), id);
       this.audit(principal, 'project.create', 'project', id, {
@@ -6694,6 +6838,8 @@ export class PortalRepository {
     copiedNumberPolicies: number;
     /** N1: the copy is born ready when the source issuer has a canonical revision. */
     ready: boolean;
+    /** Plan 04 1.4: the company group shared by the source and the copy. */
+    issuerGroupId: string | null;
   } {
     this.assertActive(principal);
     if (principal.role !== 'owner_admin') throw new AccessDeniedError('Owner role required');
@@ -6834,6 +6980,11 @@ export class PortalRepository {
         copiedContactSettings: Number(settings.changes) > 0,
         copiedNumberPolicyIds: policies.map((policy) => policy.id),
       });
+      // Plan 04 1.4: the copy is the same company as its source, explicitly (never by name).
+      const group = groupCurrencyCopy(this.sqlite, principal, {
+        sourceLegalEntityId: source.id,
+        copyLegalEntityId: id,
+      });
       // N1: the copy gets its canonical revision and bridge from the source issuer's identity
       // (named in the audit event above), so it can issue without a separate setup step.
       const readiness = ensureIssuerReady(this.sqlite, principal, {
@@ -6845,8 +6996,20 @@ export class PortalRepository {
         code,
         copiedNumberPolicies: policies.length,
         ready: readiness.status === 'ready',
+        issuerGroupId: group.issuerGroupId,
       };
     });
+  }
+
+  /**
+   * Plan 04 1.4: owner marks an issuer as the same company as another issuer (joins its group)
+   * or, with null, as its own company again. Audited as `legal_entity.group_set`.
+   */
+  setLegalEntityGroup(
+    principal: Principal,
+    input: { legalEntityId: string; sameCompanyAsLegalEntityId: string | null },
+  ) {
+    return setIssuerGroup(this.sqlite, principal, input);
   }
 
   createInvoiceNumberPolicy(
@@ -7175,7 +7338,7 @@ export class PortalRepository {
       throw new AccessDeniedError('Finance role required');
     return this.sqlite
       .prepare(
-        "SELECT id,code,legal_name,currency,billing_address,company_identifiers,status FROM legal_entity WHERE status='active' ORDER BY code",
+        "SELECT id,code,legal_name,currency,billing_address,company_identifiers,status,issuer_group_id FROM legal_entity WHERE status='active' ORDER BY code",
       )
       .all()
       .map((row) => ({
@@ -7304,6 +7467,7 @@ export class PortalRepository {
     periodStart: string,
     periodEnd: string,
     selection?: readonly InvoiceCompositionSourceRef[],
+    options: Readonly<{ includeNotBilled?: boolean }> = {},
   ): readonly BillingTimeSlice[] {
     const rows = this.sqlite
       .prepare(
@@ -7392,9 +7556,16 @@ export class PortalRepository {
     const weekly = [...policyByDate.values()].some((policy) => hasWeeklyRules(policy))
       ? this.applyWeeklyBillingRules(daily, policyOn)
       : daily;
+    // "Not billed to the client" (item 30): the person's un-invoiced slices leave here, so the
+    // draft, preview, readiness, fingerprints and per diem days all agree. The weekly limit was
+    // counted per person above, so nobody else's split changes. Already invoiced rows stay.
+    const notBilled = options.includeNotBilled
+      ? new Set<string>()
+      : notBilledUninvoicedTimeIds(this.sqlite, projectId, periodStart, periodEnd);
     return weekly.filter(
       (slice) =>
         slice.row.work_date >= periodStart &&
+        !notBilled.has(slice.row.id) &&
         invoiceSourceSelected(selection, 'time', slice.row.id),
     );
   }
@@ -7491,7 +7662,10 @@ export class PortalRepository {
       let rules: EffectiveBillingTimePolicy | null = null;
       for (let offset = 0; offset < 7 && !rules; offset += 1)
         rules = policyOn(isoDateMinusDays(week.weekStart, -offset));
-      const slices = this.billingTimeSlices(week.projectId, week.weekStart, week.weekEnd);
+      // Hours of a person not billed to the client still show in his weekly view.
+      const slices = this.billingTimeSlices(week.projectId, week.weekStart, week.weekEnd, undefined, {
+        includeNotBilled: true,
+      });
       for (const item of classifyWeeklySlices(slices, week, rules, week.workers))
         output.push(commercial ? item : neutralWeeklyHours(item));
     }
@@ -7615,6 +7789,14 @@ export class PortalRepository {
     return invoiceOverrideRows(this.sqlite, invoiceId);
   }
 
+  /** Active per diem / allowance days adjustments of an invoice (finance screen and audit). */
+  listInvoiceExtraAdjustments(principal: Principal, invoiceId: string) {
+    this.assertActive(principal);
+    if (!canManageBilling(principal) && principal.role !== 'auditor_read_only')
+      throw new AccessDeniedError('Finance role required');
+    return invoiceExtraAdjustmentRows(this.sqlite, invoiceId);
+  }
+
   /** Overrides recorded on `invoiceId` are in force for `work` unless the caller set some. */
   private withInheritedInvoiceOverrides<T>(invoiceId: string | null | undefined, work: () => T): T {
     if (this.invoiceOverrideScope || !invoiceId) return work();
@@ -7640,7 +7822,8 @@ export class PortalRepository {
           .map((slice) => ({
             key: `${slice.row.id}:${slice.sliceIndex}`,
             workerId: slice.row.worker_id,
-            category: slice.category,
+            // Travel is its own key (R3): billed travel hours never move regular hours.
+            category: billedHoursKey(slice.row.category, slice.category),
             minutes: slice.minutes,
           })),
       );
@@ -7687,6 +7870,7 @@ export class PortalRepository {
       this.invoiceOverrideScope?.value ?? null,
       row.worker_id,
       slice.category,
+      row.category,
     );
     if (invoiceRate !== null) return invoiceRate;
     // Overtime left out of this invoice is not charged: it needs no overtime rate. Double
@@ -8340,7 +8524,8 @@ export class PortalRepository {
       const eligibleSourceIds = new Set<string>();
       const pending = this.sqlite
         .prepare(
-          "SELECT id,approval_state FROM time_entry WHERE project_id=? AND work_date BETWEEN ? AND ? AND approval_state NOT IN ('approved','locked','rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl WHERE rcl.record_type='time_entry' AND rcl.original_id=time_entry.id)",
+          // Unsent hours of a person "Not billed to the client" never block an invoice.
+          `SELECT id,approval_state FROM time_entry WHERE project_id=? AND work_date BETWEEN ? AND ? AND approval_state NOT IN ('approved','locked','rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl WHERE rcl.record_type='time_entry' AND rcl.original_id=time_entry.id) AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}`,
         )
         .all(rule.project_id, periodStart, periodEnd) as Array<{
         id: string;
@@ -10185,26 +10370,24 @@ export class PortalRepository {
       }
       let refreshed = false;
       // The worker / per-entry line layout chosen for a draft survives its rebuild.
-      const keptLineGrouping = existing?.state === 'draft'
-        ? invoiceLineGroupingOf(
-            (
-              this.sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(existing.id) as
-                | { snapshot_json: string | null }
-                | undefined
-            )?.snapshot_json,
-          )
+      const keptSnapshot = existing?.state === 'draft'
+        ? (
+            this.sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(existing.id) as
+              | { snapshot_json: string | null }
+              | undefined
+          )?.snapshot_json
         : null;
+      const keptLineGrouping = keptSnapshot ? invoiceLineGroupingOf(keptSnapshot) : null;
       // R2: the draft's title and recipients (snapshot only) survive its rebuild too.
-      const keptPresentation =
-        existing?.state === 'draft'
-          ? invoiceSnapshotPresentationEntries(
-              (
-                this.sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(existing.id) as
-                  | { snapshot_json: string | null }
-                  | undefined
-              )?.snapshot_json,
-            )
-          : {};
+      const keptPresentation = keptSnapshot ? invoiceSnapshotPresentationEntries(keptSnapshot) : {};
+      // So does its own "bill to" office and recipients (R3; an explicit empty list is kept).
+      const keptBillTo = (() => {
+        const kept = invoicePresentationObject(keptSnapshot ?? null);
+        return {
+          ...(kept.billTo !== undefined ? { billTo: kept.billTo } : {}),
+          ...(kept.recipients !== undefined ? { recipients: kept.recipients } : {}),
+        };
+      })();
       const linkedReplacement = refreshInvoiceId
         ? true
         : existing?.state === 'draft'
@@ -10440,7 +10623,7 @@ export class PortalRepository {
                 sourceId: row.id,
               },
             ]);
-          const overrideRate = overrideRateFor(overrides, row.worker_id, slice.category);
+          const overrideRate = overrideRateFor(overrides, row.worker_id, slice.category, row.category);
           const overrideMinutes = billedPlan?.minutes.get(`${row.id}:${slice.sliceIndex}`);
           const sliceMinutes = overrideMinutes ?? slice.minutes;
           const billableMinutes =
@@ -10812,6 +10995,27 @@ export class PortalRepository {
             throw new ConflictError('Invoice-only changes can be made on an unissued draft only');
           throw error;
         }
+        let extraChanges: ReturnType<typeof persistInvoiceExtraAdjustments>;
+        try {
+          extraChanges = persistInvoiceExtraAdjustments(this.sqlite, {
+            invoiceId: id,
+            desired: this.invoiceOverrideScope.value.extras ?? [],
+            actorUserId: actor,
+            timestamp,
+          });
+        } catch (error) {
+          if (error instanceof InvoiceOverrideValidationError) throw new ValidationError(error.message);
+          if (error instanceof Error && /invoice extra adjustments/iu.test(error.message))
+            throw new ConflictError('Invoice-only changes can be made on an unissued draft only');
+          throw error;
+        }
+        // The reason is printed nowhere; it is kept here and on the adjustment row.
+        if (principal && (extraChanges.created.length || extraChanges.superseded.length))
+          this.audit(principal, 'invoice.extra_days_adjust', 'invoice', id, {
+            projectId: rule.project_id,
+            created: extraChanges.created,
+            superseded: extraChanges.superseded,
+          });
         if (principal && changes.created.length)
           this.audit(principal, 'invoice_line_override.create', 'invoice', id, {
             projectId: rule.project_id,
@@ -10876,6 +11080,7 @@ export class PortalRepository {
             lineGrouping: keptLineGrouping ?? 'worker',
             ...this.extrasPlacementSnapshot(rule.project_id, rule.stream_type, periodStart, periodEnd),
             ...keptPresentation,
+            ...keptBillTo,
             termsAndInstructions: {
               ...presentation.termsAndInstructions,
               pastDueNotice: rule.past_due_notice,
@@ -11628,12 +11833,17 @@ export class PortalRepository {
     periodEnd: string,
     invoiceId: string,
   ): ExtraCharge[] {
-    if (new AssignmentExtrasResolver(this.sqlite, projectId).none) return [];
     const overrides = this.invoiceOverrideScope?.value ?? null;
+    if (new AssignmentExtrasResolver(this.sqlite, projectId).none) {
+      if (overrides?.extras?.some((item) => item.addUnits.length))
+        throw new ValidationError('Nobody on this project has per diem or an allowance to add days to');
+      return [];
+    }
     const seen = new Set<string>();
     const workedDays: Array<{ workerId: string; date: string }> = [];
     // Hours marked "invoiced outside the system" were billed outside: their days carry no
-    // per diem/allowance here. Ordinary non-billable hours still count as worked days.
+    // per diem/allowance here. Ordinary non-billable hours still count as worked days; a
+    // person "Not billed to the client" has no slices here, so no client per diem either.
     const invoicedOutside = new Set(
       (
         this.sqlite
@@ -11653,9 +11863,34 @@ export class PortalRepository {
       seen.add(key);
       workedDays.push({ workerId: row.worker_id, date: row.work_date });
     }
-    return clientExtraCharges(this.sqlite, { projectId, invoiceId, workedDays }).filter(
-      (charge) => !componentLeftOut(overrides, charge.workerId, charge.kind),
+    const adjustments = (overrides?.extras ?? []).filter(
+      (item) => !componentLeftOut(overrides, item.workerId, extraAdjustmentComponent(item.itemKind)),
     );
+    for (const item of adjustments)
+      for (const unit of item.addUnits) {
+        const inPeriod =
+          unit.length === 7
+            ? unit >= periodStart.slice(0, 7) && unit <= periodEnd.slice(0, 7)
+            : unit >= periodStart && unit <= periodEnd;
+        if (!inPeriod)
+          throw new ValidationError(`Days added to this invoice must be in its period (${unit})`);
+      }
+    try {
+      return clientExtraCharges(this.sqlite, {
+        projectId,
+        invoiceId,
+        workedDays,
+        adjustments: adjustments.map((item) => ({
+          workerId: item.workerId,
+          itemKey: extraAdjustmentItemKey(item),
+          addUnits: item.addUnits,
+          removeUnits: item.removeUnits,
+        })),
+      }).filter((charge) => !componentLeftOut(overrides, charge.workerId, charge.kind));
+    } catch (error) {
+      if (error instanceof ExtraAdjustmentError) throw new ValidationError(error.message);
+      throw error;
+    }
   }
 
   /**
@@ -13123,8 +13358,22 @@ export class PortalRepository {
           return { purchaseNo: null, projectPo: null };
         }
       })();
+      const scannerRequired = malwareScannerRequired();
+      const receiptsAppendix = creditNoteFor
+        ? undefined
+        : buildReceiptsAppendixSnapshot(
+            this.sqlite,
+            invoiceId,
+            invoice.currency,
+            receiptsAppendixSettingsOf(invoice.snapshot_json),
+            (scanStatus) => scannerStatusAllowsPrivateDownload(scanStatus, scannerRequired),
+          );
       // Header texts edited inline on the draft (client name/address, project, cost center).
       const issueHeader = presentationOverridesOf(draftCustomizations);
+      // R3: the office (name, address, tax id) and the recipients are frozen here. Renaming or
+      // archiving the office later never changes this invoice. No office = today's snapshot.
+      const billTo = resolveInvoiceBillTo(this.sqlite, invoiceId);
+      const explicitRecipients = draftBillToChoice(draftCustomizations).recipients !== undefined;
       const poIdentity = {
         name: context.project_name,
         number: context.project_number,
@@ -13183,13 +13432,27 @@ export class PortalRepository {
           code: context.client_code,
           legalName: issueHeader.clientName ?? context.client_legal_name,
           number: context.client_number,
-          billingAddress: issueHeader.clientAddress ?? context.client_billing_address,
+          billingAddress:
+            issueHeader.clientAddress ?? billTo.officeAddress ?? context.client_billing_address,
           poReference: context.client_po_reference,
           billingEmail: context.billing_email,
           recipientEmail: context.recipient_email,
           billingContact: billingContact ?? null,
-          taxId: context.client_tax_id ?? null,
+          taxId: billTo.officeTaxId ?? context.client_tax_id ?? null,
         },
+        ...(billTo.officeId
+          ? {
+              billTo: {
+                officeId: billTo.officeId,
+                officeName: billTo.officeName,
+                address: issueHeader.clientAddress ?? billTo.officeAddress,
+                ...(billTo.officeTaxId ? { taxId: billTo.officeTaxId } : {}),
+              },
+            }
+          : {}),
+        ...(billTo.officeId || explicitRecipients
+          ? { recipients: { to: billTo.recipients.to, cc: billTo.recipients.cc } }
+          : {}),
         project: {
           number: context.project_number,
           name: issueHeader.projectName ?? context.project_name,
@@ -13272,6 +13535,9 @@ export class PortalRepository {
         ),
         sources,
         commercialSourceManifest,
+        // Plan 04 §11: the receipts of this invoice's expense lines, frozen by document hash.
+        // Invoices without expense lines (and credit notes) keep the snapshot unchanged.
+        ...(receiptsAppendix ? { receiptsAppendix } : {}),
         generatedAt: issuedAt,
       };
       const snapshotJson = JSON.stringify(snapshot);
@@ -13378,11 +13644,39 @@ export class PortalRepository {
             );
         }
       }
+      // The appendix reads private receipts on the invoice's behalf: record the access like a
+      // download, with the invoice as the reason (plan 04 §11.6).
+      const appendedReceipts = (receiptsAppendix?.items ?? []).filter(
+        (item) => item.included && item.documentId,
+      );
+      for (const item of appendedReceipts)
+        this.sqlite
+          .prepare(
+            'INSERT INTO document_access_event(id,document_id,user_id,action,occurred_at) VALUES(?,?,?,?,?)',
+          )
+          .run(newId(), item.documentId, principal.userId, 'invoice_receipts_appendix', issuedAt);
       const jobKey = `invoice-pdf:${invoiceId}:${calculationHash}`;
       this.enqueueDurableJob('invoice_pdf', jobKey, { invoiceId }, issuedAt);
       this.audit(principal, 'invoice.issue', 'invoice', invoiceId, {
         invoiceNumber,
         calculationHash,
+        // Receipts frozen into the issued PDF and the owner's ticks (plan 04 §11.4/§11.6).
+        ...(receiptsAppendix
+          ? {
+              receiptsAppendix: {
+                included: receiptsAppendix.included,
+                printMissingNote: receiptsAppendix.printMissingNote,
+                items: receiptsAppendix.items.map((item) => ({
+                  expenseId: item.expenseId,
+                  documentId: item.documentId,
+                  sha256: item.sha256,
+                  included: item.included,
+                  sensitive: item.sensitive,
+                  ...(item.reason ? { reason: item.reason } : {}),
+                })),
+              },
+            }
+          : {}),
       });
       return { invoiceNumber, issued: true };
     });
@@ -14075,7 +14369,7 @@ export class PortalRepository {
     const projectColumns = this.canSeeFinanceFields(principal)
       ? 'p.*'
       : `p.id,p.project_number,p.cost_center_code,p.client_id,p.name,p.description,p.project_alias,p.timezone,
-         p.currency,p.status,p.site_name,p.site_location,p.onsite_manager,p.onsite_contact_id,p.country,p.project_manager_id,
+         p.currency,p.status,p.site_name,p.site_location,p.onsite_manager,p.onsite_contact_id,${clientOfficesAvailable(this.sqlite) ? 'p.client_office_id' : 'NULL client_office_id'},p.country,p.project_manager_id,
          p.expected_minutes_per_day,p.start_date,
          p.planned_end_date,p.actual_end_date,p.weekly_close_enabled,
          p.daily_report_required,p.technical_reporting_required,p.notes,p.version,
@@ -14584,7 +14878,12 @@ export class PortalRepository {
         line_key: invoiceLineKey(line),
       }));
       const header = presentationOverridesOf(customSnapshot);
+      // R3: the office this draft is billed to (draft choice > project) and its recipients.
+      const billTo = resolveInvoiceBillTo(this.sqlite, invoiceId);
       Object.assign(enrichedInvoice, {
+        bill_to: billTo,
+        ...(billTo.officeAddress !== null ? { client_billing_address: billTo.officeAddress } : {}),
+        ...(billTo.officeTaxId !== null ? { client_tax_id: billTo.officeTaxId } : {}),
         ...(header.clientName !== undefined
           ? { client_legal_name: header.clientName, client_name: header.clientName }
           : {}),
@@ -14885,14 +15184,15 @@ export class PortalRepository {
         throw new ValidationError(
           'Only hours lines can change rate or hours here. Edit expenses in Expenses.',
         );
-      const category = String(lineSnapshot.commercialCategory ?? lineSnapshot.category ?? '') || null;
+      const keyOf = (snapshot: Record<string, unknown>) => {
+        const commercial = String(snapshot.commercialCategory ?? snapshot.category ?? '');
+        return commercial ? billedHoursKey(String(snapshot.category ?? ''), commercial) : null;
+      };
+      const category = keyOf(lineSnapshot);
       const sameGroup = lines.filter((row) => {
         if (row.source_type !== 'time') return false;
         const snapshot = parse(row.snapshot_json);
-        return (
-          snapshot.worker_id === workerId &&
-          (String(snapshot.commercialCategory ?? snapshot.category ?? '') || null) === category
-        );
+        return snapshot.worker_id === workerId && keyOf(snapshot) === category;
       });
       const minutesOf = (row: { quantity_numerator: number; quantity_denominator: number }) =>
         Math.round((Number(row.quantity_numerator) * 60) / Math.max(1, Number(row.quantity_denominator)));
@@ -14932,6 +15232,14 @@ export class PortalRepository {
           people,
           tax: existing?.tax ?? null,
           purchaseNo: existing?.purchaseNo ?? null,
+          extras: (existing?.extras ?? []).map((item) => ({
+            workerId: item.workerId,
+            itemKind: item.itemKind,
+            itemName: item.itemName,
+            addUnits: item.addUnits,
+            removeUnits: item.removeUnits,
+            reason: item.reason,
+          })),
         },
         () => this.refreshInvoiceDraft(principal, invoiceId, input.expectedVersion),
       );
@@ -14945,7 +15253,7 @@ export class PortalRepository {
           Array.isArray(kept.draftOnlyOverrides) ? (kept.draftOnlyOverrides as string[]) : [],
         );
         const merged: Record<string, unknown> = { ...fresh };
-        for (const key of ['presentationOverrides', 'lineDescriptions', 'dueDateOverride', 'lineGrouping', ...INVOICE_SNAPSHOT_PRESENTATION_KEYS])
+        for (const key of ['presentationOverrides', 'lineDescriptions', 'dueDateOverride', 'lineGrouping', 'billTo', ...INVOICE_SNAPSHOT_PRESENTATION_KEYS])
           if (kept[key] !== undefined) merged[key] = kept[key];
         if (kept.invoiceDate !== undefined) merged.invoiceDate = kept.invoiceDate;
         if (draftOnly.has('purchaseNo')) merged.purchaseNo = kept.purchaseNo;
@@ -17850,6 +18158,8 @@ export class PortalRepository {
       onsiteManager?: string | null;
       siteLocation?: string | null;
       onsiteContactId?: string | null;
+      /** Office of the client the invoices go to (migration 0104); null = client address. */
+      clientOfficeId?: string | null;
       siteName?: string | null;
       country?: string | null;
       projectManagerId?: string | null;

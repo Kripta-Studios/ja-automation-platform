@@ -88,9 +88,18 @@ describe('multi currency fx migration82', () => {
       version: 106,
     });
     for (const name of names)
-      expect(f.sqlite.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all(), name).toEqual(
-        before[name],
-      );
+      expect(
+        (f.sqlite.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all() as Record<string, unknown>[]).map(
+          (row) => {
+            if (name !== 'project') return row;
+            // 0104 project office starts empty (NULL = client address).
+            const { client_office_id, ...rest } = row;
+            expect(client_office_id).toBeNull();
+            return rest;
+          },
+        ),
+        name,
+      ).toEqual(before[name]);
     expect(
       f.sqlite
         .prepare(

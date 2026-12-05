@@ -11,6 +11,8 @@
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
   import TimezoneSelect from '$lib/portal/ui/TimezoneSelect.svelte';
   import PermanentDeleteDialog from '$lib/portal/ui/PermanentDeleteDialog.svelte';
+  import ClientOfficesPanel from '$lib/portal/sections/ClientOfficesPanel.svelte';
+  import { clientOfficesText } from '$lib/portal/client-offices-copy';
   import { hubText, type ProjectHubCopyKey } from '$lib/portal/project-hub-copy';
   import { projectPickLabel } from '$lib/portal/project-ux-round3-copy';
   import { formatDecimalHours } from '$lib/portal/sections/time-entry-actions';
@@ -98,6 +100,22 @@
     (data.balances ?? null) as Array<{ currency: string; outstandingMinor: string; invoicedMinor: string }> | null,
   );
   const contacts = $derived(data.contacts as Row[]);
+  // R3: contacts grouped under their office; a contact with no office is listed under "No office".
+  const offices = $derived((data.offices ?? []) as Row[]);
+  const activeOffices = $derived(offices.filter((office) => !office.archived_at));
+  const contactGroups = $derived.by(() => {
+    if (!offices.length) return [{ id: '', name: '', rows: contacts }];
+    const groups = offices
+      .map((office) => ({
+        id: text(office, 'id'),
+        name: text(office, 'name'),
+        rows: contacts.filter((contact) => text(contact, 'office_id') === text(office, 'id')),
+      }))
+      .filter((group) => group.rows.length || activeOffices.some((office) => text(office, 'id') === group.id));
+    const known = new Set(offices.map((office) => text(office, 'id')));
+    const loose = contacts.filter((contact) => !known.has(text(contact, 'office_id')));
+    return [...groups, { id: '', name: clientOfficesText(locale, 'noOffice'), rows: loose }];
+  });
   const activeProjects = $derived(
     projects.filter((project) => ['active', 'planned', 'paused', 'closing'].includes(text(project, 'status'))),
   );
@@ -552,6 +570,8 @@
     </section>
   {/if}
 
+  <ClientOfficesPanel {offices} {contacts} canEdit={Boolean(data.canEdit)} {locale} />
+
   <section class="client-card" aria-labelledby="client-contacts-title" data-client-contacts>
     <div class="client-card__head">
       <h2 id="client-contacts-title">{h('contacts')} · {contacts.length}</h2>
@@ -566,8 +586,15 @@
     {#if contacts.length === 0}
       <p class="client-muted">{h('noContacts')}</p>
     {:else}
+      {#each contactGroups as group (group.id)}
+      {#if group.name}
+        <h3 class="client-contact-group" data-client-contact-group={group.id}>{group.name}</h3>
+      {/if}
+      {#if group.rows.length === 0}
+        <p class="client-muted">{h('noContacts')}</p>
+      {/if}
       <ul class="client-list">
-        {#each contacts as contact (text(contact, 'id'))}
+        {#each group.rows as contact (text(contact, 'id'))}
           <li>
             <strong>{text(contact, 'name')}</strong>
             <span class="client-muted"
@@ -579,9 +606,40 @@
               {#if Number(contact.is_primary) === 1}<span>{h('primary')}</span>{/if}
               {#if Number(contact.is_billing_contact) === 1}<span>{h('billingContact')}</span>{/if}
             </span>
+            {#if data.canEdit && activeOffices.length}
+              <form
+                method="POST"
+                action="?/setContactOffice"
+                class="client-contact-office"
+                use:enhance={() =>
+                  async ({ result }) => {
+                    if (result.type === 'success') await invalidateAll();
+                  }}
+              >
+                <input type="hidden" name="contactId" value={text(contact, 'id')} />
+                <label
+                  ><span>{clientOfficesText(locale, 'contactOffice')}</span><select
+                    name="officeId"
+                    value={text(contact, 'office_id')}
+                    data-client-contact-office={text(contact, 'id')}
+                  >
+                    <option value="">{clientOfficesText(locale, 'noOffice')}</option>
+                    {#each offices as office (text(office, 'id'))}
+                      {#if !office.archived_at || text(office, 'id') === text(contact, 'office_id')}
+                        <option value={text(office, 'id')}>{text(office, 'name')}</option>
+                      {/if}
+                    {/each}
+                  </select></label
+                >
+                <button type="submit" class="client-secondary"
+                  >{clientOfficesText(locale, 'moveContact')}</button
+                >
+              </form>
+            {/if}
           </li>
         {/each}
       </ul>
+      {/each}
     {/if}
   </section>
 
@@ -943,6 +1001,25 @@
   }
   .client-list a {
     color: inherit;
+  }
+  .client-contact-group {
+    margin: 1rem 0 0.25rem;
+    font-size: 0.95rem;
+  }
+  .client-contact-office {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.5rem;
+  }
+  .client-contact-office label {
+    display: grid;
+    gap: 0.2rem;
+    font-size: 0.85rem;
+  }
+  .client-contact-office select {
+    min-height: 2.75rem;
   }
   .client-badge {
     display: inline-block;

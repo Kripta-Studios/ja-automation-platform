@@ -893,7 +893,7 @@ describe('additive Client Essential 2026-08-24 migration contract', () => {
       metadata: { migration_version: 28, migration_name: 'client_essential_20260824' },
     });
     expect(sqlite.prepare('SELECT version FROM schema_migration ORDER BY version').all()).toEqual(
-      // Versions 86-89 are left free for parallel work packets; this branch ships 90-103, 105 and 106 on top of 85.
+      // Versions 86-89 are left free for parallel work packets; this branch ships 90-106 on top of 85.
       [
         ...Array.from({ length: 85 }, (_, index) => ({ version: index + 1 })),
         { version: 90 },
@@ -910,6 +910,7 @@ describe('additive Client Essential 2026-08-24 migration contract', () => {
         { version: 101 },
         { version: 102 },
         { version: 103 },
+        { version: 104 },
         { version: 105 },
         { version: 106 },
       ],
@@ -1970,7 +1971,7 @@ describe('additive Client Essential 2026-08-24 migration contract', () => {
         )
         .all(),
     ).toEqual([
-      // 19..85, then 90-103, 105 and 106 (86-89 and 104 are left free for parallel work packets).
+      // 19..85, then 90-106 (86-89 are left free for parallel work packets).
       ...Array.from({ length: 67 }, (_, index) => ({ migration_version: index + 19 })),
       { migration_version: 90 },
       { migration_version: 91 },
@@ -1986,6 +1987,7 @@ describe('additive Client Essential 2026-08-24 migration contract', () => {
       { migration_version: 101 },
       { migration_version: 102 },
       { migration_version: 103 },
+      { migration_version: 104 },
       { migration_version: 105 },
       { migration_version: 106 },
     ]);

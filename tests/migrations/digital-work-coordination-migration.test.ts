@@ -68,7 +68,15 @@ describe('digital work coordination migration77', () => {
               expect(copy.tax_id).toBeNull();
               delete copy.tax_id;
             }
+            if (name === 'project') {
+              // 0104 project office starts empty (NULL = client address).
+              expect(copy.client_office_id).toBeNull();
+              delete copy.client_office_id;
+            }
             if (name === 'project_member') {
+              // 0104 "Not billed to the client" switch defaults to billed.
+              expect(copy.bill_to_client).toBe(1);
+              delete copy.bill_to_client;
               // 0081 assignment PO starts empty.
               expect(copy.po_number).toBeNull();
               delete copy.po_number;

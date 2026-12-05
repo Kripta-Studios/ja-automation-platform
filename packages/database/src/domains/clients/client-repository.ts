@@ -3,6 +3,7 @@ import { canManageClients, newId, type Principal } from '@ja/domain';
 import type { Currency } from '@ja/money';
 import { isValidIanaTimeZone } from '@ja/schemas';
 import { activeClientContactSql } from '../invoices/client-contact-archive-schema.ts';
+import { assertOfficeForClient, clientOfficesAvailable } from './client-offices.ts';
 
 export type ClientInput = Readonly<{
   clientCode?: string;
@@ -32,6 +33,8 @@ export type ClientContactInput = Readonly<{
   contactType?: 'general' | 'onsite';
   isBillingContact?: boolean;
   isPrimary?: boolean;
+  /** Office of the client this contact works at (migration 0104); null = the whole client. */
+  officeId?: string | null;
 }>;
 
 type ErrorFactory = (message: string) => never;
@@ -66,6 +69,7 @@ type ClientContactRow = Readonly<{
   contact_type: 'general' | 'onsite' | string;
   is_billing_contact: number;
   is_primary: number;
+  office_id?: string | null;
 }>;
 
 export type ClientRepositoryDependencies = Readonly<{
@@ -221,13 +225,20 @@ export class ClientRepository {
     const id = newId();
     const timestamp = deps.now();
     return deps.transaction(() => {
+      const officeId = assertOfficeForClient(
+        deps.sqlite,
+        input.officeId?.trim() || null,
+        input.clientId,
+        null,
+        deps.validation,
+      );
       if (input.isPrimary)
         deps.sqlite
           .prepare('UPDATE client_contact SET is_primary=0 WHERE client_id=?')
           .run(input.clientId);
       deps.sqlite
         .prepare(
-          'INSERT INTO client_contact(id,client_id,name,email,phone,role,company,location,notes,contact_type,is_billing_contact,is_primary,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          `INSERT INTO client_contact(id,client_id,name,email,phone,role,company,location,notes,contact_type,is_billing_contact,is_primary,created_at,updated_at${officeId ? ',office_id' : ''}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?${officeId ? ',?' : ''})`,
         )
         .run(
           id,
@@ -244,10 +255,12 @@ export class ClientRepository {
           input.isPrimary ? 1 : 0,
           timestamp,
           timestamp,
+          ...(officeId ? [officeId] : []),
         );
       deps.audit(principal, 'client_contact.create', 'client_contact', id, {
         clientId: input.clientId,
         isBillingContact: Boolean(input.isBillingContact),
+        ...(officeId ? { officeId } : {}),
       });
       return { id };
     });
@@ -278,8 +291,8 @@ export class ClientRepository {
     }
     return deps.sqlite
       .prepare(
-        // R2: archived contacts are listed only under "Show archived".
-        `SELECT id,client_id,name,email,phone,role,company,location,notes,contact_type,is_billing_contact,is_primary,created_at,updated_at FROM client_contact WHERE client_id=?${activeClientContactSql(deps.sqlite)} ORDER BY is_primary DESC,name`,
+        // R2: archived contacts are listed only under "Show archived". R3: each contact's office.
+        `SELECT id,client_id,name,email,phone,role,company,location,notes,contact_type,is_billing_contact,is_primary,${clientOfficesAvailable(deps.sqlite) ? 'office_id' : 'NULL office_id'},created_at,updated_at FROM client_contact WHERE client_id=?${activeClientContactSql(deps.sqlite)} ORDER BY is_primary DESC,name`,
       )
       .all(clientId);
   }
@@ -301,7 +314,7 @@ export class ClientRepository {
       : '';
     return deps.sqlite
       .prepare(
-        `SELECT cc.id,cc.client_id,cc.name,cc.email,cc.phone,cc.role,cc.company,cc.location,cc.notes,cc.contact_type,cc.is_billing_contact,cc.is_primary,
+        `SELECT cc.id,cc.client_id,cc.name,cc.email,cc.phone,cc.role,cc.company,cc.location,cc.notes,cc.contact_type,cc.is_billing_contact,cc.is_primary,${clientOfficesAvailable(deps.sqlite) ? 'cc.office_id' : 'NULL office_id'},
                 c.client_number,c.display_name
          FROM client_contact cc JOIN client c ON c.id=cc.client_id
          WHERE 1=1${restriction}${activeClientContactSql(deps.sqlite, 'cc')} ORDER BY c.client_number,cc.is_primary DESC,cc.name`,
@@ -610,6 +623,17 @@ export class ClientRepository {
           : existing.is_billing_contact;
       const isPrimary =
         input.isPrimary !== undefined ? (input.isPrimary ? 1 : 0) : existing.is_primary;
+      const currentOfficeId = existing.office_id ?? null;
+      const officeId =
+        input.officeId !== undefined
+          ? assertOfficeForClient(
+              deps.sqlite,
+              input.officeId?.trim() || null,
+              existing.client_id,
+              currentOfficeId,
+              deps.validation,
+            )
+          : currentOfficeId;
 
       const client = deps.sqlite
         .prepare('SELECT billing_email FROM client WHERE id=?')
@@ -632,7 +656,7 @@ export class ClientRepository {
 
       deps.sqlite
         .prepare(
-          'UPDATE client_contact SET name=?, email=?, phone=?, role=?, company=?, location=?, notes=?, contact_type=?, is_billing_contact=?, is_primary=?, updated_at=? WHERE id=?',
+          `UPDATE client_contact SET name=?, email=?, phone=?, role=?, company=?, location=?, notes=?, contact_type=?, is_billing_contact=?, is_primary=?, updated_at=?${officeId !== currentOfficeId ? ', office_id=?' : ''} WHERE id=?`,
         )
         .run(
           name,
@@ -646,10 +670,17 @@ export class ClientRepository {
           isBillingContact,
           isPrimary,
           deps.now(),
+          ...(officeId !== currentOfficeId ? [officeId] : []),
           contactId,
         );
 
-      deps.audit(principal, 'client_contact.update', 'client_contact', contactId, {});
+      deps.audit(
+        principal,
+        'client_contact.update',
+        'client_contact',
+        contactId,
+        officeId !== currentOfficeId ? { officeId: { before: currentOfficeId, after: officeId } } : {},
+      );
     });
   }
 
@@ -668,6 +699,13 @@ export class ClientRepository {
         .get(contactId);
       if (projectReference)
         throw deps.conflict('Client contact is linked to a project and cannot be deleted');
+      if (
+        clientOfficesAvailable(deps.sqlite) &&
+        deps.sqlite.prepare('SELECT 1 FROM client_office WHERE default_contact_id=? LIMIT 1').get(contactId)
+      )
+        throw deps.conflict(
+          'Client contact is the main contact of an office. Choose another main contact first.',
+        );
 
       // Contacts referenced by billing configuration are part of an
       // auditable historical chain.  There is no archive/deactivate column
@@ -744,6 +782,15 @@ export class ClientRepository {
           'Client is referenced by invoice history and cannot be deleted. Please archive the client instead.',
         );
       }
+
+      // Offices are archived, never deleted (migration 0104): a client with offices is archived.
+      if (
+        clientOfficesAvailable(deps.sqlite) &&
+        deps.sqlite.prepare('SELECT 1 FROM client_office WHERE client_id=? LIMIT 1').get(clientId)
+      )
+        throw deps.conflict(
+          'Client has offices and cannot be deleted. Please archive the client instead.',
+        );
 
       // Safe to delete child contacts and client
       deps.sqlite.prepare('DELETE FROM client_contact WHERE client_id=?').run(clientId);

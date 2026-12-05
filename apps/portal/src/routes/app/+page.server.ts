@@ -5,6 +5,7 @@ import { ownerFinanceSummary } from '$lib/portal/owner-finance';
 import { moneyFinanceSummary } from '$lib/server/finance-engine-api';
 import { redirect } from '@sveltejs/kit';
 import { base } from '$app/paths';
+import { NOT_BILLED_TIME_ENTRY_SQL } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { WorkerMessageRepository, type WorkerMessageRow } from '@ja/database';
 import { buildMissingList, missingPeopleCount } from '$lib/server/missing-list';
@@ -212,7 +213,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
         .prepare(
           `SELECT project_id projectId,SUM(minutes) minutes FROM time_entry
             WHERE approval_state IN ('approved','locked') AND invoice_id IS NULL
-              AND billability_state IN ('pending','billable')
+              AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
               AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl
                      JOIN time_entry replacement ON replacement.id=rcl.correction_id
                      WHERE rcl.record_type='time_entry' AND rcl.original_id=time_entry.id

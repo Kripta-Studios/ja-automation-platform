@@ -38,6 +38,17 @@ export {
   type IssuerReadyInput,
   type IssuerReadyResult,
 } from './domains/billing/issuer-readiness.ts';
+export {
+  clientOfficesAvailable,
+  draftBillToChoice,
+  resolveBillTo,
+  resolveInvoiceBillTo,
+  MAX_INVOICE_RECIPIENTS,
+  type ClientOfficeInput,
+  type ClientOfficeRow,
+  type InvoiceRecipients,
+  type ResolvedBillTo,
+} from './domains/clients/client-offices.ts';
 import {
   accessSync,
   constants,
@@ -369,6 +380,7 @@ const REVIEWED_B5_MIGRATION_NAMES: Readonly<Record<number, string>> = {
   101: 'owner_time_billing_controls',
   102: 'pay_currency_named_extras',
   103: 'owner_r2_fixes',
+  104: 'client_offices_issuer_group',
   105: 'finance_engine_cost_lines',
   106: 'back_office_messages',
 };
@@ -379,7 +391,7 @@ const MIGRATION_CONTRACT_MANIFEST_RELATIVE_PATH = 'contracts/ja-b5-migration-con
 // startup.  The manifest is a release artifact: changing it without changing
 // this constant fails closed before any migration SQL can run.
 export const MIGRATION_CONTRACT_MANIFEST_SHA256 =
-  '9b41721dba391c9e87b2a521fc7001e2d0138a144c5f70138ffa930d3507f9e1';
+  '012704108f50f2f1be01b53a978646cc9a6f311d296770c1e40fe230d88cf8df';
 
 type MigrationContractEntry = Readonly<{
   version: number;
@@ -1247,13 +1259,16 @@ export type {
 export type { InvoiceOverrideInput } from './domains/billing/invoice-line-overrides.ts';
 export {
   LEAVE_OUT_COMPONENTS,
+  billedHoursKey,
   componentLeftOut,
+  type InvoiceExtraAdjustmentInput,
   type LeaveOutComponent,
 } from './domains/billing/invoice-line-overrides.ts';
 export * from './domains/commercial/assignment-extras.ts';
 export * from './domains/commercial/assignment-extras-check.ts';
 export * from './domains/commercial/extra-items.ts';
 export * from './domains/commercial/project-extra-defaults.ts';
+export * from './domains/commercial/bill-to-client.ts';
 export * from './domains/commercial/pay-billing-intervals.ts';
 export * from './domains/commercial/pay-currency.ts';
 export * from './domains/commercial/project-week.ts';
@@ -1328,6 +1343,13 @@ export * from './domains/invoices/client-contact-archive-schema.ts';
 export * from './domains/invoices/owner-invoice-lifecycle.ts';
 export * from './domains/invoices/invoice-delete-for-good.ts';
 export * from './domains/invoices/invoice-contacts.ts';
+
+export {
+  RECEIPTS_APPENDIX_MEDIA_TYPES,
+  receiptsAppendixOfSnapshot,
+  type ReceiptsAppendixItem,
+  type ReceiptsAppendixSnapshot,
+} from './domains/invoices/invoice-receipts-snapshot.ts';
 
 export {
   OwnerRecordManagement,

@@ -31,6 +31,8 @@ export const projectMembers = sqliteTable(
     poNumber: text('po_number'),
     /** The one currency this person is paid in on the project; NULL = project currency (migration 0102). */
     payCurrency: text('pay_currency'),
+    /** "Not billed to the client" switch per person on the project; 1 = billed (migration 0104). */
+    billToClient: integer('bill_to_client', { mode: 'boolean' }).notNull().default(true),
     allowGlobalCompensationFallback: integer('allow_global_compensation_fallback', {
       mode: 'boolean',
     })

@@ -54,6 +54,7 @@
     minDate = '',
     maxDate = '',
     supplierProjectCarrier = null,
+    clientDisabledNote = '',
   }: {
     values: ExtrasValues;
     mode?: 'person' | 'project';
@@ -69,7 +70,13 @@
     minDate?: string;
     maxDate?: string;
     supplierProjectCarrier?: string | null;
+    /**
+     * Item 30 (R3): the person is "Not billed to the client". The client boxes are greyed with
+     * this line; their saved values are kept (switching back uses them again).
+     */
+    clientDisabledNote?: string;
   } = $props();
+  const clientDisabled = $derived(Boolean(clientDisabledNote));
 
   const t = (key: ClientWorkerTermsCopyKey, params: Record<string, string | number> = {}) =>
     termsText(locale, key, params);
@@ -177,6 +184,7 @@
 
 <div class="cpwg" data-client-worker-sheet={idPrefix} data-sheet-mode={mode}>
   <p class="cpwg-help">{person ? t('help') : t('projectHelp')}</p>
+  {#if clientDisabled}<p class="cpwg-help" data-extras-client-not-billed>{clientDisabledNote}</p>{/if}
 
   {#if showEffectiveFrom}
     <div class="cpwg-card cpwg-from">
@@ -237,6 +245,7 @@
               autocomplete="off"
               placeholder={overtimeMethod === 'multiplier' ? '1.5' : '0.00'}
               bind:value={values.overtimeClient}
+              disabled={clientDisabled}
               data-extras-overtime-client
             /></label
           >
@@ -301,6 +310,7 @@
               autocomplete="off"
               placeholder={t('emptyNotUsed')}
               bind:value={item.client}
+              disabled={clientDisabled}
               data-sheet-item-client
             /></label
           >

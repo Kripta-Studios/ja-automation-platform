@@ -73,6 +73,7 @@
   } from '$lib/portal/billing-readiness';
   import { formatDecimalHours } from '$lib/portal/sections/time-entry-actions';
   import { decimalHoursFromMinutes } from '$lib/portal/minute-hours';
+  import { clientOfficesText } from '$lib/portal/client-offices-copy';
   import {
     expensesOverviewHref as sharedExpensesOverviewHref,
     timeDayHref,
@@ -307,6 +308,12 @@
   );
   const role = $derived(String(data.user?.role ?? ''));
   const isOwner = $derived(role === 'owner_admin');
+  // R3: active offices of the client, plus the project's own office if it was archived since.
+  const officeChoices = $derived(
+    ((data.clientOffices ?? []) as Row[]).filter(
+      (office) => !office.archived_at || String(office.id) === String(project.client_office_id ?? ''),
+    ),
+  );
   const isWorker = $derived(role === 'worker');
   const h = (key: ProjectHubCopyKey, params: Record<string, string | number> = {}): string =>
     hubText(locale, key, params);
@@ -3348,6 +3355,19 @@
             }}
             translate={t}
           />
+          {#if officeChoices.length}
+            <label data-project-office
+              >{clientOfficesText(locale, 'projectField')}<select
+                name="clientOfficeId"
+                value={String(projectValue('clientOfficeId', display(project.client_office_id, '')))}
+              >
+                <option value="">{clientOfficesText(locale, 'projectNone')}</option>
+                {#each officeChoices as office (String(office.id))}
+                  <option value={String(office.id)}>{String(office.name)}</option>
+                {/each}
+              </select><small>{clientOfficesText(locale, 'projectHelp')}</small></label
+            >
+          {/if}
           <label
             >{t('Country')}<input
               name="country"

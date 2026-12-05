@@ -20,6 +20,12 @@
   import { extrasText, type AssignmentExtrasCopyKey } from '$lib/portal/assignment-extras-copy';
   import { expenseInvoiceSummary, expenseInvoiceText, type ExpenseInvoiceCopyKey } from '$lib/portal/expense-invoice-copy';
   import { invoiceLineGroupingText, type InvoiceLineGroupingCopyKey } from '$lib/portal/invoice-line-grouping-copy';
+  import { invoiceExtraDaysText, type InvoiceExtraDaysCopyKey } from '$lib/portal/invoice-extra-days-copy';
+  import QuickInvoiceBillTo, {
+    type BillToOptions,
+    type OfficeChoice,
+    type RecipientChoice,
+  } from './QuickInvoiceBillTo.svelte';
   import { goto, invalidateAll } from '$app/navigation';
   import {
     lastCompletePeriodForCadence,
@@ -151,8 +157,13 @@
     overrideHours?: boolean;
     /** Assignment extras (fee line): per diem or safety allowance, in days or months. */
     extraKind?: 'per_diem' | 'allowance';
+    /** Named item of the line (R1): kind and own name ('other'). */
+    extraItemKind?: string;
+    extraItemName?: string | null;
     extraBasis?: 'day' | 'month';
     units?: number;
+    /** Days (YYYY-MM-DD) or months (YYYY-MM) the extras line charges. */
+    unitList?: string[];
     notBilledYet?: boolean;
   };
   type ComponentPart = { available: boolean; included: boolean };
@@ -175,13 +186,25 @@
     billedHours?: string;
     billedMinutes?: number | null;
   };
+  /** R3: days of a named extras item added to or removed from this invoice, with a reason. */
+  type ExtraDaysAdjustment = {
+    workerId: string;
+    itemKind: string;
+    itemName?: string;
+    addDays: string[];
+    removeDays: string[];
+    reason: string;
+  };
   type Overrides = {
     people: PersonOverride[];
     tax: { mode: 'profile'; taxProfileId: string } | { mode: 'exempt' } | null;
     purchaseNo: string | null;
+    extras?: ExtraDaysAdjustment[];
   };
   type Entry = { ref: { type: 'time'; id: string; version: number }; date: string; minutes: number; state: string; summary: string };
   type Preview = {
+    /** R3 "Bill to" options (offices, contacts, default recipients); null before migration 0104. */
+    billTo?: BillToOptions | null;
     state: 'ready' | 'blocked' | 'empty' | 'existing';
     stream: Stream | null;
     alternatives: Stream[];
@@ -274,6 +297,8 @@
     initialStreamType = '',
     replacement = false,
     replacesInvoiceId = '',
+    initialOfficeId = '',
+    initialRecipients = null,
     translate,
     onAdvancedRecords,
     onStreamSettings,
@@ -289,6 +314,9 @@
     replacement?: boolean;
     /** The voided invoice this one replaces (linked and audited on create/issue). */
     replacesInvoiceId?: string;
+    /** R3: office and recipients carried over by "Cancel and make a new one" (plan 04 13.3). */
+    initialOfficeId?: string;
+    initialRecipients?: string[] | null;
     translate: (value: string) => string;
     onAdvancedRecords?: (scope: AdvancedScope) => void;
     /** Opens the settings of this existing billing stream (not the new-stream wizard). */
@@ -354,6 +382,34 @@
     groupByWorker = !['detail', 'by_day'].includes(stream.groupingMode ?? '');
   });
   const lg = (key: InvoiceLineGroupingCopyKey) => invoiceLineGroupingText(locale, key);
+  /** R3 "Bill to" for this invoice only; reset when the project changes. */
+  let officeChoice = $state<OfficeChoice>('project');
+  let recipientChoice = $state<RecipientChoice>(null);
+  let billToFor = '';
+  let billToPrefilled = false;
+  $effect(() => {
+    if (projectId === billToFor) return;
+    billToFor = projectId;
+    // The replacement of a cancelled invoice starts with its office and recipients, once.
+    const prefill = !billToPrefilled && Boolean(projectId) && projectId === initialProjectId;
+    if (prefill) billToPrefilled = true;
+    officeChoice = prefill && initialOfficeId ? initialOfficeId : 'project';
+    recipientChoice = prefill && initialRecipients?.length ? [...initialRecipients] : null;
+  });
+  function billToPayload(): Record<string, unknown> {
+    return {
+      ...(officeChoice !== 'project' ? { officeId: officeChoice || null } : {}),
+      ...(recipientChoice !== null ? { recipients: { to: recipientChoice, cc: [] } } : {}),
+    };
+  }
+  async function addBillToContact(input: { name: string; email: string; officeId: string | null }) {
+    const outcome = await run('addContact', {
+      name: input.name,
+      email: input.email,
+      ...(input.officeId ? { officeId: input.officeId } : {}),
+    });
+    return outcome.success ? input.email : null;
+  }
   const noOverrides = (): Overrides => ({ people: [], tax: null, purchaseNo: null });
   let overrides = $state<Overrides>(noOverrides());
   /** People whose hours / expenses are left out of this invoice (they stay open). */
@@ -741,6 +797,7 @@
           ...splitGuard(),
           ...(replacesInvoiceId ? { replacesInvoiceId } : {}),
           lineGrouping: groupByWorker ? 'worker' : 'detailed',
+          ...billToPayload(),
           requestKey,
         }),
       });
@@ -907,6 +964,7 @@
           ...splitGuard(),
           ...(replacesInvoiceId ? { replacesInvoiceId } : {}),
           lineGrouping: groupByWorker ? 'worker' : 'detailed',
+          ...billToPayload(),
           requestKey,
           locale: locale === 'es' ? 'es' : locale === 'pt' ? 'pt' : 'en',
         }),
@@ -998,8 +1056,14 @@
   /** Overrides to send (PO "for this invoice" included), or null when there are none. */
   function overridesPayload(): Overrides | null {
     const po = purchaseNo.trim() || overrides.purchaseNo;
-    if (!overrides.people.length && !overrides.tax && !po) return null;
-    return { people: overrides.people, tax: overrides.tax, purchaseNo: po || null };
+    const extras = overrides.extras ?? [];
+    if (!overrides.people.length && !overrides.tax && !po && !extras.length) return null;
+    return {
+      people: overrides.people,
+      tax: overrides.tax,
+      purchaseNo: po || null,
+      ...(extras.length ? { extras } : {}),
+    };
   }
 
   /** Keep the server-normalized form (minor units / minutes) once the engine accepted it. */
@@ -1015,6 +1079,7 @@
           })),
           tax: echoed.tax,
           purchaseNo: overrides.purchaseNo,
+          ...(echoed.extras?.length ? { extras: echoed.extras.map((item) => ({ ...item })) } : {}),
         }
       : { ...noOverrides(), purchaseNo: overrides.purchaseNo };
     lastGoodOverrides = JSON.parse(JSON.stringify(overrides)) as Overrides;
@@ -1274,7 +1339,134 @@
     }
   }
 
-  const overrideCount = $derived(overrides.people.length + (overrides.tax ? 1 : 0));
+  const overrideCount = $derived(
+    overrides.people.length + (overrides.tax ? 1 : 0) + (overrides.extras?.length ?? 0),
+  );
+
+  // R3 "Days on this invoice": add or remove per diem / allowance days, reason required.
+  const dx = (key: InvoiceExtraDaysCopyKey, params: Record<string, string | number> = {}) =>
+    invoiceExtraDaysText(locale, key, params);
+  // One key per named item (R1): its kind, or 'other:<name>'.
+  type ExtraItemRef = { itemKind: string; itemName?: string };
+  const itemKeyOf = (item: ExtraItemRef) =>
+    item.itemKind === 'other' ? `other:${(item.itemName ?? '').trim().toLowerCase()}` : item.itemKind;
+  const groupItem = (group: Group): ExtraItemRef | null => {
+    if (!group.extraKind) return null;
+    const itemKind = group.extraItemKind ?? (group.extraKind === 'per_diem' ? 'per_diem' : 'safety');
+    return itemKind === 'other' ? { itemKind, itemName: group.extraItemName ?? '' } : { itemKind };
+  };
+  const groupItemKey = (group: Group) => {
+    const item = groupItem(group);
+    return item ? itemKeyOf(item) : '';
+  };
+  const extraKey = (workerId: string, itemKey: string) => `extra:${workerId}:${itemKey}`;
+  let extraEdit = $state({ add: [] as string[], remove: [] as string[], newDay: '', reason: '', error: '' });
+  const extraAdjustment = (workerId: string, itemKey: string) =>
+    (overrides.extras ?? []).find((item) => item.workerId === workerId && itemKeyOf(item) === itemKey);
+
+  function openExtraDays(group: Group): void {
+    if (!group.workerId || !group.extraKind) return;
+    const key = extraKey(group.workerId, groupItemKey(group));
+    if (editing === key) {
+      editing = '';
+      return;
+    }
+    const current = extraAdjustment(group.workerId, groupItemKey(group));
+    editing = key;
+    extraEdit = {
+      add: [...(current?.addDays ?? [])],
+      remove: [...(current?.removeDays ?? [])],
+      newDay: '',
+      reason: current?.reason ?? '',
+      error: '',
+    };
+  }
+
+  /** The days the edited line would charge: the line's days, less removed, plus added. */
+  function extraEditDays(group: Group): Array<{ day: string; removed: boolean; added: boolean }> {
+    const days = new Set([...(group.unitList ?? []), ...extraEdit.add, ...extraEdit.remove]);
+    return [...days].sort().map((day) => ({
+      day,
+      removed: extraEdit.remove.includes(day),
+      added: extraEdit.add.includes(day),
+    }));
+  }
+
+  function toggleExtraDay(day: string): void {
+    if (extraEdit.add.includes(day)) extraEdit.add = extraEdit.add.filter((item) => item !== day);
+    else if (extraEdit.remove.includes(day)) extraEdit.remove = extraEdit.remove.filter((item) => item !== day);
+    else extraEdit.remove = [...extraEdit.remove, day].sort();
+  }
+
+  function addExtraDay(): void {
+    const day = extraEdit.newDay;
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(day)) return;
+    if (extraEdit.remove.includes(day)) extraEdit.remove = extraEdit.remove.filter((item) => item !== day);
+    else if (!extraEdit.add.includes(day)) extraEdit.add = [...extraEdit.add, day].sort();
+    extraEdit.newDay = '';
+  }
+
+  async function applyExtraDays(group: Group, undo = false): Promise<void> {
+    const item = groupItem(group);
+    if (!group.workerId || !item) return;
+    await setExtraDays(group.workerId, item, undo ? null : extraEdit);
+  }
+
+  async function setExtraDays(
+    workerId: string,
+    item: ExtraItemRef,
+    value: { add: string[]; remove: string[]; reason: string } | null,
+  ): Promise<void> {
+    extraEdit.error = '';
+    const key = itemKeyOf(item);
+    const others = (overrides.extras ?? []).filter(
+      (candidate) => !(candidate.workerId === workerId && itemKeyOf(candidate) === key),
+    );
+    const changed = Boolean(value && (value.add.length || value.remove.length));
+    if (value && changed && value.reason.trim().length < 3) {
+      extraEdit.error = dx('reasonNeeded');
+      return;
+    }
+    const next =
+      value && changed
+        ? [
+            ...others,
+            {
+              workerId,
+              itemKind: item.itemKind,
+              ...(item.itemKind === 'other' ? { itemName: item.itemName ?? '' } : {}),
+              addDays: [...value.add],
+              removeDays: [...value.remove],
+              reason: value.reason.trim(),
+            },
+          ]
+        : others;
+    overrides = { ...overrides, extras: next.length ? next : undefined };
+    await loadPreview();
+    if (overrideError) extraEdit.error = overrideError;
+    else editing = '';
+  }
+
+  /** "Per diem, Ana: 7 days instead of 6" rows of the "changed for this invoice" box. */
+  const extraRows = $derived(
+    (overrides.extras ?? []).map((item) => {
+      const group = shown?.groups.find(
+        (candidate) => candidate.workerId === item.workerId && groupItemKey(candidate) === itemKeyOf(item),
+      );
+      const count = group?.units ?? 0;
+      const name =
+        group?.label ?? preview?.components?.find((person) => person.workerId === item.workerId)?.name ?? '';
+      return {
+        item,
+        text: dx('daysRow', {
+          item: extraItemDisplayName(locale, item.itemKind, item.itemName),
+          name,
+          count,
+          before: Math.max(0, count - item.addDays.length + item.removeDays.length),
+        }),
+      };
+    }),
+  );
 
   function focusFirstBlocking(): void {
     const target = document.querySelector<HTMLElement>(
@@ -1966,6 +2158,16 @@
                 {/if}
               </fieldset>
             {/if}
+            {#if shown && preview?.billTo}
+              <QuickInvoiceBillTo
+                options={preview.billTo}
+                {locale}
+                disabled={creating || issuing}
+                bind:officeChoice
+                bind:recipientChoice
+                onAddContact={addBillToContact}
+              />
+            {/if}
             {#if shown && labor.length}
               <fieldset class="quick-invoice__expchoice" data-quick-invoice-line-grouping disabled={creating || issuing}>
                 <legend>{lg('title')}</legend>
@@ -2125,6 +2327,7 @@
                   {#if fees.length}
                     <tr class="quick-invoice__group-row"><th colspan="2">{t('fees')}</th></tr>
                     {#each fees as group, index (index)}
+                      {@const daysKey = group.workerId && group.extraKind ? extraKey(group.workerId, groupItemKey(group)) : ''}
                       <tr data-quick-invoice-extra={group.extraKind ? `${group.workerId}:${group.extraKind}` : undefined}>
                         <td>
                           <span class="quick-invoice__line-label">{group.label}</span>
@@ -2132,13 +2335,112 @@
                               >{x(group.extraKind === 'per_diem' ? 'componentPerDiem' : 'componentAllowance')} · {group.units}
                               {x(group.extraBasis === 'month' ? (group.units === 1 ? 'month' : 'months') : group.units === 1 ? 'day' : 'days')}{#if group.unitPriceMinor}{` × ${money(group.unitPriceMinor)}`}{/if}</small
                             >
+                            {#if group.workerId && extraAdjustment(group.workerId, groupItemKey(group))}<span
+                                class="quick-invoice__badge"
+                                data-quick-invoice-override>{t('invoiceOnlyBadge')}</span
+                              >{/if}
                           {:else if group.count > 1 || group.minutes}<small
                               >{group.count}×{#if group.minutes}
                                 {' '}· {hours(group.minutes)} h{/if}</small
                             >{/if}
                         </td>
-                        <td class="quick-invoice__money">{money(group.amountMinor)}</td>
+                        <td class="quick-invoice__money">
+                          {money(group.amountMinor)}
+                          {#if daysKey && group.extraBasis === 'day' && shown === preview}
+                            <button
+                              type="button"
+                              class="quick-invoice__change"
+                              aria-expanded={editing === daysKey}
+                              aria-controls={`quick-invoice-days-${index}`}
+                              disabled={previewLoading || fixing}
+                              onclick={() => openExtraDays(group)}
+                              data-quick-invoice-days-change>{dx('changeDays')}</button
+                            >
+                          {/if}
+                        </td>
                       </tr>
+                      {#if daysKey && editing === daysKey}
+                        <tr class="quick-invoice__edit-row">
+                          <td colspan="2">
+                            <div
+                              class="quick-invoice__edit"
+                              id={`quick-invoice-days-${index}`}
+                              role="group"
+                              aria-label={`${dx('daysField')} · ${group.label}`}
+                              data-quick-invoice-days-edit
+                            >
+                              <p class="quick-invoice__muted">{dx('extraDaysHelp')}</p>
+                              <fieldset class="quick-invoice__days">
+                                <legend>{dx('daysField')}</legend>
+                                <ul class="quick-invoice__entries">
+                                  {#each extraEditDays(group) as row (row.day)}
+                                    <li class="quick-invoice__entry">
+                                      <span class:quick-invoice__struck={row.removed}
+                                        >{dateText(row.day)}{#if row.added}<small>{` · ${dx('added')}`}</small>{/if}</span
+                                      >
+                                      <button
+                                        type="button"
+                                        class="quick-invoice__linkbtn"
+                                        onclick={() => toggleExtraDay(row.day)}
+                                        data-quick-invoice-day-toggle={row.day}
+                                        >{row.removed ? dx('putBack') : dx('removeDay')}</button
+                                      >
+                                    </li>
+                                  {/each}
+                                </ul>
+                                <div class="quick-invoice__days-add">
+                                  <label class="quick-invoice__field"
+                                    ><span>{dx('addDay')}</span><input
+                                      type="date"
+                                      min={periodStart}
+                                      max={periodEnd}
+                                      bind:value={extraEdit.newDay}
+                                      data-quick-invoice-day-new
+                                    /></label
+                                  >
+                                  <button
+                                    type="button"
+                                    class="secondary-button"
+                                    disabled={!extraEdit.newDay}
+                                    onclick={addExtraDay}
+                                    data-quick-invoice-day-add>{dx('addDay')}</button
+                                  >
+                                </div>
+                                {#if extraEdit.remove.length}<p class="quick-invoice__muted">{dx('removedNote')}</p>{/if}
+                              </fieldset>
+                              <label class="quick-invoice__field"
+                                ><span>{dx('reason')}</span><textarea
+                                  rows="2"
+                                  maxlength="2000"
+                                  bind:value={extraEdit.reason}
+                                  aria-invalid={extraEdit.error ? 'true' : undefined}
+                                  data-quick-invoice-days-reason
+                                ></textarea></label
+                              >
+                              {#if extraEdit.error}<p class="quick-invoice__error" role="alert">{extraEdit.error}</p>{/if}
+                              <div class="quick-invoice__edit-actions">
+                                <button
+                                  type="button"
+                                  class="primary-button"
+                                  disabled={previewLoading}
+                                  onclick={() => applyExtraDays(group)}
+                                  data-quick-invoice-days-apply>{t('apply')}</button
+                                >
+                                <button type="button" class="secondary-button" onclick={() => (editing = '')}>{t('cancel')}</button>
+                                {#if group.workerId && group.extraKind && extraAdjustment(group.workerId, groupItemKey(group))}
+                                  <button
+                                    type="button"
+                                    class="quick-invoice__linkbtn"
+                                    onclick={() => applyExtraDays(group, true)}
+                                    data-quick-invoice-days-undo>{t('undoInvoiceChange')}</button
+                                  >
+                                {/if}
+                              </div>
+                              <p class="quick-invoice__muted">{dx('footer')}</p>
+                            </div>
+                          </td>
+                        </tr>
+                      {/if}
                     {/each}
                   {/if}
                   {#if lateExtras.length}
@@ -2259,6 +2561,22 @@
                   {#if taxEdit.note}<span>{taxEdit.note}</span>{/if}
                   {#if overrideCount}
                     <span>{quickInvoiceFormat(locale, 'overridesSummary', { count: overrideCount })}</span>
+                    {#if extraRows.length}
+                      <ul class="quick-invoice__override-rows" data-quick-invoice-days-rows>
+                        {#each extraRows as row (`${row.item.workerId}:${itemKeyOf(row.item)}`)}
+                          <li>
+                            {row.text}
+                            <button
+                              type="button"
+                              class="quick-invoice__linkbtn"
+                              disabled={previewLoading}
+                              onclick={() => setExtraDays(row.item.workerId, row.item, null)}
+                              >{t('undoInvoiceChange')}</button
+                            >
+                          </li>
+                        {/each}
+                      </ul>
+                    {/if}
                     <button
                       type="button"
                       class="quick-invoice__linkbtn"
@@ -2674,6 +2992,40 @@
   .quick-invoice__error {
     margin: 0;
     color: var(--ja-danger, #b42318);
+  }
+  .quick-invoice__days {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .quick-invoice__days legend {
+    padding: 0;
+    margin-bottom: 0.25rem;
+    font-weight: 600;
+  }
+  .quick-invoice__days .quick-invoice__entry {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .quick-invoice__struck {
+    text-decoration: line-through;
+    color: var(--ja-text-secondary, #57574f);
+  }
+  .quick-invoice__days-add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: end;
+  }
+  .quick-invoice__override-rows {
+    display: grid;
+    flex-basis: 100%;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
   .quick-invoice__overrides {
     display: flex;

@@ -233,6 +233,8 @@ export type ReplacementPrefill = Readonly<{
     extrasOn: string;
     title: string | null;
     recipients: InvoiceRecipients;
+    /** R3: the office the cancelled invoice was billed to (plan 04 section 13.3); null = none. */
+    officeId: string | null;
     purchaseNo: string | null;
   }>;
 }>;
@@ -352,6 +354,7 @@ function replacementPrefill(sqlite: DatabaseSync, invoice: Row): ReplacementPref
   const purchase = snapshot.purchaseNo ?? snapshot.purchase_no;
   const placement = snapshot.extrasPlacement;
   const grouping = snapshot.lineGrouping;
+  const billTo = objectOf(snapshot.billTo);
   return {
     projectId: String(invoice.project_id),
     periodStart: invoice.period_start == null ? null : String(invoice.period_start),
@@ -359,14 +362,15 @@ function replacementPrefill(sqlite: DatabaseSync, invoice: Row): ReplacementPref
     stream: String(invoice.stream_type),
     billingRuleId: invoice.billing_rule_id == null ? null : String(invoice.billing_rule_id),
     replacesInvoiceId: invoiceId,
-    // Layout, title, recipients and PO only. Amount overrides are never copied: the point
-    // of cancelling is to recompute from the corrected records.
+    // Layout, title, recipients, office and PO only. Amount overrides and days adjustments
+    // are never copied: the point of cancelling is to recompute from the corrected records.
     prefill: {
       lineGrouping:
         grouping === 'worker' || grouping === 'detailed' || grouping === 'hour_type' ? grouping : 'worker',
       extrasOn: placement === 'hours' || placement === 'expenses' ? placement : 'setting',
       title: invoiceTitleOf(snapshot),
       recipients: invoiceRecipientsOf(snapshot) ?? { to: [], cc: [] },
+      officeId: typeof billTo.officeId === 'string' && billTo.officeId ? billTo.officeId : null,
       purchaseNo: typeof purchase === 'string' && purchase.trim() && purchase !== '—' ? purchase : null,
     },
   };

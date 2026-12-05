@@ -129,9 +129,14 @@ function invoicedUnits(sqlite: DatabaseSync, projectId: string, workerId: string
 
 export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: string): ExtrasCheck {
   const member = sqlite
-    .prepare('SELECT id,project_id,user_id,starts_on,ends_on FROM project_member WHERE id=?')
-    .get(projectMemberId) as Member | undefined;
+    .prepare(
+      'SELECT id,project_id,user_id,starts_on,ends_on,bill_to_client FROM project_member WHERE id=?',
+    )
+    .get(projectMemberId) as (Member & { bill_to_client?: number }) | undefined;
   if (!member) throw new Error('Project assignment not found');
+  // "Not billed to the client" (item 30): no client per diem / allowance for his days, except
+  // what an issued or draft invoice already holds (history never changes). Worker side unchanged.
+  const billed = Number(member.bill_to_client ?? 1) === 1;
   const entries = sqlite
     .prepare(
       `SELECT work_date,minutes,approval_state FROM time_entry
@@ -202,14 +207,16 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
       const unit = item.counted === 'month' ? month : date;
       if (!columns.has(key))
         columns.set(key, { key, kind: item.kind, name: item.name, counted: item.counted });
+      const invoicedOn = item.clientUnitMinor ? (invoiced.get(`${key}:${item.counted}:${unit}`) ?? null) : null;
       items.push({
         key,
         kind: item.kind,
         name: item.name,
         counted: item.counted,
-        clientMinor: item.clientUnitMinor,
+        // "Not billed to the client": no client amount unless an invoice already holds the unit.
+        clientMinor: billed || invoicedOn ? item.clientUnitMinor : null,
         workerMinor: item.workerUnitMinor,
-        invoiced: item.clientUnitMinor ? (invoiced.get(`${key}:${item.counted}:${unit}`) ?? null) : null,
+        invoiced: invoicedOn,
       });
     }
     const perDiem = items.find((item) => item.kind === 'per_diem' && item.counted === 'day');

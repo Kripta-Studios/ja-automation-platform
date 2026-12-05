@@ -41,6 +41,7 @@
     type ExtraItemValues,
     type ExtrasValues,
   } from '$lib/portal/assignment-extras-copy';
+  import { notBilledText, type NotBilledCopyKey } from '$lib/portal/not-billed-copy';
 
   type Assignment = {
     id: string;
@@ -51,6 +52,8 @@
     startsOn: string;
     endsOn: string | null;
     poNumber?: string | null;
+    /** Item 30, finance-visible roles only: "Billed to the client" (absent for others). */
+    billToClient?: boolean;
   };
   type RatePerson = { id: string; customerRate: string | null; customerRateAmount: string; customerRateBasis: string };
   // Office review 2026-11-30: amounts in the page's number format ("US$ 70,00", not "USD 70.00").
@@ -677,6 +680,58 @@
     }
   }
 
+  // ---------- "Billed to the client" per person (item 30) ----------
+  const nb = (key: NotBilledCopyKey, params: Record<string, string | number> = {}) =>
+    notBilledText(locale, key, params);
+  let billFor = $state('');
+  let billReason = $state('');
+  let billConfirm = $state<{ entries: number; minutes: number; drafts: number } | null>(null);
+  function openBill(row: Assignment) {
+    billFor = billFor === row.id ? '' : row.id;
+    billReason = '';
+    billConfirm = null;
+  }
+  const hoursText = (minutes: number) =>
+    (Math.round((minutes / 60) * 100) / 100).toLocaleString(
+      locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-US',
+    );
+  async function saveBill(event: SubmitEvent, row: Assignment) {
+    event.preventDefault();
+    if (busy) return;
+    busy = true;
+    try {
+      const result = await post(`${projectHref}?/setAssignmentBillToClient`, {
+        assignmentId: row.id,
+        version: String(row.version),
+        billToClient: row.billToClient === false ? 'yes' : 'no',
+        reason: billReason.trim(),
+        confirmed: billConfirm ? 'yes' : 'no',
+      });
+      if (result.type === 'success') {
+        const params = ((result.data as Record<string, unknown> | undefined)?.messageParams ?? {}) as Record<
+          string,
+          string
+        >;
+        if (params.saved === 'no') {
+          billConfirm = {
+            entries: Number(params.entries ?? 0),
+            minutes: Number(params.minutes ?? 0),
+            drafts: Number(params.drafts ?? 0),
+          };
+          return;
+        }
+        notify(nb('saved'), 'success');
+        billFor = '';
+        billConfirm = null;
+        await invalidateAll();
+      } else notify(describe(result.type === 'failure' ? result.data : null), 'danger');
+    } catch {
+      notify(describe(null), 'danger');
+    } finally {
+      busy = false;
+    }
+  }
+
   // ---------- inline client rate ----------
   let rateFormFor = $state<string | null>(null); // workerId, or '' for the whole project
   let rateValue = $state('');
@@ -1110,6 +1165,55 @@
               {/if}
             </div>
           {/if}
+          {#if row.billToClient !== undefined && row.role !== 'project_manager' && row.role !== 'supplier_coordinator'}
+            <div class="hub-team-rate" data-hub-bill-to-client={row.workerId}>
+              <span class="hub-label">{nb('label')}</span>
+              {#if row.billToClient}<span>{nb('billed')}</span>{:else}<strong data-hub-not-billed-tag
+                  >{nb('notBilled')}</strong
+                >{/if}
+              {#if canSetRates}
+                <button
+                  type="button"
+                  class="quiet-button"
+                  aria-expanded={billFor === row.id}
+                  data-hub-bill-edit={row.workerId}
+                  onclick={() => openBill(row)}>{row.billToClient ? nb('turnOff') : nb('turnOn')}</button
+                >
+              {/if}
+            </div>
+          {/if}
+          {#if billFor === row.id && canSetRates}
+            <div class="hub-row-panel" data-hub-bill-panel={row.workerId}>
+              <form class="hub-inline-form" onsubmit={(event) => saveBill(event, row)}>
+                <strong>{row.billToClient ? nb('notBilled') : nb('billed')} · {row.name}</strong>
+                <small class="surface-intro">{nb('help')} {nb('workerSeesSame')}</small>
+                <label
+                  >{nb('reason')}<input
+                    name="reason"
+                    maxlength="500"
+                    autocomplete="off"
+                    bind:value={billReason}
+                    data-hub-bill-reason
+                  /></label
+                >
+                {#if billConfirm}
+                  <p class="hub-warn" role="status" data-hub-bill-confirm>
+                    {#if billConfirm.entries > 0}{nb(row.billToClient ? 'confirmOff' : 'confirmOn', {
+                        n: billConfirm.entries,
+                        hours: hoursText(billConfirm.minutes),
+                      })}{/if}
+                    {#if billConfirm.drafts > 0}{nb(row.billToClient ? 'draftNote' : 'draftNoteOn')}{/if}
+                  </p>
+                {/if}
+                <div class="hub-inline-actions">
+                  <button type="button" class="secondary-button" onclick={() => (billFor = '')}>{nb('cancel')}</button>
+                  <button type="submit" class="primary-button" disabled={busy} data-hub-bill-save
+                    >{billConfirm ? nb('confirm') : row.billToClient ? nb('turnOff') : nb('turnOn')}</button
+                  >
+                </div>
+              </form>
+            </div>
+          {/if}
           {#if extras !== null}
             {@const saved = extras[row.id]}
             <div class="hub-team-rate hub-team-extras" data-hub-extras={row.workerId}>
@@ -1401,6 +1505,7 @@
                   showEffectiveFrom
                   maxDate={row.endsOn ?? ''}
                   supplierProjectCarrier={supplierExpenses?.project.carrier ?? null}
+                  clientDisabledNote={row.billToClient === false ? nb('greyed') : ''}
                 />
                 {#if extrasError}<p class="hub-warn" role="alert">{extrasError}</p>{/if}
                 <div class="hub-inline-actions">

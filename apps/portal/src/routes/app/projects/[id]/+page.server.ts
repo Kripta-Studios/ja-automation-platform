@@ -1,5 +1,6 @@
 import { projectRecords } from '$lib/server/project-records';
 import { setAssignmentPurchaseOrder } from '$lib/server/assignment-po';
+import { changeAssignmentBillToClient } from '$lib/server/assignment-bill-to-client';
 import {
   hidesWorkerPay,
   peopleReviewView,
@@ -322,6 +323,14 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
         projectRow.client_id && context.principal.role !== 'worker'
           ? context.repository.listClientContacts(context.principal, projectRow.client_id)
           : [],
+      // R3: offices of the project client for the "Office" select (invoices go to this office).
+      clientOffices:
+        projectRow.client_id &&
+        (context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin')
+          ? context.repository.listClientOffices(context.principal, projectRow.client_id, {
+              includeArchived: true,
+            })
+          : [],
       billingRules,
       clientBillingInterval: clientInterval,
       // Owner request 2026-11-26: expenses on the same invoice or on a separate invoice.
@@ -562,7 +571,8 @@ type DetailAction =
   | 'updateProject'
   | 'deleteProject'
   | 'setClientRate'
-  | 'setAssignmentPo';
+  | 'setAssignmentPo'
+  | 'setAssignmentBillToClient';
 type DetailValues = Record<string, string>;
 type DetailProblemKey = `problem.${string}`;
 type DetailRule = readonly [
@@ -2499,6 +2509,7 @@ export const actions: Actions = {
       onsiteManager: text('onsiteManager'),
       siteLocation: text('siteLocation'),
       onsiteContactId: text('onsiteContactId'),
+      clientOfficeId: text('clientOfficeId'),
       country: text('country'),
       projectManagerId: text('projectManagerId') || null,
       // Blank expected hours = no expectation.
@@ -2998,6 +3009,70 @@ export const actions: Actions = {
       );
     } catch (e) {
       return detailFailure(e, 'setAssignmentPo', values, params.id);
+    } finally {
+      context?.sqlite.close();
+    }
+  },
+  // Item 30: "Billed to the client" per person on the project (Owner / Finance, audited).
+  setAssignmentBillToClient: async ({ request, locals, params }) => {
+    const data = await request.formData();
+    const values = detailValues(data);
+    if (!locals.user)
+      return actionFail(401, 'action.error.unauthenticated', {}, undefined, {
+        code: 'PROJECT_DETAIL_SIGN_IN_REQUIRED',
+        actionName: 'setAssignmentBillToClient',
+        values,
+        remedies: [{ id: 'sign_in_again' }],
+      });
+    const parsed = z
+      .object({
+        assignmentId: z
+          .string()
+          .trim()
+          .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/u),
+        version: z.coerce.number().int().positive(),
+        billToClient: z.enum(['yes', 'no']),
+        reason: z.string().trim().max(500),
+        confirmed: z.enum(['yes', 'no']),
+      })
+      .safeParse({
+        assignmentId: values.assignmentId ?? '',
+        version: values.version ?? '',
+        billToClient: values.billToClient ?? '',
+        reason: values.reason ?? '',
+        confirmed: values.confirmed === 'yes' ? 'yes' : 'no',
+      });
+    if (!parsed.success)
+      return actionFail(400, 'action.error.invalid', {}, 'Check the switch and the reason.', {
+        code: 'PROJECT_ASSIGNMENT_BILL_TO_CLIENT_INVALID',
+        actionName: 'setAssignmentBillToClient',
+        values,
+      });
+    let context: ReturnType<typeof openPortalRepository> | undefined;
+    try {
+      context = openPortalRepository(locals);
+      const result = changeAssignmentBillToClient(context, {
+        projectId: params.id,
+        assignmentId: parsed.data.assignmentId,
+        version: parsed.data.version,
+        billToClient: parsed.data.billToClient === 'yes',
+        reason: parsed.data.reason,
+        confirmed: parsed.data.confirmed === 'yes',
+      });
+      const impact = {
+        entries: String(result.impact.approvedEntries),
+        minutes: String(result.impact.approvedMinutes),
+        drafts: String(result.impact.draftInvoices),
+      };
+      return actionSuccess(
+        'action.projects.projectUpdated',
+        result.saved
+          ? { saved: 'yes', billToClient: result.billToClient ? 'yes' : 'no', ...impact }
+          : { saved: 'no', ...impact },
+        result.saved ? 'Saved' : 'Confirm the change',
+      );
+    } catch (e) {
+      return detailFailure(e, 'setAssignmentBillToClient', values, params.id);
     } finally {
       context?.sqlite.close();
     }

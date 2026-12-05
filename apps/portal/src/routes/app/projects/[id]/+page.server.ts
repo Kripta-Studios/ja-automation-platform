@@ -568,6 +568,7 @@ type DetailAction =
   | 'submitMilestone'
   | 'savePeopleTerms'
   | 'savePersonTerms'
+  | 'historicalBillingCoverage'
   | 'decideInvoiceRounding'
   | 'saveBillingSetup'
   | 'addIssuerCurrency'
@@ -1994,6 +1995,46 @@ export const actions: Actions = {
       return detailFailure(caught, 'savePersonTerms', values, params.id ?? '');
     } finally {
       context?.sqlite.close();
+    }
+  },
+  historicalBillingCoverage: async ({ request, locals, params }) => {
+    const values = detailValues(await request.formData());
+    if (!locals.user || locals.user.role !== 'owner_admin')
+      return detailFailure(
+        new AccessDeniedError('Owner role required'),
+        'historicalBillingCoverage',
+        {},
+        params.id,
+      );
+    const context = openPortalRepository(locals);
+    try {
+      const setup = new ProjectBillingSetupRepository(context.sqlite, context.repository);
+      if (values.stage === 'preview')
+        return {
+          historicalCoveragePreview: setup.previewHistoricalCoverage(
+            context.principal,
+            params.id,
+            values.startDate ?? '',
+          ),
+        };
+      if (values.stage !== 'apply')
+        throw new ValidationError('Preview the date range before confirming.');
+      setup.applyHistoricalCoverage(
+        context.principal,
+        params.id,
+        values.startDate ?? '',
+        Number(values.version),
+        values.token ?? '',
+      );
+      return actionSuccess('action.projects.projectUpdated');
+    } catch (error) {
+      if (error instanceof ValidationError || error instanceof ConflictError)
+        return fail(error instanceof ConflictError ? 409 : 400, {
+          historicalCoverageError: error.message,
+        });
+      return detailFailure(error, 'historicalBillingCoverage', values, params.id);
+    } finally {
+      context.sqlite.close();
     }
   },
   decideInvoiceRounding: async ({ request, locals, params }) => {

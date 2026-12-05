@@ -8208,7 +8208,9 @@ export class V3Repository {
           monthlyCutoffDay: rule.monthly_cutoff_day ?? undefined,
         },
       );
-      if (!expected || expected.start !== periodStart || expected.end !== periodEnd)
+      const start = expected && expected.start < rule.effective_from ? rule.effective_from : expected?.start;
+      const end = expected && rule.effective_to && expected.end > rule.effective_to ? rule.effective_to : expected?.end;
+      if (!expected || start !== periodStart || end !== periodEnd)
         throw new V3ValidationError('Billing period does not match the configured cadence');
     }
     const reasons: Array<{ code: string; sourceId?: string }> = [];

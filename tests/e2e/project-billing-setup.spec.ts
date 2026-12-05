@@ -15,7 +15,7 @@ test('owner configures one or two customer invoices from the project at phone, t
   try {
     await signIn(page, 'owner');
     await page.goto(portal('/projects'));
-    await page.getByRole('button', { name: 'New Project', exact: true }).click();
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
     const create = page.locator('form[action="?/createProject"]');
     const clientId = await create
       .locator('[name="clientId"] option[value]:not([value=""])')

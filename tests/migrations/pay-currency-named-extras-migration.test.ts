@@ -47,7 +47,7 @@ const NEW_ACTIONS = [
   'expense.claim_cover_choice',
 ];
 // Reviewed actions 0103 (owner R2 fixes), 0104 (client offices), 0105 (finance engine) and
-// 0106 (back office, worker messages) add after this migration on a full upgrade.
+// 0106 (back office, worker messages) and 0107 (amount invoiced outside) add after this migration on a full upgrade.
 const LATER_ACTIONS = [
   'client_office.create',
   'client_office.update',
@@ -72,6 +72,8 @@ const LATER_ACTIONS = [
   'record.back_office_edit',
   'worker_message.send',
   'worker_message.cancel',
+  'time.external_invoice_income',
+  'expense.external_invoice_income',
 ];
 const orderOf = (name: string) => (name === 'audit_action_registry' ? '1,2,3,4' : 'rowid');
 const NEW_COLUMNS: Record<string, string[]> = {
@@ -204,9 +206,9 @@ describe('pay currency and named extras migration102', { timeout: 180_000 }, () 
   it('upgrades a populated schema 101 additively and keeps every row (U1, U7)', () => {
     const { f, before, metadata101 } = upgradedFrom101();
     const s = f.sqlite;
-    // 0103 (owner R2 fixes), 0105 (finance engine) and 0106 (back office) run after 0102 on a full upgrade.
+    // 0103 (owner R2 fixes), 0105 (finance engine), 0106 (back office) and 0107 (amount invoiced outside) run after 0102 on a full upgrade.
     expect(s.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
-      version: 106,
+      version: 107,
     });
     expect(
       s

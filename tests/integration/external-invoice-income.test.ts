@@ -9,6 +9,7 @@ import {
   financeBreakdown,
   financePeriod,
   recordAuditEvent,
+  resetExternalIncomeSchemaDetection,
   splitByMinutes,
   totalsJson,
   totalsOf,
@@ -19,7 +20,6 @@ import {
   createFinanceEngineFixture,
   type FinanceEngineFixture,
 } from '../fixtures/finance-engine-fixture.ts';
-import { applyExtIncomeSchema } from '../fixtures/ext-income-schema.ts';
 
 /**
  * Open point 26 (Álvaro, 2026-12-05): hours or an expense invoiced outside the system stay out
@@ -30,10 +30,16 @@ import { applyExtIncomeSchema } from '../fixtures/ext-income-schema.ts';
 const fixtures: FinanceEngineFixture[] = [];
 afterEach(() => fixtures.splice(0).forEach(closeFinanceEngineFixture));
 
+/** A database from before migration 0107: the external_invoice_income table is not there yet. */
+function withoutExtIncomeSchema(sqlite: FinanceEngineFixture['sqlite']) {
+  sqlite.exec('DROP TABLE external_invoice_income;');
+  resetExternalIncomeSchemaDetection(sqlite);
+}
+
 function setup(options: { schema?: boolean } = {}) {
   const f = createFinanceEngineFixture();
   fixtures.push(f);
-  if (options.schema !== false) applyExtIncomeSchema(f.sqlite);
+  if (options.schema === false) withoutExtIncomeSchema(f.sqlite);
   f.setup({ roundHoursUp: false });
   const controls = new OwnerTimeControls(f.sqlite);
   const version = (id: string) =>

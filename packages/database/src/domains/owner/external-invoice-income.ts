@@ -12,7 +12,7 @@ import { hasExternalIncomeSchema } from './external-income-sql.ts';
  * client was invoiced outside. That amount is income in Money and in the project finance
  * export, in its own currency, converted with the ECB rate of the outside invoice date.
  *
- * Storage: table external_invoice_income (docs/r-migrations/ext-income-schema.sql), one row
+ * Storage: table external_invoice_income (migrations/0107_external_invoice_income.sql), one row
  * per time entry or expense. A row counts only while the mark is live (same SQL as the mark);
  * the undo, a reopen and a delete remove it. Every write and removal is audited with before
  * and after. Worker pay never reads it.

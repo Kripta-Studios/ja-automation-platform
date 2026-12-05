@@ -1,6 +1,6 @@
 import { inflateRawSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { OwnerTimeControls } from '@ja/database';
+import { OwnerTimeControls, resetExternalIncomeSchemaDetection } from '@ja/database';
 import {
   accountingPackArtifactBuilders,
   accountingPackHtml,
@@ -14,7 +14,6 @@ import {
   createFinanceEngineFixture,
   type FinanceEngineFixture,
 } from '../fixtures/finance-engine-fixture.ts';
-import { applyExtIncomeSchema } from '../fixtures/ext-income-schema.ts';
 import { ledgerReadableCsv } from '../../apps/portal/src/lib/server/ledger-readable-csv';
 import { collectionSummaries } from '../../apps/portal/src/lib/portal/collections-analysis';
 import {
@@ -52,10 +51,25 @@ function unzip(bytes: Uint8Array): Map<string, string> {
 
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
+/**
+ * A database from before migration 0107: the external_invoice_income table is parked under
+ * another name, and `arrives` puts it back (the database update).
+ */
+const extIncomeSchema = {
+  hide(sqlite: FinanceEngineFixture['sqlite']) {
+    sqlite.exec('ALTER TABLE external_invoice_income RENAME TO external_invoice_income_pending;');
+    resetExternalIncomeSchemaDetection(sqlite);
+  },
+  arrives(sqlite: FinanceEngineFixture['sqlite']) {
+    sqlite.exec('ALTER TABLE external_invoice_income_pending RENAME TO external_invoice_income;');
+    resetExternalIncomeSchemaDetection(sqlite);
+  },
+};
+
 function setup(options: { schema?: boolean } = {}) {
   const f = createFinanceEngineFixture();
   fixtures.push(f);
-  if (options.schema !== false) applyExtIncomeSchema(f.sqlite);
+  if (options.schema === false) extIncomeSchema.hide(f.sqlite);
   f.setup({ roundHoursUp: false });
   const controls = new OwnerTimeControls(f.sqlite);
   const version = (id: string) =>
@@ -214,7 +228,7 @@ describe('accounting pack: invoiced outside the system', () => {
     const oldHtml = accountingPackHtml(oldSnapshot as never);
 
     // The update arrives and an amount is typed for the period.
-    applyExtIncomeSchema(f.sqlite);
+    extIncomeSchema.arrives(f.sqlite);
     f.outside('2026-11-23', 600, { amount: '500', currency: 'EUR', invoiceDate: '2026-12-01', reference: 'OLD-77' });
 
     const fresh = f.v3.createAccountingPack(f.finance, '2026-11-01', '2026-12-31');

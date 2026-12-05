@@ -18,6 +18,7 @@
   let {
     clients,
     offices = [],
+    copySources = [],
     contacts = [],
     workers = [],
     values = {},
@@ -31,6 +32,7 @@
   }: {
     clients: Row[];
     offices?: { id: string; client_id: string; name: string }[];
+    copySources?: { id: string; client_id: string; name: string; currency: string }[];
     contacts?: Row[];
     workers?: Row[];
     values?: Row;
@@ -57,6 +59,10 @@
   // svelte-ignore state_referenced_locally
   let clientId = $state(value('clientId', initialClientId));
   let officeId = $state(value('clientOfficeId'));
+  let copyEnabled = $state(Boolean(value('copySettingsFrom')));
+  let sourceChoice = $state(value('copySettingsFrom'));
+  const clientSources = $derived(copySources.filter((row) => row.client_id === clientId));
+  const copySource = $derived(copyEnabled ? clientSources.find((row) => row.id === sourceChoice) ?? clientSources[0] : undefined);
   const clientOffices = $derived(offices.filter((office) => office.client_id === clientId));
   let costCenter = $state(value('costCenterCode'));
   let currencyOverride = $state<string | null>(null);
@@ -68,7 +74,7 @@
 
   const client = $derived(clients.find((row) => String(row.id) === clientId));
   const currency = $derived(
-    currencyOverride ?? value('currency', String(client?.currency ?? 'USD')),
+    copySource?.currency ?? currencyOverride ?? value('currency', String(client?.currency ?? 'USD')),
   );
   const timezone = $derived(
     timezoneOverride ??
@@ -158,6 +164,8 @@
         bind:value={clientId}
         onchange={() => {
           officeId = '';
+          copyEnabled = false;
+          sourceChoice = '';
           currencyOverride = null;
           timezoneOverride = null;
         }}
@@ -169,6 +177,21 @@
       </select>
       {#if errors.clientId?.length}<small class="field-error">{fieldError('clientId')}</small>{/if}
     </label>
+    {#if clientSources.length}
+      <label data-project-copy-settings>
+        <input type="checkbox" bind:checked={copyEnabled} />
+        {c('copySettings')}
+      </label>
+      {#if copySource}
+        <label>
+          {c('copySourceProject')}
+          <select name="copySettingsFrom" value={copySource.id} onchange={(e) => (sourceChoice = e.currentTarget.value)}>
+            {#each clientSources as source (source.id)}<option value={source.id}>{source.name}</option>{/each}
+          </select>
+          <small>{c('copySettingsHelp', { project: copySource.name })}</small>
+        </label>
+      {/if}
+    {/if}
     {#if clientOffices.length || errors.clientOfficeId?.length}
       <label data-project-office>
         {clientOfficesText(locale, 'projectField')}
@@ -240,16 +263,17 @@
     <div class="project-create-simple__rate">
       <label
           >{translate('Currency')}
-          <CurrencySelect
-            value={currency}
-            {locale}
-            onchange={(code) => (currencyOverride = code)}
-          />
+          {#if copySource}
+            <input name="currency" value={currency} readonly />
+          {:else}
+            <CurrencySelect value={currency} {locale} onchange={(code) => (currencyOverride = code)} />
+          {/if}
         </label>
       <label
         >{c('clientRate', { currency })}
         <input
           name="clientHourlyRate"
+          disabled={Boolean(copySource)}
           inputmode="decimal"
           autocomplete="off"
           pattern={'[0-9]+([.,][0-9]{1,2})?'}
@@ -276,7 +300,7 @@
     </label>
   </div>
 
-  {#if canAssignWorkers}
+  {#if canAssignWorkers && !copySource}
     <section class="project-create-simple__workers" id="project-create-people">
       <h3>{c('workers')}</h3>
       <ProjectCreationAssignments

@@ -93,7 +93,7 @@ test('chief records a worker expense from crew hours without seeing that worker 
     await form.locator('[name="vendor"]').fill('Test parking');
     await form.locator('[name="amount"]').fill('12.50');
     await form.locator('[name="description"]').fill(description);
-    await form.getByRole('button', { name: 'Save draft' }).click();
+    await form.getByRole('button', { name: 'Save expense', exact: true }).click();
     await expect(
       chiefPage.locator('[data-expense-record]').filter({ hasText: 'Test parking' }),
     ).toBeVisible();

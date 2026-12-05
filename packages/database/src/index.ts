@@ -23,6 +23,7 @@ export {
   type EmailPreviewAttachment,
   type EmailPreviewKind,
 } from './core/email-preview.ts';
+export { createProjectWithCopiedSettings } from './domains/commercial/new-project-settings.ts';
 export {
   ProjectBillingSetupRepository,
   percentToBasisPoints,

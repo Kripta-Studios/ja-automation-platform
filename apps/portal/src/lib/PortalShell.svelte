@@ -5942,6 +5942,7 @@
                 <ProjectCreateForm
                   clients={activeClients}
                   offices={data.projectOfficeChoices ?? []}
+                  copySources={data.projectSettingsCopyChoices ?? []}
                   contacts={data.contacts ?? []}
                   workers={data.workers ?? []}
                   values={projectFormValues}

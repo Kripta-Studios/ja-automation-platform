@@ -47,7 +47,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
 
   await signIn(page, 'owner');
   await page.goto(portal(`/crew?project=${projectId}&date=${today}`));
-  const grant = page.locator('form[action="?/grant"]');
+  const grant = page.locator('form[action^="?/grant"]');
   await grant.getByLabel('Chief').selectOption(chiefId);
   await grant.locator(`input[name=\"workerUserIds\"][value=\"${workerId}\"]`).check();
   await grant.getByLabel('Effective from').fill(today);
@@ -61,7 +61,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     const chiefPage = await chiefContext.newPage();
     await signIn(chiefPage, 'worker');
     await chiefPage.goto(portal(`/crew?project=${projectId}&date=${today}`));
-    const create = chiefPage.locator('form[action="?/createBatch"]');
+    const create = chiefPage.locator('form[action^="?/createBatch"]');
     // Everyone starts selected; tick only the workers this case needs.
     for (const box of await create.locator('input[name=workerIds]').all()) await box.uncheck();
     await create.locator(`input[name=workerIds][value="${workerId}"]`).check();
@@ -70,15 +70,15 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     await create.getByLabel('Send for approval now').uncheck(); // keep as draft
     await create.getByRole('button', { name: 'Save 1 person' }).click();
     await expect(chiefPage.locator('.entry-list li')).toHaveCount(1);
-    await chiefPage.getByRole('link', { name: 'Edit draft' }).click();
+    await chiefPage.locator('.entry-list li').getByRole('link', { name: 'Edit draft' }).click();
     await expect(chiefPage.getByRole('heading', { name: 'Edit draft' })).toBeVisible();
-    const edit = chiefPage.locator('form[action="?/update"]');
+    const edit = chiefPage.locator('form[action^="?/update"]');
     await edit.getByLabel('Actual hours').fill('1.25');
     await edit.getByLabel('Work performed').fill('Corrected field work');
     await edit.getByRole('button', { name: 'Save changes' }).click();
     await expect(chiefPage.getByRole('heading', { name: 'Edit draft' })).toBeVisible();
     await expect(chiefPage.locator('dl')).toContainText('Corrected field work');
-    await expect(chiefPage.locator('dl')).toContainText('1.25 h');
+    await expect(chiefPage.locator('dl')).toContainText('1:15 h');
     await chiefPage.getByRole('button', { name: 'Discard draft' }).click();
     await chiefPage.getByRole('button', { name: 'Yes, discard' }).click();
     await expect(chiefPage.getByText('No crew hours recorded for this date.')).toBeVisible();
@@ -98,7 +98,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     }
 
     // A returned source remains visible after its append-only correction exists.
-    const secondCreate = chiefPage.locator('form[action="?/createBatch"]');
+    const secondCreate = chiefPage.locator('form[action^="?/createBatch"]');
     // Everyone starts selected; tick only the workers this case needs.
     for (const box of await secondCreate.locator('input[name=workerIds]').all())
       await box.uncheck();
@@ -140,7 +140,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     await expect(returned.getByRole('link', { name: 'Review outcome' })).toBeVisible();
     await expect(returned.getByRole('link', { name: /Add expense for/ })).toHaveCount(0);
     await returned.getByRole('link', { name: 'Review outcome' }).click();
-    const correctionForm = chiefPage.locator('form[action="?/correct"]');
+    const correctionForm = chiefPage.locator('form[action^="?/correct"]');
     await expect(correctionForm).toBeVisible();
     await correctionForm
       .getByLabel('Correction reason')
@@ -231,7 +231,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     await expect(chiefPage.locator('.record-detail-header .state-tag')).toContainText('Draft');
     const correctedExpenseId = chiefPage.url().split('/').at(-1)!;
     await chiefPage
-      .locator('form[action="?/submitExpense"]')
+      .locator('form[action^="?/submitExpense"]')
       .getByRole('button', { name: 'Submit' })
       .click();
     await expect(chiefPage.locator('.record-detail-header .state-tag')).toContainText('Submitted');

@@ -13,6 +13,8 @@ import {
   projectCalendarDate,
   projectWeekFor,
 } from '@ja/database';
+import { splitUnbilledSources } from '../portal/home-inbox';
+import { invoiceSourceHolders } from './invoice-source-holders';
 import { projectHourBillingStateSql } from './project-hour-billing';
 import { buildMissingList, missingPeopleCount } from './missing-list';
 import { personDisplayName } from '$lib/portal/display-name';
@@ -435,7 +437,9 @@ export function projectHubData(
     const outstanding = invoices.reduce((sum, row) => sum + BigInt(row.outstandingMinor), 0n);
     finance = {
       currency: String(allTime.currency ?? ''),
-      approvedUnbilledMinor: String(allTime.approvedUnbilledWipMinor ?? '0'),
+      approvedUnbilledMinor: Array.isArray(allTime.approvedUnbilledSources)
+        ? splitUnbilledSources(allTime.approvedUnbilledSources, invoiceSourceHolders(sqlite, new Set([projectId]))).readyMinor
+        : String(allTime.approvedUnbilledWipMinor ?? '0'),
       unbilledMinutes: Number(unbilled.minutes ?? 0),
       invoicedMinutes: billedHours.find((row) => row.bucket === 'hours_invoiced')?.minutes ?? 0,
       notYetInvoicedMinutes: billedHours.find((row) => row.bucket === 'hours_not_invoiced')?.minutes ?? 0,

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { base } from '$app/paths';
   import type { PortalLocale } from '$lib/portal-i18n';
   import type { InvoiceProjectExtras } from '$lib/server/billing-quick-invoice';
@@ -11,6 +12,7 @@
   let {
     projectId,
     locale,
+    termsRevision,
     includedUnits,
     adjustment,
     applyDays,
@@ -22,6 +24,7 @@
   }: {
     projectId: string;
     locale: PortalLocale;
+    termsRevision: number;
     includedUnits: (workerId: string, key: string) => string[];
     adjustment: (
       workerId: string,
@@ -35,7 +38,7 @@
     busy: boolean;
   } = $props();
 
-  const t = (key: InvoiceExtraDaysCopyKey, params: Record<string, string | number> = {}) =>
+  const extraCopy = (key: InvoiceExtraDaysCopyKey, params: Record<string, string | number> = {}) =>
     invoiceExtraDaysText(locale, key, params);
   let people = $state<InvoiceProjectExtras | null>(null);
   let loading = $state(false);
@@ -49,11 +52,11 @@
   let error = $state('');
   const person = $derived(people?.find((row) => row.id === memberId));
   const term = $derived(person?.terms[termIndex]);
-  const counted = $derived(new Set(person && term ? includedUnits(person.workerId, term.key) : []));
+  const counted = $derived(new SvelteSet(person && term ? includedUnits(person.workerId, term.key) : []));
   const previous = $derived(person && term ? adjustment(person.workerId, term.key) : undefined);
   const rows = $derived.by(() => {
     if (!person || !term || term.counted === 'quantity') return [];
-    const result = new Map<
+    const result = new SvelteMap<
       string,
       { unit: string; minor: string | null; held: string | null; approved: boolean }
     >();
@@ -72,8 +75,8 @@
     }
     return [...result.values()];
   });
-  async function load() {
-    if (people || loading) return;
+  async function load(force = false) {
+    if ((!force && people) || loading) return;
     loading = true;
     loadError = false;
     try {
@@ -82,13 +85,21 @@
       if (!response.ok) throw new Error();
       const body = (await response.json()) as { people: InvoiceProjectExtras };
       people = body.people;
-      memberId = (people.find((row) => row.terms.length) ?? people[0])?.id ?? '';
+      if (!people.some((row) => row.id === memberId)) memberId = (people.find((row) => row.terms.length) ?? people[0])?.id ?? '';
     } catch {
       loadError = true;
     } finally {
       loading = false;
     }
   }
+  let lastRevision = 0;
+  $effect(() => {
+    const next = termsRevision;
+    if (next !== lastRevision) {
+      lastRevision = next;
+      if (people) void load(true);
+    }
+  });
   function clear() {
     changes = {};
     manual = '';
@@ -99,11 +110,11 @@
   async function save() {
     if (!term || !person) return;
     if (reason.trim().length < 3) {
-      error = t('reasonNeeded');
+      error = extraCopy('reasonNeeded');
       return;
     }
-    const add = new Set(previous?.addDays ?? []);
-    const remove = new Set(previous?.removeDays ?? []);
+    const add = new SvelteSet(previous?.addDays ?? []);
+    const remove = new SvelteSet(previous?.removeDays ?? []);
     for (const [unit, checked] of Object.entries(changes)) {
       if (checked) {
         remove.delete(unit);
@@ -132,12 +143,12 @@
     if (e.currentTarget.open) void load();
   }}
 >
-  <summary>{t('projectPicker')}</summary>
-  {#if loadError}<p role="alert">{t('loadError')}</p>
-    <button type="button" onclick={load}>{t('load')}</button>{/if}
+  <summary>{extraCopy('projectPicker')}</summary>
+  {#if loadError}<p role="alert">{extraCopy('loadError')}</p>
+    <button type="button" onclick={() => load()}>{extraCopy('load')}</button>{/if}
   {#if people}
     <label
-      >{t('assignment')}
+      >{extraCopy('assignment')}
       <select
         bind:value={memberId}
         onchange={() => {
@@ -150,11 +161,11 @@
           >{/each}
       </select>
     </label>
-    {#if !person?.billable}<p>{t(person ? 'noCharge' : 'noTerms')}</p>
-    {:else if !term}<p>{t('noTerms')}</p>
+    {#if !person?.billable}<p>{extraCopy(person ? 'noCharge' : 'noTerms')}</p>
+    {:else if !term}<p>{extraCopy('noTerms')}</p>
     {:else}
       <label
-        >{t('item')}
+        >{extraCopy('item')}
         <select bind:value={termIndex} onchange={clear}>
           {#each person.terms as option, idx}
             <option value={idx}
@@ -182,17 +193,17 @@
             />
             {row.date} · {row.quantity} × {row.unitMinor
               ? journeyMoney(row.unitMinor, person.currency, locale)
-              : t('noRate')}
+              : extraCopy('noRate')}
             {row.invoiced
-              ? t('held', { invoice: row.invoiced })
+              ? extraCopy('held', { invoice: row.invoiced })
               : !choice?.eligible
-                ? t('hotelDecision')
+                ? extraCopy('hotelDecision')
                 : ''}
           </label>
-        {:else}<p>{t('noDays')}</p>{/each}
+        {:else}<p>{extraCopy('noDays')}</p>{/each}
         {#if term.kind === 'hotel'}
           <label
-            >{t('nightsChange')}<input
+            >{extraCopy('nightsChange')}<input
               type="number"
               step="1"
               min="-999"
@@ -200,7 +211,7 @@
               bind:value={nights}
             /></label
           >
-          <label>{t('reason')}<input type="text" bind:value={reason} maxlength="2000" /></label>
+          <label>{extraCopy('reason')}<input type="text" bind:value={reason} maxlength="2000" /></label>
           {#if error}<p role="alert">{error}</p>{/if}
           <button
             type="button"
@@ -230,17 +241,17 @@
             />
             {row.unit} · {row.minor && row.minor !== '0'
               ? journeyMoney(row.minor, person.currency, locale)
-              : t('noRate')}
-            {row.held ? t('held', { invoice: row.held }) : !row.approved ? t('unapproved') : ''}
+              : extraCopy('noRate')}
+            {row.held ? extraCopy('held', { invoice: row.held }) : !row.approved ? extraCopy('unapproved') : ''}
           </label>
-        {:else}<p>{t('noDays')}</p>{/each}
+        {:else}<p>{extraCopy('noDays')}</p>{/each}
         <label
-          >{t('manualUnit')}<input
+          >{extraCopy('manualUnit')}<input
             type={term.counted === 'month' ? 'month' : 'date'}
             bind:value={manual}
           /></label
         >
-        <label>{t('reason')}<input type="text" bind:value={reason} maxlength="2000" /></label>
+        <label>{extraCopy('reason')}<input type="text" bind:value={reason} maxlength="2000" /></label>
         {#if error}<p role="alert">{error}</p>{/if}
         <button
           type="button"

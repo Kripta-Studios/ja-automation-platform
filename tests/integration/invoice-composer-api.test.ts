@@ -118,6 +118,21 @@ function time(minutes: number) {
   return { type: 'time' as const, id: row.id, version };
 }
 describe('invoice composer HTTP lifecycle and boundaries', () => {
+  it('reads the actual dated client and internal pay terms for the chosen worker during invoicing', async () => {
+    const read = async (rateWorker: string,date: string) => {
+      const query = new URLSearchParams({projectId:scope.projectId,rateWorker,category:'regular',date});
+      return GET({locals:locals(),url:new URL('http://localhost/app/api/billing/composer?' + query)} as never);
+    };
+    const accepted = await read(fixture.worker.userId,'2026-08-20');
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toMatchObject({success:true,terms:{
+      client: {amount:'6000',currency:'EUR',from:'2026-08-01'},
+      cost: {amount:'2000',currency:'EUR',from:'2026-08-01'},
+      pay: {amount:'1000',currency:'EUR',from:'2026-08-01'},
+    }});
+    expect((await read('unassigned','2026-08-20')).status).toBe(409);
+    expect((await read(fixture.worker.userId,'not-a-date')).status).toBe(400);
+  });
   it('returns operational source rows and issuing requirements to a live Owner without creating invoices', async () => {
     time(60);
     const response = await GET({
@@ -218,6 +233,18 @@ describe('invoice composer HTTP lifecycle and boundaries', () => {
       } as never);
       expect(response.status).toBe(403);
       expect(await response.json()).not.toHaveProperty('sources');
+      const rateQuery = new URLSearchParams({
+        projectId: scope.projectId,
+        rateWorker: fixture.worker.userId,
+        category: 'regular',
+        date: scope.periodStart,
+      });
+      const rates = await GET({
+        locals: locals(),
+        url: new URL('http://localhost/app/api/billing/composer?' + rateQuery),
+      } as never);
+      expect(rates.status).toBe(403);
+      expect(await rates.json()).not.toHaveProperty('terms');
     },
   );
   it('applies actual configured expense conditions once and recovers an exact completed retry', async () => {

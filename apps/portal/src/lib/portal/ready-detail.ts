@@ -1,0 +1,55 @@
+export const readyDetailCopy = {
+  en: {
+    link: 'View amount breakdown',
+    title: 'Ready to invoice',
+    help: 'All dates. The total includes approved billable amounts available for a new invoice. Items held on an invoice and hours awaiting a correction are excluded.',
+    project: 'Project',
+    amount: 'Amount',
+    day: 'Date',
+    source: 'Source',
+    person: 'Worker',
+    total: 'Total',
+    empty: 'No amounts are ready to invoice.',
+    time: 'Hours',
+    expense: 'Client-chargeable expense',
+    milestone: 'Milestone',
+    minimum_top_up: 'Daily minimum adjustment',
+  },
+  es: {
+    link: 'Ver desglose del importe',
+    title: 'Listo para facturar',
+    help: 'Todas las fechas. El total incluye importes facturables aprobados disponibles para una nueva factura. Se excluyen los registros ya vinculados a una factura y las horas pendientes de corrección.',
+    project: 'Proyecto',
+    amount: 'Importe',
+    day: 'Fecha',
+    source: 'Origen',
+    person: 'Trabajador',
+    total: 'Total',
+    empty: 'No hay importes listos para facturar.',
+    time: 'Horas',
+    expense: 'Gasto facturable al cliente',
+    milestone: 'Hito',
+    minimum_top_up: 'Ajuste por mínimo diario',
+  },
+  pt: {
+    link: 'Ver composição do valor',
+    title: 'Pronto para faturar',
+    help: 'Todas as datas. O total inclui valores faturáveis aprovados disponíveis para uma nova fatura. Exclui registos já associados a uma fatura e horas que aguardam correção.',
+    project: 'Projeto',
+    amount: 'Valor',
+    day: 'Data',
+    source: 'Origem',
+    person: 'Trabalhador',
+    total: 'Total',
+    empty: 'Nenhum valor pronto para faturar.',
+    time: 'Horas',
+    expense: 'Despesa faturável ao cliente',
+    milestone: 'Marco',
+    minimum_top_up: 'Ajuste de mínimo diário',
+  },
+} as const;
+
+export function readyDetailHref(base: string, locale: string, scope: Record<string, string> = {}) {
+  const params = new URLSearchParams({ lang: locale, ...scope });
+  return `${base}/app/finance/ready?${params}`;
+}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { readyDetailHref, readyDetailCopy } from '$lib/portal/ready-detail';
   import { backOfficeText } from '$lib/portal/back-office-copy';
   import ProjectOvertimeCard from '$lib/portal/sections/ProjectOvertimeCard.svelte';
   import ProjectOverheadCard from '$lib/portal/sections/ProjectOverheadCard.svelte';
@@ -1531,10 +1532,11 @@
       </a>
     {/if}
     {#if hub.finance}
-      <a
+      <div
         class="hub-figure"
         class:hub-figure--attention={hub.finance.unbilledMinutes > 0}
-        href={canWriteFinance && hub.finance.unbilledMinutes > 0
+      >
+        <a class="ready-action" href={canWriteFinance && hub.finance.unbilledMinutes > 0
           ? readyToInvoiceHoursHref(base, String(project.id), locale)
           : canWriteFinance
             ? quickInvoiceHref
@@ -1549,7 +1551,9 @@
             ? h('figInDrafts', { count: hub.finance.openDrafts })
             : h('figUnbilledHours', { hours: hours(hub.finance.unbilledMinutes) })}</small
         >
-      </a>
+        </a>
+        <a href={readyDetailHref(base, locale, { project: String(project.id) })}>{readyDetailCopy[locale].link}</a>
+      </div>
       {#if hub.finance.budgetConsumedBps !== null}
         <a class="hub-figure" href={tabHref('settings')} onclick={(event) => tabLink(event, 'settings')}>
           <span>{h('figBudget')}</span>
@@ -3815,6 +3819,7 @@
 {/if}
 
 <style>
+  .ready-action { display: grid; gap: .25rem; color: inherit; text-decoration: none; }
   /* Sheets are siblings of the page, so they need the same surface tokens. */
   .project-detail-page,
   :global(.project-edit-sheet),

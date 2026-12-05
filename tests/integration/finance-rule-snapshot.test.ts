@@ -1,4 +1,4 @@
-import { saveClientRate } from '../../apps/portal/src/lib/server/rates-core';
+import { saveClientRate, saveWorkerPay, saveWorkerCost } from '../../apps/portal/src/lib/server/rates-core';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -282,6 +282,44 @@ function fixture() {
 }
 
 describe('finance rule snapshot', () => {
+  it('changes dated project pay and internal cost independently for the selected person', () => {
+    const {sqlite, v3, owner, usd} = fixture();
+    const projects = sqlite.prepare('SELECT * FROM project').all();
+    const workerId = 'worker-a';
+    const base = {projectId:usd.id,workerId};
+    const regular = (workDate: string) => buildRatesOverview(sqlite,v3,owner,projects,{workerId,workDate})
+      .personRates!.projects.find(project => project.id === usd.id)!.rows.find(row => row.category === 'regular')!;
+    const original = regular('2026-08-03');
+    const invalid = { ...base, effectiveFrom:'2026-07-31', amount:'25' };
+    for (const writer of [saveWorkerPay, saveWorkerCost])
+      expect(() => writer(sqlite,v3,owner,invalid)).toThrowError(expect.objectContaining({
+        code:'not_on_project', assignment:expect.objectContaining({suggested:'2026-08-01'}),
+      }));
+    saveWorkerPay(sqlite,v3,owner,{...base,effectiveFrom:'2026-08-04',basis:'daily',amount:'267.35'});
+    saveWorkerPay(sqlite,v3,owner,{...base,effectiveFrom:'2026-08-04',basis:'daily',amount:'267.38'});
+    const payUpdate = regular('2026-08-04');
+    expect(payUpdate.pay).toMatchObject({amount:'26738',basis:'daily',from:'2026-08-04'});
+    expect(payUpdate.cost).toEqual(original.cost);
+    saveWorkerCost(sqlite,v3,owner,{...base,effectiveFrom:'2026-08-05',amount:'31.26'});
+    saveWorkerCost(sqlite,v3,owner,{...base,effectiveFrom:'2026-08-05',amount:'31.29'});
+    const costUpdate = regular('2026-08-05');
+    expect(costUpdate.cost).toMatchObject({amount:'3129',from:'2026-08-05'});
+    expect(costUpdate.pay).toEqual(payUpdate.pay);
+    expect(costUpdate.client).toEqual(original.client);
+    expect(regular('2026-08-03')).toEqual(original);
+
+    const earlier = v3.resolveAssignmentCommercialTerms(owner,usd.id,workerId,'regular','2026-08-03');
+    const effectiveFrom = '2026-08-06';
+    v3.createAssignmentRateOverride(owner,{
+      projectMemberId:earlier.assignmentId!, effectiveFrom,
+      compensationRuleId:earlier.workerCompensation!.id, internalCostRuleId:earlier.internalCost!.id,
+    });
+    for (const writer of [saveWorkerPay, saveWorkerCost])
+      expect(() => writer(sqlite,v3,owner,{...base,effectiveFrom,amount:'88.88'}))
+        .toThrowError(expect.objectContaining({code:'more_specific'}));
+    expect(regular('2026-08-03')).toEqual(original);
+  });
+
   it('shows dated person rates across their projects and isolates edits to one work category', () => {
     const {sqlite, v3, owner, usd, eur} = fixture();
     const projects = sqlite.prepare('SELECT * FROM project').all();

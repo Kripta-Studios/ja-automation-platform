@@ -3,6 +3,9 @@
   import { deserialize } from '$app/forms';
   import { onDestroy, onMount, tick } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { moneyText } from '../money-copy';
+  import InvoiceAssignmentExtrasEditor from './InvoiceAssignmentExtrasEditor.svelte';
+  import InvoiceWorkerRates from './InvoiceWorkerRates.svelte';
   import { SectionCard } from '../ui';
   import ProblemNotice from '../ui/ProblemNotice.svelte';
   import type { ProblemData } from '$lib/problem/contract';
@@ -171,6 +174,8 @@
   let allProjectRecords = $state(true);
   let preserveSelectionOnReload = $state(false);
   let feedback = $state<Feedback | null>(null);
+  let rateSaving = $state(false);
+  let rateReview = $state('');
   let notice = $state('');
   let requestKey = $state('');
   let uncertainCreate = $state(false);
@@ -547,7 +552,8 @@
     return loaded;
   }
   async function command(operation: string) {
-    if (busy || formBusy) return;
+    if (busy || formBusy || (rateSaving && operation !== 'preview')) return;
+    if (operation === 'preview') rateReview = '';
     if (!invoice && selectedSources.length === 0 && !(operation === 'create' && frozenCreate)) {
       notice = text('none');
       return;
@@ -861,6 +867,21 @@
     );
   }
 
+  async function refreshAfterRateSave() {
+    try {
+      const result = await revalidateKeepingSelection();
+      if (result.invalidatedCount || !result.previewRefreshed) {
+        preview = null;
+        previewIdentity = '';
+        rateReview = result.invalidatedCount ? text('stale') : moneyText(locale,'ratePreviewFailed');
+      }
+    } catch {
+      preview = null;
+      previewIdentity = '';
+      rateReview = moneyText(locale,'ratePreviewFailed');
+    }
+  }
+
   export async function setScope(next: InvoiceComposerScope): Promise<boolean> {
     if (!canSwitchMode()) return false;
     const selectedRule = supportedRules.find(
@@ -973,6 +994,7 @@
 
 <div data-invoice-composer>
   <SectionCard title={text('records')} description={text('intro')}>
+    {#if rateReview}<p role="alert">{rateReview}</p>{/if}
     {#if supportedRules.length === 0}
       <p>{text('noStream')}</p>
       <p class="composer-context-help">{text('noRecordsActions')}</p>
@@ -1431,6 +1453,20 @@
               uncertainCreate}>{busy ? text('loading') : text('preview')}</button
           >
         </div>
+        {#if !invoice && !uncertainCreate}
+          {#key currentProjectId}
+            <InvoiceAssignmentExtrasEditor projectId={currentProjectId} {locale} periodStart={start}
+              disabled={busy || formBusy || rateSaving} onSaving={value => rateSaving = value}
+              onSaved={refreshAfterRateSave} />
+          {/key}
+        {/if}
+        {#if !invoice && !uncertainCreate && selectedSources.some(source => source.type === 'time')}
+          <InvoiceWorkerRates projectId={currentProjectId} {locale}
+            workers={selectedSources.filter(source => source.type === 'time').map(source => ({
+              workerId:source.workerId, name:source.workerName, date:source.date, category:source.category,
+            }))}
+            disabled={busy || formBusy || uncertainCreate} onSaving={value => rateSaving = value} onSaved={refreshAfterRateSave} />
+        {/if}
         {#if preview}
           {#if preview.reasons.length}<div role="alert">
               <ul>
@@ -1470,7 +1506,7 @@
                 type="button"
                 class="primary-button"
                 onclick={() => command('create')}
-                disabled={busy ||
+                disabled={rateSaving || busy ||
                   formBusy ||
                   !selectionCurrent ||
                   previewIdentity !== selectionIdentity() ||

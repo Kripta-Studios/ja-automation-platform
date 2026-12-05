@@ -7,6 +7,10 @@ import type { PortalLocale } from '$lib/portal-i18n';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  changeTerms: ['Edit per diem, hotel and allowance rates', 'Editar tarifas de dietas, hotel y complementos', 'Editar valores de ajudas de custo, hotel e subsídios'],
+  scopeTerms: ['These rates belong to the assignment. The effective date also changes other unissued work covered by these terms. Issued invoices keep their saved amounts.', 'Estas tarifas pertenecen a la asignación. La fecha de vigencia también afecta a otros trabajos pendientes de facturar cubiertos por estas condiciones. Las facturas emitidas conservan sus importes.', 'Estes valores pertencem à afetação. A data de vigência também afeta outros trabalhos por faturar abrangidos pelas condições. As faturas emitidas mantêm os valores guardados.'],
+  savedRefreshFailed: ['Terms saved. Refresh the preview to see the new amounts.', 'Condiciones guardadas. Actualiza la vista previa para ver los nuevos importes.', 'Condições guardadas. Atualize a pré-visualização para ver os novos valores.'],
+
   extraDays: ['Days', 'Días', 'Dias'],
   extraDaysHelp: [
     'Add or remove days for this invoice only. A reason is needed.',

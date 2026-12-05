@@ -6,6 +6,7 @@ import {
   AssignmentExpensePolicyRepository,
   assertLiveSession,
   ProjectBillingSetupRepository,
+  payCurrencyForWorker,
   resolveInvoiceIssuerAuthority,
   invoiceIssuerCoverageIssue,
 } from '@ja/database';
@@ -124,6 +125,80 @@ export const GET: RequestHandler = ({ locals, url }) => {
   try {
     context = openPortalRepository(locals);
     authorize(context);
+    if (url.searchParams.has('rateWorker')) {
+      const parsed = z
+        .object({
+          projectId: z.string().min(1).max(200),
+          rateWorker: z.string().min(1).max(200),
+          category: z.string().min(1).max(100),
+          date: z.iso.date(),
+        })
+        .safeParse(Object.fromEntries(url.searchParams));
+      if (!parsed.success) return denied(400, 'INVALID_RATE_SCOPE', correlationId);
+      const { projectId, rateWorker, category, date } = parsed.data;
+      const terms = context.v3.resolveAssignmentCommercialTerms(
+        context.principal,
+        projectId,
+        rateWorker,
+        category,
+        date,
+      );
+      if (!terms.assignmentId) return denied(409, 'RATE_ASSIGNMENT_UNAVAILABLE', correlationId);
+      const client = terms.clientLaborRate;
+      const { workerCompensation: pay, internalCost: cost } =
+        category === 'regular'
+          ? terms
+          : context.v3.resolveAssignmentCommercialTerms(
+              context.principal,
+              projectId,
+              rateWorker,
+              'regular',
+              date,
+            );
+      const project = context.sqlite
+        .prepare('SELECT currency FROM project WHERE id=?')
+        .get(projectId)!;
+      const payCurrency =
+        payCurrencyForWorker(context.sqlite, projectId, rateWorker) ?? String(project.currency);
+      const rate = (
+        minor: unknown,
+        currency: string,
+        basis: string,
+        type: string,
+        from: string,
+      ) => ({ amount: String(minor), currency, basis, type, from });
+      return response({
+        success: true,
+        terms: {
+          client: client
+            ? rate(
+                client.rateBasis === 'hourly' ? client.hourlyRateMinor : client.unitRateMinor,
+                client.currency,
+                client.rateBasis,
+                '',
+                client.provenance.effectiveFrom,
+              )
+            : null,
+          pay: pay
+            ? {
+                ...rate(
+                  pay.rateMinor,
+                  pay.currency,
+                  pay.rateBasis,
+                  pay.ruleType,
+                  pay.provenance.effectiveFrom,
+                ),
+                percentageBps: pay.percentageBps,
+              }
+            : null,
+          cost: cost
+            ? rate(cost.hourlyRateMinor, cost.currency, 'hourly', '', cost.provenance.effectiveFrom)
+            : null,
+          currency: String(project.currency),
+          payCurrency,
+        },
+      });
+    }
     if (url.searchParams.has('invoiceId')) {
       const projectId = url.searchParams.get('projectId') ?? '';
       const invoiceId = url.searchParams.get('invoiceId') ?? '';

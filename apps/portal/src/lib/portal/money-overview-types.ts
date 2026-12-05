@@ -148,13 +148,13 @@ export type RatesOverview = {
     date: string;
     payVisible: boolean;
     projects: {
-      id: string; label: string; currency: string;
+      id: string; label: string; currency: string; payCurrency: string | null;
       spans: { from: string; to: string | null }[];
       rows: {
         category: string;
         client: { amount: string; basis: string; source: string; from: string } | null;
-        pay: { amount: string; currency: string; basis: string; type: string } | null;
-        cost: { amount: string; currency: string } | null;
+        pay: { amount: string; currency: string; basis: string; type: string; from: string; percentageBps: number | null } | null;
+        cost: { amount: string; currency: string; from: string } | null;
       }[];
     }[];
   };

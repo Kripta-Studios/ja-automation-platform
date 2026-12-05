@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MetricExplanation from '$lib/portal/ui/MetricExplanation.svelte';
+  import { expenseExplanation } from '$lib/portal/expense-explanations';
   import { cssWidth } from '../ui/css-width';
   /*
    * Review view for owner / finance / PM (owner request 2026-11-16): one period,
@@ -287,7 +289,7 @@
   <div class="ov-summary">
     <div>
       <span class="ov-muted"
-        >{c('periodTotal')} · {dateLabel(overview.from)} – {dateLabel(overview.to)}</span
+        >{c('periodTotal')} · {dateLabel(overview.from)} – {dateLabel(overview.to)} <MetricExplanation {...expenseExplanation(locale, 'totals')} /></span
       >
       <strong class="ov-big"
         >{#each format(overview.sums) as line (line)}<span>{line}</span>{/each}</strong
@@ -301,6 +303,7 @@
           text={`${c(expenseStatusLabel[item.status])} · ${item.count}`}
         />
       {/each}
+      {#if overview.breakdown.length}<MetricExplanation {...expenseExplanation(locale, 'review')} />{/if}
     </div>
     <p class="ov-exports">
       <span class="ov-muted">{c('download')}:</span>

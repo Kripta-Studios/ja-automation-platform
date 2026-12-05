@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { withCommercialRuleSnapshot, type V3Repository } from '@ja/database';
+import { payCurrencyForWorker, withCommercialRuleSnapshot, type V3Repository } from '@ja/database';
 import type { Principal } from '@ja/domain';
 import { timeCategoryOptions } from '../portal/time-category-options';
 import { personDisplayName } from '../portal/display-name';
@@ -95,10 +95,12 @@ export function buildPersonRates(
                       currency: pay.currency,
                       basis: pay.rateBasis,
                       type: pay.ruleType,
+                      percentageBps: pay.percentageBps ?? null,
+                      from: pay.provenance.effectiveFrom,
                     }
                   : null,
                 cost: cost
-                  ? { amount: String(cost.hourlyRateMinor), currency: cost.currency }
+                  ? { amount: String(cost.hourlyRateMinor), currency: cost.currency, from: cost.provenance.effectiveFrom }
                   : null,
               };
             })
@@ -107,6 +109,7 @@ export function buildPersonRates(
           id,
           label: projectLabel(id),
           currency: String(visible.get(id)?.currency),
+          payCurrency: payVisible ? payCurrencyForWorker(sqlite, id, workerId) ?? String(visible.get(id)?.currency) : null,
           spans,
           rows,
         });

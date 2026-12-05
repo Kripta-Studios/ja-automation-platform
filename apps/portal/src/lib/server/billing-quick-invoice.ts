@@ -1,3 +1,4 @@
+import { projectExtrasValues } from './assignment-extras-form';
 /**
  * One-screen invoice creation ("pick project + period, see the amount, create").
  *
@@ -220,6 +221,7 @@ export type QuickInvoicePreview = {
   /** Invoice-only changes in force for this preview (none: null). */
   overrides: QuickInvoiceOverrides | null;
   /** Per-person parts of this invoice (hours, overtime, per diem, allowance, expenses). */
+  rateSources?: { workerId:string; name:string; date:string; category?:string }[];
   components?: QuickInvoicePersonComponents[];
   /** People whose hours / expenses are left out (echoed). */
   leaveOut?: { hours: string[]; expenses: string[] } | null;
@@ -560,6 +562,20 @@ function unbilledExtrasFrom(context: Context): Map<string, string> {
   }
   return result;
 }
+
+export function quickInvoiceAssignmentTerms(context: Context, projectId: string) {
+  authorize(context);
+  const project = context.repository.listFinanceProjects(context.principal).find((row) => row.id === projectId);
+  if (!project) throw new ValidationError('Project not found');
+  const currency = String(project.currency);
+  const values = projectExtrasValues(context, projectId, currency);
+  const people = context.sqlite.prepare(
+    `SELECT m.id,u.name,m.user_id workerId,m.starts_on startsOn,m.ends_on endsOn,m.bill_to_client billable
+       FROM project_member m JOIN user u ON u.id=m.user_id WHERE m.project_id=? ORDER BY u.name,m.starts_on,m.id`,
+  ).all(projectId) as { id:string; name:string; workerId:string; startsOn:string; endsOn:string|null; billable:number }[];
+  return { currency, people: people.map((row) => ({...row, values: values[row.id] ?? null})) };
+}
+export type InvoiceAssignmentTerms = ReturnType<typeof quickInvoiceAssignmentTerms>;
 
 export function quickInvoiceProjectExtras(context: Context, projectId: string) {
   authorize(context);
@@ -2522,6 +2538,12 @@ function compute(context: Context, input: QuickInvoiceInput): Computed {
           ? null
           : lateWork(context, input.projectId, preview.periodStart),
       overrides: normalizedOverrides(input),
+      rateSources: [...new Map(inventory.filter((source) => source.type === 'time' && !source.containingInvoice
+        && !['void','rejected','cancelled'].includes(source.approvalState)
+        && !input.leaveOut?.hours.includes(source.workerId)).map((source) => [
+          JSON.stringify([source.workerId,source.date,source.category]),
+          { workerId:source.workerId,name:source.workerName,date:source.date,category:source.category },
+        ])).values()],
       components: personComponents(input, preview, inventory),
       leaveOut: input.leaveOut
         ? { hours: [...input.leaveOut.hours], expenses: [...input.leaveOut.expenses] }

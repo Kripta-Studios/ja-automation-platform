@@ -35,6 +35,7 @@ export type InvoiceCompositionSource = InvoiceCompositionSourceRef &
     workerName: string;
     date: string;
     summary: string;
+    category?: string;
     minutes?: number;
     amountMinor?: string;
     remainingAmountMinor?: string;
@@ -410,6 +411,7 @@ export class InvoiceCompositionService {
       workerName: row.worker_name,
       date: row.date,
       summary: row.summary,
+      ...(type === 'time' ? {category: String(row.category)} : {}),
       currency:
         type === 'expense' &&
         (row.billing_amount_minor !== null || row.project_currency_amount_minor !== null)

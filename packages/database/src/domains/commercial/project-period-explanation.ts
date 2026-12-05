@@ -28,6 +28,11 @@ export type CanonicalProjectFinance = Readonly<{
   revenueCandidateMinor?: string;
   workerCompensationMinor?: string;
   approvedCostMinor?: string;
+  directLaborCostMinor?: string;
+  expenseCostMinor?: string;
+  unapprovedLaborWipMinor?: string;
+  unapprovedExpenseWipMinor?: string;
+  invoiceContributions?: readonly { id: string; number: string | null; start: string; end: string; subtotal: string; paid: string }[];
   invoicedMinor?: string;
   paidMinor?: string;
   approvedUnbilledWipMinor?: string;
@@ -439,6 +444,7 @@ export function projectPeriodExplanation(
       billingModel: project.billing_model,
     },
     period: { start: input.periodStart, end: input.periodEnd },
+    invoiceContributions: input.finance.invoiceContributions ?? [],
     billingRules: billingRules.map((rule) => ({
       id: rule.id,
       streamType: rule.stream_type,
@@ -459,6 +465,10 @@ export function projectPeriodExplanation(
       revenueCandidateMinor: canonicalCandidateRevenue.toString(),
       workerCompensationMinor: text(input.finance.workerCompensationMinor),
       approvedCostMinor: text(input.finance.approvedCostMinor),
+      directLaborCostMinor: text(input.finance.directLaborCostMinor),
+      expenseCostMinor: text(input.finance.expenseCostMinor),
+      unapprovedLaborWipMinor: text(input.finance.unapprovedLaborWipMinor),
+      unapprovedExpenseWipMinor: text(input.finance.unapprovedExpenseWipMinor),
       invoicedMinor: text(input.finance.invoicedMinor),
       paidMinor: text(input.finance.paidMinor),
       approvedUnbilledWipMinor: text(input.finance.approvedUnbilledWipMinor),

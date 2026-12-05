@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MetricExplanation from '$lib/portal/ui/MetricExplanation.svelte';
+  import { expenseExplanation } from '$lib/portal/expense-explanations';
   function revealOwnerAction(id: string) {
     const panel = document.getElementById(id);
     if (panel instanceof HTMLDetailsElement) {
@@ -1186,7 +1188,7 @@
       </article>
       {#if canViewFinance}
         <article>
-          <span>{t('CLIENT TREATMENT')}</span><strong
+          <span>{t('CLIENT TREATMENT')} <MetricExplanation {...expenseExplanation(locale, 'charge')} /></span><strong
             >{financeClassificationPending
               ? t('Needs Finance classification')
               : controlled('billingStream', record.client_treatment)}</strong
@@ -1195,7 +1197,7 @@
       {/if}
       {#if canViewOwnReimbursement && record.approval_state !== 'void' && record.reimbursement_state}
         <article>
-          <span>{t('REIMBURSEMENT')}</span><strong
+          <span>{t('REIMBURSEMENT')} <MetricExplanation {...expenseExplanation(locale, 'refund')} /></span><strong
             >{record.approval_state === 'rejected'
               ? t('Not reimbursable')
               : financeClassificationPending
@@ -1251,7 +1253,7 @@
         {/if}
         {#if canViewFinance}
           <div>
-            <dt>{t('Billing treatment')}</dt>
+            <dt>{t('Billing treatment')} <MetricExplanation {...expenseExplanation(locale, 'billing')} /></dt>
             <dd>
               {financeClassificationPending
                 ? t('Needs Finance classification')
@@ -1262,7 +1264,7 @@
             data-expense-project-amount
             class:expense-conversion-needed={needsVerifiedConversion}
           >
-            <dt>{t('Project-currency amount')}</dt>
+            <dt>{t('Project-currency amount')} <MetricExplanation {...expenseExplanation(locale, 'conversion')} /></dt>
             <dd>
               {#if needsVerifiedConversion}
                 <span data-expense-conversion-required

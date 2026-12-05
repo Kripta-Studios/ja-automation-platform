@@ -186,6 +186,16 @@ export function readyToInvoiceSummary(
   };
 }
 
+export function unbilledSourceBucket(
+  source: Readonly<Record<string, unknown>>,
+  holders: ReadonlyMap<string, string>,
+): 'ready' | 'draft' | null {
+  if (!/^-?\d+$/u.test(text(source.amountMinor).trim())) return null;
+  const holder = holders.get(text(source.sourceType) + ':' + text(source.sourceId));
+  if (!holder) return source.waitingCorrection === true ? null : 'ready';
+  return holder === 'draft' || holder === 'approved' ? 'draft' : null;
+}
+
 /**
  * Split a project's approved, unbilled sources into what is still free to invoice and
  * what an unissued draft already holds. Sources held by an issued (live) invoice are
@@ -198,14 +208,9 @@ export function splitUnbilledSources(
   let ready = 0n;
   let draft = 0n;
   for (const source of sources) {
-    const raw = text(source.amountMinor).trim();
-    if (!/^-?\d+$/u.test(raw)) continue;
-    const holder = holders.get(`${text(source.sourceType)}:${text(source.sourceId)}`);
-    // T15: approved hours whose correction still waits for approval are left out of the
-    // invoice composer; they are not "ready to invoice" either.
-    if (!holder && source.waitingCorrection === true) continue;
-    if (!holder) ready += BigInt(raw);
-    else if (holder === 'draft' || holder === 'approved') draft += BigInt(raw);
+    const bucket = unbilledSourceBucket(source, holders);
+    if (bucket === 'ready') ready += BigInt(text(source.amountMinor));
+    if (bucket === 'draft') draft += BigInt(text(source.amountMinor));
   }
   return { readyMinor: ready.toString(), draftMinor: draft.toString() };
 }

@@ -78,6 +78,14 @@ test('Owner bulk classifies approved records in the general expense overview', a
   await bar.locator('[data-expense-bulk-op=delete]').click();
   await expect(bar.locator('input[required]')).toBeVisible();
   await bar.locator('[data-expense-bulk-op=classify]').click();
+  const chargeHelp = bar.getByRole('button', { name: 'Explain charging the client' });
+  await chargeHelp.focus();
+  await chargeHelp.press('Enter');
+  await expect(chargeHelp).toHaveAttribute('aria-expanded', 'true');
+  await expect(chargeHelp).toHaveAccessibleDescription(/bill this expense to the customer/);
+  await chargeHelp.press('Escape');
+  await expect(chargeHelp).toHaveAttribute('aria-expanded', 'false');
+  await expect(chargeHelp).toBeFocused();
   const apply = bar.locator('[data-expense-bulk-apply]');
   await expect(apply).toBeDisabled();
   await bar.getByLabel('Charge the client').selectOption('yes');

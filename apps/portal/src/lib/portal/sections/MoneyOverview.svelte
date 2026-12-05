@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { readyDetailHref, readyDetailCopy } from '$lib/portal/ready-detail';
   /**
    * Owner "Money" view: one period selector, five numbers per currency and a
    * per-project table with one-click drill-down. All amounts are exact minor-unit
@@ -12,6 +13,7 @@
   import { readyToInvoiceHoursHref } from '../ready-to-invoice-link';
   import { page } from '$app/stores';
   import { pushState } from '$app/navigation';
+  import MetricExplanation from '../ui/MetricExplanation.svelte';
   import FinanceBreakdown from './FinanceBreakdown.svelte';
   import {
     FINANCE_BREAKDOWN_TABS,
@@ -173,7 +175,21 @@
     query.set('lang', locale);
     return `${base}/app/finance?${query.toString()}#money-projects-title`;
   };
+  const metricDates = $derived({
+    from: financeDate(locale, overview.period.from),
+    to: financeDate(locale, overview.period.to),
+    today: financeDate(locale, overview.period.today),
+  });
 </script>
+
+{#snippet metricHelp(metric: MoneyCopyKey, detail: MoneyCopyKey, currency: string, values: Record<string, string> = {})}
+  <div class="money__metric-help">
+    <MetricExplanation
+      label={t('explainMetric', { metric: t(metric), currency })}
+      text={t(detail, { ...metricDates, ...values })}
+    />
+  </div>
+{/snippet}
 
 <section class="money" aria-labelledby="money-title" data-money-overview>
   <header class="money__head">
@@ -251,94 +267,122 @@
     <section class="money__currency" aria-label={row.currency} data-money-currency={row.currency}>
       {#if currencies.length > 1}<h3>{row.currency}</h3>{/if}
       <div class="money__cards">
-        <article class="money__card" data-money-metric="invoiced">
-          <span>{t('invoiced')}</span>
-          <strong>{money(row.invoicedMinor, row.currency)}</strong>
-          <small>{t('invoicedHelp')}</small>
-          {#if big(row.creditedMinor) < 0n}<small data-money-credited
-              >{t('invoicedCredited', { amount: money((-big(row.creditedMinor)).toString(), row.currency) })}</small
-            >{/if}
-        </article>
-        <article class="money__card" data-money-metric="collected">
-          <span>{t('collected')}</span>
-          <strong>{money(row.collectedMinor, row.currency)}</strong>
-          <small>{t('collectedHelp')}</small>
-        </article>
-        <a
-          class="money__card"
-          class:money__card--alert={big(row.overdueMinor) > 0n}
-          href={`${base}/app/ledger?${lang}`}
-          data-money-metric="outstanding"
-        >
-          <span>{t('outstanding')}</span>
-          <strong>{money(row.outstandingMinor, row.currency)}</strong>
-          <small>
-            {#if big(row.overdueMinor) > 0n}
-              <b class="money__overdue"
-                >{t('overdue', { amount: money(row.overdueMinor, row.currency) })}</b
-              >
-              ·
-            {/if}
-            {row.openCount === 1 ? t('outstandingHelpOne') : t('outstandingHelp', { count: row.openCount })}
-          </small>
-        </a>
+        <div class="money__metric">
+          <a class="money__card" href={`${base}/app/billing?${lang}`} data-money-metric="invoiced">
+            <span>{t('invoiced')}</span>
+            <strong>{money(row.invoicedMinor, row.currency)}</strong>
+            <small>{t('invoicedHelp')}</small>
+            {#if big(row.creditedMinor) < 0n}<small data-money-credited
+                >{t('invoicedCredited', { amount: money((-big(row.creditedMinor)).toString(), row.currency) })}</small
+              >{/if}
+          </a>
+          {@render metricHelp('invoiced', 'invoicedDetail', row.currency)}
+        </div>
+        <div class="money__metric">
+          <a class="money__card" href={`${base}/app/ledger?${lang}`} data-money-metric="collected">
+            <span>{t('collected')}</span>
+            <strong>{money(row.collectedMinor, row.currency)}</strong>
+            <small>{t('collectedHelp')}</small>
+          </a>
+          {@render metricHelp('collected', 'collectedDetail', row.currency)}
+        </div>
+        <div class="money__metric">
+          <a
+            class="money__card"
+            class:money__card--alert={big(row.overdueMinor) > 0n}
+            href={`${base}/app/ledger?${lang}`}
+            data-money-metric="outstanding"
+          >
+            <span>{t('outstanding')}</span>
+            <strong>{money(row.outstandingMinor, row.currency)}</strong>
+            <small>
+              {#if big(row.overdueMinor) > 0n}
+                <b class="money__overdue"
+                  >{t('overdue', { amount: money(row.overdueMinor, row.currency) })}</b
+                >
+                ·
+              {/if}
+              {row.openCount === 1 ? t('outstandingHelpOne') : t('outstandingHelp', { count: row.openCount })}
+            </small>
+          </a>
+          {@render metricHelp('outstanding', 'outstandingDetail', row.currency)}
+        </div>
         {#if engine && !overview.payHidden}
           {#each tiles as tile (tile)}
-            <button
-              type="button"
-              class="money__card money__card--button"
-              class:money__card--selected={openTile === tile && (openCurrency ?? row.currency) === row.currency}
-              class:money__card--negative={tile === 'profit' && big(engine.profitMinor) < 0n}
-              aria-expanded={openTile === tile && (openCurrency ?? row.currency) === row.currency}
-              aria-controls="finance-breakdown"
-              title={t(tile === 'income' ? 'incomeHelp' : tile === 'cost' ? 'costHelp' : 'profitHelp')}
-              onclick={() => chooseTile(tile, row.currency)}
-              data-money-metric={tile}
-            >
-              <span>{t(tile === 'income' ? 'income' : tile === 'cost' ? 'costTile' : 'profit')}</span>
+            <div class="money__metric">
+              <button
+                type="button"
+                class="money__card money__card--button"
+                class:money__card--selected={openTile === tile && (openCurrency ?? row.currency) === row.currency}
+                class:money__card--negative={tile === 'profit' && big(engine.profitMinor) < 0n}
+                aria-expanded={openTile === tile && (openCurrency ?? row.currency) === row.currency}
+                aria-controls="finance-breakdown"
+                title={t(tile === 'income' ? 'incomeHelp' : tile === 'cost' ? 'costHelp' : 'profitHelp')}
+                onclick={() => chooseTile(tile, row.currency)}
+                data-money-metric={tile}
+              >
+                <span>{t(tile === 'income' ? 'income' : tile === 'cost' ? 'costTile' : 'profit')}</span>
+                {#if tile === 'income'}
+                  <strong>{money(engine.incomeMinor, row.currency)}</strong>
+                  <small
+                    >{t('incomeSplit', {
+                      invoiced: money(engine.invoicedIncomeMinor, row.currency),
+                      pending: money(engine.notInvoicedIncomeMinor, row.currency),
+                    })}</small
+                  >
+                {:else if tile === 'cost'}
+                  <strong>{money(engine.costMinor, row.currency)}</strong>
+                  <small
+                    >{t('costSplit', {
+                      pay: money(engine.payCostMinor, row.currency),
+                      extras: money(engine.extrasCostMinor, row.currency),
+                      expenses: money(engine.expenseCostMinor, row.currency),
+                    })}</small
+                  >
+                  {#if engine.noPayCount > 0}<small class="money__warn" data-money-no-pay
+                      >{t('costIncomplete', { count: engine.noPayCount })}</small
+                    >{/if}
+                {:else}
+                  <strong
+                    >{money(engine.profitMinor, row.currency)}
+                    {#if engine.marginBps !== null}<em>{percent(engine.marginBps)}</em>{/if}</strong
+                  >
+                  <small>{big(engine.incomeMinor) === 0n ? t('noIncome') : t('profitHelp')}</small>
+                  {#if engine.overheadMinor !== null && engine.profitAfterOverheadMinor !== null}<small
+                      >{t('profitAfterOverhead')}: {money(engine.profitAfterOverheadMinor, row.currency)}</small
+                    >{/if}
+                {/if}
+                {#if engine.estimate && tile !== 'income'}<small class="money__tag" data-money-estimate
+                    >{t('estimate')}</small
+                  >{/if}
+                {#if tile === 'profit' && engine.toDecide.count > 0}<small data-money-to-decide
+                    >{t('groupToDecide', {
+                      count: engine.toDecide.count,
+                      amount: money(engine.toDecide.costMinor, row.currency),
+                    })}</small
+                  >{/if}
+              </button>
               {#if tile === 'income'}
-                <strong>{money(engine.incomeMinor, row.currency)}</strong>
-                <small
-                  >{t('incomeSplit', {
-                    invoiced: money(engine.invoicedIncomeMinor, row.currency),
-                    pending: money(engine.notInvoicedIncomeMinor, row.currency),
-                  })}</small
-                >
+                {@render metricHelp('income', 'incomeDetail', row.currency, {
+                  billed: money(engine.invoicedIncomeMinor, row.currency), pending: money(engine.notInvoicedIncomeMinor, row.currency),
+                })}
               {:else if tile === 'cost'}
-                <strong>{money(engine.costMinor, row.currency)}</strong>
-                <small
-                  >{t('costSplit', {
-                    pay: money(engine.payCostMinor, row.currency),
-                    extras: money(engine.extrasCostMinor, row.currency),
-                    expenses: money(engine.expenseCostMinor, row.currency),
-                  })}</small
-                >
-                {#if engine.noPayCount > 0}<small class="money__warn" data-money-no-pay
-                    >{t('costIncomplete', { count: engine.noPayCount })}</small
-                  >{/if}
+                {@render metricHelp('costTile', 'costDetail', row.currency, {
+                  pay: money(engine.payCostMinor, row.currency), extras: money(engine.extrasCostMinor, row.currency),
+                  expenses: money(engine.expenseCostMinor, row.currency),
+                })}
               {:else}
-                <strong
-                  >{money(engine.profitMinor, row.currency)}
-                  {#if engine.marginBps !== null}<em>{percent(engine.marginBps)}</em>{/if}</strong
-                >
-                <small>{big(engine.incomeMinor) === 0n ? t('noIncome') : t('profitHelp')}</small>
-                {#if engine.overheadMinor !== null && engine.profitAfterOverheadMinor !== null}<small
-                    >{t('profitAfterOverhead')}: {money(engine.profitAfterOverheadMinor, row.currency)}</small
-                  >{/if}
+                {@render metricHelp('profit', 'profitDetail', row.currency, {
+                  income: money(engine.incomeMinor, row.currency), cost: money(engine.costMinor, row.currency),
+                })}
               {/if}
-              {#if engine.estimate && tile !== 'income'}<small class="money__tag" data-money-estimate
-                  >{t('estimate')}</small
-                >{/if}
-              {#if tile === 'profit' && engine.toDecide.count > 0}<small data-money-to-decide
-                  >{t('groupToDecide', {
-                    count: engine.toDecide.count,
-                    amount: money(engine.toDecide.costMinor, row.currency),
-                  })}</small
-                >{/if}
-            </button>
+            </div>
           {/each}
         {:else if !overview.payHidden}
         <article class="money__card" data-money-metric="costs">
+          {@render metricHelp('costs', 'portfolioCostDetail', row.currency, {
+            labor: money(row.laborCostMinor, row.currency), expenses: money(row.expenseCostMinor, row.currency),
+          })}
           <span>{t('costs')}</span>
           <strong>{money(row.costsMinor, row.currency)}</strong>
           <small
@@ -353,6 +397,9 @@
           class:money__card--negative={big(row.marginMinor) < 0n}
           data-money-metric="margin"
         >
+          {@render metricHelp('margin', 'portfolioMarginDetail', row.currency, {
+            value: money(row.workValueMinor, row.currency), cost: money(row.costsMinor, row.currency),
+          })}
           <span>{t('margin')}</span>
           <strong
             >{money(row.marginMinor, row.currency)}
@@ -370,12 +417,12 @@
         {/if}
         {#if big(row.readyToInvoiceMinor) > 0n || big(row.inDraftMinor) > 0n || row.expensesWaitingCount > 0}
           {@const waitingNote = expensesNote(row.expensesWaitingCount, money(row.expensesWaitingMinor, row.currency))}
+          <article class="money__card" data-money-metric="ready">
           <svelte:element
             this={canEdit ? 'a' : 'article'}
-            class="money__card"
+            class="ready-action"
             class:money__card--action={canEdit}
             href={canEdit ? `${base}/app/billing?assistantSurface=invoice-create&${lang}` : undefined}
-            data-money-metric="ready"
           >
             <span>{t('readyToInvoice')}</span>
             {#if big(row.readyToInvoiceMinor) === 0n && waitingNote}
@@ -390,6 +437,8 @@
                 >{t('inDraft', { amount: money(row.inDraftMinor, row.currency) })}</small
               >{/if}
           </svelte:element>
+          <a href={readyDetailHref(base, locale, { currency: row.currency, includeArchived: $page.url.searchParams.get('includeArchived') ?? '0' })}>{readyDetailCopy[locale].link}</a>
+          </article>
         {/if}
       </div>
       {#if notes}
@@ -526,6 +575,7 @@
                       href={readyToInvoiceHoursHref(base, project.projectId, locale)}
                       data-money-ready-hours={project.projectId}>{money(project.readyToInvoiceMinor, project.currency)}</a
                     >{:else}{money(project.readyToInvoiceMinor, project.currency)}{/if}
+                  <small><a href={readyDetailHref(base, locale, { project: project.projectId })}>{readyDetailCopy[locale].link}</a></small>
                   {#if big(project.inDraftMinor) > 0n}<small class="money__draft"
                       >{t('inDraft', {
                         amount: money(project.inDraftMinor, project.currency),
@@ -580,6 +630,7 @@
 </section>
 
 <style>
+  .ready-action { display: grid; gap: .25rem; color: inherit; text-decoration: none; }
   .money__ready-link {
     color: inherit;
     font-weight: 600;
@@ -655,7 +706,22 @@
     grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
     gap: 0.75rem;
   }
+  .money__metric {
+    position: relative;
+    display: grid;
+    min-inline-size: 0;
+  }
+  .money__metric-help {
+    position: absolute;
+    inset-block-start: 0.6rem;
+    inset-inline-end: 0.45rem;
+  }
+  .money__metric .money__card > span:first-child,
+  .money__card:has(> .money__metric-help) > span {
+    padding-inline-end: 1.65rem;
+  }
   .money__card {
+    position: relative;
     display: grid;
     gap: 0.3rem;
     align-content: start;

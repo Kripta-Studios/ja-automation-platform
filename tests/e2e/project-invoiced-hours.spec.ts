@@ -122,6 +122,31 @@ test('individual record picker can draft only hours outside the invoice dates', 
     await travel.getByRole('checkbox').check();
     await expect(composer.locator('.composer-record input:checked')).toHaveCount(1);
     await composer.getByRole('button', { name: 'Calculate invoice', exact: true }).click();
+    const total = composer.locator('dt', { hasText: /^Total$/ }).locator('+ dd');
+    await expect(total).toContainText('50.00');
+    const rates = composer.locator('[data-invoice-worker-rates]');
+    await rates.locator('summary').click();
+    await expect(rates.locator('[name=effectiveFrom]')).toHaveValue(travelDay);
+    await rates.locator('[name=amount]').fill('75');
+    await rates.locator('[data-invoice-rate-save]').click();
+    await expect(total).toContainText('75.00');
+    if (!(await rates.locator('[name=rateKind]').isVisible()))
+      await rates.locator('summary').click();
+    await rates.locator('[name=rateKind]').selectOption('pay');
+    await rates.locator('[name=amount]').fill('29');
+    const paySave = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('?/saveWorkerPay') && response.request().method() === 'POST',
+    );
+    await rates.locator('[data-invoice-rate-save]').click();
+    expect((await paySave).ok()).toBe(true);
+    await expect(
+      composer.getByRole('button', { name: 'Save invoice draft', exact: true }),
+    ).toBeEnabled();
+    await expect(total).toContainText('75.00');
+    await expect(travel.getByRole('checkbox')).toBeChecked();
+    await expect(composer.getByLabel('From', { exact: true })).toHaveValue(day);
+    await expect(composer.getByLabel('Through (included)', { exact: true })).toHaveValue(day);
     await composer.getByRole('button', { name: 'Save invoice draft', exact: true }).click();
     await expect(composer.getByText('Draft saved for this client', { exact: true })).toBeVisible();
     const rows = db.sqlite
@@ -133,7 +158,7 @@ test('individual record picker can draft only hours outside the invoice dates', 
       {
         period_start: day,
         period_end: day,
-        subtotal_minor: 5000,
+        subtotal_minor: 7500,
         work_date: travelDay,
         activity_summary: 'Acceptance travel',
       },

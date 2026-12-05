@@ -16,6 +16,12 @@ import { backOfficeText } from '../portal/back-office-copy';
 import { workerMessagesText } from '../portal/worker-messages-copy';
 
 describe('localized help workflow labels', () => {
+  it.each(['en', 'es', 'pt'] as const)('shows the crew instructions only for a delegated worker in %s', (locale) => {
+    expect(helpWorkflows('worker', undefined, locale).some(guide => guide.id === 'crew')).toBe(false);
+    const guide = helpWorkflows('worker', undefined, locale, { crewChief: true }).find(guide => guide.id === 'crew');
+    expect(guide?.route).toBe('crew');
+    expect(guide?.body).toMatch({ en: /shift/, es: /turno/, pt: /turno/ }[locale]);
+  });
   it.each(['es', 'pt'] as const)(
     'uses the same %s labels as the operational controls',
     (locale) => {

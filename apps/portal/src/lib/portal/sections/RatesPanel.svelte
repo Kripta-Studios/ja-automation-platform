@@ -112,9 +112,9 @@
   let editing = $state('');
   let busy = $state(false);
   let feedback = $state<{ key: string; ok: boolean; text: string; assignment?: RateAssignmentWindow } | null>(null);
-  const formKey = (kind: 'client' | 'pay', projectId: string, workerId: string, category = '') =>
+  const formKey = (kind: 'client' | 'pay' | 'cost', projectId: string, workerId: string, category = '') =>
     `${kind}:${projectId}:${workerId}${category ? ':' + category : ''}`;
-  function open(kind: 'client' | 'pay', projectId: string, workerId: string, category = '') {
+  function open(kind: 'client' | 'pay' | 'cost', projectId: string, workerId: string, category = '') {
     const key = formKey(kind, projectId, workerId, category);
     editing = editing === key ? '' : key;
     feedback = null;
@@ -180,7 +180,7 @@
 </script>
 
 {#snippet rateForm(
-  kind: 'client' | 'pay',
+  kind: 'client' | 'pay' | 'cost',
   projectId: string,
   workerId: string,
   currency: string,
@@ -192,7 +192,7 @@
   {@const key = formKey(kind, projectId, workerId, category)}
   <form
     method="POST"
-    action={kind === 'client' ? '?/saveClientRate' : '?/saveWorkerPay'}
+    action={{ client: '?/saveClientRate', pay: '?/saveWorkerPay', cost: '?/saveWorkerCost' }[kind]}
     class="rates__form"
     use:enhance={submit(key, currentMinor, currency)}
     data-rate-form={key}
@@ -217,12 +217,12 @@
         >{t('unit')}
         <select name="basis" value={currentBasis === 'daily' ? 'daily' : 'hourly'}>
           <option value="hourly">{t('hour')}</option>
-          {#if !category}<option value="daily">{t('day')}</option>{/if}
+          {#if !category && kind !== 'cost'}<option value="daily">{t('day')}</option>{/if}
         </select></label
       >
       <label
-        >{t('startsOn')}
-        <input type="date" name="effectiveFrom" required value={category ? selectedRates?.date : rates.today} /></label
+        >{t('rateNewFrom')}
+        <input type="date" name="effectiveFrom" required value={selectedRates?.workerId ? selectedRates.date : rates.today} /></label
       >
     </div>
     {#if kind === 'client' && !workerId && personalCount(projectId) > 0}
@@ -246,7 +246,7 @@
     {/if}
     {#if kind === 'pay'}
       <label class="rates__check"
-        ><input type="checkbox" name="alsoCost" checked /> {t('alsoCost')}</label
+        ><input type="checkbox" name="alsoCost" checked={!selectedRates?.workerId} /> {t('alsoCost')}</label
       >
     {/if}
     {#if feedback && feedback.key === key && !feedback.ok}
@@ -300,6 +300,22 @@
         <h4>{project.label}</h4>
         <p>{t('assignmentDates')} · {project.spans.map(span => shortDate(span.from) + ' – ' + (span.to ? shortDate(span.to) : '…')).join(', ')}</p>
         {#if project.rows.length}
+          {@const standard = project.rows.find(row => row.category === 'regular')}
+          {#if canEdit && selectedRates.payVisible && project.payCurrency && standard}
+            {@const workerId = selectedRates.workerId}
+            {@const pay = standard.pay}
+            {@const cost = standard.cost}
+            {@const editablePay = pay?.type === 'Hourly' || pay?.type === 'Daily'}
+            <div class="rates__toolbar">
+              <button type="button" class="secondary-button" aria-expanded={editing === formKey('pay', project.id, workerId)} onclick={() => open('pay', project.id, workerId)}>{t('editProjectPay')}</button>
+              <button type="button" class="secondary-button" aria-expanded={editing === formKey('cost', project.id, workerId)} onclick={() => open('cost', project.id, workerId)}>{t('editProjectCost')}</button>
+            </div>
+            {#if editing === formKey('pay', project.id, workerId)}
+              {@render rateForm('pay', project.id, workerId, project.payCurrency, editablePay && pay?.currency === project.payCurrency ? pay.amount : null, editablePay && pay ? pay.basis : 'hourly', project.label + ' · ' + t('editProjectPay'))}
+            {:else if editing === formKey('cost', project.id, workerId)}
+              {@render rateForm('cost', project.id, workerId, project.payCurrency, cost?.currency === project.payCurrency ? cost.amount : null, 'hourly', project.label + ' · ' + t('editProjectCost'))}
+            {/if}
+          {/if}
           <div class="rates__table-wrap"><table class="rates__table">
             <thead><tr><th>{t('workRateCategory')}</th><th>{t('clientBaseRate')}</th>
               {#if selectedRates.payVisible}<th>{t('wePay')}</th><th>{t('laborCost')}</th>{/if}
@@ -319,8 +335,8 @@
                   {/if}
                 </td>
                 {#if selectedRates.payVisible}
-                  <td data-label={t('wePay')}>{#if !row.pay}—{:else if row.pay.type === 'PercentageOfEligibleClientLabor'}{t('payPercent')}{:else}{money(row.pay.amount,row.pay.currency)}{row.pay.type === 'FixedPerBillingPeriod' ? t('perPeriod') : row.pay.type === 'FixedProjectAmount' ? t('fixedProject') : unit(row.pay.basis)}{/if}</td>
-                  <td data-label={t('laborCost')}>{row.cost ? money(row.cost.amount,row.cost.currency) + t('perHour') : '—'}</td>
+                  <td data-label={t('wePay')}>{#if !row.pay}—{:else if row.pay.type === 'PercentageOfEligibleClientLabor'}{(row.pay.percentageBps ?? 0) / 100}{t('payPercent')}{:else}{money(row.pay.amount,row.pay.currency)}{row.pay.type === 'FixedPerBillingPeriod' ? t('perPeriod') : row.pay.type === 'FixedProjectAmount' ? t('fixedProject') : unit(row.pay.basis)}{/if}{#if row.pay}<small>{t('startsOn')} {shortDate(row.pay.from)}</small>{/if}</td>
+                  <td data-label={t('laborCost')}>{row.cost ? money(row.cost.amount,row.cost.currency) + t('perHour') : '—'}{#if row.cost}<small>{t('startsOn')} {shortDate(row.cost.from)}</small>{/if}</td>
                 {/if}
               </tr>
               {#if editing === formKey('client', project.id, workerId, row.category)}

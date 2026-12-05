@@ -192,6 +192,17 @@ function sameDayOverrideRule(
   return existing?.rule_id ?? null;
 }
 
+/** Prevent a same-day personal edit from modifying an inherited rule in another period or scope. */
+function assertOwnLaborRule(
+  sqlite: DatabaseSync, kind: 'pay' | 'cost', ruleId: string, selectedId: string | undefined,
+  workerId: string, projectId: string, date: string, currency: string,
+) {
+  const table = kind === 'pay' ? 'compensation_rule' : 'internal_cost_rule';
+  if (selectedId !== ruleId || !sqlite.prepare(
+    `SELECT 1 FROM ${table} WHERE id=? AND worker_id=? AND project_id=? AND effective_from=? AND currency=?`,
+  ).get(ruleId, workerId, projectId, date, currency)) throw new RateSaveError('more_specific');
+}
+
 /**
  * Same-day replacement: a rate that starts on the same day for the same person/project is
  * corrected in place instead of being refused (Owner/Finance only). Callers have already
@@ -328,7 +339,9 @@ export function saveClientRate(
   if (workerId && !idPattern.test(workerId)) throw new RateSaveError('invalid_person');
   const basis = object.basis === 'daily' ? 'daily' : 'hourly';
   const category = object.category ? String(object.category).trim() : undefined;
-  if (category && (!workerId || basis !== 'hourly' || category.length > 100 || /[\u0000-\u001f\u007f]/u.test(category))) throw new RateSaveError('failed');
+  if (category && (!workerId || basis !== 'hourly' || category.length > 100 || /\p{Cc}/u.test(category))) {
+    throw new RateSaveError('failed');
+  }
   const date = validDate(object.effectiveFrom);
   const project = sqlite.prepare('SELECT currency FROM project WHERE id=?').get(projectId) as
     | { currency: string }
@@ -500,19 +513,24 @@ export function saveWorkerPay(
     const ruleType = basis === 'daily' ? 'Daily' : 'Hourly';
     const payUnchanged =
       selected &&
+      terms.workerCompensation?.currency === payCurrency &&
       selected.rule_type === ruleType &&
       selected.rate_basis === basis &&
       BigInt(selected.rate_minor ?? '0') === minor;
     const costUnchanged =
       !alsoCost ||
-      (terms.internalCost !== null && BigInt(String(terms.internalCost.hourlyRateMinor)) === minor);
+      (terms.internalCost?.currency === payCurrency && BigInt(String(terms.internalCost.hourlyRateMinor)) === minor);
     if (payUnchanged && costUnchanged) return { changed: 0 };
     let payRuleId: string | undefined;
     let costRuleId: string | undefined;
     const samePay = payUnchanged ? null : sameDayOverrideRule(sqlite, member.id, date, 'compensation_rule_id');
     const sameCost = costUnchanged ? null : sameDayOverrideRule(sqlite, member.id, date, 'internal_cost_rule_id');
-    if (samePay) replaceSameDay(sqlite, principal, 'pay', samePay, { minor, basis });
+    if (samePay) {
+      assertOwnLaborRule(sqlite, 'pay', samePay, terms.workerCompensation?.id, workerId, projectId, date, payCurrency);
+      replaceSameDay(sqlite, principal, 'pay', samePay, { minor, basis });
+    }
     if (sameCost) {
+      assertOwnLaborRule(sqlite, 'cost', sameCost, terms.internalCost?.id, workerId, projectId, date, payCurrency);
       assertNotInvoiced(sqlite, projectId, date);
       replaceSameDay(sqlite, principal, 'cost', sameCost, { minor, basis: 'hourly' });
     }
@@ -650,10 +668,11 @@ export function saveWorkerCost(
     const member = memberForRate(sqlite, principal, projectId, workerId, date);
 
     const terms = v3.resolveAssignmentCommercialTerms(principal, projectId, workerId, 'regular', date);
-    if (terms.internalCost !== null && BigInt(String(terms.internalCost.hourlyRateMinor)) === minor)
+    if (terms.internalCost?.currency === payCurrency && BigInt(String(terms.internalCost.hourlyRateMinor)) === minor)
       return { changed: 0 };
     const sameCost = sameDayOverrideRule(sqlite, member.id, date, 'internal_cost_rule_id');
     if (sameCost) {
+      assertOwnLaborRule(sqlite, 'cost', sameCost, terms.internalCost?.id, workerId, projectId, date, payCurrency);
       assertNotInvoiced(sqlite, projectId, date);
       replaceSameDay(sqlite, principal, 'cost', sameCost, { minor, basis: 'hourly' });
       return { changed: 1 };

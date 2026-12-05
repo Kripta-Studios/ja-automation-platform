@@ -2517,6 +2517,7 @@ export class V3Repository {
             rateMinor: selected.workerCompensation.rule.rate_minor,
             rateBasis: selected.workerCompensation.rule.rate_basis,
             ruleType: selected.workerCompensation.rule.rule_type,
+            percentageBps: selected.workerCompensation.rule.percentage_bps,
             provenance: selected.workerCompensation.provenance,
           }
         : null,
@@ -5986,14 +5987,15 @@ export class V3Repository {
     if (periodEnd) invoiceValues.push(invoiceAsOf, invoiceAsOf);
     const activeInvoiceRows = this.sqlite
       .prepare(
-        `SELECT i.id,CAST(${currentInvoiceColumnSql(this.sqlite, 'i', 'subtotal_minor')} AS TEXT) subtotal,
+        `SELECT i.id,${currentInvoiceColumnSql(this.sqlite, 'i', 'invoice_number')} number,
+                i.period_start start,i.period_end end,CAST(${currentInvoiceColumnSql(this.sqlite, 'i', 'subtotal_minor')} AS TEXT) subtotal,
                 CAST(${currentInvoiceColumnSql(this.sqlite, 'i', 'total_minor')} AS TEXT) total
          FROM invoice i
          WHERE i.project_id=?
            AND i.state IN ('issued','sent','partially_paid','paid','overdue'${periodEnd ? ",'void'" : ''})
            ${invoicePeriodFilter}${invoiceAsOfFilter}`,
       )
-      .all(...invoiceValues) as Array<{ id: string; subtotal: string; total: string }>;
+      .all(...invoiceValues) as Array<{ id: string; number: string | null; start: string; end: string; subtotal: string; total: string }>;
     const invoicedSubtotal = activeInvoiceRows.reduce(
       (sum, invoice) => sum + BigInt(invoice.subtotal),
       0n,
@@ -6002,8 +6004,11 @@ export class V3Repository {
       (sum, invoice) => sum + BigInt(invoice.total),
       0n,
     );
-    const collected = activeInvoiceRows.reduce(
-      (sum, invoice) => sum + this.invoiceCollectionTotals(invoice.id, invoiceAsOf).netCollected,
+    const invoiceContributions = activeInvoiceRows.map((invoice) => ({
+      ...invoice, paid: this.invoiceCollectionTotals(invoice.id, invoiceAsOf).netCollected.toString(),
+    }));
+    const collected = invoiceContributions.reduce(
+      (sum, invoice) => sum + BigInt(invoice.paid),
       0n,
     );
     const operationalRevenue = laborRevenue + expenseRevenue + milestoneRevenue;
@@ -6316,6 +6321,7 @@ export class V3Repository {
       contributionMarginMinor: contribution.toString(),
       contributionMarginBps:
         revenue === 0n ? '0' : divideRounded(contribution * 10_000n, revenue).toString(),
+      invoiceContributions,
       invoicedMinor: invoicedSubtotal.toString(),
       invoicedGrossMinor: invoicedGross.toString(),
       paidMinor: collected.toString(),

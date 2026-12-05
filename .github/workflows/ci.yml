@@ -18,7 +18,7 @@ jobs:
   checks:
     name: ${{ matrix.check.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.check.type == 'integration' && 50 || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -54,6 +54,18 @@ jobs:
           - name: Unit tests (4/4)
             type: unit
             shard: '4/4'
+          - name: Integration tests (1/4)
+            type: integration
+            shard: '1/4'
+          - name: Integration tests (2/4)
+            type: integration
+            shard: '2/4'
+          - name: Integration tests (3/4)
+            type: integration
+            shard: '3/4'
+          - name: Integration tests (4/4)
+            type: integration
+            shard: '4/4'
           - name: Invariants and release regression tests
             portalTests: true
             command: >-
@@ -65,7 +77,7 @@ jobs:
           - name: Operational integration regressions
             portalTests: true
             command: >-
-              pnpm exec vitest run --no-file-parallelism
+              JA_TEST_DB_TEMPLATE=1 pnpm exec vitest run --no-file-parallelism
               tests/integration/crew-shared-expense-allocation.test.ts
               tests/integration/supplier-workforce.test.ts
     steps:
@@ -78,18 +90,28 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - name: Generate portal test configuration
-        if: matrix.check.type == 'unit' || matrix.check.portalTests == true
+        if: matrix.check.type == 'unit' || matrix.check.type == 'integration' || matrix.check.portalTests == true
         run: pnpm --filter @ja/portal exec svelte-kit sync
       - name: Install PDF test dependencies
-        if: matrix.check.type == 'unit'
+        if: matrix.check.type == 'unit' || matrix.check.type == 'integration'
         run: |
           pnpm --filter @ja/reporting exec playwright install --with-deps --only-shell chromium
           sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa tesseract-ocr-por
       - name: Run unit tests
         if: matrix.check.type == 'unit'
         run: pnpm run test:unit --maxWorkers=2 --shard=${{ matrix.check.shard }}
+      # Integration tests share SQLite fixtures and temp dirs, so files run one at a
+      # time (as in package.json test:integration); sharding spreads them over 4 jobs.
+      # E2E (Playwright, tests/e2e) is intentionally not run here: it needs a built
+      # portal plus browsers and is too heavy for every push.
+      - name: Run integration tests
+        if: matrix.check.type == 'integration'
+        timeout-minutes: 40
+        env:
+          JA_TEST_DB_TEMPLATE: '1'
+        run: pnpm exec vitest run tests/integration --no-file-parallelism --shard=${{ matrix.check.shard }}
       - name: Run selected check
-        if: matrix.check.type != 'unit'
+        if: matrix.check.type != 'unit' && matrix.check.type != 'integration'
         run: ${{ matrix.check.command }}
       - name: Package portal runtime
         if: matrix.check.name == 'Build' && github.event_name == 'push' && github.ref == 'refs/heads/main'

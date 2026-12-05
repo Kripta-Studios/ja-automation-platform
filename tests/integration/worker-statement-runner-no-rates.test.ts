@@ -12,6 +12,7 @@ import {
   createB5LifecycleSecurityFixture,
 } from '../fixtures/b5-lifecycle-security-fixture.ts';
 import { B5_TEST_DEPLOYMENT_ID, B5_TEST_TENANT_ID } from '../fixtures/b5-test-environment.js';
+import { createBackup } from '../../deployment/scripts/backup.mjs';
 
 /**
  * Triage item 21: no tester could render a worker statement because the jobs runner fails
@@ -34,7 +35,7 @@ function pdfText(path: string): string {
 }
 
 describe('worker statement rendered by the jobs runner', { timeout: 240_000 }, () => {
-  it('runs under the dev wrapper and the files carry hours but no rates', () => {
+  it('runs under the dev wrapper and the files carry hours but no rates', async () => {
     const f = createB5LifecycleSecurityFixture();
     fixtures.push(f);
     const documentRoot = join(f.directory, 'documents');
@@ -78,10 +79,15 @@ describe('worker statement rendered by the jobs runner', { timeout: 240_000 }, (
     );
     expect(artifacts.map((artifact) => artifact.format).sort()).toEqual(['csv', 'pdf']);
 
+    // The cycle's backup_verify job reads JA_BACKUP_ROOT (default: the host's real
+    // /var/backups/jaautomation); give it an isolated, fresh backup of this fixture.
+    const backupRoot = join(f.directory, 'backups');
+    await createBackup({ databasePath: join(f.directory, 'app.db'), documentRoot, backupRoot });
     const environment: NodeJS.ProcessEnv = {
       ...process.env,
       JA_DATABASE_PATH: join(f.directory, 'app.db'),
       JA_DOCUMENT_ROOT: documentRoot,
+      JA_BACKUP_ROOT: backupRoot,
       JA_TENANT_ID: B5_TEST_TENANT_ID,
       JA_DEPLOYMENT_ID: B5_TEST_DEPLOYMENT_ID,
       JA_MIN_FREE_BYTES: '0',

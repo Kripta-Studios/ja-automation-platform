@@ -1,6 +1,6 @@
 import { NotificationRepository } from '../../packages/database/src/domains/notifications/notification-repository.ts';
 import { runImmediateTransaction } from '../../packages/database/src/core/transaction.ts';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { AccessDeniedError, SupplierWorkforceRepository } from '@ja/database';
 import type { Role } from '@ja/domain';
 import { populateOwnerTraining, TRAINING_BATCH } from '../../scripts/populate-owner-training.ts';
@@ -14,6 +14,7 @@ import {
 const fixtures: B5LifecycleSecurityFixture[] = [];
 afterEach(() => {
   for (const f of fixtures.splice(0)) closeB5LifecycleSecurityFixture(f);
+  vi.useRealTimers();
 });
 function setup() {
   const f = createB5LifecycleSecurityFixture();
@@ -168,6 +169,24 @@ it('adds coherent financial history, quarantines delivery and never recreates re
   const before = f.sqlite.prepare('SELECT count(*) n FROM invoice').get();
   expect(populateOwnerTraining(f.sqlite, f.owner, f.options).alreadyApplied).toBe(true);
   expect(f.sqlite.prepare('SELECT count(*) n FROM invoice').get()).toEqual(before);
+});
+it('issues financial history in the first days of a month, when last month still has pending records', () => {
+  // Regression: records younger than 6 days stay submitted, so on 3 December the 28-30
+  // November sources were pending and the 20-30 November invoice failed "Billing period is
+  // not ready", aborting the whole batch.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime('2026-12-03T10:00:00.000Z');
+  const f = setup();
+  const result = populateOwnerTraining(f.sqlite, f.owner, f.options);
+  if (result.alreadyApplied || !result.ids || !result.counts)
+    throw new Error('Unexpected existing batch');
+  expect(result.counts.issuedInvoices).toBeGreaterThan(3);
+  const lastPeriodEnd = f.sqlite
+    .prepare(
+      `SELECT MAX(period_end) period_end FROM invoice WHERE id IN (${result.ids.invoices!.map(() => '?').join(',')})`,
+    )
+    .get(...result.ids.invoices!) as { period_end: string };
+  expect(lastPeriodEnd.period_end <= '2026-11-27').toBe(true);
 });
 it('rolls the entire batch back if a late financial command fails', () => {
   const f = setup();

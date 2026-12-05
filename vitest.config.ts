@@ -9,6 +9,10 @@ export default defineConfig({
       'apps/portal/src/lib/portal/ui/form-validation.test.ts',
       'apps/portal/src/lib/portal/assistant/**/*.test.ts',
     ],
+    // Integration runs reuse a migrated database template (see the stub for the
+    // equivalence argument); every other run migrates each fixture from scratch.
+    setupFiles:
+      process.env.JA_TEST_DB_TEMPLATE === '1' ? ['tests/stubs/migrated-database-template.ts'] : [],
     testTimeout: 30_000,
     // Fixture setup builds a migrated database; under CI load it can pass the 10 s default.
     hookTimeout: 30_000,

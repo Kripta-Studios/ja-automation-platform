@@ -36,6 +36,8 @@ export const clientContacts = sqliteTable('client_contact', {
   isPrimary: integer('is_primary', { mode: 'boolean' }),
   /** Office of the client this contact works at; NULL = the client as a whole (migration 0104). */
   officeId: text('office_id'),
+  // Migration 0103: NULL = active; archive never deletes the contact.
+  archivedAt: text('archived_at'),
   version: integer('version').notNull().default(1),
   ...lifecycle,
 });

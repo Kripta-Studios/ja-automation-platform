@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   AssignmentExpensePolicyRepository,
   AssignmentExtrasRepository,
+  assignmentExtrasCheck,
   storeEcbRates,
 } from '@ja/database';
 import {
@@ -146,7 +147,7 @@ function setup() {
   const subtotal = (invoiceId: string) =>
     (f.sqlite.prepare('SELECT subtotal_minor FROM invoice WHERE id=?').get(invoiceId) as { subtotal_minor: number })
       .subtotal_minor;
-  return { f, rule, hotelItemId, approved, draft, lines, subtotal, workerId: f.worker.userId };
+  return { f, rule, member, hotelItemId, approved, draft, lines, subtotal, workerId: f.worker.userId };
 }
 
 describe('hotel allowance counted by nights', { timeout: SLOW }, () => {
@@ -160,6 +161,22 @@ describe('hotel allowance counted by nights', { timeout: SLOW }, () => {
         )
         .get(hotel),
     ).toEqual({ quantity: 5, unit_amount_minor: 8_000, billing_amount_minor: 50_000, assignment_extra_item_id: s.hotelItemId });
+
+    // The per-day check lists the nights on both sides (owner / finance view).
+    expect(assignmentExtrasCheck(s.f.sqlite, s.member).nights).toEqual([
+      {
+        date: '2026-08-10',
+        expenseId: hotel,
+        key: 'hotel',
+        kind: 'hotel',
+        name: null,
+        nights: 5,
+        clientUnitMinor: '10000',
+        workerUnitMinor: '8000',
+        workerCurrency: 'USD',
+        invoiced: null,
+      },
+    ]);
 
     const invoice = s.draft('2026-08-01', '2026-08-31', [
       { workerId: s.workerId, itemKind: 'hotel', addQuantity: 1, reason: REASON },

@@ -94,13 +94,13 @@ function setup(options: { taxBps?: number; includeExpenses?: boolean; perDiem?: 
       perDiemClientMinor: '5000',
     });
   }
-  const time = (date: string, minutes: number, category = 'regular') => {
+  const time = (date: string, minutes: number, category = 'regular', summary = `Work ${date}`) => {
     const row = f.repository.createTimeEntry(f.worker, {
       projectId: f.project.id,
       workDate: date,
       category,
       minutes,
-      summary: `Work ${date}`,
+      summary,
     });
     f.repository.submitTime(f.worker, row.id, row.version);
     f.repository.operationalApproveTime(f.manager, row.id, 'approved');
@@ -345,11 +345,35 @@ describe('round invoice hours up', () => {
   it('sums two 10:20 entries of the same worker, hour type and rate before rounding to 21 hours', () => {
     const f = setup();
     f.roundHoursUp();
-    f.time('2026-08-03', 620);
-    f.time('2026-08-04', 620);
+    f.time('2026-08-03', 620, 'regular', 'Checks · motors');
+    f.time('2026-08-04', 620, 'regular', 'Assembly · field work');
     const bill = f.dryRun('2026-08-03', '2026-08-04');
     expect(bill.lines.reduce((sum, line) => sum + line.quantityNumerator, 0)).toBe(21 * 60);
     expect(bill.totals.subtotalMinor).toBe(String(21 * 6000));
+    const grouped = groupInvoiceLinesByWorker(bill.lines.map((line) => ({
+      source_type: line.sourceType, description: line.description, quantity_numerator: line.quantityNumerator,
+      quantity_denominator: line.quantityDenominator, unit_price_minor: line.unitPriceMinor,
+      subtotal_minor: line.subtotalMinor, snapshot_json: line.snapshotJson,
+    })));
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0]).toMatchObject({ quantity_numerator: '21', quantity_denominator: '1' });
+  });
+
+  it('projects each purchase order at the same rounded amount as the draft', () => {
+    const f = setup();
+    f.roundHoursUp();
+    f.sqlite.prepare('UPDATE project_member SET ends_on=?,po_number=? WHERE project_id=? AND user_id=?')
+      .run('2026-08-03', 'PO-A', f.project.id, f.worker.userId);
+    f.repository.assignWorker(f.owner, { projectId: f.project.id, workerId: f.worker.userId, startsOn: '2026-08-04' });
+    f.sqlite.prepare('UPDATE project_member SET po_number=? WHERE project_id=? AND user_id=? AND starts_on=?')
+      .run('PO-B', f.project.id, f.worker.userId, '2026-08-04');
+    f.time('2026-08-03', 20);
+    f.time('2026-08-04', 20);
+    const bill = f.dryRun('2026-08-03', '2026-08-04');
+    expect(bill.totals.subtotalMinor).toBe('12000');
+    const live = f.repository.financeEngineUninvoicedLabor(f.finance, f.project.id, '2026-08-03', '2026-08-04');
+    expect(live.rounding.map((line) => line.minutes)).toEqual([40, 40]);
+    expect([...live.hours, ...live.rounding].reduce((sum, line) => sum + line.amountMinor, 0n)).toBe(12000n);
   });
 
   it('asks the owner once for pending billable hours and honors the selected work date', () => {

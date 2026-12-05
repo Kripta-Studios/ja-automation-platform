@@ -1,4 +1,4 @@
-import { ALL_WORK_DATES, invoiceRoundingFrom } from './domains/billing/invoice-rounding.ts';
+import { ALL_WORK_DATES, invoiceRoundingFrom, invoiceRoundingRow } from './domains/billing/invoice-rounding.ts';
 import { CORRECTABLE_PROJECT_DOCUMENT_SQL } from './domains/documents/project-document-corrections.ts';
 import {
   projectSiteSettings,
@@ -10879,6 +10879,7 @@ export class PortalRepository {
               commercialPolicyId: slice.policyId,
               commercialSliceIndex: slice.sliceIndex,
               hoursLabel,
+              customerPurchaseOrder: labels.po(row.worker_id, row.work_date),
               ...(overrideRate !== null ? { overrideRateMinor: overrideRate.toString() } : {}),
               ...(overrideMinutes !== undefined
                 ? { workedMinutes: slice.minutes, overrideBilledMinutes: overrideMinutes }
@@ -12283,10 +12284,11 @@ export class PortalRepository {
     const rounding: ReturnType<PortalRepository['financeEngineUninvoicedLabor']>['rounding'] = [];
     const roundingFrom = invoiceRoundingFrom(this.sqlite, projectId);
     if (roundingFrom && roundingFrom <= periodEnd) {
+      const labels = new InvoiceLineLabels(this.sqlite, projectId);
       const groups = new Map<string, Array<(typeof hours)[number]>>();
       for (const line of hours) {
         if (line.unit !== 'hourly' || line.workDate < roundingFrom) continue;
-        const key = JSON.stringify([line.workerId, line.rateMinor.toString(), line.hoursLabel]);
+        const key = invoiceRoundingRow(line.workerId, line.hoursLabel, labels.po(line.workerId, line.workDate), line.rateMinor.toString());
         const group = groups.get(key) ?? [];
         group.push(line);
         groups.set(key, group);
@@ -12390,11 +12392,11 @@ export class PortalRepository {
         )
       )
         continue;
-      // The row label as printed: the description without its date and activity summary.
-      const parts = line.description.split(' · ').slice(1);
-      const summary = typeof snapshot.activity_summary === 'string' ? snapshot.activity_summary.trim() : '';
-      if (summary && parts.length > 1 && parts.at(-1)!.trim() === summary) parts.pop();
-      const key = JSON.stringify([workerId, line.unit_price_minor, parts.join(' · ')]);
+      const key = invoiceRoundingRow(
+        workerId, String(snapshot.hoursLabel),
+        typeof snapshot.customerPurchaseOrder === 'string' ? snapshot.customerPurchaseOrder : null,
+        line.unit_price_minor,
+      );
       const group = groups.get(key) ?? [];
       group.push({ line, snapshot });
       groups.set(key, group);

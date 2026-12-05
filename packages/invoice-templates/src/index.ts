@@ -1631,11 +1631,13 @@ function groupInvoiceTimeLines(
     const groupable =
       !capped && worker !== undefined && price !== undefined && fraction && subtotal !== undefined;
     if (type === 'time' && groupable) {
-      const parts = description.split(' · ');
+      const summary = String(nested.activity_summary ?? line.activity_summary ?? '').trim();
+      // For new rows strip the entire activity before splitting; the activity may contain the delimiter.
+      const stripActivity = 'customerPurchaseOrder' in nested && summary && description.endsWith(` · ${summary}`);
+      const parts = (stripActivity ? description.slice(0, -summary.length - 3) : description).split(' · ');
       const day = String(lineValue(line, 'work_date', 'workDate') ?? '');
       if (parts.length > 1 && ISO_DAY.test(parts[0]!)) parts.shift();
-      const summary = String(nested.activity_summary ?? line.activity_summary ?? '').trim();
-      if (summary && parts.length > 1 && parts.at(-1)!.trim() === summary) parts.pop();
+      if (!stripActivity && summary && parts.length > 1 && parts.at(-1)!.trim() === summary) parts.pop();
       const hoursLabel = String(lineValue(line, 'hoursLabel') ?? '');
       const english = hoursLabels[hoursLabel];
       if (layout === 'hour_type' && (!english || !description.split(' · ').includes(english))) {

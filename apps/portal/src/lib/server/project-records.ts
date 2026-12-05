@@ -1,10 +1,12 @@
 import {
   EXTERNALLY_INVOICED_TIME_SQL,
+  projectWeekFor,
   OwnerExpenseControls,
   OwnerTimeControls,
   type OwnerExpenseBatchOperation,
   type OwnerTimeBatchOperation,
 } from '@ja/database';
+import { isRealIsoDate } from './iso-date';
 import type { openPortalRepository } from './portal-repository';
 
 /**
@@ -44,6 +46,7 @@ export type ProjectRecordRow = {
   minutes: number | null;
   amountMinor: number | null;
   currency: string | null;
+  linkedDraft: { id: string; version: number } | null;
   ops: Record<string, ProjectRecordBlock>;
 };
 export type ProjectRecords = {
@@ -52,6 +55,7 @@ export type ProjectRecords = {
   person: string;
   page: number;
   pageSize: number;
+  week: { weekStart: string; weekEnd: string } | null;
   total: number;
   counts: Record<ProjectRecordKind, Record<ProjectRecordFilter, number>>;
   rows: ProjectRecordRow[];
@@ -108,11 +112,17 @@ export function projectRecords(
     filter: string | null;
     person: string | null;
     page: number;
+    weekDate?: string | null;
   }>,
 ): ProjectRecords | null {
   const role = context.principal.role;
   if (role !== 'owner_admin' && role !== 'finance_admin') return null;
   const sqlite = context.sqlite;
+  const week = input.weekDate && isRealIsoDate(input.weekDate)
+    ? projectWeekFor(sqlite, projectId, input.weekDate)
+    : null;
+  const dates = week ? [week.weekStart, week.weekEnd] : [];
+  const dateCondition = (column: string) => week ? ` AND ${column} BETWEEN ? AND ?` : '';
   const counts = { hours: emptyCounts(), expenses: emptyCounts() };
   const sources = {
     hours: {
@@ -138,10 +148,10 @@ export function projectRecords(
       .prepare(
         `SELECT state,COUNT(*) count,SUM(outside) outside,SUM(settled) settled FROM (
            SELECT ${source.state} state,${source.outside} outside,${source.settled} settled
-             FROM ${source.table} WHERE ${source.alias}.project_id=? AND ${source.alias}.approval_state<>'void'
+             FROM ${source.table} WHERE ${source.alias}.project_id=?${dateCondition(source.date)} AND ${source.alias}.approval_state<>'void'
          ) GROUP BY state`,
       )
-      .all(projectId) as Array<{ state: string; count: number; outside: number; settled: number }>;
+      .all(projectId, ...dates) as Array<{ state: string; count: number; outside: number; settled: number }>;
     for (const row of rows) {
       if ((PROJECT_RECORD_STATES as readonly string[]).includes(row.state))
         counts[kind][row.state as ProjectRecordState] += Number(row.count);
@@ -156,7 +166,7 @@ export function projectRecords(
     (counts[kind].submitted > 0 ? 'submitted' : 'approved');
   const person = input.person && /^[A-Za-z0-9:_.-]{1,200}$/u.test(input.person) ? input.person : '';
   const where = [
-    `${source.alias}.project_id=?`,
+    `${source.alias}.project_id=?${dateCondition(source.date)}`,
     `${source.alias}.approval_state<>'void'`,
     filter === 'outside'
       ? source.outside
@@ -167,6 +177,7 @@ export function projectRecords(
   ].join(' AND ');
   const args = [
     projectId,
+    ...dates,
     ...(filter === 'outside' || filter === 'settled' ? [] : [filter]),
     ...(person ? [person] : []),
   ];
@@ -179,15 +190,18 @@ export function projectRecords(
   );
   const pages = Math.max(1, Math.ceil(total / PROJECT_RECORDS_PAGE));
   const page = Math.min(Math.max(1, Math.floor(input.page) || 1), pages);
+  const companion = kind === 'hours'
+    ? "SELECT json_object('id',e.id,'version',e.version) FROM operational_time_expense_request r JOIN expense e ON e.id=r.expense_id WHERE r.time_entry_id=t.id AND e.approval_state='draft' AND e.project_id=t.project_id AND e.worker_id=t.worker_id"
+    : "SELECT json_object('id',t.id,'version',t.version) FROM operational_time_expense_request r JOIN time_entry t ON t.id=r.time_entry_id WHERE r.expense_id=e.id AND t.approval_state='draft' AND t.project_id=e.project_id AND t.worker_id=e.worker_id";
   const base =
     kind === 'hours'
       ? `SELECT t.id,t.version,t.worker_id,u.name worker_name,t.work_date date,t.category,t.minutes,
            NULL amount_minor,NULL currency,${TIME_STATE} state,${EXTERNALLY_INVOICED_TIME_SQL} outside,
-           ${TIME_SETTLED} settled
+           ${TIME_SETTLED} settled, (${companion}) linked
            FROM time_entry t LEFT JOIN user u ON u.id=t.worker_id WHERE ${where}`
       : `SELECT e.id,e.version,e.worker_id,u.name worker_name,e.spent_on date,e.category,NULL minutes,
            e.amount_minor,e.currency,${EXPENSE_STATE} state,${EXPENSE_OUTSIDE} outside,
-           ${EXPENSE_SETTLED} settled
+           ${EXPENSE_SETTLED} settled, (${companion}) linked
            FROM expense e LEFT JOIN user u ON u.id=e.worker_id WHERE ${where}`;
   const found = sqlite
     .prepare(`${base} ORDER BY 5 DESC,1 LIMIT ? OFFSET ?`)
@@ -204,6 +218,7 @@ export function projectRecords(
     state: ProjectRecordState;
     outside: number;
     settled: number;
+    linked: string | null;
   }>;
   const ids = found.map((row) => row.id);
   const status =
@@ -232,6 +247,7 @@ export function projectRecords(
     person,
     page,
     pageSize: PROJECT_RECORDS_PAGE,
+    week,
     total,
     counts,
     totals,
@@ -250,6 +266,7 @@ export function projectRecords(
         state: row.state,
         outside: Boolean(row.outside),
         settled: Boolean(row.settled),
+        linkedDraft: row.state === 'draft' && row.linked ? JSON.parse(row.linked) : null,
         minutes: row.minutes === null ? null : Number(row.minutes),
         amountMinor: row.amount_minor === null ? null : Number(row.amount_minor),
         currency: row.currency,

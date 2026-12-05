@@ -44,7 +44,7 @@
   import { base } from '$app/paths';
   import { enhance } from '$app/forms';
   import type { SubmitFunction } from '@sveltejs/kit';
-  import { afterNavigate, beforeNavigate, replaceState } from '$app/navigation';
+  import { afterNavigate, beforeNavigate, goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import { onDestroy, onMount, tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
@@ -594,7 +594,9 @@
     };
   });
   function tabHref(tab: TabId, extra = ''): string {
-    return `${projectHref}?tab=${tab}${extra}&lang=${locale}`;
+    const week = page.url.searchParams.get('reviewWeek');
+    const reviewWeek = week && (tab === 'hours' || tab === 'expenses') ? '&reviewWeek=' + encodeURIComponent(week) : '';
+    return `${projectHref}?tab=${tab}${extra}${reviewWeek}&lang=${locale}`;
   }
   function tabLink(event: MouseEvent, tab: TabId): void {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -1343,6 +1345,11 @@
     writeSessionState(tabStateKey(), tab);
     const url = new URL(page.url);
     url.searchParams.set('tab', tab);
+    if (data.records && (tab === 'hours' || tab === 'expenses') && data.records.kind !== tab) {
+      url.searchParams.delete('page');
+      void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+      return true;
+    }
     // Shallow replacement updates page.state, while page.url retains the last
     // loaded URL. Keep the visible panel in the same history entry as its URL.
     replaceState(url, {

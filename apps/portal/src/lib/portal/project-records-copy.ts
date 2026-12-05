@@ -8,6 +8,14 @@ import { pluralKey } from './plural';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  reviewWeek: ['Project week containing', 'Semana del proyecto que incluye', 'Semana do projeto que inclui'],
+  showWeek: ['Show week', 'Ver semana', 'Ver semana'],
+  allDates: ['All dates', 'Todas las fechas', 'Todas as datas'],
+  sendRecord: ['Send for approval', 'Enviar para aprobación', 'Enviar para aprovação'],
+  sendReturned: ['Resubmit for approval', 'Volver a enviar para aprobación', 'Reenviar para aprovação'],
+  sendPair: ['Send hours and linked meal for approval', 'Enviar horas y comida vinculada para aprobación', 'Enviar horas e refeição vinculada para aprovação'],
+  recordSent: ['Sent for approval. Open Waiting to review it.', 'Enviado para aprobación. Abre En espera para revisarlo.', 'Enviado para aprovação. Abra Aguardando para revisar.'],
+  sendFailed: ['Could not send. Open the record to check its current state, receipt and any corrections.', 'No se pudo enviar. Abre el registro y revisa su estado, el recibo y las correcciones pendientes.', 'Não foi possível enviar. Abra o registro para verificar o estado, o recibo e as correções pendentes.'],
   stNotSent: ['Not sent', 'Sin enviar', 'Não enviado'],
   stWaiting: ['Waiting', 'En espera', 'Aguardando'],
   stSentBack: ['Sent back', 'Devuelto', 'Devolvido'],

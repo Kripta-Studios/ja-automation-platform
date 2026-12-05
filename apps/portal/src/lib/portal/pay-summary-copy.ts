@@ -41,6 +41,7 @@ const en = {
   extraWaiting: 'waiting for approval',
 } as const;
 type Key = keyof typeof en;
+export const PAY_SUMMARY_KEYS = Object.keys(en) as Key[];
 const es: Record<Key, string> = {
   title: 'Tu pago de un vistazo',
   period: '{start} a {end}',

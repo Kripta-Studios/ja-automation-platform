@@ -3,6 +3,8 @@
  * [en-US, es-ES, pt-BR]. The printed report is the document the owner hands to the
  * worker, so every value on it (states, categories) is in the page language.
  */
+import { pluralKey } from './plural';
+
 type CopyValue = readonly [string, string, string];
 
 const copy = {
@@ -47,9 +49,14 @@ const copy = {
   summaryPaid: ['Paid', 'Pagado', 'Pago'],
   summaryToPay: ['Still to pay', 'Pendiente de pagar', 'Ainda a pagar'],
   missingRules: [
-    '{count} time record(s) have no pay rule, so they are not in the pay above. Add the person’s rate.',
-    '{count} registro(s) de horas no tienen regla de pago, así que no están en el pago de arriba. Añade la tarifa de la persona.',
-    '{count} registro(s) de horas não têm regra de pagamento, então não estão no pagamento acima. Adicione a tarifa da pessoa.',
+    '{count} time records have no pay rule and are excluded from this total. Add the person’s rate.',
+    '{count} registros de horas no tienen regla de pago y quedan fuera del total. Añade la tarifa de la persona.',
+    '{count} registros de horas não têm regra de pagamento e ficam fora do total. Adicione a tarifa da pessoa.',
+  ],
+  missingRulesOne: [
+    '1 time record has no pay rule and is excluded from this total. Add the person’s rate.',
+    '1 registro de horas no tiene regla de pago y queda fuera del total. Añade la tarifa de la persona.',
+    '1 registro de horas não tem regra de pagamento e fica fora do total. Adicione a tarifa da pessoa.',
   ],
   missingRulesLink: ['Open rates', 'Abrir tarifas', 'Abrir tarifas'],
   // Settlement payment states and reimbursement states (raw codes before).
@@ -67,6 +74,7 @@ const copy = {
 } satisfies Record<string, CopyValue>;
 
 export type WorkerPayCopyKey = keyof typeof copy;
+export const WORKER_PAY_KEYS = Object.keys(copy) as WorkerPayCopyKey[];
 
 function localeIndex(locale: string | undefined): 0 | 1 | 2 {
   return locale?.startsWith('es') ? 1 : locale?.startsWith('pt') ? 2 : 0;
@@ -77,7 +85,8 @@ export function workerPayCopy(
   key: WorkerPayCopyKey,
   params: Record<string, string | number> = {},
 ): string {
-  let value: string = copy[key][localeIndex(locale)] ?? copy[key][0];
+  const chosen = pluralKey(locale, key, params, (candidate) => Object.hasOwn(copy, candidate));
+  let value: string = copy[chosen][localeIndex(locale)];
   for (const [name, replacement] of Object.entries(params))
     value = value.replaceAll(`{${name}}`, String(replacement));
   return value;

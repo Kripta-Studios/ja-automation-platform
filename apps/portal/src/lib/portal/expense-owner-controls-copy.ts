@@ -28,9 +28,9 @@ const copy = {
     'Registrar um pagamento de despesas devolvido',
   ],
   returnHelp: [
-    'Only confirm once the full payment of {amount} has been returned. The original transfer and the return stay in the cash history. You can then correct the expense.',
-    'Confirma solo cuando se haya devuelto el pago completo de {amount}. Ambos movimientos quedan en el historial de caja. Después podrás corregir el gasto.',
-    'Confirme apenas quando o pagamento de {amount} tiver sido devolvido por inteiro. Ambos os movimentos ficam no histórico de caixa. Em seguida você poderá corrigir a despesa.',
+    'Confirm after the full {amount} is returned. Both transfers stay in the cash history. You can then correct the expense.',
+    'Confirma cuando se haya devuelto todo el pago de {amount}. Ambos movimientos quedan en el historial de caja. Después podrás corregir el gasto.',
+    'Confirme após receber de volta todo o valor de {amount}. Os dois movimentos ficam no histórico de caixa. Depois você poderá corrigir a despesa.',
   ],
   returnReference: [
     'Bank reference for the return',

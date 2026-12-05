@@ -72,7 +72,14 @@
       currency: string;
     }>;
     totals: Record<string, string | number | boolean>;
-    invoiceContributions: Array<{ id: string; number: string | null; start: string; end: string; subtotal: string; paid: string }>;
+    invoiceContributions: Array<{
+      id: string;
+      number: string | null;
+      start: string;
+      end: string;
+      subtotal: string;
+      paid: string;
+    }>;
     dailyMinimumAdjustments: Source[];
     milestones: Source[];
     people: Person[];
@@ -174,7 +181,8 @@
     return showAllPeople
       ? people
       : people.filter(
-          (person, index) => index < PEOPLE_SHOWN || person.workerId === explanation?.selectedPersonId,
+          (person, index) =>
+            index < PEOPLE_SHOWN || person.workerId === explanation?.selectedPersonId,
         );
   });
   let expandedIssueGroups = $state<Record<string, boolean>>({});
@@ -186,7 +194,9 @@
     query.delete('rows');
     if (workerId) query.set('person', workerId);
     if (workerId && rows) query.set('rows', String(rows));
-    const anchor = workerId ? `#person-${encodeURIComponent(workerId)}` : '#people-calculation-title';
+    const anchor = workerId
+      ? `#person-${encodeURIComponent(workerId)}`
+      : '#people-calculation-title';
     return `${base}/app/projects/${encodeURIComponent(project.id)}/calculation?${query.toString()}${anchor}`;
   }
   onMount(() => {
@@ -271,37 +281,155 @@
   });
   afterNavigate(() => {
     const target = document.getElementById(location.hash.slice(1));
-    if (target instanceof HTMLDetailsElement && target.hasAttribute('data-calculation-total')) target.open = true;
-    if (target?.id === 'calculation-invoice-sources') target.querySelector('details')?.setAttribute('open', '');
+    if (target instanceof HTMLDetailsElement && target.hasAttribute('data-calculation-total'))
+      target.open = true;
+    if (target?.id === 'calculation-invoice-sources')
+      target.querySelector('details')?.setAttribute('open', '');
     if (periodProblem) recoverPeriodProblem();
   });
 
-  const localCopy = (en: string, es: string, pt: string) => locale === 'pt' ? pt : locale === 'es' ? es : en;
+  const localCopy = (en: string, es: string, pt: string) =>
+    locale === 'pt' ? pt : locale === 'es' ? es : en;
   const metrics = $derived.by(() => {
     if (!explanation) return [];
     const v = explanation.totals;
     const people = 'people-calculation-title';
     const invoices = 'calculation-invoice-sources';
-    const personLink = localCopy('See work and expenses by person', 'Ver trabajo y gastos por persona', 'Ver trabalho e despesas por pessoa');
-    const card = (id: string, label: string, value: string, description: string, target = people, help = '') => ({
-      id, label, value, description, target, help,
-      link: target === invoices ? localCopy('See contributing invoices', 'Ver facturas incluidas', 'Ver faturas incluídas') :
-        target === 'calculation-reconciliation' ? t('Reconciliation') : personLink,
+    const personLink = localCopy(
+      'See work and expenses by person',
+      'Ver trabajo y gastos por persona',
+      'Ver trabalho e despesas por pessoa',
+    );
+    const card = (
+      id: string,
+      label: string,
+      value: string,
+      description: string,
+      target = people,
+      help = '',
+    ) => ({
+      id,
+      label,
+      value,
+      description,
+      target,
+      help,
+      link:
+        target === invoices
+          ? localCopy(
+              'See contributing invoices',
+              'Ver facturas incluidas',
+              'Ver faturas incluídas',
+            )
+          : target === 'calculation-reconciliation'
+            ? t('Reconciliation')
+            : personLink,
     });
     const sum = (label: string, amount: unknown) => label + ' ' + money(amount);
     const labor = localCopy('Labor', 'Trabajo', 'Trabalho');
     const expense = t('Expenses');
     return [
-      card('recorded','Recorded',hours(Number(v.approvedMinutes) + Number(v.unapprovedMinutes)),t('Approved') + ' ' + hours(v.approvedMinutes) + ' + ' + t('calculation.notYetApproved') + ' ' + hours(v.unapprovedMinutes),people,t('calculation.recordedHelp')),
-      card('approved','Approved',hours(v.approvedMinutes),localCopy('Approved time entries by work date.', 'Horas aprobadas según la fecha de trabajo.', 'Horas aprovadas pela data de trabalho.')),
-      card('billable','Billable',hours(v.billableMinutes),localCopy('Client-billable time under the terms for each work date, including applicable daily minimums.', 'Horas facturables al cliente según las condiciones de cada fecha, incluidos los mínimos diarios aplicables.', 'Horas faturáveis segundo as condições da data de trabalho, incluindo mínimos diários aplicáveis.')),
-      card('operational-source-revenue','Operational source revenue',money(v.operationalRevenueCandidateMinor),[sum(labor,v.laborRevenueMinor),sum(expense,v.expenseRevenueMinor),sum(t('Milestone sources'),v.sourceMilestoneRevenueMinor)].join(' + '),'calculation-reconciliation'),
-      card('worker-compensation','Worker pay basis',money(v.workerCompensationMinor),localCopy('Worker compensation on approved time under the applicable pay terms.', 'Remuneración por horas aprobadas según las condiciones salariales aplicables.', 'Remuneração das horas aprovadas segundo as condições aplicáveis.')),
-      card('direct-cost','Direct cost',money(v.approvedCostMinor),sum(labor,v.directLaborCostMinor) + ' + ' + sum(expense,v.expenseCostMinor)),
-      card('approved-unbilled','Approved, unbilled',money(v.approvedUnbilledWipMinor),localCopy('Client value of eligible approved work, expenses and milestones still available to invoice.', 'Valor facturable de trabajo, gastos e hitos aprobados que siguen pendientes de facturar.', 'Valor faturável do trabalho, despesas e marcos aprovados ainda por faturar.')),
-      card('pending-wip','calculation.notYetApproved',money(v.unapprovedWipMinor),sum(labor,v.unapprovedLaborWipMinor) + ' + ' + sum(expense,v.unapprovedExpenseWipMinor),people,t('calculation.notYetApprovedHelp',{hours:hours(v.unapprovedMinutes)})),
-      card('invoiced','Invoiced',money(v.invoicedMinor),localCopy('Subtotals before tax of issued invoices whose service periods overlap this range and were active at its end.', 'Subtotales sin impuestos de las facturas emitidas con un periodo de servicio coincidente y vigentes al cierre.', 'Subtotais antes de impostos das faturas emitidas com períodos de serviço sobrepostos e ativas no fecho.'),invoices),
-      card('paid','Paid',money(v.paidMinor),localCopy('Net collections through the period end for the invoices listed below.', 'Cobros netos hasta el cierre del periodo de las facturas indicadas.', 'Recebimentos líquidos até ao fim do período das faturas indicadas.'),invoices),
+      card(
+        'recorded',
+        'Recorded',
+        hours(Number(v.approvedMinutes) + Number(v.unapprovedMinutes)),
+        t('Approved') +
+          ' ' +
+          hours(v.approvedMinutes) +
+          ' + ' +
+          t('calculation.notYetApproved') +
+          ' ' +
+          hours(v.unapprovedMinutes),
+        people,
+        t('calculation.recordedHelp'),
+      ),
+      card(
+        'approved',
+        'Approved',
+        hours(v.approvedMinutes),
+        localCopy(
+          'Approved time entries by work date.',
+          'Horas aprobadas según la fecha de trabajo.',
+          'Horas aprovadas pela data de trabalho.',
+        ),
+      ),
+      card(
+        'billable',
+        'Billable',
+        hours(v.billableMinutes),
+        localCopy(
+          'Client-billable time under the terms for each work date, including applicable daily minimums.',
+          'Horas facturables al cliente según las condiciones de cada fecha, incluidos los mínimos diarios aplicables.',
+          'Horas faturáveis segundo as condições da data de trabalho, incluindo mínimos diários aplicáveis.',
+        ),
+      ),
+      card(
+        'operational-source-revenue',
+        'Operational source revenue',
+        money(v.operationalRevenueCandidateMinor),
+        [
+          sum(labor, v.laborRevenueMinor),
+          sum(expense, v.expenseRevenueMinor),
+          sum(t('Milestone sources'), v.sourceMilestoneRevenueMinor),
+        ].join(' + '),
+        'calculation-reconciliation',
+      ),
+      card(
+        'worker-compensation',
+        'Worker pay basis',
+        money(v.workerCompensationMinor),
+        localCopy(
+          'Worker compensation on approved time under the applicable pay terms.',
+          'Remuneración por horas aprobadas según las condiciones salariales aplicables.',
+          'Remuneração das horas aprovadas segundo as condições aplicáveis.',
+        ),
+      ),
+      card(
+        'direct-cost',
+        'Direct cost',
+        money(v.approvedCostMinor),
+        sum(labor, v.directLaborCostMinor) + ' + ' + sum(expense, v.expenseCostMinor),
+      ),
+      card(
+        'approved-unbilled',
+        'Approved, unbilled',
+        money(v.approvedUnbilledWipMinor),
+        localCopy(
+          'Client value of eligible approved work, expenses and milestones still available to invoice.',
+          'Valor facturable de trabajo, gastos e hitos aprobados que siguen pendientes de facturar.',
+          'Valor faturável do trabalho, despesas e marcos aprovados ainda por faturar.',
+        ),
+      ),
+      card(
+        'pending-wip',
+        'calculation.notYetApproved',
+        money(v.unapprovedWipMinor),
+        sum(labor, v.unapprovedLaborWipMinor) + ' + ' + sum(expense, v.unapprovedExpenseWipMinor),
+        people,
+        t('calculation.notYetApprovedHelp', { hours: hours(v.unapprovedMinutes) }),
+      ),
+      card(
+        'invoiced',
+        'Invoiced',
+        money(v.invoicedMinor),
+        localCopy(
+          'Subtotals before tax of issued invoices whose service periods overlap this range and were active at its end.',
+          'Subtotales sin impuestos de las facturas emitidas con un periodo de servicio coincidente y vigentes al cierre.',
+          'Subtotais antes de impostos das faturas emitidas com períodos de serviço sobrepostos e ativas no fecho.',
+        ),
+        invoices,
+      ),
+      card(
+        'paid',
+        'Paid',
+        money(v.paidMinor),
+        localCopy(
+          'Net collections through the period end for the invoices listed below.',
+          'Cobros netos hasta el cierre del periodo de las facturas indicadas.',
+          'Recebimentos líquidos até ao fim do período das faturas indicadas.',
+        ),
+        invoices,
+      ),
     ];
   });
   function money(minor: unknown): string {
@@ -514,58 +642,123 @@
     </form>
   </section>
   {#if !periodProblem && explanation}
-
     <section class="totals" aria-label={t('Period totals')}>
       {#each metrics as metric (metric.id)}
         <details id={'metric-' + metric.id} data-calculation-total={metric.id}>
-          <summary><span>{t(metric.label)}</span><strong>{metric.value}</strong>{#if metric.help}<small>{metric.help}</small>{/if}</summary>
+          <summary
+            ><span>{t(metric.label)}</span><strong>{metric.value}</strong>{#if metric.help}<small
+                >{metric.help}</small
+              >{/if}</summary
+          >
           <p>{metric.description}</p>
           <small>{explanation.period.start} – {explanation.period.end} · {project.currency}</small>
-          <a href={'#' + metric.target}>{metric.link}</a>
+          <a
+            href={'#' + metric.target}
+            onclick={() => {
+              if (metric.target === 'calculation-invoice-sources')
+                document
+                  .querySelector('#calculation-invoice-sources details')
+                  ?.setAttribute('open', '');
+            }}>{metric.link}</a
+          >
         </details>
       {/each}
     </section>
 
     <section class="section-card" id="calculation-invoice-sources" aria-label={t('Invoiced')}>
       <details>
-        <summary>{localCopy('Invoices and collections', 'Facturas y cobros', 'Faturas e recebimentos')} ({explanation.invoiceContributions.length})</summary>
+        <summary
+          >{localCopy('Invoices and collections', 'Facturas y cobros', 'Faturas e recebimentos')} ({explanation
+            .invoiceContributions.length})</summary
+        >
         {#if explanation.invoiceContributions.length}
           <ul class="rules">
             {#each explanation.invoiceContributions as invoice (invoice.id)}
-              <li><a href={base + '/app/billing?' + new URLSearchParams({ view: 'invoices', project: project.id, invoice: invoice.id, lang: locale }) + '#invoice-overview'}>{invoice.number ?? invoice.id}</a>
-                <span>{invoice.start} – {invoice.end} · {t('Invoiced')} {money(invoice.subtotal)} · {t('Paid')} {money(invoice.paid)}</span></li>
+              <li>
+                <a
+                  href={base +
+                    '/app/billing/invoices/' +
+                    encodeURIComponent(invoice.id) +
+                    '?lang=' +
+                    locale}>{invoice.number ?? invoice.id}</a
+                >
+                <span
+                  >{invoice.start} – {invoice.end} · {t('Invoiced')}
+                  {money(invoice.subtotal)} · {t('Paid')}
+                  {money(invoice.paid)}</span
+                >
+              </li>
             {/each}
           </ul>
         {:else}
-          <p>{localCopy('No issued invoice qualifies for this period.', 'Ninguna factura emitida corresponde a este periodo.', 'Nenhuma fatura emitida corresponde a este período.')}</p>
+          <p>
+            {localCopy(
+              'No issued invoice qualifies for this period.',
+              'Ninguna factura emitida corresponde a este periodo.',
+              'Nenhuma fatura emitida corresponde a este período.',
+            )}
+          </p>
         {/if}
       </details>
     </section>
     <section class="reconciliation" id="calculation-reconciliation" data-calculation-reconciliation>
-      <div>
-        <p>{t('Approved operational sources')}</p>
-        <strong>{money(explanation.totals.sourceRevenueMinor)}</strong>
-      </div>
-      <div>
+      <details>
+        <summary
+          ><span>{t('Approved operational sources')}</span>
+          <strong>{money(explanation.totals.sourceRevenueMinor)}</strong>
+        </summary>
         <p>
-          {locale === 'pt'
-            ? 'Receita contada para este projeto'
-            : locale === 'es'
-              ? 'Ingresos contados para este proyecto'
-              : 'Revenue counted for this project'}
+          {[
+            money(explanation.totals.sourceLaborRevenueMinor),
+            money(explanation.totals.sourceExpenseRevenueMinor),
+            money(explanation.totals.sourceMilestoneRevenueMinor),
+          ].join(' + ')}
         </p>
-        <strong>{money(explanation.totals.operationalRevenueCandidateMinor)}</strong>
-      </div>
-      <div>
-        <p>{t('Reconciliation')}</p>
-        {#if explanation.totals.sourceRevenueReconcilesToOperationalCandidate}
-          <strong class="ok">{t('Source rows reconcile exactly')}</strong>
-        {:else}
-          <strong class="warning"
-            >{t('Needs review:')} {money(explanation.totals.candidateRevenueDiffMinor)}</strong
-          >
-        {/if}
-      </div>
+        <small>{explanation.period.start} – {explanation.period.end} · {project.currency}</small>
+        <a href="#people-calculation-title">{t('Recorded work and finance treatment')}</a>
+      </details>
+      <details>
+        <summary
+          ><span>
+            {locale === 'pt'
+              ? 'Receita contada para este projeto'
+              : locale === 'es'
+                ? 'Ingresos contados para este proyecto'
+                : 'Revenue counted for this project'}
+          </span>
+          <strong>{money(explanation.totals.operationalRevenueCandidateMinor)}</strong>
+        </summary>
+        <p>
+          {localCopy(
+            'Approved labor, billable expenses and open milestones.',
+            'Trabajo aprobado, gastos facturables e hitos pendientes.',
+            'Trabalho aprovado, despesas faturáveis e marcos em aberto.',
+          )}
+        </p>
+        <small>{explanation.period.start} – {explanation.period.end} · {project.currency}</small>
+        <a href="#people-calculation-title">{t('Recorded work and finance treatment')}</a>
+      </details>
+      <details>
+        <summary
+          ><span>{t('Reconciliation')}</span>
+          {#if explanation.totals.sourceRevenueReconcilesToOperationalCandidate}
+            <strong class="ok">{t('Source rows reconcile exactly')}</strong>
+          {:else}
+            <strong class="warning"
+              >{t('Needs review:')} {money(explanation.totals.candidateRevenueDiffMinor)}</strong
+            >
+          {/if}
+        </summary>
+        <p>
+          {money(explanation.totals.operationalRevenueCandidateMinor) +
+            ' − ' +
+            money(explanation.totals.sourceRevenueMinor) +
+            ' = ' +
+            money(explanation.totals.candidateRevenueDiffMinor)}
+        </p>
+        <small>{explanation.period.start} – {explanation.period.end} · {project.currency}</small>
+        <a href="#people-calculation-title">{t('Recorded work and finance treatment')}</a>
+      </details>
     </section>
     {#if explanation.totals.canonicalCandidateDiffFromOperationalMinor !== '0'}
       <p class="fixed-note">
@@ -622,7 +815,8 @@
             : group.issues.slice(0, ISSUES_SHOWN)}
           <details class="group" data-calculation-issue-group={group.code}>
             <summary
-              ><span>{issueMessage(group.code)}</span><span class="count">{group.issues.length}</span
+              ><span>{issueMessage(group.code)}</span><span class="count"
+                >{group.issues.length}</span
               ></summary
             >
             <ul>
@@ -684,7 +878,9 @@
             open={isOpen}
           >
             <summary class="person-row">
-              <strong class="person-name">{personDisplayName(person.workerName) || person.workerName}</strong>
+              <strong class="person-name"
+                >{personDisplayName(person.workerName) || person.workerName}</strong
+              >
               <span class="person-hours"
                 >{hours(person.actualMinutes)}
                 {t('actual ·')}
@@ -711,7 +907,8 @@
                   <strong>{money(person.internalCostMinor)}</strong></span
                 >
                 <span
-                  >{t('Expense recovery')} <strong>{money(person.expenseRevenueMinor)}</strong></span
+                  >{t('Expense recovery')}
+                  <strong>{money(person.expenseRevenueMinor)}</strong></span
                 >
                 <span>{t('Expense cost')} <strong>{money(person.expenseCostMinor)}</strong></span>
               </div>
@@ -777,7 +974,9 @@
                             >{sourceText(row, 'spentOn')} · {category(
                               sourceText(row, 'category'),
                             )}</strong
-                          ><span>{t(sourceText(row, 'treatment'))} · {stateLabel(row.sourceState)}</span>
+                          ><span
+                            >{t(sourceText(row, 'treatment'))} · {stateLabel(row.sourceState)}</span
+                          >
                           <span>{expensePolicySummary(row)}</span>
                         </div>
                         <div>
@@ -984,9 +1183,23 @@
     gap: 0.8rem;
     margin: 1rem 0;
   }
-  .totals summary { cursor: pointer; }
-  .totals details a { display: block; margin-top: .5rem; }
-  .totals summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  .reconciliation summary {
+    cursor: pointer;
+  }
+  .reconciliation details a {
+    display: block;
+  }
+  .totals summary {
+    cursor: pointer;
+  }
+  .totals details a {
+    display: block;
+    margin-top: 0.5rem;
+  }
+  .totals summary:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+  }
   .totals details {
     padding: 1rem;
     border-radius: 12px;

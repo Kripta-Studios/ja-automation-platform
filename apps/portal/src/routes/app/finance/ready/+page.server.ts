@@ -102,7 +102,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
         project.approvedUnbilledSources as Source[],
         holders,
       ).readyMinor;
-      if (amount === '0') continue;
+      if (amount === '0' || (home && BigInt(amount) < 0n)) continue;
       const id = String(project.projectId);
       const group = groups.get(currency) ?? { total: 0n, projects: [] };
       group.total += BigInt(amount);

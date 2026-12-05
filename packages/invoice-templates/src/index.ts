@@ -709,8 +709,11 @@ const formatInvoiceDate = (value: unknown): string | undefined => {
   return str;
 };
 
+const hasEditedPricing = (line: Readonly<Record<string, unknown>>) =>
+  lineValue(line, 'invoice_pricing_overridden', 'invoicePricingOverridden') === true;
+
 function billedExpenseUnits(line: Readonly<Record<string, unknown>>): number | undefined {
-  if ((line.source_type ?? line.sourceType) !== 'expense') return undefined;
+  if ((line.source_type ?? line.sourceType) !== 'expense' || hasEditedPricing(line)) return undefined;
   const units = lineValue(line, 'billedExpenseUnits');
   return typeof units === 'number' && Number.isSafeInteger(units) && units > 1 ? units : undefined;
 }
@@ -719,8 +722,8 @@ const getLineQuantity = (line: Readonly<Record<string, unknown>>): number => {
   const units = billedExpenseUnits(line);
   if (units !== undefined) return units;
   const nested = nestedLineSnapshot(line);
-  const qNum = line.quantity_numerator ?? nested.quantity_numerator;
-  const qDen = line.quantity_denominator ?? nested.quantity_denominator;
+  const qNum = line.quantity_numerator ?? line.quantityNumerator ?? nested.quantity_numerator;
+  const qDen = line.quantity_denominator ?? line.quantityDenominator ?? nested.quantity_denominator;
   if (qNum !== undefined && qDen !== undefined) {
     const num = Number(qNum);
     const den = Number(qDen);
@@ -848,6 +851,20 @@ const billedUnit = (line: Readonly<Record<string, unknown>>): string | undefined
   return extra === 'daily' || extra === 'monthly' ? extra : undefined;
 };
 
+/** Price and quantity as displayed on the invoice, including legacy quantity receipts. */
+export function invoiceLineEditPricing(line: Readonly<Record<string, unknown>>) {
+  const receiptUnits = billedExpenseUnits(line);
+  const subtotal = exactMinorUnits(lineValue(line, 'subtotal_minor', 'subtotalMinor')) ?? 0n;
+  const quantity = getLineQuantity(line);
+  const unit = billedUnit(line) ?? ((line.source_type ?? line.sourceType) === 'time' ? 'hourly' : 'item');
+  const numerator = receiptUnits ?? lineValue(line, 'quantity_numerator', 'quantityNumerator') ?? 1;
+  const denominator = receiptUnits ? 1 : lineValue(line, 'quantity_denominator', 'quantityDenominator') ?? 1;
+  const price = receiptUnits ? (subtotal + BigInt(Math.floor(receiptUnits / 2))) / BigInt(receiptUnits)
+    : exactMinorUnits(lineValue(line, 'unit_price_minor', 'unitPriceMinor')) ?? subtotal;
+  return { quantity: String(Number(quantity.toFixed(4))), numerator: String(numerator), denominator: String(denominator),
+    unit, unitPriceMinor: price.toString(), subtotalMinor: subtotal.toString() };
+}
+
 /** "3 Nov 2026" style day, or "Nov 2026" for a month, in the invoice language. */
 const extraUnitText = (unit: string, locale: InvoiceLanguage): string => {
   const match = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/u.exec(unit);
@@ -870,6 +887,7 @@ const extraLineDescription = (
   line: Readonly<Record<string, unknown>>,
   locale: InvoiceLanguage,
 ): string | null => {
+  if (line.description_overridden === true) return String(line.description ?? '');
   const kind = lineValue(line, 'extraKind');
   if (kind !== 'per_diem' && kind !== 'allowance') return null;
   const nested = nestedLineSnapshot(line);
@@ -885,7 +903,10 @@ const extraLineDescription = (
   // The worker name sits between the first and the last part of the stored description.
   const parts = description.split(' · ');
   const worker = parts.length >= 3 ? parts.slice(1, -1).join(' · ') : '';
-  const noun = (monthly ? words.month : words.day)[units.length === 1 ? 0 : 1];
+  const hasQuantity = lineValue(line, 'quantity_numerator', 'quantityNumerator', 'quantity') !== undefined;
+  const quantity = (hasEditedPricing(line) || !units.length) && hasQuantity ? getLineQuantity(line) : units.length || 1;
+  const displayQuantity = new Intl.NumberFormat(locale, { maximumFractionDigits: 6 }).format(quantity);
+  const noun = (monthly ? words.month : words.day)[quantity === 1 ? 0 : 1];
   const first = units[0] ? extraUnitText(units[0], locale) : '';
   const last = units.at(-1) ? extraUnitText(units.at(-1)!, locale) : '';
   const range = first ? ` (${first === last ? first : `${first} – ${last}`})` : '';
@@ -906,7 +927,7 @@ const extraLineDescription = (
         : itemNames[itemKind]
           ? itemNames[itemKind][languageIndex]
           : words[kind];
-  return [label, worker || null, `${units.length || 1} ${noun}${range}`]
+  return [label, worker || null, `${displayQuantity} ${noun}${range}`]
     .filter(Boolean)
     .join(' · ');
 };
@@ -1286,7 +1307,8 @@ const renderExpensesDetailed = (
         label: localized.description,
         render: (line) => {
           const stored = lineDisplayValue(line, 'description', 'detail');
-          const desc = stored ? localizedLineText(line, String(stored), locale) : stored;
+          const desc = line.description_overridden === true ? stored :
+            (hasEditedPricing(line) ? extraLineDescription(line, locale) : null) ?? (stored ? localizedLineText(line, String(stored), locale) : stored);
           const vendor = lineDisplayValue(line, 'vendor', 'merchant', 'supplier');
           if (desc && vendor && !String(desc).includes(String(vendor))) {
             return `${escape(String(desc))} <span class="sub-muted">(${escape(String(vendor))})</span>`;

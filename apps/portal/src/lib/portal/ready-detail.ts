@@ -2,7 +2,7 @@ export const readyDetailCopy = {
   en: {
     link: 'View amount breakdown',
     title: 'Ready to invoice',
-    help: 'All dates. The total includes approved billable amounts available for a new invoice. Items held on an invoice and hours awaiting a correction are excluded.',
+    help: 'All dates. The total includes approved billable amounts available for a new invoice. Items held on an invoice and hours awaiting a correction are excluded. Separate notices show unpriced hours, approvals and expenses awaiting a billing decision.',
     project: 'Project',
     amount: 'Amount',
     day: 'Date',
@@ -18,7 +18,7 @@ export const readyDetailCopy = {
   es: {
     link: 'Ver desglose del importe',
     title: 'Listo para facturar',
-    help: 'Todas las fechas. El total incluye importes facturables aprobados disponibles para una nueva factura. Se excluyen los registros ya vinculados a una factura y las horas pendientes de corrección.',
+    help: 'Todas las fechas. El total incluye importes facturables aprobados disponibles para una nueva factura. Se excluyen los registros ya vinculados a una factura y las horas pendientes de corrección. Los avisos muestran por separado las horas sin tarifa, las aprobaciones y los gastos pendientes de una decisión de facturación.',
     project: 'Proyecto',
     amount: 'Importe',
     day: 'Fecha',
@@ -34,7 +34,7 @@ export const readyDetailCopy = {
   pt: {
     link: 'Ver composição do valor',
     title: 'Pronto para faturar',
-    help: 'Todas as datas. O total inclui valores faturáveis aprovados disponíveis para uma nova fatura. Exclui registos já associados a uma fatura e horas que aguardam correção.',
+    help: 'Todas as datas. O total inclui valores faturáveis aprovados disponíveis para uma nova fatura. Exclui registos já associados a uma fatura e horas que aguardam correção. Os avisos mostram separadamente horas sem tarifa, aprovações e despesas que aguardam uma decisão de faturação.',
     project: 'Projeto',
     amount: 'Valor',
     day: 'Data',

@@ -15,7 +15,7 @@ const pdfText = (bytes: Uint8Array): string => {
   const file = join(directory, 'invoice.pdf');
   try {
     writeFileSync(file, bytes);
-    return execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' })
+    return execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', file, '-'], { encoding: 'utf8' })
       .replace(/\s+/g, ' ')
       .trim();
   } finally {
@@ -28,7 +28,7 @@ const pdfLayout = (bytes: Uint8Array): string => {
   const file = join(directory, 'invoice.pdf');
   try {
     writeFileSync(file, bytes);
-    return execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
+    return execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', file, '-'], { encoding: 'utf8' });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

@@ -52,7 +52,9 @@
   let error = $state('');
   const person = $derived(people?.find((row) => row.id === memberId));
   const term = $derived(person?.terms[termIndex]);
-  const counted = $derived(new SvelteSet(person && term ? includedUnits(person.workerId, term.key) : []));
+  const counted = $derived(
+    new SvelteSet(person && term ? includedUnits(person.workerId, term.key) : []),
+  );
   const previous = $derived(person && term ? adjustment(person.workerId, term.key) : undefined);
   const rows = $derived.by(() => {
     if (!person || !term || term.counted === 'quantity') return [];
@@ -85,7 +87,8 @@
       if (!response.ok) throw new Error();
       const body = (await response.json()) as { people: InvoiceProjectExtras };
       people = body.people;
-      if (!people.some((row) => row.id === memberId)) memberId = (people.find((row) => row.terms.length) ?? people[0])?.id ?? '';
+      if (!people.some((row) => row.id === memberId))
+        memberId = (people.find((row) => row.terms.length) ?? people[0])?.id ?? '';
     } catch {
       loadError = true;
     } finally {
@@ -211,7 +214,9 @@
               bind:value={nights}
             /></label
           >
-          <label>{extraCopy('reason')}<input type="text" bind:value={reason} maxlength="2000" /></label>
+          <label
+            >{extraCopy('reason')}<input type="text" bind:value={reason} maxlength="2000" /></label
+          >
           {#if error}<p role="alert">{error}</p>{/if}
           <button
             type="button"
@@ -242,7 +247,11 @@
             {row.unit} · {row.minor && row.minor !== '0'
               ? journeyMoney(row.minor, person.currency, locale)
               : extraCopy('noRate')}
-            {row.held ? extraCopy('held', { invoice: row.held }) : !row.approved ? extraCopy('unapproved') : ''}
+            {row.held
+              ? extraCopy('held', { invoice: row.held })
+              : !row.approved
+                ? extraCopy('unapproved')
+                : ''}
           </label>
         {:else}<p>{extraCopy('noDays')}</p>{/each}
         <label
@@ -251,7 +260,9 @@
             bind:value={manual}
           /></label
         >
-        <label>{extraCopy('reason')}<input type="text" bind:value={reason} maxlength="2000" /></label>
+        <label
+          >{extraCopy('reason')}<input type="text" bind:value={reason} maxlength="2000" /></label
+        >
         {#if error}<p role="alert">{error}</p>{/if}
         <button
           type="button"

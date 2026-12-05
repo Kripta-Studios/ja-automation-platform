@@ -571,7 +571,7 @@ export function quickInvoiceAssignmentTerms(context: Context, projectId: string)
   const values = projectExtrasValues(context, projectId, currency);
   const people = context.sqlite.prepare(
     `SELECT m.id,u.name,m.user_id workerId,m.starts_on startsOn,m.ends_on endsOn,m.bill_to_client billable
-       FROM project_member m JOIN user u ON u.id=m.user_id WHERE m.project_id=? ORDER BY u.name,m.starts_on,m.id`,
+       FROM project_member m JOIN user u ON u.id=m.user_id WHERE m.project_id=? AND m.status='active' ORDER BY u.name,m.starts_on,m.id`,
   ).all(projectId) as { id:string; name:string; workerId:string; startsOn:string; endsOn:string|null; billable:number }[];
   return { currency, people: people.map((row) => ({...row, values: values[row.id] ?? null})) };
 }

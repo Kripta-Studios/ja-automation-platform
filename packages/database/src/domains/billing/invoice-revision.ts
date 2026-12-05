@@ -1,3 +1,5 @@
+import { isCurrency } from '@ja/money';
+import { invoiceHoursTax, taxableInvoiceHours } from './invoice-hours-tax.ts';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, type Principal } from '@ja/domain';
@@ -147,10 +149,10 @@ export function correctedInvoiceState(
 
 type LineChange = { before: Row; after: Row; deltaNet: bigint; deltaTax: bigint };
 
-function correctLine(
+export function correctLine(
   line: Row,
-  input: InvoiceRevisionInput,
-  errors: InvoiceRevisionErrors,
+  input: Pick<InvoiceRevisionInput, 'description' | 'quantity' | 'unitPriceMinor' | 'amountMinor'>,
+  errors: Pick<InvoiceRevisionErrors, 'validation'>,
   invoiceTaxIsZero: boolean,
 ): LineChange | null {
   const after: Row = { ...line };
@@ -159,11 +161,12 @@ function correctLine(
     if (!description) throw new errors.validation('The line description cannot be empty.');
     if (description.length > 500) throw new errors.validation('Use at most 500 characters.');
     after.description = description;
+    after.description_overridden = true;
   }
   const oldNet = minor(line.subtotal_minor ?? line.net_amount_minor) ?? 0n;
   let newNet = oldNet;
   const numerator = Number(line.quantity_numerator);
-  const denominator = Number(line.quantity_denominator ?? 1);
+  let denominator = Number(line.quantity_denominator ?? 1);
   const priced =
     Number.isSafeInteger(numerator) &&
     Number.isSafeInteger(denominator) &&
@@ -171,19 +174,43 @@ function correctLine(
     minor(line.unit_price_minor) !== null;
   if (input.quantity !== undefined || input.unitPriceMinor !== undefined) {
     if (!priced) throw new errors.validation('Change the amount of this line instead.');
+    if (input.amountMinor !== undefined) throw new errors.validation('Choose either a line amount or a quantity and unit price.');
+    const snapshot = typeof line.snapshot_json === 'string' ? object(JSON.parse(line.snapshot_json)) : object(line.snapshot);
+    const legacyUnits = Number(snapshot.billedExpenseUnits);
     let quantity = numerator;
+    let price = minor(line.unit_price_minor) as bigint;
+    if (line.source_type === 'expense' && !line.invoice_pricing_overridden && !snapshot.invoicePricingOverridden &&
+        numerator === denominator && Number.isSafeInteger(legacyUnits) && legacyUnits > 1) {
+      quantity = legacyUnits;
+      denominator = 1;
+      price = divideRoundHalfAway(oldNet, BigInt(legacyUnits));
+    }
     if (input.quantity !== undefined) {
       const match = /^(\d{1,9})(?:[.,](\d{1,4}))?$/u.exec(input.quantity.trim());
       if (!match) throw new errors.validation('Enter a quantity, for example 7.5.');
       const scale = 10n ** BigInt(match[2]?.length ?? 0);
       const units = BigInt(`${match[1]}${match[2] ?? ''}`);
-      quantity = Number(divideRoundHalfAway(units * BigInt(denominator), scale));
+      if (units * BigInt(denominator) !== BigInt(quantity) * scale) {
+        quantity = Number(units);
+        denominator = Number(scale);
+        while (denominator > 1 && quantity % 10 === 0) { quantity /= 10; denominator /= 10; }
+      }
     }
-    const price = input.unitPriceMinor ?? (minor(line.unit_price_minor) as bigint);
-    if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > 100_000_000)
+    price = input.unitPriceMinor ?? price;
+    if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity / denominator > 100_000_000)
       throw new errors.validation('Enter a quantity, for example 7.5.');
-    if (price < 0n || price > 10n ** 13n) throw new errors.validation('Enter a rate, for example 85.00.');
+    if ((price < 0n && (minor(line.unit_price_minor) ?? 0n) >= 0n) || price < -(10n ** 13n) || price > 10n ** 13n) throw new errors.validation('Enter a rate, for example 85.00.');
     after.quantity_numerator = quantity;
+    after.quantity_denominator = denominator;
+    after.invoice_pricing_overridden = true;
+    if (line.unit_amount_minor != null) after.unit_amount_minor = price.toString();
+    if (input.quantity !== undefined && !after.description_overridden &&
+        (snapshot.extraKind === 'per_diem' || snapshot.extraKind === 'allowance')) {
+      const shown = quantity / denominator;
+      const unit = snapshot.extraBasis === 'month' ? 'month' : 'day';
+      after.description = String(after.description ?? '').replace(/( · )\d+(?:\.\d+)? (?:days?|months?)(?= \(|$)/u,
+        `$1${shown} ${unit}${shown === 1 ? '' : 's'}`);
+    }
     after.unit_price_minor = price.toString();
     newNet = divideRoundHalfAway(BigInt(quantity) * price, BigInt(denominator));
   } else if (input.amountMinor !== undefined) {
@@ -195,7 +222,7 @@ function correctLine(
   const oldTax = minor(line.tax_amount_minor ?? line.tax_minor) ?? 0n;
   let newTax = oldTax;
   if (newNet !== oldNet) {
-    const bps = Number(line.tax_bps);
+    const bps = line.tax_bps == null ? NaN : Number(line.tax_bps);
     newTax = Number.isSafeInteger(bps)
       ? divideRoundHalfAway(newNet * BigInt(bps), 10_000n)
       : invoiceTaxIsZero || oldNet === 0n
@@ -316,18 +343,39 @@ export function correctIssuedInvoice(
         after.lines = lines.map((line, position) => (position === index ? change.after : line));
         deltaNet = change.deltaNet;
         deltaTax = change.deltaTax;
+        const frozenTax = object(before.taxProfile).components;
+        if (deltaNet !== 0n && Array.isArray(frozenTax) && isCurrency(current.currency) &&
+            taxableInvoiceHours({ source_type: String(change.after.source_type), source_id: String(change.after.source_id) })) {
+          const updatedLines = after.lines as Row[];
+          const { tax, allocations } = invoiceHoursTax(current.currency,
+            frozenTax.map((raw) => ({ basisPoints: Number(object(raw).basis_points), compound: Boolean(object(raw).compound) })),
+            updatedLines.map((row) => ({ id: String(row.id), source_type: String(row.source_type),
+              source_id: String(row.source_id), subtotal_minor: String(row.subtotal_minor) })));
+          const byId = new Map(allocations.map((item) => [item.id, item.share]));
+          after.lines = updatedLines.map((row) => {
+            const share = byId.get(String(row.id));
+            if (share === undefined) return row;
+            return { ...row, tax_minor: share.toString(),
+              ...(row.tax_amount_minor == null ? {} : { tax_amount_minor: share.toString() }),
+              ...(row.gross_amount_minor == null ? {} : { gross_amount_minor: (BigInt(String(row.subtotal_minor)) + share).toString() }),
+            };
+          });
+          deltaTax = tax.minorUnits - current.taxMinor;
+        }
         changes.push({
           field: 'line',
           lineId: input.lineId,
           before: {
             description: change.before.description ?? null,
             quantityNumerator: change.before.quantity_numerator ?? null,
+            quantityDenominator: change.before.quantity_denominator ?? null,
             unitPriceMinor: change.before.unit_price_minor ?? null,
             subtotalMinor: change.before.subtotal_minor ?? null,
           },
           after: {
             description: change.after.description ?? null,
             quantityNumerator: change.after.quantity_numerator ?? null,
+            quantityDenominator: change.after.quantity_denominator ?? null,
             unitPriceMinor: change.after.unit_price_minor ?? null,
             subtotalMinor: change.after.subtotal_minor ?? null,
           },

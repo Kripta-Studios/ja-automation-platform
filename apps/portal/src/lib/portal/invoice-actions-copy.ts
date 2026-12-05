@@ -11,6 +11,15 @@ import { pluralKey } from './plural';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  lineEditor: ['Edit invoice lines', 'Editar líneas de factura', 'Editar itens da fatura'],
+  lineQuantity: ['Quantity', 'Cantidad', 'Quantidade'],
+  lineUnitPrice: ['Unit price', 'Precio unitario', 'Preço unitário'],
+  lineSubtotal: ['Line subtotal before tax', 'Subtotal de la línea antes de impuestos', 'Subtotal do item antes dos impostos'],
+  unitItem: ['items', 'unidades', 'unidades'],
+  unitHours: ['hours', 'horas', 'horas'],
+  unitDays: ['days', 'días', 'dias'],
+  unitWeeks: ['weeks', 'semanas', 'semanas'],
+  unitMonths: ['months', 'meses', 'meses'],
   // 4.16 Invoice actions
   fix: ['Fix this invoice', 'Corregir esta factura', 'Corrigir esta fatura'],
   fixHelp: [

@@ -99,7 +99,7 @@ test('individual record picker can draft only hours outside the invoice dates', 
   page,
 }, info) => {
   test.skip(info.project.name !== 'desktop');
-  const { db, project, day, travelDay, rule } = seedInvoiceProject(info, 'ALLHOURS', 4);
+  const { db, project, day, travelDay, rule, workers } = seedInvoiceProject(info, 'ALLHOURS', 4);
   try {
     await signIn(page, 'owner');
     const scope = new URLSearchParams({
@@ -140,6 +140,17 @@ test('individual record picker can draft only hours outside the invoice dates', 
     );
     await rates.locator('[data-invoice-rate-save]').click();
     expect((await paySave).ok()).toBe(true);
+    const rateParams = new URLSearchParams({
+      projectId: project.id,
+      rateWorker: workers[0].userId,
+      category: 'travel',
+      date: travelDay,
+    });
+    const savedRates = await page.request.get(portal('/api/billing/composer?' + rateParams));
+    expect(await savedRates.json()).toMatchObject({
+      success: true,
+      terms: { pay: { amount: '2900' }, client: { amount: '7500' } },
+    });
     await expect(
       composer.getByRole('button', { name: 'Save invoice draft', exact: true }),
     ).toBeEnabled();
@@ -197,6 +208,42 @@ test('quick invoice can include an approved allowance day outside its dates', as
     });
     await page.goto(portal('/billing?' + scope));
     const picker = page.locator('[data-project-extra-picker]');
+    const terms = page.locator('[data-invoice-assignment-extras]:visible');
+    await terms.locator('summary').click();
+    await terms.locator('select').first().selectOption(String(member.id));
+    const perDiem = terms.locator('[data-sheet-item="per_diem"]');
+    await expect(perDiem.locator('[data-sheet-item-client]')).toHaveValue(/^50(?:\.00)?$/);
+    await perDiem.locator('[data-sheet-item-client]').fill('60');
+    await perDiem.locator('[data-sheet-item-worker]').fill('35');
+    await terms.locator('[data-extras-effective-from]').fill(day);
+    const savedTerms = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('?/setAssignmentExtras') && response.request().method() === 'POST',
+    );
+    await terms.locator('[data-save-invoice-assignment-extras]').click();
+    expect(await (await savedTerms).json()).toMatchObject({ type: 'success' });
+    const saved = await page.request.get(
+      portal(
+        '/api/billing/quick-invoice?' +
+          new URLSearchParams({ projectId: project.id, inventory: 'assignmentTerms' }),
+      ),
+    );
+    expect(await saved.json()).toMatchObject({
+      people: expect.arrayContaining([
+        expect.objectContaining({
+          id: member.id,
+          values: expect.objectContaining({
+            items: expect.arrayContaining([
+              expect.objectContaining({
+                kind: 'per_diem',
+                client: expect.stringMatching(/^60(?:\.00)?$/),
+                worker: expect.stringMatching(/^35(?:\.00)?$/),
+              }),
+            ]),
+          }),
+        }),
+      ]),
+    });
     const inventory = page.waitForResponse(
       (response) => new URL(response.url()).searchParams.get('inventory') === 'extras',
     );
@@ -210,16 +257,30 @@ test('quick invoice can include an approved allowance day outside its dates', as
     await reason.fill('Include agreed travel allowance');
     await picker.getByRole('button', { name: 'Apply', exact: true }).click();
     await expect(reason).toHaveValue('');
+    const total = page.locator('[data-quick-invoice-total]:visible');
+    await total.getByRole('button', { name: 'How is this total calculated?' }).click();
+    const explanation = total.getByRole('note');
+    await expect(explanation).toContainText('in invoice lines +');
+    await expect(explanation).toContainText('in tax =');
+    await expect(explanation).toContainText(await total.locator('strong').innerText());
+    await page.keyboard.press('Escape');
     await page.locator('[data-quick-invoice-create]').click();
     await expect(page).toHaveURL(/billing\/invoices\/[^/?]+/);
     const adjustments = db.sqlite
       .prepare(
-        "SELECT l.snapshot_json FROM invoice_line l JOIN invoice i ON i.id=l.invoice_id WHERE i.project_id=? AND i.state='draft' AND l.source_type='billing_adjustment'",
+        "SELECT l.snapshot_json, l.subtotal_minor FROM invoice_line l JOIN invoice i ON i.id=l.invoice_id WHERE i.project_id=? AND i.state='draft' AND l.source_type='billing_adjustment'",
       )
       .all(project.id)
-      .map((row) => JSON.parse(String(row.snapshot_json)));
+      .map((row) => ({
+        ...JSON.parse(String(row.snapshot_json)),
+        amountMinor: row.subtotal_minor,
+      }));
     expect(adjustments).toContainEqual(
-      expect.objectContaining({ extraKind: 'per_diem', extraUnits: [day, travelDay] }),
+      expect.objectContaining({
+        extraKind: 'per_diem',
+        extraUnits: [day, travelDay],
+        amountMinor: 12000,
+      }),
     );
   } finally {
     db.sqlite.close();

@@ -21,6 +21,7 @@
   import { expenseInvoiceText } from '$lib/portal/expense-invoice-copy';
   import {
     renderInvoiceDocument,
+    invoiceLineEditPricing,
     type InvoiceTemplateSnapshot,
   } from '@ja/reporting/invoice-document';
   import { dirtyFormGuard, hasUnsavedFormChanges } from '$lib/portal/dirty-form-guard';
@@ -43,7 +44,7 @@
   import RecordPaymentForm from '$lib/portal/sections/RecordPaymentForm.svelte';
   import { moneyText } from '$lib/portal/money-copy';
   import { billingFixText, type BillingFixCopyKey } from '$lib/portal/billing-fix-copy';
-  import { paymentMoney } from '$lib/portal/payment-money';
+  import { paymentMoney, inputTextToMinor, minorToInputText } from '$lib/portal/payment-money';
   import { translateControlledValue } from '$lib/i18n/controlled-values';
   import { documentLanguage } from '$lib/portal-i18n';
   import {
@@ -548,12 +549,14 @@
     note?: string;
     lineId?: string;
     lineKey?: string;
-    hours?: string;
+    quantity?: string;
+    numerator?: string;
+    denominator?: string;
+    unitLabel?: string;
+    subtotalMinor?: string;
     rate?: string;
-    isHoursLine?: boolean;
+
     sourceHref?: string;
-    /** Non-hours line of an issued invoice: its amount. */
-    amount?: string;
     /** Saving creates a new version of an issued invoice. */
     issued?: boolean;
   };
@@ -602,13 +605,28 @@
     const text = String(value ?? '');
     return /^\d{4}-\d{2}-\d{2}/u.test(text) ? text.slice(0, 10) : '';
   }
-  function minorToDecimal(value: unknown): string {
-    const raw = String(value ?? '');
-    if (!/^-?\d+$/u.test(raw)) return '';
-    const negative = raw.startsWith('-');
-    const digits = (negative ? raw.slice(1) : raw).padStart(3, '0');
-    return `${negative ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}`;
-  }
+  let editedQuantity = $state('');
+  let editedRate = $state('');
+  const editedLineTotal = $derived.by(() => {
+    const editor = inlineEditor;
+    if (!editor || editor.kind !== 'line') return null;
+    if (editedQuantity === editor.quantity && editedRate === editor.rate) return editor.subtotalMinor;
+    const match = /^(\d{1,9})(?:[.,](\d{1,4}))?$/u.exec(editedQuantity.trim());
+    const negative = editedRate.startsWith('-');
+    const rate = inputTextToMinor(negative ? editedRate.slice(1) : editedRate, String(invoice.currency));
+    if (!match || rate === null || (negative && !editor.rate?.startsWith('-'))) return null;
+    const fraction = match[2] ?? '';
+    const originalQuantity = editedQuantity === editor.quantity;
+    const denominator = originalQuantity ? BigInt(editor.denominator!) : 10n ** BigInt(fraction.length);
+    const numerator = originalQuantity ? BigInt(editor.numerator!) : BigInt(match[1]! + fraction);
+    if (denominator <= 0n) return null;
+    const magnitude = (numerator * rate + denominator / 2n) / denominator;
+    return (negative ? -magnitude : magnitude).toString();
+  });
+  const editableLines = $derived(preview.lines.map((line) => ({
+    ...line,
+    ...(documentSnapshot.lines ?? []).find((current) => String(current.id) === String(line.id)),
+  })) as Row[]);
   function inlineEditorFor(name: string, element: HTMLElement): InlineEditor | null {
     const terms = (invoice.terms_and_instructions ?? {}) as Record<string, unknown>;
     switch (name) {
@@ -674,11 +692,13 @@
         };
       case 'line': {
         const lineId = element.dataset.invoiceLineId ?? '';
-        const line = preview.lines.find((row) => String(row.id ?? '') === lineId);
+        const line = editableLines.find((row) => String(row.id ?? '') === lineId);
         if (!line) return null;
         const isHoursLine = String(line.source_type) === 'time';
-        const numerator = Number(line.quantity_numerator ?? 0);
-        const denominator = Math.max(1, Number(line.quantity_denominator ?? 1));
+        const pricing = invoiceLineEditPricing(line);
+        const unitLabels: Record<string, InvoiceActionsCopyKey> = {
+          hourly: 'unitHours', daily: 'unitDays', weekly: 'unitWeeks', monthly: 'unitMonths',
+        };
         return {
           field: 'line',
           label: t('Invoice line'),
@@ -686,14 +706,16 @@
           kind: 'line',
           lineId,
           lineKey: element.dataset.invoiceLineKey ?? '',
-          isHoursLine,
-          hours: isHoursLine ? String(Math.round((numerator / denominator) * 100) / 100) : '',
-          rate: isHoursLine ? minorToDecimal(line.unit_price_minor) : '',
-          amount: isHoursLine ? '' : minorToDecimal(line.subtotal_minor),
+          quantity: pricing.quantity,
+          numerator: pricing.numerator,
+          denominator: pricing.denominator,
+          subtotalMinor: pricing.subtotalMinor,
+          unitLabel: ia(unitLabels[pricing.unit] ?? 'unitItem'),
+          rate: (pricing.unitPriceMinor.startsWith('-') ? '-' : '') + minorToInputText(pricing.unitPriceMinor.replace(/^-/, ''), String(invoice.currency)),
           note: isHoursLine
             ? t('Rate and hours change this invoice only. Time entries and worker pay stay as they are.')
             : '',
-          sourceHref: line.source_id
+          sourceHref: line.source_id && (isHoursLine || line.source_type === 'expense')
             ? `${base}/app/${isHoursLine ? 'time' : 'expenses'}/${encodeURIComponent(String(line.source_id))}?lang=${locale}`
             : undefined,
         };
@@ -743,6 +765,8 @@
   async function openInlineEditor(editor: InlineEditor): Promise<void> {
     inlineError = '';
     inlineEditor = editor;
+    editedQuantity = editor.quantity ?? '';
+    editedRate = editor.rate ?? '';
     await tick();
     inlineDialog?.showModal();
     inlineDialog?.querySelector<HTMLElement>('input:not([type=hidden]),textarea')?.focus();
@@ -2511,6 +2535,21 @@
       </p>
     </details>
   {/if}
+  {#if (canEditDraft || canCorrectIssued) && editableLines.length}
+    <details class="no-print invoice-issued-correction" data-invoice-edit-lines>
+      <summary>{ia('lineEditor')}</summary>
+      <ul>
+        {#each editableLines as line (line.id)}
+          <li><button type="button" class="secondary-button"
+            data-invoice-line-edit={String(line.id)} data-invoice-line-id={String(line.id)}
+            data-invoice-line-key={String(line.line_key ?? '')}
+            onclick={(event) => void openPreviewField('line', event.currentTarget)}>
+            {String(line.description ?? t('Invoice line'))} · {paymentMoney(line.subtotal_minor, String(invoice.currency), documentLanguage(locale))}
+          </button></li>
+        {/each}
+      </ul>
+    </details>
+  {/if}
   {#if correctionNotice}
     <div class="no-print invoice-correction-email" role="status" data-invoice-correction-saved>
       <p>{correctionNotice}</p>
@@ -2580,11 +2619,11 @@
           inlineError = '';
           return async ({ result, update }) => {
             inlineSaving = false;
-            if (result.type === 'failure') {
-              const data = result.data as Record<string, unknown> | undefined;
+            if (result.type !== 'success') {
+              const data = result.type === 'failure' ? result.data as Record<string, unknown> : undefined;
               inlineError =
                 (typeof data?.inlineMessage === 'string' && data.inlineMessage) ||
-                standaloneActionMessage(locale, result.data) ||
+                standaloneActionMessage(locale, data) ||
                 t('The change was not saved.');
               return;
             }
@@ -2631,38 +2670,25 @@
         />
         {#if editor.kind === 'line'}
           <input type="hidden" name="originalDescription" value={editor.value} />
-          <input type="hidden" name="originalHours" value={editor.hours ?? ''} />
+          <input type="hidden" name="originalQuantity" value={editor.quantity ?? ''} />
           <input type="hidden" name="originalRate" value={editor.rate ?? ''} />
           <label>
             <span>{t('Description')}</span>
             <input name="description" value={editor.value} maxlength="500" required />
           </label>
-          {#if editor.isHoursLine}
-            <div class="invoice-inline-editor__pair">
-              <label>
-                <span>{t('Hours')}</span>
-                <input
-                  name="hours"
-                  inputmode="decimal"
-                  value={editor.hours}
-                />
-              </label>
-              <label>
-                <span>{t('Rate')} ({String(invoice.currency ?? '')})</span>
-                <input
-                  name="rate"
-                  inputmode="decimal"
-                  value={editor.rate}
-                />
-              </label>
-            </div>
-          {:else if editor.issued && editor.amount}
-            <input type="hidden" name="originalAmount" value={editor.amount} />
+          <div class="invoice-inline-editor__pair">
             <label>
-              <span>{t('Amount')} ({String(invoice.currency ?? '')})</span>
-              <input name="amount" inputmode="decimal" value={editor.amount} />
+              <span>{ia('lineQuantity')} ({editor.unitLabel})</span>
+              <input name="quantity" inputmode="decimal" pattern="[0-9]{1,9}([.,][0-9]{1,4})?" bind:value={editedQuantity} required />
             </label>
-          {/if}
+            <label>
+              <span>{ia('lineUnitPrice')} ({String(invoice.currency ?? '')})</span>
+              <input name="rate" inputmode="decimal" bind:value={editedRate} required />
+            </label>
+          </div>
+          <p>{ia('lineSubtotal')} <output data-invoice-edited-line-total aria-live="polite">
+            {editedLineTotal == null ? '—' : paymentMoney(editedLineTotal, String(invoice.currency), documentLanguage(locale))}
+          </output></p>
         {:else if editor.kind === 'textarea'}
           <label>
             <span>{editor.label}</span>
@@ -2845,9 +2871,11 @@
   }
   .invoice-inline-editor__pair {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
     gap: 0.75rem;
   }
+  [data-invoice-edit-lines] ul { display: grid; gap: .5rem; padding-inline-start: 0; list-style: none; }
+  [data-invoice-edit-lines] button { max-width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
   .invoice-inline-editor label.invoice-inline-editor__also {
     display: flex;
     align-items: center;

@@ -1,3 +1,4 @@
+import { invoiceHoursTax, taxableInvoiceHours } from './domains/billing/invoice-hours-tax.ts';
 import { historicalOvertimePreview, recordHistoricalOvertime, type HistoricalOvertimeInput } from './domains/commercial/historical-overtime.ts';
 import { datedPolicyTable } from './domains/commercial/policy-dates.ts';
 import { ALL_WORK_DATES, invoiceRoundingFrom, invoiceRoundingRow } from './domains/billing/invoice-rounding.ts';
@@ -39,6 +40,7 @@ import {
 } from './domains/billing/invoice-number-counter.ts';
 import {
   correctIssuedInvoice,
+  correctLine,
   invoiceVersionHistory,
   recordInvoiceRevisionPdf,
   type InvoiceRevisionInput,
@@ -10645,6 +10647,8 @@ export class PortalRepository {
               | undefined
           )?.snapshot_json
         : null;
+      const keptDraft = invoicePresentationObject(keptSnapshot);
+      const keptPricing = (keptDraft.linePricing ?? {}) as Record<string, { quantity?: string; rateMinor?: string }>;
       const keptLineGrouping = keptSnapshot ? invoiceLineGroupingOf(keptSnapshot) : null;
       // R2: the draft's title and recipients (snapshot only) survive its rebuild too.
       const keptPresentation = keptSnapshot ? invoiceSnapshotPresentationEntries(keptSnapshot) : {};
@@ -11270,6 +11274,12 @@ export class PortalRepository {
         for (const source of coveredSources.values())
           this.insertInvoiceSource(id, 'time', source.id, source.version);
       }
+      if (Object.keys(keptPricing).length) {
+        for (const row of this.sqlite.prepare('SELECT * FROM invoice_line WHERE invoice_id=? ORDER BY rowid').all(id)) {
+          const edit = keptPricing[invoiceLineKey(row)];
+          if (edit) subtotal = add(subtotal, money(rule.currency, this.applyDraftLinePricing(row, edit)));
+        }
+      }
       if (subtotal.minorUnits <= 0n) {
         const coveredUnit = this.sqlite
           .prepare(
@@ -11404,6 +11414,8 @@ export class PortalRepository {
             ...this.extrasPlacementSnapshot(rule.project_id, rule.stream_type, periodStart, periodEnd),
             ...keptPresentation,
             ...keptBillTo,
+            ...(Object.keys(keptPricing).length ? { linePricing: keptPricing } : {}),
+            ...(keptDraft.lineDescriptions ? { lineDescriptions: keptDraft.lineDescriptions } : {}),
             termsAndInstructions: {
               ...presentation.termsAndInstructions,
               pastDueNotice: rule.past_due_notice,
@@ -12519,13 +12531,6 @@ export class PortalRepository {
    * Taxable lines of a draft: hours (time lines) and their contractual daily-minimum top-ups.
    * Expenses, per diem / allowances and other adjustments carry no tax.
    */
-  private static isTaxableHoursLine(line: { source_type: string; source_id: string }): boolean {
-    return (
-      line.source_type === 'time' ||
-      (line.source_type === 'billing_adjustment' && line.source_id.endsWith(':daily-minimum'))
-    );
-  }
-
   /**
    * Tax of a draft computed on its hours lines only, written onto those lines (largest
    * remainder, exact minor units) so the lines and the per-source allocation add up to it.
@@ -12549,24 +12554,10 @@ export class PortalRepository {
         source_id: string;
         subtotal_minor: string;
       }>
-    ).filter((line) => PortalRepository.isTaxableHoursLine(line));
-    const base = lines.reduce((sum, line) => sum + BigInt(line.subtotal_minor), 0n);
-    if (base <= 0n) return money(currency, 0n);
-    const tax = calculateTaxComponents(money(currency, base), components).total;
-    const shares = lines.map((line, index) => {
-      const product = tax.minorUnits * BigInt(line.subtotal_minor);
-      return { id: line.id, index, share: product / base, remainder: product % base };
-    });
-    let left = tax.minorUnits - shares.reduce((sum, item) => sum + item.share, 0n);
-    for (const item of [...shares].sort((a, b) =>
-      a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1,
-    )) {
-      if (left <= 0n) break;
-      item.share += 1n;
-      left -= 1n;
-    }
+    );
+    const { tax, allocations } = invoiceHoursTax(currency, components, lines);
     const update = this.sqlite.prepare('UPDATE invoice_line SET tax_minor=? WHERE id=?');
-    for (const item of shares) update.run(safeInteger(item.share), item.id);
+    for (const item of allocations) update.run(safeInteger(item.share), item.id);
     return tax;
   }
 
@@ -14205,7 +14196,7 @@ export class PortalRepository {
       let sum = 0n;
       for (const line of lines) {
         const value = BigInt(lineTax(line) ?? 0);
-        if (value !== 0n && !PortalRepository.isTaxableHoursLine(line))
+        if (value !== 0n && !taxableInvoiceHours(line))
           throw new ConflictError(`Invoice line ${line.id} is taxed but is not an hours line`);
         sum += value;
       }
@@ -15476,6 +15467,95 @@ export class PortalRepository {
    * billing engine so totals and tax are exact. Time entries and worker pay never change.
    * The draft's own edits (dates, PO, notes, header texts, descriptions) are kept.
    */
+  private applyDraftLinePricing(
+    line: Record<string, unknown>, edit: { quantity?: string; rateMinor?: string },
+  ): bigint {
+    const change = correctLine(line, {
+      quantity: edit.quantity,
+      unitPriceMinor: edit.rateMinor === undefined ? undefined : BigInt(edit.rateMinor),
+    }, { validation: ValidationError }, true);
+    if (!change) return 0n;
+    const updated = change.after;
+    const snapshot = invoicePresentationObject(line.snapshot_json);
+    // Keep source unit keys intact so the same worked day or receipt cannot be billed again.
+    snapshot.invoicePricingOverridden = true;
+    if (snapshot.capApplied && change.deltaNet > 0n && BigInt(String(updated.subtotal_minor)) > BigInt(String(snapshot.originalSubtotalMinor)))
+      throw new ValidationError('The edited line exceeds the amount available under the project cap.');
+    if (snapshot.capApplied) snapshot.allocatedSubtotalMinor = String(updated.subtotal_minor);
+    this.sqlite.prepare(`UPDATE invoice_line
+      SET description=?,quantity_numerator=?,quantity_denominator=?,unit_price_minor=?,subtotal_minor=?,
+          unit_amount_minor=CASE WHEN unit_amount_minor IS NULL THEN NULL ELSE ? END,
+          net_amount_minor=CASE WHEN net_amount_minor IS NULL THEN NULL ELSE ? END,
+          gross_amount_minor=CASE WHEN gross_amount_minor IS NULL THEN NULL ELSE ?+COALESCE(tax_amount_minor,tax_minor,0) END,
+          snapshot_json=? WHERE id=?`).run(
+      String(updated.description), Number(updated.quantity_numerator), Number(updated.quantity_denominator),
+      BigInt(String(updated.unit_price_minor)), safeInteger(BigInt(String(updated.subtotal_minor))),
+      BigInt(String(updated.unit_price_minor)), BigInt(String(updated.subtotal_minor)), BigInt(String(updated.subtotal_minor)),
+      JSON.stringify(snapshot), String(line.id),
+    );
+    return change.deltaNet;
+  }
+
+  editDraftInvoiceLine(
+    principal: Principal, invoiceId: string,
+    input: { expectedVersion: number; lineId: string; description?: string; quantity?: string; rateMinor?: string },
+  ): { id: string } {
+    this.assertActive(principal);
+    if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
+    this.assertLiveSession(principal);
+    return this.transaction(() => {
+      const invoice = this.sqlite.prepare(`SELECT i.state,i.version,i.invoice_number,i.issued_at,i.snapshot_json,
+          i.currency,i.stream_type,i.subtotal_minor,i.tax_minor,i.total_minor,br.tax_profile_id,p.billing_model
+        FROM invoice i JOIN project p ON p.id=i.project_id LEFT JOIN billing_rule br ON br.id=i.billing_rule_id
+        WHERE i.id=?`).get(invoiceId);
+      if (!invoice) throw new ValidationError('Invoice not found.');
+      if (invoice.state !== 'draft' || invoice.invoice_number || invoice.issued_at || invoice.version !== input.expectedVersion)
+        throw new ConflictError('Invoice changed. Reload before editing.');
+      const line = this.sqlite.prepare('SELECT * FROM invoice_line WHERE invoice_id=? AND id=?').get(invoiceId, input.lineId);
+      if (!line) throw new ValidationError('This line is no longer on the invoice.');
+      if (input.rateMinor !== undefined && !/^-?\d{1,14}$/u.test(input.rateMinor)) throw new ValidationError('Enter a valid unit price.');
+      const draft = invoicePresentationObject(invoice.snapshot_json);
+      const key = invoiceLineKey(line);
+      const numeric = input.quantity !== undefined || input.rateMinor !== undefined;
+      if (input.description !== undefined) {
+        const description = input.description.trim();
+        if (!description || description.length > 500) throw new ValidationError('Enter a description of 1 to 500 characters.');
+        draft.lineDescriptions = { ...lineDescriptionsOf(draft), [key]: description };
+      }
+      if (!numeric && input.description === undefined) return { id: invoiceId };
+      let deltaNet = 0n, deltaTax = 0n;
+      if (numeric) {
+        const edits = (draft.linePricing ?? {}) as Record<string, { quantity?: string; rateMinor?: string }>;
+        const update = {
+          ...(input.quantity === undefined ? {} : { quantity: input.quantity }),
+          ...(input.rateMinor === undefined ? {} : { rateMinor: input.rateMinor }),
+        };
+        deltaNet = this.applyDraftLinePricing(line, update);
+        draft.linePricing = { ...edits, [key]: { ...edits[key], ...update } };
+        if (invoice.stream_type !== 'adjustment' && invoice.stream_type !== SUPPLIER_RECOVERY_STREAM) {
+          const tax = loadInvoiceOverrides(this.sqlite, invoiceId)?.tax;
+          const profileId = tax ? tax.mode === 'profile' ? tax.taxProfileId : null : invoice.tax_profile_id;
+          const components = this.sqlite.prepare('SELECT basis_points,compound FROM tax_component WHERE tax_profile_id=? ORDER BY calculation_order,id').all(profileId ?? null);
+          const recomputed = this.allocateInvoiceHoursTax(invoiceId, invoice.currency as Currency,
+            components.map((component) => ({ basisPoints: Number(component.basis_points), compound: component.compound === 1 })));
+          deltaTax = recomputed.minorUnits - BigInt(String(invoice.tax_minor));
+        }
+        this.rebuildInvoiceCommercialManifest(invoiceId, String(invoice.billing_model), now());
+      }
+      this.sqlite.prepare(`UPDATE invoice SET snapshot_json=?,subtotal_minor=subtotal_minor+?,tax_minor=tax_minor+?,
+        total_minor=total_minor+?,updated_at=?,version=version+1 WHERE id=?`).run(
+        JSON.stringify(draft), deltaNet, deltaTax, deltaNet + deltaTax, now(), invoiceId,
+      );
+      this.audit(principal, 'invoice.draft_details_update', 'invoice', invoiceId, {
+        field: 'line', lineId: input.lineId, sourceType: line.source_type, sourceId: line.source_id,
+        before: { description: lineDescriptionsOf(invoicePresentationObject(invoice.snapshot_json))[key] ?? line.description,
+          quantityNumerator: line.quantity_numerator, quantityDenominator: line.quantity_denominator, unitPriceMinor: String(line.unit_price_minor), subtotalMinor: String(line.subtotal_minor) },
+        after: { ...input, subtotalMinor: String(BigInt(String(line.subtotal_minor)) + deltaNet), taxDeltaMinor: String(deltaTax) },
+      });
+      return { id: invoiceId };
+    });
+  }
+
   updateInvoiceDraftLine(
     principal: Principal,
     invoiceId: string,

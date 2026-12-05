@@ -7,9 +7,31 @@ import type { PortalLocale } from '$lib/portal-i18n';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
-  changeTerms: ['Edit per diem, hotel and allowance rates', 'Editar tarifas de dietas, hotel y complementos', 'Editar valores de ajudas de custo, hotel e subsídios'],
-  scopeTerms: ['These rates belong to the assignment. The effective date also changes other unissued work covered by these terms. Issued invoices keep their saved amounts.', 'Estas tarifas pertenecen a la asignación. La fecha de vigencia también afecta a otros trabajos pendientes de facturar cubiertos por estas condiciones. Las facturas emitidas conservan sus importes.', 'Estes valores pertencem à afetação. A data de vigência também afeta outros trabalhos por faturar abrangidos pelas condições. As faturas emitidas mantêm os valores guardados.'],
-  savedRefreshFailed: ['Terms saved. Refresh the preview to see the new amounts.', 'Condiciones guardadas. Actualiza la vista previa para ver los nuevos importes.', 'Condições guardadas. Atualize a pré-visualização para ver os novos valores.'],
+  noEditableAssignments: [
+    'This project has no active assignment to edit.',
+    'Este proyecto no tiene asignaciones activas que editar.',
+    'Este projeto não tem afetações ativas para editar.',
+  ],
+  saveTermsFailed: [
+    'Could not save the assignment terms.',
+    'No se pudieron guardar las condiciones de la asignación.',
+    'Não foi possível guardar as condições da afetação.',
+  ],
+  changeTerms: [
+    'Edit per diem, hotel and allowance rates',
+    'Editar tarifas de dietas, hotel y complementos',
+    'Editar valores de ajudas de custo, hotel e subsídios',
+  ],
+  scopeTerms: [
+    'These rates belong to the assignment. The effective date also changes other unissued work covered by these terms. Issued invoices keep their saved amounts.',
+    'Estas tarifas pertenecen a la asignación. La fecha de vigencia también afecta a otros trabajos pendientes de facturar cubiertos por estas condiciones. Las facturas emitidas conservan sus importes.',
+    'Estes valores pertencem à afetação. A data de vigência também afeta outros trabalhos por faturar abrangidos pelas condições. As faturas emitidas mantêm os valores guardados.',
+  ],
+  savedRefreshFailed: [
+    'Terms saved. Refresh the preview to see the new amounts.',
+    'Condiciones guardadas. Actualiza la vista previa para ver los nuevos importes.',
+    'Condições guardadas. Atualize a pré-visualização para ver os novos valores.',
+  ],
 
   extraDays: ['Days', 'Días', 'Dias'],
   extraDaysHelp: [
@@ -47,7 +69,11 @@ const copy = {
     'Adicione ou retire noites de hotel só nesta fatura, pelo preço por noite do cliente. É preciso um motivo.',
   ],
   nightsPerson: ['Person', 'Persona', 'Pessoa'],
-  nightsChange: ['Nights to add (+) or remove (−)', 'Noches a añadir (+) o quitar (−)', 'Noites a adicionar (+) ou retirar (−)'],
+  nightsChange: [
+    'Nights to add (+) or remove (−)',
+    'Noches a añadir (+) o quitar (−)',
+    'Noites a adicionar (+) ou retirar (−)',
+  ],
   addNight: ['Add a night', 'Añadir una noche', 'Adicionar uma noite'],
   removeNight: ['Remove a night', 'Quitar una noche', 'Retirar uma noite'],
   nightsRemovedNote: [
@@ -65,19 +91,51 @@ const copy = {
     '{item}, {name}: {change} noches en esta factura',
     '{item}, {name}: {change} noites nesta fatura',
   ],
-  projectPicker: ['Choose project allowance days and hotel nights', 'Elegir días de viáticos y noches de hotel del proyecto', 'Escolher dias de diárias e noites de hotel do projeto'],
+  projectPicker: [
+    'Choose project allowance days and hotel nights',
+    'Elegir días de viáticos y noches de hotel del proyecto',
+    'Escolher dias de diárias e noites de hotel do projeto',
+  ],
   assignment: ['Person and assignment', 'Persona y asignación', 'Pessoa e alocação'],
   item: ['Allowance', 'Complemento', 'Adicional'],
-  loadError: ['Could not load project allowances.', 'No se pudieron cargar los complementos.', 'Não foi possível carregar os adicionais.'],
+  loadError: [
+    'Could not load project allowances.',
+    'No se pudieron cargar los complementos.',
+    'Não foi possível carregar os adicionais.',
+  ],
   load: ['Load allowances', 'Cargar complementos', 'Carregar adicionais'],
-  noTerms: ['No client allowance is configured for this assignment.', 'Esta asignación no tiene complementos de cliente configurados.', 'Esta alocação não tem adicionais do cliente configurados.'],
-  noRate: ['No client rate on this date', 'Sin tarifa de cliente en esta fecha', 'Sem tarifa de cliente nesta data'],
-  unapproved: ['Hours awaiting approval', 'Horas pendientes de aprobación', 'Horas aguardando aprovação'],
+  noTerms: [
+    'No client allowance is configured for this assignment.',
+    'Esta asignación no tiene complementos de cliente configurados.',
+    'Esta alocação não tem adicionais do cliente configurados.',
+  ],
+  noRate: [
+    'No client rate on this date',
+    'Sin tarifa de cliente en esta fecha',
+    'Sem tarifa de cliente nesta data',
+  ],
+  unapproved: [
+    'Hours awaiting approval',
+    'Horas pendientes de aprobación',
+    'Horas aguardando aprovação',
+  ],
   held: ['On invoice {invoice}', 'En factura {invoice}', 'Na fatura {invoice}'],
-  noDays: ['No recorded units for this item.', 'No hay unidades registradas de este complemento.', 'Nenhuma unidade registrada para este adicional.'],
-  hotelDecision: ['Review the receipt in invoice expenses to charge it.', 'Revisa el recibo en los gastos de la factura para repercutirlo.', 'Revise o recibo nas despesas da fatura para cobrá-lo.'],
+  noDays: [
+    'No recorded units for this item.',
+    'No hay unidades registradas de este complemento.',
+    'Nenhuma unidade registrada para este adicional.',
+  ],
+  hotelDecision: [
+    'Review the receipt in invoice expenses to charge it.',
+    'Revisa el recibo en los gastos de la factura para repercutirlo.',
+    'Revise o recibo nas despesas da fatura para cobrá-lo.',
+  ],
   manualUnit: ['Additional day or month', 'Día o mes adicional', 'Dia ou mês adicional'],
-  noCharge: ['This assignment is not charged to the client.', 'Esta asignación no se cobra al cliente.', 'Esta alocação não é cobrada do cliente.'],
+  noCharge: [
+    'This assignment is not charged to the client.',
+    'Esta asignación no se cobra al cliente.',
+    'Esta alocação não é cobrada do cliente.',
+  ],
   footer: [
     'Rates, hours and pay are not changed.',
     'Tarifas, horas y pagos no cambian.',

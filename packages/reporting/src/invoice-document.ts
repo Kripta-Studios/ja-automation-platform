@@ -391,7 +391,7 @@ export function renderInvoiceDocument(
   // Draft lines open the inline line editor (description; rate and hours of hours lines).
   const lineBody = options.editable
     ? rendered.lineBody.replace(
-        /<tr data-invoice-source-type="([a-z]*)" data-invoice-source-id="([^"]*)" data-invoice-line-id="([^"]+)" data-invoice-line-key="([^"]*)">/gu,
+        /<tr data-invoice-source-type="([^"]*)" data-invoice-source-id="([^"]*)" data-invoice-line-id="([^"]+)" data-invoice-line-key="([^"]*)">/gu,
         '<tr data-invoice-source-type="$1" data-invoice-source-id="$2" data-invoice-line-id="$3" data-invoice-line-key="$4" data-invoice-edit="line" role="button" tabindex="0" class="invoice-edit-line">',
       )
     : rendered.lineBody;
@@ -482,3 +482,5 @@ export const invoiceDocumentCss = `${documentFontCss}
 `;
 
 export type { InvoiceTemplateSnapshot } from '@ja/invoice-templates';
+
+export { invoiceLineEditPricing } from '@ja/invoice-templates';

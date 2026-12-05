@@ -27,10 +27,12 @@ test('technical report detail displays the recorded work date after reload', asy
     'Problem / symptom',
     'Diagnosis / root cause',
     'Change performed',
-    'Validation result',
   ])
     await form.getByLabel(label, { exact: true }).fill('Synthetic browser audit only.');
-  await form.getByRole('button', { name: 'Save PLC report', exact: true }).click();
+  const validation = form.locator('details').filter({ has: form.locator('[name=validationResult]') });
+  await validation.locator(':scope > summary').click();
+  await form.getByLabel('Validation result', { exact: true }).fill('Validated during the synthetic audit.');
+  await form.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(form).toBeHidden();
   const register = page.locator('details').filter({ has: page.getByLabel('Search register', { exact: true }) });
   if ((await register.count()) && !(await page.getByLabel('Search register').isVisible())) await register.locator(':scope > summary').click();

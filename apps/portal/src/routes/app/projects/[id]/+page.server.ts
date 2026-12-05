@@ -414,6 +414,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
             rulesFingerprint: billingSetup.rulesFingerprint(context.principal, params.id),
             lineLayout: billingSetup.invoiceLineLayout(context.principal, params.id),
             roundHoursUp: billingSetup.invoiceHoursRoundingForSetup(context.principal, params.id),
+            roundingPromptFrom: billingSetup.pendingInvoiceRoundingDate(context.principal, params.id),
             roundPaidHoursUp: billingSetup.roundsPaidHoursUp(context.principal, params.id),
             issuingPrerequisites: latestLaborRule
               ? billingSetup.issuingPrerequisites(
@@ -567,6 +568,7 @@ type DetailAction =
   | 'submitMilestone'
   | 'savePeopleTerms'
   | 'savePersonTerms'
+  | 'decideInvoiceRounding'
   | 'saveBillingSetup'
   | 'addIssuerCurrency'
   | 'createInvoiceDraft'
@@ -1992,6 +1994,24 @@ export const actions: Actions = {
       return detailFailure(caught, 'savePersonTerms', values, params.id ?? '');
     } finally {
       context?.sqlite.close();
+    }
+  },
+  decideInvoiceRounding: async ({ request, locals, params }) => {
+    const values = detailValues(await request.formData());
+    if (!locals.user || locals.user.role !== 'owner_admin')
+      return detailFailure(new AccessDeniedError('Owner role required'), 'decideInvoiceRounding', {}, params.id);
+    if (values.choice !== 'yes' && values.choice !== 'no')
+      return actionFail(400, 'action.error.invalid', {}, 'Choose whether to round invoice hours.');
+    const context = openPortalRepository(locals);
+    try {
+      new ProjectBillingSetupRepository(context.sqlite, context.repository).decideInvoiceRounding(
+        context.principal, params.id, values.startDate ?? '', values.choice === 'yes',
+      );
+      return actionSuccess('action.projects.projectUpdated');
+    } catch (error) {
+      return detailFailure(error, 'decideInvoiceRounding', values, params.id);
+    } finally {
+      context.sqlite.close();
     }
   },
   saveBillingSetup: async ({ request, locals, params }) => {

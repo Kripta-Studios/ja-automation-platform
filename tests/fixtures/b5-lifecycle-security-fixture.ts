@@ -89,7 +89,7 @@ export function stepUpB5Principal(
   return signInB5Principal(sqlite, principal, suffix, true);
 }
 
-export function createB5LifecycleSecurityFixture() {
+export function createB5LifecycleSecurityFixture(options: { legacyProject?: boolean } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'ja-b5-lifecycle-'));
   const restoreDeploymentIdentity = installB5TestDeploymentIdentity();
   let sqlite: ReturnType<typeof createDatabase>['sqlite'];
@@ -137,7 +137,7 @@ export function createB5LifecycleSecurityFixture() {
     const isHistoricalProjectSchema = !sqlite
       .prepare("SELECT 1 FROM pragma_table_info('project') WHERE name='onsite_contact_id'")
       .get();
-    const project = isHistoricalProjectSchema
+    const project = isHistoricalProjectSchema || options.legacyProject
       ? (() => {
           const id = 'b5-historical-project';
           const projectNumber = `${client.clientNumber}-P-001`;

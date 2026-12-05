@@ -2903,6 +2903,7 @@
               version={billingSetup.version}
               rulesFingerprint={billingSetup.rulesFingerprint}
               lineLayout={billingSetup.lineLayout}
+              roundingPromptFrom={billingSetup.roundingPromptFrom}
               roundHoursUp={billingSetup.roundHoursUp}
               roundPaidHoursUp={billingSetup.roundPaidHoursUp}
               issuingPrerequisites={billingSetup.issuingPrerequisites}

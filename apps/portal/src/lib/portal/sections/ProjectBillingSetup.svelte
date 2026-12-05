@@ -43,6 +43,7 @@
     personDefaults,
     version,
     rulesFingerprint,
+    roundingPromptFrom = null,
     roundHoursUp: savedRoundHoursUp = false,
     lineLayout: savedLayout = null,
     roundPaidHoursUp: savedRoundPaidHoursUp = false,
@@ -103,6 +104,7 @@
     }>;
     version: number;
     rulesFingerprint: string;
+    roundingPromptFrom?: string | null;
     roundHoursUp?: boolean;
     lineLayout?: string | null;
     roundPaidHoursUp?: boolean;
@@ -1024,6 +1026,21 @@
     </div>
     {#if canEdit && showSetup}<span>{t('Step')} {step} / 4</span>{/if}
   </div>
+
+  {#if roundingPromptFrom}
+    <form method="POST" action="?/decideInvoiceRounding&tab=billing" data-invoice-rounding-prompt>
+      <fieldset>
+        <legend>{projectCopy(locale, 'roundPrompt')}</legend>
+        <p>{projectCopy(locale, 'roundPromptBody')}</p>
+        <label>
+          {projectCopy(locale, 'roundPromptFrom')}
+          <input required type="date" name="startDate" value={roundingPromptFrom} />
+        </label>
+        <button type="submit" name="choice" value="yes">{projectCopy(locale, 'roundPromptYes')}</button>
+        <button type="submit" name="choice" value="no">{projectCopy(locale, 'roundPromptNo')}</button>
+      </fieldset>
+    </form>
+  {/if}
 
   <p class="billing-setup__interval" data-project-invoice-interval>
     {#if nextLaborRule}

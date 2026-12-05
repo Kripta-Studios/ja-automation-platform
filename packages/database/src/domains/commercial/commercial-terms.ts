@@ -1,3 +1,4 @@
+import { ALL_WORK_DATES, invoiceRoundingFrom } from '../billing/invoice-rounding.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { ValidationError } from '../../repository.ts';
 import {
@@ -323,9 +324,10 @@ export class CommercialTerms {
       opts.expenseCategory ?? '',
     );
     const taxOnHours = this.taxOnHours(invoice, opts.invoiceId ?? null, setup, config);
-    const roundHoursUp = setup
-      ? sourced(config?.roundHoursUp === true, 'project', setup.id, setup.effective_from)
-      : sourced(false, 'default');
+    const invoiceRounding = invoiceRoundingFrom(this.sqlite, projectId);
+    const roundHoursUp = sourced(Boolean(invoiceRounding && date >= invoiceRounding),
+      setup || invoiceRounding ? 'project' : 'default', setup?.id ?? null,
+      invoiceRounding && invoiceRounding !== ALL_WORK_DATES ? invoiceRounding : setup?.effective_from ?? null);
     const roundPaidHoursUp = setup
       ? sourced(config?.roundPaidHoursUp === true, 'project', setup.id, setup.effective_from)
       : sourced(false, 'default');

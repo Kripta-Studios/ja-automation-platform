@@ -1,3 +1,6 @@
+import { invoiceRoundingFrom } from './invoice-rounding.ts';
+import { notBilledTimeSql } from '../commercial/bill-to-client.ts';
+import { isStrictIsoCalendarDate } from '@ja/billing-engine';
 import { clientBillingUnit } from '../commercial/client-labor-charge.ts';
 import { createHash } from 'node:crypto';
 import { projectExtrasPlacement } from './extras-placement.ts';
@@ -355,18 +358,12 @@ export class ProjectBillingSetupRepository {
   /** "Round hours up on invoices" as last saved in the project's billing setup. */
   roundsInvoiceHoursUp(principal: Principal, projectId: string): boolean {
     this.assertReadable(principal);
-    const row = this.sqlite
-      .prepare(
-        `SELECT json_extract(config_json,'$.roundHoursUp') roundHoursUp
-           FROM project_billing_setup_revision WHERE project_id=? ORDER BY version DESC LIMIT 1`,
-      )
-      .get(projectId) as { roundHoursUp: number | null } | undefined;
-    return row?.roundHoursUp === 1;
+    return invoiceRoundingFrom(this.sqlite, projectId) !== null;
   }
 
   /** First billing setup uses the default recorded at project creation. A saved revision always wins. */
   invoiceHoursRoundingForSetup(principal: Principal, projectId: string): boolean {
-    this.assertReadable(principal);
+    if (this.roundsInvoiceHoursUp(principal, projectId)) return true;
     const row = this.sqlite.prepare(
       `SELECT COALESCE(
          (SELECT COALESCE(json_extract(config_json,'$.roundHoursUp'),0)
@@ -377,6 +374,39 @@ export class ProjectBillingSetupRepository {
        ) AS enabled`,
     ).get(projectId, projectId) as { enabled: number };
     return row.enabled === 1;
+  }
+
+  pendingInvoiceRoundingDate(principal: Principal, projectId: string): string | null {
+    if (principal.role !== 'owner_admin') return null;
+    this.assertReadable(principal);
+    const row = this.sqlite.prepare(
+      `SELECT MIN(t.work_date) AS firstDay FROM time_entry t JOIN project p ON p.id=t.project_id
+       WHERE t.project_id=? AND p.billing_model IN ('tm','capped_tm')
+         AND t.minutes>0 AND t.approval_state IN ('approved','locked') AND t.billability_state='billable'
+         AND t.invoice_id IS NULL AND NOT ${notBilledTimeSql('t')}
+         AND NOT EXISTS (SELECT 1 FROM audit_event a WHERE a.project_id=t.project_id AND (
+             (a.action='project.create' AND json_extract(a.details_json,'$.defaultInvoiceHoursRounding')=1)
+          OR (a.action='project.update' AND json_extract(a.details_json,'$.field')='invoiceHoursRoundingPrompt')
+          OR (a.action='project_billing_setup.save' AND json_extract(a.details_json,'$.reviewedInvoiceRounding')=1)))
+         AND NOT EXISTS (SELECT 1 FROM project_billing_setup_revision r WHERE r.project_id=t.project_id
+           AND json_extract(r.config_json,'$.roundHoursUp')=1)`,
+    ).get(projectId) as { firstDay: string | null };
+    return row.firstDay;
+  }
+
+  decideInvoiceRounding(principal: Principal, projectId: string, startDate: string, enable: boolean) {
+    if (principal.role !== 'owner_admin') throw new AccessDeniedError('Owner role required');
+    this.assertWritable(principal);
+    if (!isStrictIsoCalendarDate(startDate)) throw new ValidationError('Invalid effective date');
+    return runImmediateTransaction(this.sqlite, 'invoice-rounding-prompt', () => {
+      if (!this.pendingInvoiceRoundingDate(principal, projectId))
+        throw new ConflictError('The rounding choice is no longer available. Reload the project.');
+      recordAuditEvent(this.sqlite, principal, 'project.update', 'project', projectId, {
+        projectId, field: 'invoiceHoursRoundingPrompt',
+        invoiceHoursRoundingFrom: enable ? startDate : null,
+        billingSetupVersion: this.currentVersion(principal, projectId),
+      });
+    });
   }
 
   /** "Also round up the hours you pay" as last saved in the project's billing setup. */
@@ -1434,6 +1464,7 @@ export class ProjectBillingSetupRepository {
         {
           projectId: input.projectId,
           version,
+          reviewedInvoiceRounding: input.roundHoursUp !== undefined,
           mode: input.mode,
           laborRuleId,
           expenseRuleId,

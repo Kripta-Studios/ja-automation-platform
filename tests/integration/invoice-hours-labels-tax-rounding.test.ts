@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { AssignmentExtrasRepository } from '@ja/database';
+import { AssignmentExtrasRepository, ProjectBillingSetupRepository } from '@ja/database';
 import { groupInvoiceLinesByWorker } from '../../packages/invoice-templates/src/index.ts';
 import { renderInvoiceDocument } from '../../packages/reporting/src/invoice-document.js';
 import {
@@ -29,8 +29,8 @@ type Line = {
   snapshotJson: string | null;
 };
 
-function setup(options: { taxBps?: number; includeExpenses?: boolean; perDiem?: boolean } = {}) {
-  const base = createB5LifecycleSecurityFixture();
+function setup(options: { taxBps?: number; includeExpenses?: boolean; perDiem?: boolean; legacyProject?: boolean } = {}) {
+  const base = createB5LifecycleSecurityFixture({ legacyProject: options.legacyProject });
   fixtures.push(base);
   const f = {
     ...base,
@@ -342,6 +342,48 @@ describe('tax on hours only', () => {
 });
 
 describe('round invoice hours up', () => {
+  it('sums two 10:20 entries of the same worker, hour type and rate before rounding to 21 hours', () => {
+    const f = setup();
+    f.roundHoursUp();
+    f.time('2026-08-03', 620);
+    f.time('2026-08-04', 620);
+    const bill = f.dryRun('2026-08-03', '2026-08-04');
+    expect(bill.lines.reduce((sum, line) => sum + line.quantityNumerator, 0)).toBe(21 * 60);
+    expect(bill.totals.subtotalMinor).toBe(String(21 * 6000));
+  });
+
+  it('asks the owner once for pending billable hours and honors the selected work date', () => {
+    const f = setup({ legacyProject: true });
+    const service = new ProjectBillingSetupRepository(f.sqlite, f.repository);
+    const project = f.project.id;
+    expect(service.pendingInvoiceRoundingDate(f.owner, project)).toBeNull();
+    f.time('2026-08-03', 620);
+    f.time('2026-08-04', 620);
+    expect(service.pendingInvoiceRoundingDate(f.owner, project)).toBe('2026-08-03');
+    expect(service.pendingInvoiceRoundingDate(f.finance, project)).toBeNull();
+    expect(() => service.decideInvoiceRounding(f.finance, project, '2026-08-04', true)).toThrow();
+    expect(f.dryRun('2026-08-03', '2026-08-04').totals.subtotalMinor).toBe('124000');
+    service.decideInvoiceRounding(f.owner, project, '2026-08-04', true);
+    expect(service.pendingInvoiceRoundingDate(f.owner, project)).toBeNull();
+    expect(service.invoiceHoursRoundingForSetup(f.owner, project)).toBe(true);
+    expect(() => service.decideInvoiceRounding(f.owner, project, '2026-08-03', true)).toThrow();
+    // 10:20 before the date keeps 620 minutes; only the second 10:20 becomes 11:00.
+    expect(f.dryRun('2026-08-03', '2026-08-04').totals.subtotalMinor).toBe('128000');
+    const projected = f.repository.financeEngineUninvoicedLabor(f.finance, project, '2026-08-03', '2026-08-04');
+    expect(projected.rounding.map((line) => [line.minutes, line.lastDate])).toEqual([[40, '2026-08-04']]);
+    expect(service.roundsPaidHoursUp(f.owner, project)).toBe(false);
+  });
+
+  it('keeps exact time and stops asking after Not now', () => {
+    const f = setup({ legacyProject: true });
+    const service = new ProjectBillingSetupRepository(f.sqlite, f.repository);
+    f.time('2026-08-03', 620);
+    service.decideInvoiceRounding(f.owner, f.project.id, '2026-08-03', false);
+    expect(service.pendingInvoiceRoundingDate(f.owner, f.project.id)).toBeNull();
+    expect(service.roundsInvoiceHoursUp(f.owner, f.project.id)).toBe(false);
+    expect(f.dryRun('2026-08-03', '2026-08-03').totals.subtotalMinor).toBe('62000');
+  });
+
   it('bills 32:57 as 33 h, keeps the actual minutes and leaves worker pay exact', () => {
     const f = setup({ taxBps: 1000 });
     f.roundHoursUp();

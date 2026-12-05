@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, V3Repository, WorkerStatementRepository } from '@ja/database';
 import { WORKER_STATEMENT_TEMPLATE_VERSION } from '@ja/reporting';
+import { createBackup } from '../../deployment/scripts/backup.mjs';
 import { provisionServiceActor } from '../../packages/database/src/domains/jobs/service-actor-repository.ts';
 import {
   B5_TEST_DEPLOYMENT_ID,
@@ -22,10 +23,16 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function prepareEnvironment(): { databasePath: string; documentRoot: string } {
+type RunnerEnvironment = { databasePath: string; documentRoot: string; backupRoot: string };
+
+function prepareEnvironment(): RunnerEnvironment {
   const root = mkdtempSync(join(tmpdir(), 'ja-service-actor-runner-'));
   roots.push(root);
   const documentRoot = join(root, 'documents');
+  // The runner's backup_verify job reads JA_BACKUP_ROOT (default: the host's real
+  // /var/backups/jaautomation). Each case gets its own isolated, initially empty root.
+  const backupRoot = join(root, 'backups');
+  mkdirSync(backupRoot);
   for (const directory of [
     documentRoot,
     'receipts',
@@ -39,7 +46,12 @@ function prepareEnvironment(): { databasePath: string; documentRoot: string } {
     mkdirSync(directory === documentRoot ? directory : join(documentRoot, directory), {
       recursive: true,
     });
-  return { databasePath: join(root, 'app.db'), documentRoot };
+  return { databasePath: join(root, 'app.db'), documentRoot, backupRoot };
+}
+
+/** A fresh verified backup of this case's database, so the cycle's backup_verify succeeds. */
+async function backupEnvironment(environment: RunnerEnvironment): Promise<void> {
+  await createBackup(environment);
 }
 
 function seedBinder(databasePath: string): void {
@@ -75,7 +87,7 @@ function seedWorker(databasePath: string): void {
 }
 
 function runJobs(
-  environment: { databasePath: string; documentRoot: string },
+  environment: RunnerEnvironment,
   actorId?: string,
   options: { withoutDeploymentIdentity?: boolean; secret?: string } = {},
 ) {
@@ -83,6 +95,7 @@ function runJobs(
     ...process.env,
     JA_DATABASE_PATH: environment.databasePath,
     JA_DOCUMENT_ROOT: environment.documentRoot,
+    JA_BACKUP_ROOT: environment.backupRoot,
     JA_TENANT_ID: B5_TEST_TENANT_ID,
     JA_DEPLOYMENT_ID: B5_TEST_DEPLOYMENT_ID,
     JA_MIN_FREE_BYTES: '0',
@@ -130,7 +143,7 @@ describe('production durable jobs runner service binding', { timeout: 180_000 },
     expect(`${result.stdout}\n${result.stderr}`).toContain('SERVICE_ACTOR_BINDING_UNAVAILABLE');
   });
 
-  it('resolves the active service actor binding without treating a human as the actor', () => {
+  it('resolves the active service actor binding without treating a human as the actor', async () => {
     const environment = prepareEnvironment();
     seedBinder(environment.databasePath);
     const database = createDatabase(environment.databasePath);
@@ -145,8 +158,9 @@ describe('production durable jobs runner service binding', { timeout: 180_000 },
     } finally {
       database.sqlite.close();
     }
+    await backupEnvironment(environment);
     const result = runJobs(environment);
-    expect(result.status).toBe(0);
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(result.stderr).not.toContain(
       'Configured JA_JOB_ACTOR_ID is not an active finance actor',
     );
@@ -236,7 +250,7 @@ describe('production durable jobs runner service binding', { timeout: 180_000 },
     expect(`${result.stdout}\n${result.stderr}`).toContain('LEGACY_JOB_ACTOR_ID_UNSUPPORTED');
   });
 
-  it('renders independent durable Worker-statement formats through the bound service actor', () => {
+  it('renders independent durable Worker-statement formats through the bound service actor', async () => {
     const environment = prepareEnvironment();
     seedBinder(environment.databasePath);
     seedWorker(environment.databasePath);
@@ -293,6 +307,7 @@ describe('production durable jobs runner service binding', { timeout: 180_000 },
       database.sqlite.close();
     }
 
+    await backupEnvironment(environment);
     const result = runJobs(environment);
 
     const verified = createDatabase(environment.databasePath);

@@ -123,7 +123,7 @@
   const bulkOps: OverviewBulkOp[] = ['mark_external', 'revert_external', 'reopen', 'delete', 'edit'];
   const canStart = (row: Row, operation: string) => {
     const block = row.ops[operation];
-    return block === null || (kind === 'expenses' && records.canOwner && block?.fix?.action === 'release_draft' && operation !== 'revert_external');
+    return block === null || (block?.fix?.action === 'release_draft' && operation !== 'revert_external' && (records.canOwner || operation === 'mark_external'));
   };
   const allowed = (row: Row, list: readonly string[]) => list.filter((op) => canStart(row, op));
   /** The most telling reason a row cannot be changed (shown greyed before any click). */

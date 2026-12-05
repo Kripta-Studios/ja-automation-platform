@@ -102,9 +102,7 @@ describe('POST /app/api/time/owner-controls/batch guards', () => {
 
   it('keeps the source contract: strict schema, origin check, role allowlist, cap, no-store, BATCH_BLOCKED', () => {
     expect(batchSource).toContain('.strict()');
-    expect(batchSource).toMatch(
-      /\.object\(\{ id, version: z\.number\(\)\.int\(\)\.min\(1\) \}\)\s*\.strict\(\)/u,
-    );
+    expect(batchSource).toContain('z.object({ id, version: z.number().int().min(1), draftInvoiceId: id.nullable().optional() }).strict()');
     expect(batchSource).toContain("request.headers.get('origin') !== url.origin");
     expect(batchSource).toContain("['owner_admin', 'finance_admin'].includes(role)");
     expect(batchSource).toContain("['mark_external', 'revert_external'].includes(input.operation)");

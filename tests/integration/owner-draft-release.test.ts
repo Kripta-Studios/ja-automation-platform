@@ -433,12 +433,20 @@ describe('Bulk correction of hours on drafts', () => {
     );
     expect(refused.drafts.map((draft) => draft.id).sort()).toEqual([draftA.id, draftB.id].sort());
 
+    const confirmedItems = items.map(item => ({
+      ...item, draftInvoiceId: first.includes(item.id) ? draftA.id : draftB.id,
+    }));
+    expect(() => controls.applyBatch(f.owner, {
+      operation: 'mark_external', reason: 'Outside', releaseDraft: true,
+      items: confirmedItems.map((item, index) => index ? item : { ...item, draftInvoiceId: draftB.id }),
+    })).toThrow(OwnerTimeBatchBlockedError);
+    expect(sourcesOf(draftA.id)).toHaveLength(first.length);
     const result = controls.applyBatch(f.owner, {
       operation: 'mark_external',
       reason: 'Invoiced outside',
       reference: 'EXT-77',
       releaseDraft: true,
-      items,
+      items: confirmedItems,
     });
     expect(result.count).toBe(10);
     expect(
@@ -484,7 +492,7 @@ describe('Bulk correction of hours on drafts', () => {
       operation: 'mark_external',
       reason: 'Outside',
       releaseDraft: true,
-      items: [{ id, version: version(id) }],
+      items: [{ id, version: version(id), draftInvoiceId: draft.id }],
     });
     expect(result.releasedDrafts).toEqual([
       expect.objectContaining({ invoiceId: draft.id, emptied: false }),

@@ -46,7 +46,7 @@ describe('billing and accounting pre-submit warnings', () => {
     // The warning precedes the invoice send form. That form only opens the
     // preview; the POST to ?/emailInvoice happens solely from the confirm dialog.
     expect(source).toMatch(
-      /problem=\{uncertainDeliveryWarning\}[\s\S]*?<InvoiceSendForm/,
+      /problem=\{uncertainDeliveryWarning\}[\s\S]*?<InvoiceSendPanel/,
     );
     expect(source).not.toMatch(/<form[^>]*action="\?\/emailInvoice"/);
     // The send form (R2: To / CC, prefill) hosts the shared confirm dialog.

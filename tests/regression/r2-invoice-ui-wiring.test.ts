@@ -92,7 +92,7 @@ describe('components', () => {
     expect(source).not.toContain('emailChoice');
     expect(source).not.toContain('formdata');
     const billing = read('apps/portal/src/lib/portal/sections/BillingSection.svelte');
-    expect(billing).toContain('<InvoiceSendForm');
+    expect(billing).toContain('<InvoiceSendPanel');
     expect(billing).not.toContain('action="?/emailInvoice"');
     expect(billing).toContain('<ShowCancelledChip');
     expect(billing).toContain('count={cancelledCount(summaryInvoices)}');

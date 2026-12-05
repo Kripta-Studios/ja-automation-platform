@@ -17,6 +17,7 @@
     locale,
     pdfReady,
     open = $bindable(false),
+    inline = false,
     onsent,
   }: {
     invoiceId: string;
@@ -25,6 +26,7 @@
     pdfReady: boolean;
     /** Opened from outside too ("Send this version" after a fix). */
     open?: boolean;
+    inline?: boolean;
     onsent?: (message: string) => void;
   } = $props();
 
@@ -33,41 +35,33 @@
 
   let loaded = $state<SendFormData | null>(null);
   let loadedFor = '';
+  let loadFailed = $state(false);
 
   async function load(): Promise<void> {
     if (loadedFor === invoiceId) return;
     loadedFor = invoiceId;
-    const empty: SendFormData = {
-      contacts: [],
-      prefill: { to: [], cc: [] },
-      clientId: '',
-      myEmail: '',
-      canAddContact: false,
-      alreadySentTo: [],
-    };
+    const requested = invoiceId;
+    loaded = null;
+    loadFailed = false;
     try {
       const response = await fetch(
         `${base}/app/api/invoices/${encodeURIComponent(invoiceId)}/send`,
         { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' },
       );
       const body = await response.json().catch(() => null);
-      loaded = (response.ok ? readSendFormData(body) : null) ?? empty;
+      if (requested !== invoiceId) return;
+      loaded = response.ok ? readSendFormData(body) : null;
+      loadFailed = !loaded;
     } catch {
-      loaded = empty;
+      if (requested === invoiceId) loadFailed = true;
     }
   }
   $effect(() => {
-    if (open) void load();
+    if (open || inline) void load();
   });
 </script>
 
-<details
-  id={`invoice-send-panel-${invoiceId}`}
-  class="invoice-send-panel no-print"
-  bind:open
-  data-invoice-send-panel
->
-  <summary>{t('sendTo')}</summary>
+{#snippet sendFields()}
   {#if loaded}
     <InvoiceSendForm
       {invoiceId}
@@ -80,13 +74,25 @@
       myEmail={loaded.myEmail}
       canAddContact={loaded.canAddContact}
       alreadySentTo={loaded.alreadySentTo}
-      idPrefix="invoice-page-send"
+      idPrefix={inline ? 'billing-send' : 'invoice-page-send'}
       {onsent}
     />
-  {:else if open}
+  {:else if loadFailed}
+    <p role="alert">{t('recipientsUnavailable')}</p>
+    <button type="button" class="secondary-button" onclick={() => { loadedFor = ''; void load(); }}>{t('retry')}</button>
+  {:else if open || inline}
     <p class="invoice-send-panel__loading" role="status" aria-busy="true">{invoiceActionsText(locale, 'sendPreparing')}</p>
   {/if}
-</details>
+{/snippet}
+
+{#if inline}
+  {@render sendFields()}
+{:else}
+  <details id={`invoice-send-panel-${invoiceId}`} class="invoice-send-panel no-print" bind:open data-invoice-send-panel>
+    <summary>{t('sendTo')}</summary>
+    {@render sendFields()}
+  </details>
+{/if}
 
 <style>
   .invoice-send-panel {

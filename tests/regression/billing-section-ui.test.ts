@@ -54,7 +54,7 @@ describe('Billing section lifecycle surface', () => {
     }
 
     // Invoice e-mail: only through the confirmation dialog (Álvaro, 2026-12-04).
-    expect(value).toContain('<InvoiceSendForm');
+    expect(value).toContain('<InvoiceSendPanel');
     expect(value).not.toContain('action="?/emailInvoice"');
     expect(value).toContain('Issued invoices are never changed; fix mistakes with a credit note');
     expect(value).toContain("['issued', 'sent', 'partially_paid', 'overdue']");

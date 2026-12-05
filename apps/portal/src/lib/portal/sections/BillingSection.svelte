@@ -49,11 +49,9 @@
   import { confirmBeforeSubmit } from '../ui/confirm-submit';
   import { intervalLabel } from '../interval-copy';
   import ShowCancelledChip from '../invoice-actions/ShowCancelledChip.svelte';
-  import InvoiceSendForm from '../invoice-actions/InvoiceSendForm.svelte';
+  import InvoiceSendPanel from '../invoice-actions/InvoiceSendPanel.svelte';
   import {
-    activeContacts,
     cancelledCount,
-    prefillRecipients,
     withoutCancelled,
   } from '../invoice-actions/invoice-actions-logic';
   import { moneyText } from '../money-copy';
@@ -2541,25 +2539,7 @@
       selectedInvoiceId,
     ),
   );
-  /** Send form data for one invoice row (plan 04 section 9.3). */
-  function sendFormFor(invoice: Row) {
-    const project = (data.projects ?? []).find(
-      (row) => rowValue(row, 'id') === rowValue(invoice, 'project_id', 'projectId'),
-    );
-    const clientId = project ? rowValue(project, 'client_id', 'clientId') : '';
-    const contacts = activeContacts(
-      (data.contacts ?? []) as Row[],
-      clientId ? { clientId } : { clientNumber: rowValue(invoice, 'client_number', 'clientNumber') },
-    );
-    return {
-      clientId,
-      contacts,
-      prefill: prefillRecipients({
-        contacts,
-        clientBillingEmail: project ? rowValue(project, 'client_billing_email') : '',
-      }),
-    };
-  }
+  let openSendInvoiceId = $state('');
 
   const selectedInvoice = $derived(
     invoices.find((invoice) => rowValue(invoice, 'id') === selectedInvoiceId),
@@ -8169,7 +8149,11 @@
                   {#if !isAuditor && ['issued', 'sent', 'partially_paid', 'paid', 'overdue'].includes(invoiceStateValue)}
                     <details
                       class="billing-section__action-panel"
-                      open={problemFor('emailInvoice', 'invoiceId', invoiceId)}
+                      open={openSendInvoiceId === invoiceId || problemFor('emailInvoice', 'invoiceId', invoiceId)}
+                      ontoggle={(event) => {
+                        if (event.currentTarget.open) openSendInvoiceId = invoiceId;
+                        else if (openSendInvoiceId === invoiceId) openSendInvoiceId = '';
+                      }}
                     >
                       <summary>{translate('Send by email')}</summary>
                       {#if problemFor('emailInvoice', 'invoiceId', invoiceId)}
@@ -8193,21 +8177,13 @@
                             'You will see the exact email (recipients, subject, text and PDF) before anything is sent.',
                           )}
                         </p>
-                        <InvoiceSendForm
-                          {invoiceId}
-                          invoiceNumber={rowValue(invoice, 'invoice_number', 'invoiceNumber')}
-                          {locale}
-                          contacts={sendFormFor(invoice).contacts}
-                          prefill={sendFormFor(invoice).prefill}
-                          clientId={sendFormFor(invoice).clientId}
-                          myEmail={String(data.user.email ?? '')}
-                          pdfReady={pdfStatus === 'ready'}
-                          canAddContact={canManageBilling}
-                          alreadySentTo={(data.invoiceEmailDeliveries ?? [])
-                            .filter((delivery) => delivery.invoiceId === invoiceId)
-                            .map((delivery) => String(delivery.recipient ?? ''))}
-                          idPrefix="billing-send"
-                        />
+                        {#if openSendInvoiceId === invoiceId || problemFor('emailInvoice', 'invoiceId', invoiceId)}
+                          {#key invoiceId}
+                            <InvoiceSendPanel inline {invoiceId} {locale}
+                              invoiceNumber={rowValue(invoice, 'invoice_number', 'invoiceNumber')}
+                              pdfReady={pdfStatus === 'ready'} />
+                          {/key}
+                        {/if}
                       </div>
                       <div id="invoice-email-deliveries">
                         {#each (data.invoiceEmailDeliveries ?? []).filter((delivery) => delivery.invoiceId === invoiceId) as delivery}

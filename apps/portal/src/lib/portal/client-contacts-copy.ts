@@ -15,6 +15,8 @@ const copy = {
     'Las personas que reciben esta factura por correo. Marca un contacto o añade uno.',
     'As pessoas que recebem esta fatura por e-mail. Marque um contato ou adicione um.',
   ],
+  recipientsUnavailable: ['The recipients could not be loaded. Try again.', 'No se pudieron cargar los destinatarios. Inténtalo de nuevo.', 'Não foi possível carregar os destinatários. Tente novamente.'],
+  retry: ['Try again', 'Reintentar', 'Tentar novamente'],
   cc: ['Copy to (CC)', 'Copia a (CC)', 'Cópia para (CC)'],
   copyMe: ['Send me a copy', 'Enviarme una copia', 'Enviar uma cópia para mim'],
   addContact: ['Add contact', 'Añadir contacto', 'Adicionar contato'],

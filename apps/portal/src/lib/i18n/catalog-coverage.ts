@@ -294,6 +294,7 @@ export const PORTAL_LITERAL_KEYS = [
   'We could not confirm verification. Check your connection and try again. Your code is still in the form.',
   'You enabled MFA for this account. Enter your authenticator code to sign in.',
   'Too many activation attempts. Wait before trying again. Your name and password are still in the form.',
+  'Try again',
   'Try again in {seconds} seconds.',
   'Activation is temporarily unavailable. Please try again. Your name and password are still in the form.',
   'You are offline. Reconnect and try again. Your name and password are still in the form.',

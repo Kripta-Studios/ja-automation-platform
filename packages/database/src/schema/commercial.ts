@@ -154,6 +154,7 @@ export const projectCommercialPolicies = sqliteTable(
     workerOvertimeMultiplierBps: integer('worker_overtime_multiplier_bps'),
     // "Add overhead per hour" switch (migration 0105); NULL = off.
     overheadEnabled: integer('overhead_enabled', { mode: 'boolean' }),
+    historicalUntil: text('historical_until'),
   },
   (table) => [
     index('project_commercial_policy_lookup_idx').on(

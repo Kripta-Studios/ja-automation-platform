@@ -281,6 +281,7 @@ export type OwnerTimeEditInput = Readonly<{
   breakMinutes: number | null;
   summary: string;
   releaseDraft?: boolean;
+  draftInvoiceId?: string;
   /** Extend (or create) the assignment when the hours land on a day it does not cover. */
   ensureAssignment?: boolean;
 }>;
@@ -1378,7 +1379,10 @@ export class OwnerTimeControls {
     releaseDraft: boolean,
     cause: DraftReleaseCause,
     reason: string,
+    draftInvoiceId?: string,
   ): { row: TimeRow; facts: EntryFacts; released: DraftReleaseResult[] } {
+    if (draftInvoiceId && this.draftInvoiceOf(facts)?.invoiceId !== draftInvoiceId)
+      throw this.staleError();
     if (!releaseDraft || !this.releasable(facts) || row.invoice_id)
       return { row, facts, released: [] };
     const released = releaseFromDraftInvoices(this.sqlite, principal, {
@@ -1653,6 +1657,7 @@ export class OwnerTimeControls {
       operation: 'delete' | 'reopen';
       reason: string;
       releaseDraft?: boolean;
+      draftInvoiceId?: string;
     },
     extra?: ApplyExtra,
   ): ReturnType<OwnerRecordManagement['mutate']> & { releasedDrafts?: DraftReleaseResult[] } {
@@ -1674,6 +1679,7 @@ export class OwnerTimeControls {
         releaseDraft,
         input.operation,
         reason,
+        input.draftInvoiceId,
       );
       ({ row, facts } = release);
       const releasedFrom = [
@@ -1911,7 +1917,7 @@ export class OwnerTimeControls {
       if (!isStrictIsoCalendarDate(input.workDate)) throw new ValidationError('Enter a valid date');
       // The Owner may move hours outside the worker's assignment window, as in the regular
       // Owner time edit (updateTimeEntry: assertEffectiveMembership with the Owner bypass).
-      const release = this.releaseIfConsented(principal, row, facts, releaseDraft, 'edit', reason);
+      const release = this.releaseIfConsented(principal, row, facts, releaseDraft, 'edit', reason, input.draftInvoiceId);
       ({ row, facts } = release);
       const result = this.applyEdit(
         principal,

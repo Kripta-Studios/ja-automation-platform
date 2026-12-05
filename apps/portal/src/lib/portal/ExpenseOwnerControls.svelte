@@ -174,13 +174,14 @@
     editVendor = record.vendor;
     editDescription = record.description;
     editCurrency = record.currency;
-    editAmount = minorToInputText(record.amount_minor, record.currency);
+    const savedAmount = minorToInputText(record.amount_minor, record.currency);
+    editAmount = savedAmount;
     editUsesQuantity = record.quantity != null && record.unit_amount_minor != null;
     editQuantity = record.quantity != null ? String(record.quantity) : '1';
     editUnit =
       record.unit_amount_minor != null
         ? minorToInputText(record.unit_amount_minor, record.currency)
-        : editAmount;
+        : savedAmount;
     chargeTouched = false;
     editReimburseWorker = '';
     editCharge = status.approvalState === 'approved' && status.classificationState === 'unclassified' ? '' : record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable';

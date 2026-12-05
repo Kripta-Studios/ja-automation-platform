@@ -1349,10 +1349,10 @@
                     else await loadRecords(true,false);
                   }} />
               {/if}
-              {#if role === 'owner_admin' && !source.containingInvoice && !reserved(source)}
+              {#if source.type === 'expense' && role === 'owner_admin' && !source.containingInvoice && !reserved(source)}
                 <button type="button" class="text-button" disabled={busy || formBusy || !!invoice || !!uncertainCreate}
                   data-composer-edit-source={source.id} onclick={() => sourceEditor = source}>
-                  {projectRecordsText(locale,source.type === 'expense' ? 'editReceiptSource' : 'editHoursSource')}
+                  {projectRecordsText(locale,'editReceiptSource')}
                 </button>
               {/if}
               {#if source.selectedDependencies.length > 1}<small>{text('group')}</small>{/if}
@@ -1733,7 +1733,7 @@
 </div>
 
 {#if sourceEditor}
-  <ProjectRecordEditSheet kind={sourceEditor.type === 'time' ? 'hours' : 'expenses'}
+  <ProjectRecordEditSheet kind="expenses"
     target={{id:sourceEditor.id,workerName:sourceEditor.workerName,date:sourceEditor.date}}
     {role} {locale} onclose={() => sourceEditor = null}
     onchanged={async () => { sourceEditor = null; if (selected.length) await refreshAfterRateSave(); else await loadRecords(true,false); }} />

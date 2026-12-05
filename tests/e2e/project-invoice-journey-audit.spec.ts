@@ -81,6 +81,55 @@ async function role(page: Page, name: keyof typeof e2eCredentials): Promise<void
   await signIn(page, name);
 }
 
+async function submitWorkedDay(
+  page: Page,
+  projectId: string,
+  day: string,
+  start: string,
+  end: string,
+  note: string,
+): Promise<void> {
+  await page.goto(portal('/time?mode=day&day=' + day + '&lang=en'));
+  const dayForm = page.getByTestId('time-day-form');
+  const choices = page.getByTestId('time-day-project');
+  if (await choices.count()) {
+    await choices.selectOption(projectId);
+  } else {
+    const radio = dayForm.locator('input[name="dayProject"][value="' + projectId + '"]');
+    if (await radio.count()) await radio.check();
+  }
+  await dayForm.getByTestId('time-detail-toggle').click();
+  await dayForm.getByTestId('time-detail-start').fill(start);
+  await dayForm.getByTestId('time-detail-end').fill(end);
+  await dayForm.getByTestId('time-detail-note').fill(note);
+  await dayForm.getByTestId('time-detail-done').click();
+  await action(page, 'saveTimeWeek', () => dayForm.getByTestId('time-day-save').click());
+  await expect(dayForm.getByTestId('time-day-done')).toBeVisible();
+  await action(page, 'saveTimeWeek', () => dayForm.getByTestId('time-day-send').click());
+  await expect(dayForm.getByTestId('time-day-done')).toBeVisible();
+}
+
+async function openOctoberRecords(page: Page, projectId: string): Promise<Locator> {
+  await page.goto(portal('/projects/' + projectId + '?tab=invoices&group=advanced&lang=en'));
+  const composer = page.locator('[data-hub-invoice-advanced] [data-invoice-composer]');
+  const period = composer.locator('form.composer-fields');
+  await period.getByLabel('From', { exact: true }).fill('2026-10-01');
+  await period.getByLabel('Through (included)', { exact: true }).fill('2026-10-31');
+  const show = period.getByRole('button', { name: 'Show records', exact: true });
+  const [inventory] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        response.url().includes('/api/billing/composer?') &&
+        response.url().includes('2026-10-01'),
+    ),
+    show.click(),
+  ]);
+  expect(inventory.ok()).toBe(true);
+  await expect(show).toBeEnabled();
+  return composer;
+}
+
 function artifactWorker() {
   const pointer = readE2EFixturePointer();
   const previousDocumentRoot = process.env.JA_DOCUMENT_ROOT;
@@ -134,7 +183,7 @@ function artifactWorker() {
 
 // One test, one browser, one page: every required viewport is exercised sequentially.
 // The users/client come from the disposable E2E fixture; project rows are created through UI.
-test('new project opens from the dashboard and lands in its project workspace', async ({
+test('new project opens from the project directory and lands in its project workspace', async ({
   page,
 }, info) => {
   const unexpectedErrors: string[] = [];
@@ -150,20 +199,20 @@ test('new project opens from the dashboard and lands in its project workspace', 
   await signIn(page, 'owner');
   for (const viewport of widths) {
     await page.setViewportSize(viewport);
-    await page.goto(portal('/?lang=en'));
-    await page.getByRole('link', { name: 'New project', exact: true }).click();
+    await page.goto(portal('/projects?lang=en'));
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
     const form = page.locator('form[action="?/createProject"]');
     await expect(form).toBeVisible();
     for (const [field, label] of [
       ['clientId', 'Client'],
-      ['name', 'Name'],
+      ['name', 'Project name'],
       ['costCenterCode', 'Cost center code'],
     ] as const) {
       const control = form.locator(`[name="${field}"]`);
       await expect(
         form.getByRole(field === 'clientId' ? 'combobox' : 'textbox', {
           name: label,
-          exact: field !== 'costCenterCode',
+          exact: false,
         }),
       ).toBeVisible();
       await control.scrollIntoViewIfNeeded();
@@ -234,19 +283,17 @@ test('two people submit actual work, Owner selects and approves it, then issues 
       const workDate = `2026-10-${String(index + 1).padStart(2, '0')}`;
       const name = `Invoice journey ${viewport.width} ${randomUUID()}`;
       await role(page, 'owner');
-      await page.goto(portal('/?lang=en'));
-      await page.getByRole('link', { name: 'New project', exact: true }).click();
+      await page.goto(portal('/projects?lang=en'));
+      await page.getByRole('button', { name: 'New project', exact: true }).click();
       const creation = page.locator('form[action="?/createProject"]');
       await creation
         .locator('[name="clientId"]')
         .selectOption('00000000-0000-4000-8000-000000000107');
-      await creation.getByRole('textbox', { name: /^Name\b/u }).fill(name);
-      await creation.locator('#project-create-context > summary').click();
+      await creation.getByRole('textbox', { name: /^Project name\b/u }).fill(name);
       await creation.locator('[name="projectManagerId"]').selectOption(manager.id);
       await creation.locator('[name="costCenterCode"]').fill(`JNY-${Date.now()}${index}`);
       await creation.locator('[name="startDate"]').fill('2026-10-01');
       const people = creation.locator('#project-create-people');
-      await people.locator(':scope > summary').click();
       await people.getByText('Project defaults for people (optional)', { exact: true }).click();
       await people.getByLabel('Save default rates, pay and expense terms for this project').check();
       await people.getByLabel('Terms effective from', { exact: true }).fill('2026-10-01');
@@ -294,25 +341,20 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         name: 'Invoice issuer (J&A Automation)',
         exact: true,
       });
-      const issuerOption = await issuer
-        .locator('option')
-        .evaluateAll((items) =>
-          items
-            .find((item) => item.textContent?.includes('J&A Automation LLC (USD)'))
-            ?.getAttribute('value'),
-        );
-      expect(issuerOption, 'USD issuer must be available').toBeTruthy();
-      await issuer.selectOption(issuerOption!);
+      const issuerOption = 'legal-entity-ja-usa';
+      await expect(issuer.locator('option[value="legal-entity-ja-usa"]')).toHaveText(
+        /J&A Automation LLC.*USD/u,
+      );
+      await issuer.selectOption(issuerOption);
+      const legacyTax = setup.locator('details.hours-tax__advanced');
+      if (!(await legacyTax.evaluate((element) => (element as HTMLDetailsElement).open))) {
+        await legacyTax.locator('summary').click();
+      }
       const tax = setup.getByRole('combobox', { name: 'Labor tax profile', exact: true });
-      const zeroTax = await tax
-        .locator('option')
-        .evaluateAll((items) =>
-          items
-            .find((item) => item.textContent?.includes('Zero Tax Profile'))
-            ?.getAttribute('value'),
-        );
-      expect(zeroTax).toBeTruthy();
-      await tax.selectOption(zeroTax!);
+      await expect(tax.locator('option[value="tax-profile-zero-usd"]')).toContainText(
+        'Zero Tax Profile',
+      );
+      await tax.selectOption('tax-profile-zero-usd');
       await setup.getByRole('button', { name: 'Continue', exact: true }).click();
       for (const worker of workers)
         await expect(
@@ -332,31 +374,13 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         await role(page, worker.role);
         await page.goto(portal(`/projects/${projectId}?lang=en`));
         await expect(page.locator('[data-invoice-composer]')).toHaveCount(0);
-        await page.goto(portal(`/time?project=${projectId}&lang=en`));
-        await page.locator('[data-time-primary-cta]').click();
-        const time = page.locator('form[data-time-entry-surface]').first();
-        await time.locator('[name="projectId"]').selectOption(projectId);
-        await time.locator('[name="workDate"]').fill(workDate);
-        await time.locator('[name="category"]').selectOption('regular');
-        await time.getByLabel('Add start and end times').check();
-        await time.locator('[name="startTime"]').fill('08:00');
-        await time.locator('[name="endTime"]').fill('10:00');
-        const summary = `${name} actual work ${worker.name}`;
-        await time.locator('[name="summary"]').fill(summary);
-        await usable(page, time.getByRole('button', { name: 'Save draft', exact: true }));
-        await action(page, 'createTime', () =>
-          time.getByRole('button', { name: 'Save draft', exact: true }).click(),
-        );
-        await expect(
-          page.getByRole('status').filter({ hasText: /Time draft saved/i }),
-        ).toBeVisible();
-        await page.goto(portal(`/time?from=${workDate}&to=${workDate}&lang=en`));
-        const timeRecord = page.locator('.time-record').filter({ hasText: summary });
-        await action(page, 'submitTime', () =>
-          timeRecord
-            .locator('form[action*="/submitTime"]')
-            .getByRole('button', { name: 'Submit', exact: true })
-            .click(),
+        await submitWorkedDay(
+          page,
+          projectId,
+          workDate,
+          '08:00',
+          '10:00',
+          `${name} actual work ${worker.name}`,
         );
 
         await page.goto(portal(`/expenses?project=${projectId}&lang=en`));
@@ -364,56 +388,45 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         const expense = page.locator('form[data-expense-entry-surface]').first();
         await expense.locator('[name="projectId"]').selectOption(projectId);
         await expense.locator('[name="spentOn"]').fill(workDate);
-        await expense.locator('[name="category"]').selectOption('meals');
-        await expense.locator('.expense-optional-details > summary').click();
+        await expense.getByRole('button', { name: 'Meals', exact: true }).click();
         const vendor = `Journey receipt ${viewport.width} ${worker.name}`;
-        await expense.locator('[name="vendor"]').fill(vendor);
         await expense.locator('[name="amount"]').fill('24.50');
-        await expense.locator('[name="currency"]').selectOption('USD');
-        await expense.locator('[name="whoPaid"]').selectOption('worker');
-        await expense
-          .locator('[name="description"]')
-          .fill('Disposable browser journey meal receipt');
-        await expense.locator('[name="paymentMethod"]').fill('Cash');
+        await expect(
+          expense.locator('[name="amountCurrency"], [name="currency"]').first(),
+        ).toHaveValue('USD');
+        await expense.locator('[name="description"]').fill(vendor);
         await expense.locator('[name="receipt"]').setInputFiles({
           name: 'journey-receipt.png',
           mimeType: 'image/png',
           buffer: receiptPng(vendor),
         });
-        await usable(page, expense.getByRole('button', { name: 'Save draft', exact: true }));
         await action(page, 'createExpense', () =>
-          expense.getByRole('button', { name: 'Save draft', exact: true }).click(),
+          expense.locator('[data-expense-save-send]').click(),
         );
-        await expect(
-          page.getByRole('status').filter({ hasText: /Expense draft saved/i }),
-        ).toBeVisible();
-        const expenseRecord = page.locator('[data-expense-record]').filter({ hasText: vendor });
-        await action(page, 'submitExpense', () =>
-          expenseRecord.getByRole('button', { name: 'Submit', exact: true }).click(),
+        const submittedExpense = db.prepare(
+          'SELECT approval_state AS status FROM expense WHERE project_id=? AND worker_id=? AND spent_on=? AND description=?',
         );
+        await expect
+          .poll(() => submittedExpense.get(projectId, worker.id, workDate, vendor)?.status)
+          .toBe('submitted');
         if (worker.role === 'worker') {
           await page.goto(portal(`/reports?project=${projectId}&lang=en`));
-          await page.locator('[data-report-primary-cta]').click();
+          await page.locator('[data-report-quick-daily]').click();
           const report = page.locator('form[data-report-entry-surface="daily"]');
           await report.locator('[name="projectId"]').selectOption(projectId);
+          await report.getByRole('button', { name: /change date/i }).click();
           await report.locator('[name="workDate"]').fill(workDate);
+          await report.locator('details.quick-more summary').click();
           await report.locator('[name="siteShift"]').fill('Fixture morning shift');
-          await report.locator('[name="summary"]').fill(`${name} daily report`);
-          await report
-            .locator('[name="tasksCompleted"]')
-            .fill('Recorded actual work and the meal receipt.');
-          await usable(
-            page,
-            report.getByRole('button', { name: 'Save daily report', exact: true }),
+          await report.locator('[data-report-quick-text]').fill(`${name} daily report`);
+          await action(page, 'createDailyReport', () =>
+            report.locator('[data-report-quick-draft]').click(),
           );
-          await report.getByRole('button', { name: 'Save daily report', exact: true }).click();
-          await expect(page.getByText('Daily report draft saved', { exact: true })).toBeVisible();
         }
       }
 
       await role(page, 'owner');
-      await page.goto(portal(`/projects/${projectId}?tab=work&lang=en`));
-      let composer = page.locator('[data-invoice-composer]');
+      let composer = await openOctoberRecords(page, projectId);
       await expect(composer.locator('.composer-records > .composer-record')).toHaveCount(4);
       for (const label of await composer.locator('.composer-select').all())
         await usable(page, label);
@@ -439,6 +452,7 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         for (const [field, value] of Object.entries({
           effectiveFrom: '2026-01-01',
           legalName: 'E2E J&A Issuer',
+          taxIdentifier: 'SYNTHETIC-E2E-USA',
           addressLine1: '1 Fixture Street',
           locality: 'Miami',
           postalCode: '33101',
@@ -451,8 +465,7 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         await action(page, 'createCanonicalLegalEntityRevision', () =>
           revision.locator('button[type="submit"]').click(),
         );
-        await page.goto(portal(`/projects/${projectId}?tab=work&lang=en`));
-        await composer.getByRole('button', { name: 'Show records', exact: true }).click();
+        await openOctoberRecords(page, projectId);
       }
       const authority = composer
         .locator('form')
@@ -487,22 +500,22 @@ test('two people submit actual work, Owner selects and approves it, then issues 
       await expect(
         composer.locator('.composer-records > .composer-record input:checked'),
       ).toHaveCount(4);
-      await composer.getByRole('button', { name: /Approve selected pending records/ }).click();
+      await composer.getByRole('button', { name: /^Approve & include \(\d+\)$/u }).click();
       await expect(
-        composer.getByRole('button', { name: /Approve selected pending records/ }),
+        composer.getByRole('button', { name: /^Approve & include \(\d+\)$/u }),
       ).toHaveCount(0);
-      for (let expenseIndex = 0; expenseIndex < 2; expenseIndex++) {
-        await composer
-          .getByRole('button', { name: 'Apply configured expense conditions', exact: true })
-          .first()
-          .click();
-        await expect(
-          composer.getByRole('button', {
-            name: 'Apply configured expense conditions',
-            exact: true,
-          }),
-        ).toHaveCount(1 - expenseIndex);
-      }
+      const approvedExpenses = db.prepare(
+        'SELECT approval_state,commercial_classification_state,billing_amount_minor FROM expense WHERE project_id=? ORDER BY worker_id',
+      );
+      await expect
+        .poll(() => approvedExpenses.all(projectId))
+        .toEqual(
+          workers.map(() => ({
+            approval_state: 'approved',
+            commercial_classification_state: 'classified',
+            billing_amount_minor: 2450,
+          })),
+        );
       await composer.getByRole('button', { name: 'Calculate invoice', exact: true }).click();
       await expect(
         composer.getByRole('button', { name: 'Save invoice draft', exact: true }),
@@ -593,37 +606,22 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         body: await page.screenshot(),
         contentType: 'image/png',
       });
-      await page.goto(portal(`/projects/${projectId}?tab=work&lang=en`));
-      composer = page.locator('[data-invoice-composer]');
+      composer = await openOctoberRecords(page, projectId);
       if (index === 0) {
         // Add fresh actual sources in the same period, then save disjoint selected drafts.
         for (const worker of workers) {
           await role(page, worker.role);
-          await page.goto(portal(`/time?project=${projectId}&lang=en`));
-          await page.locator('[data-time-primary-cta]').click();
-          const time = page.locator('form[data-time-entry-surface]').first();
-          await time.locator('[name="projectId"]').selectOption(projectId);
-          await time.locator('[name="workDate"]').fill('2026-10-07');
-          await time.locator('[name="category"]').selectOption('regular');
-          await time.getByLabel('Add start and end times').check();
-          await time.locator('[name="startTime"]').fill('11:00');
-          await time.locator('[name="endTime"]').fill('12:00');
-          const summary = `${name} extra ${worker.name}`;
-          await time.locator('[name="summary"]').fill(summary);
-          await action(page, 'createTime', () =>
-            time.getByRole('button', { name: 'Save draft', exact: true }).click(),
-          );
-          await page.goto(portal('/time?from=2026-10-07&to=2026-10-07&lang=en'));
-          await action(page, 'submitTime', () =>
-            page
-              .locator('.time-record')
-              .filter({ hasText: summary })
-              .getByRole('button', { name: 'Submit', exact: true })
-              .click(),
+          await submitWorkedDay(
+            page,
+            projectId,
+            '2026-10-07',
+            '11:00',
+            '12:00',
+            `${name} extra ${worker.name}`,
           );
         }
         await role(page, 'owner');
-        await page.goto(portal(`/projects/${projectId}?tab=work&lang=en`));
+        await openOctoberRecords(page, projectId);
         await expect(composer.locator('.composer-records > .composer-record')).toHaveCount(6);
         for (const [workerIndex, worker] of workers.entries()) {
           await composer
@@ -635,9 +633,9 @@ test('two people submit actual work, Owner selects and approves it, then issues 
           await expect(
             composer.locator('.composer-records > .composer-record input:checked'),
           ).toHaveCount(1);
-          await composer.getByRole('button', { name: /Approve selected pending records/ }).click();
+          await composer.getByRole('button', { name: /^Approve & include \(\d+\)$/u }).click();
           await expect(
-            composer.getByRole('button', { name: /Approve selected pending records/ }),
+            composer.getByRole('button', { name: /^Approve & include \(\d+\)$/u }),
           ).toHaveCount(0);
           await composer.getByRole('button', { name: 'Calculate invoice', exact: true }).click();
           await expect(
@@ -675,7 +673,7 @@ test('two people submit actual work, Owner selects and approves it, then issues 
         ).toEqual([]);
       }
       await role(page, 'finance');
-      await page.goto(portal(`/projects/${projectId}?tab=work&lang=en`));
+      await openOctoberRecords(page, projectId);
       await expect(
         page.locator('[data-invoice-composer] .composer-records > .composer-record'),
       ).toHaveCount(index === 0 ? 6 : 4);

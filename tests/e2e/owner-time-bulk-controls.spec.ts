@@ -3,6 +3,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { createDatabase, PortalRepository } from '@ja/database';
 import { e2eCredentials, e2eLifecycleFixturesFor, portal, signIn } from './auth.js';
 import { readE2EFixturePointer } from './environment.js';
+import { liveSessionPrincipal } from './support/live-session.js';
 import { e2eCostCenter } from './project-cost-center.js';
 import { visibleEnglishLeftovers } from './support/visible-locale-audit.js';
 import { readyToInvoiceHoursHref } from '../../apps/portal/src/lib/portal/ready-to-invoice-link.js';
@@ -22,7 +23,7 @@ function seedApprovedHours(testInfo: TestInfo, instance: number) {
     const userId = (email: string) =>
       (db.sqlite.prepare('SELECT id FROM user WHERE email=?').get(email) as { id: string }).id;
     const repository = new PortalRepository(db.sqlite);
-    const owner = repository.principalFor(userId(e2eCredentials.owner.email));
+    const owner = liveSessionPrincipal(db.sqlite, repository, userId(e2eCredentials.owner.email));
     const workerId = userId(e2eCredentials.worker.email);
     const projectId = repository.createProject(owner, {
       clientId: e2eLifecycleFixturesFor(testInfo.project.name).client.id,
@@ -45,8 +46,12 @@ function seedApprovedHours(testInfo: TestInfo, instance: number) {
         reason: 'Open disposable bulk hours project',
       });
     repository.assignWorker(owner, { projectId, workerId, startsOn: '2026-01-01' });
-    const worker = repository.principalFor(workerId);
-    const ids = ['2026-11-02', '2026-11-03'].map((workDate) => {
+    const worker = liveSessionPrincipal(db.sqlite, repository, workerId);
+    // The same worker is seeded by every viewport and both tests: give each its own two days
+    // so no day goes over the 24 h limit.
+    const slot = evidenceViewports.indexOf(testInfo.project.name) * 2 + instance;
+    const day = (offset: number) => `2026-11-${String(2 + slot * 2 + offset).padStart(2, '0')}`;
+    const ids = [day(0), day(1)].map((workDate) => {
       const entry = repository.createTimeEntry(worker, {
         projectId,
         workDate,

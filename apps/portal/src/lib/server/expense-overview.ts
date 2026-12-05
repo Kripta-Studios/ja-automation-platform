@@ -61,12 +61,15 @@ export function captureExpenses(
   const today = input.today ?? iso(new Date());
   const weeks = Math.min(104, Math.max(CAPTURE_WEEKS, Math.floor(input.weeks) || CAPTURE_WEEKS));
   const from = addDays(monday(today), -7 * weeks);
+  // The record a link asks to open (`?edit=`) is kept even when someone else recorded it: the
+  // rows are already what this person may see, and an Owner edits other people's expenses.
   const mine = rows.filter(
     (row) =>
       row.approval_state !== 'void' &&
       (text(row, 'worker_id') === input.userId ||
         text(row, 'crew_recorded_by_user_id') === input.userId ||
-        Boolean(input.createdByMe?.has(text(row, 'id')))),
+        Boolean(input.createdByMe?.has(text(row, 'id'))) ||
+        (Boolean(input.editId) && text(row, 'id') === input.editId)),
   );
   const open = (row: Row) => ['draft', 'needs_changes'].includes(text(row, 'approval_state'));
   const recent = mine

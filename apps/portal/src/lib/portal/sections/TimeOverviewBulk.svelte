@@ -145,6 +145,7 @@
     return add !== null && add !== 0 && add >= -600 && add <= 600 ? { addMinutes: add } : null;
   });
   /** The consent the last refusal asked for, sent again with the same change. */
+  let consentedDrafts = $state<Record<string, string>>({});
   let consent = $state<{ releaseDraft: boolean; ensureAssignment: boolean }>({
     releaseDraft: false,
     ensureAssignment: false,
@@ -207,11 +208,11 @@
    */
   const continueOffer = $derived.by(() => {
     const rows = blocked ?? [];
-    if (!rows.length || outcome !== 'edit') return null;
+    if (!rows.length || !outcome || outcome === 'revert_external') return null;
     const drafts = rows.filter(
       (item) => item.code === 'on_draft_invoice' && item.fix?.action === 'release_draft',
     );
-    const outside = rows.filter((item) => item.code === 'no_assignment');
+    const outside = rows.filter((item) => outcome === 'edit' && item.code === 'no_assignment');
     if (drafts.length + outside.length !== rows.length) return null;
     const labels = [...new Set(drafts.map((item) => item.invoice?.number || '').filter(Boolean))];
     return { drafts: drafts.length > 0, extend: outside.length > 0, labels };
@@ -219,6 +220,7 @@
 
   const chooseOutcome = (op: OverviewBulkOp) => {
     outcome = op;
+    consentedDrafts = {};
     consent = { releaseDraft: false, ensureAssignment: false };
     preset = op === 'mark_external' ? 'presetMarkOutside' : '';
     otherText = '';
@@ -313,11 +315,19 @@
       document.querySelector<HTMLElement>('[data-bulk-problem]')?.focus();
       return;
     }
+    if (next.releaseDraft && blocked) {
+      consentedDrafts = { ...consentedDrafts, ...Object.fromEntries(
+        blocked.flatMap(row => row.code === 'on_draft_invoice' && row.invoice ? [[row.id, row.invoice.id]] : [])
+      ) };
+    }
     consent = { ...consent, ...next };
     saving = true;
     blocked = null;
     failure = null;
-    const items = selected.map((item) => ({ id: item.id, version: item.version }));
+    const items = selected.map((item) => ({
+      id: item.id, version: item.version,
+      ...(consent.releaseDraft ? { draftInvoiceId: consentedDrafts[item.id] ?? null } : {}),
+    }));
     const ref = reference.trim();
     try {
       const { status, data } = await post({
@@ -328,7 +338,7 @@
           ? { income: { amount: typedIncome, currency: incomeCurrency, invoiceDate: incomeDate } }
           : {}),
         ...(operation === 'edit' && editChange ? { change: editChange } : {}),
-        ...(operation === 'edit' && consent.releaseDraft ? { releaseDraft: true } : {}),
+        ...(consent.releaseDraft ? { releaseDraft: true } : {}),
         ...(operation === 'edit' && consent.ensureAssignment ? { ensureAssignment: true } : {}),
         items,
       });

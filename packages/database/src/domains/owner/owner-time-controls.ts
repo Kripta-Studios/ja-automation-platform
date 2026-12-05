@@ -920,7 +920,7 @@ export class OwnerTimeControls {
           return block(
             'on_draft_invoice',
             locked ? MESSAGES.lockedDraft : MESSAGES.onInvoice,
-            live,
+            { ...live, number: live.number || facts.holder?.label || live.id },
           );
         }
         // A draft with finalized evidence (PDF variant, locked link) is opened, not released.
@@ -2103,7 +2103,7 @@ export class OwnerTimeControls {
        * selection (one project), split over the entries by their hours.
        */
       income?: ExternalIncomeInput | null;
-      items: ReadonlyArray<{ id: string; version: number }>;
+      items: ReadonlyArray<{ id: string; version: number; draftInvoiceId?: string | null }>;
     },
   ): OwnerTimeBatchResult {
     const operation = input?.operation;
@@ -2175,7 +2175,7 @@ export class OwnerTimeControls {
         const entryFacts = row ? facts.get(row.id) : undefined;
         let found = !row
           ? block('not_found', MESSAGES.notFound)
-          : row.version !== item.version
+          : row.version !== item.version || (releaseDraft && (this.draftInvoiceOf(entryFacts!)?.invoiceId ?? null) !== (item.draftInvoiceId ?? null))
             ? block('stale', MESSAGES.stale)
             : this.operationBlock(operation, row, entryFacts!, isOwner, releaseDraft);
         if (!found && row && change) {

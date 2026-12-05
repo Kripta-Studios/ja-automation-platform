@@ -55,7 +55,7 @@ const bodySchema = z
     releaseDraft: z.boolean().optional(),
     ensureAssignment: z.boolean().optional(),
     items: z
-      .array(z.object({ id, version: z.number().int().min(1) }).strict())
+      .array(z.object({ id, version: z.number().int().min(1), draftInvoiceId: id.nullable().optional() }).strict())
       .min(1)
       .max(200),
   })

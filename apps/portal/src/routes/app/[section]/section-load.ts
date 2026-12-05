@@ -857,7 +857,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
                         if (!state) return [];
                         const ops = (Object.keys(state.ops) as ExpenseBulkOp[]).filter(op => {
                           const block = state.ops[op];
-                          return block === null || (owner && block.fix?.action === 'release_draft' && op !== 'revert_external');
+                          return block === null || (block.fix?.action === 'release_draft' && op !== 'revert_external' && (owner || op === 'mark_external'));
                         });
                         return [{ id: state.id, version: state.version, amountMinor: state.amountMinor,
                           currency: state.currency, date: state.spentOn, workerName: String(row.worker_name ?? ''), ops }];

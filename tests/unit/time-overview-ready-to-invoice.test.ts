@@ -187,6 +187,16 @@ describe('Owner/Finance drill-down billing payload', () => {
     expect(JSON.stringify(billing)).not.toContain('message');
   });
 
+  it('offers draft release for owner changes and the finance mark, with the original block still visible', () => {
+    const { entries } = overviewEntries([row('a', 'approved', 'billable', null)], { workerId: '', status: '', find: '' });
+    const draft = { code: 'on_draft_invoice', invoice: { ...invoice, state: 'draft' }, fix: { action: 'release_draft', href: '/app/billing/invoices/inv-1' } };
+    const statuses = new Map([['a', status({ edit: draft, delete: draft, reopen: draft, mark_external: draft, revert_external: { code: 'not_external', invoice: null } })]]);
+    const asRole = (canOwner: boolean) => overviewDrillBilling({ canOwner, pageEntries: entries, allEntries: entries, statuses });
+    expect(asRole(true).selectable[0]?.ops).toEqual(['mark_external', 'reopen', 'delete', 'edit']);
+    expect(asRole(false).selectable[0]?.ops).toEqual(['mark_external']);
+    expect(asRole(true).rows.a?.ops.edit).toEqual(draft);
+  });
+
   it('does not hand over every entry when the drill is larger than the limit', () => {
     const many = Array.from({ length: 3 }, (_, index) => row(`e${index}`, 'approved', 'billable', null));
     const { entries } = overviewEntries(many, { workerId: '', status: '', find: '' });

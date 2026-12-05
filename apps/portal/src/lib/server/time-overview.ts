@@ -542,7 +542,9 @@ export function overviewDrillBilling(input: {
   for (const entry of source) {
     const status = input.statuses.get(entry.id);
     if (!status) continue;
-    const ops = OVERVIEW_BULK_OPS.filter((op) => status.ops[op] === null);
+    const ops = OVERVIEW_BULK_OPS.filter(op =>
+      status.ops[op] === null || (status.ops[op]?.fix?.action === 'release_draft' && (input.canOwner || op === 'mark_external'))
+    );
     if (!ops.length) continue;
     selectable.push({
       id: entry.id,

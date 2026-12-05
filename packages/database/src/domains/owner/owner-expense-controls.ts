@@ -834,7 +834,9 @@ export class OwnerExpenseControls {
       if (live.state === 'draft') {
         if (facts.holder?.releasable) {
           if (releaseDraft) return null;
-          return block('on_draft_invoice', locked ? MESSAGES.locked : MESSAGES.onInvoice, live);
+          return block('on_draft_invoice', locked ? MESSAGES.locked : MESSAGES.onInvoice, {
+            ...live, number: live.number || facts.holder.label,
+          });
         }
         return block('locked', MESSAGES.locked, live);
       }

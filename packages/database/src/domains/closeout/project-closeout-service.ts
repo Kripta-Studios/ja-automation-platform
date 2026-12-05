@@ -1276,7 +1276,7 @@ export class ProjectCloseoutService {
         .prepare(
           'INSERT INTO project_closeout_reopen_event(id,series_id,revision_id,reopened_by,reopened_at,reason) VALUES(?,?,?,?,?,?)',
         )
-        .run(newId(), row.series_id, row.id, principal.userId, timestamp, clean);
+        .run(newId(), row.series_id, row.id, principal.userId, timestamp, storedAuditReason(clean));
       this.deps.audit(
         principal,
         'project_closeout.reopen',

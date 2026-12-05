@@ -1402,10 +1402,7 @@ export class CrewLeaderRepository {
     assertWeekStart(input.weekStart);
     if (input.cells.length > 300) throw new ValidationError('Too many timesheet cells');
     const weekEnd = shiftDate(input.weekStart, 6);
-    const reason =
-      input.correctionReason?.trim() && input.correctionReason.trim().length >= 3
-        ? input.correctionReason.trim().slice(0, 2000)
-        : 'Hours corrected after reviewer request';
+    const reason = input.correctionReason?.trim().slice(0, 2000) ?? '';
     const names = new Map<string, string>();
     const nameOf = (id: string) => {
       if (!names.has(id)) names.set(id, this.personName(id));

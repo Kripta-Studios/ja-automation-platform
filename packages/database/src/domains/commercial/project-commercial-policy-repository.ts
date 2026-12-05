@@ -45,7 +45,7 @@ export type ProjectOverheadInput = Readonly<{
   projectId: string;
   enabled: boolean;
   effectiveFrom: string;
-  reason: string;
+  reason?: string;
 }>;
 
 export type ProjectOverheadState = Readonly<{
@@ -665,7 +665,7 @@ export class ProjectCommercialPolicyRepository {
         change: 'overhead_enabled',
         before: { overheadEnabled: before },
         after: { overheadEnabled: input.enabled },
-        reason,
+        reason: reason || null,
         actorRole: principal.role,
       });
       return this.projectOverheadState(principal, input.projectId);

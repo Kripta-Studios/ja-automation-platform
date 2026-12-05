@@ -209,6 +209,8 @@ describe('R2 cancel and make a new one', () => {
     const input = { expectedVersion: version, reason: 'Wrong hours', idempotencyKey: 'cancel-request-0002' };
     const first = cancelInvoiceAndPrepareReplacement(s.f.sqlite, s.finance, invoiceId, input);
     const second = cancelInvoiceAndPrepareReplacement(s.f.sqlite, s.finance, invoiceId, input);
+    expect(() => s.f.repository.voidInvoice(s.finance, invoiceId, input.reason, 'cancel-replace:' + input.idempotencyKey)).not.toThrow();
+    expect(() => s.f.repository.voidInvoice(s.finance, invoiceId, 'Different note', 'cancel-replace:' + input.idempotencyKey)).toThrow(/already used/);
     expect(second).toEqual({ ...first, replayed: true });
     expect(
       s.f.sqlite.prepare("SELECT COUNT(*) n FROM invoice_event WHERE invoice_id=? AND event_type='void'").get(invoiceId),

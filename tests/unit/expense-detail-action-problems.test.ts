@@ -229,22 +229,14 @@ describe('expense detail action problems', () => {
     });
   });
 
-  it('reports a short withdrawal reason beside the field', async () => {
-    const result = await submit('withdrawCorrectionDraft', {
-      recordType: 'expense',
-      correctionId,
-      version: '2',
-      reason: 'x',
-    });
-    expect(result).toMatchObject({
-      status: 400,
-      data: {
-        code: 'EXPENSE_CORRECTION_WITHDRAW_REASON_INVALID',
-        values: { reason: 'x' },
-        fieldErrors: { reason: ['problem.expenseDetail.withdrawReasonInvalid'] },
-      },
-    });
-    expect(repository.withdrawCorrectionDraft).not.toHaveBeenCalled();
+  it('passes a short withdrawal note through to the repository', async () => {
+    repository.withdrawCorrectionDraft.mockReturnValue({ originalId: expenseId });
+    await expect(submit('withdrawCorrectionDraft', {
+      recordType: 'expense', correctionId, version: '2', reason: 'x',
+    })).rejects.toMatchObject({status:303});
+    expect(repository.withdrawCorrectionDraft).toHaveBeenCalledWith(
+      expect.anything(),expect.objectContaining({reason:'x'}),
+    );
   });
 
   it('keeps access denial role-safe', async () => {

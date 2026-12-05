@@ -130,9 +130,9 @@ describe('Owner time controls: copy', () => {
   });
 
   it('uses short reason placeholders and confirmation lines', () => {
-    expect(timeOwnerControlsText('en', 'reasonPlaceholder')).toBe('At least 3 characters');
-    expect(timeOwnerControlsText('es', 'reasonPlaceholder')).toBe('Mínimo 3 caracteres');
-    expect(timeOwnerControlsText('pt', 'reasonPlaceholder')).toBe('Mínimo 3 caracteres');
+    expect(timeOwnerControlsText('en', 'reasonPlaceholder')).toBe('Optional note');
+    expect(timeOwnerControlsText('es', 'reasonPlaceholder')).toBe('Nota opcional');
+    expect(timeOwnerControlsText('pt', 'reasonPlaceholder')).toBe('Nota opcional');
     expect(timeOwnerControlsText('en', 'reopenedDone')).toBe('Reopened as draft.');
     expect(timeOwnerControlsText('en', 'revertedDone')).toBe('Billable again.');
     expect(timeOwnerControlsText('en', 'deletedNotice')).toBe('Hours deleted.');

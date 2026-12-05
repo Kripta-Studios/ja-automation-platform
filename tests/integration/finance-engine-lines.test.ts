@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { quickInvoiceCreate, quickInvoicePreview } from '../../apps/portal/src/lib/server/billing-quick-invoice.ts';
 import {
+  cancelInvoiceAndPrepareReplacement,
+  cancelInvoicePreview,
   financeBreakdown,
   financeLines,
   financeSummary,
@@ -91,6 +93,17 @@ describe('independent expense recovery and worker refunds', () => {
     const lines = f.engine().projectEconomics(f.project.id, '2026-11-01', '2026-11-30', f.finance).lines;
     expect(totalsJson(totalsOf(lines, 'EUR'))).toMatchObject({ incomeMinor: '20000', costMinor: '10000', profitMinor: '10000' });
     expect(quickInvoicePreview(ctx, { ...scope, periodStart: '2026-11-13', periodEnd: '2026-11-13' }).subtotalMinor).toBe('0');
+    const cancellation = cancelInvoicePreview(f.sqlite, f.finance, created.invoiceId);
+    cancelInvoiceAndPrepareReplacement(f.sqlite, f.finance, created.invoiceId, {
+      expectedVersion: cancellation.version, expectedRevision: cancellation.revision,
+      idempotencyKey: 'cancel-income-only-repeat',
+    });
+    expect(readOriginal()).toEqual(originalLine);
+    expect(f.v3.projectFinance(f.finance, f.project.id).receivableMinor).toBe(originalBalance.toString());
+    expect(f.sqlite.prepare("SELECT invoice_id FROM invoice_source WHERE source_type='expense' AND source_id=?").all(receipt))
+      .toEqual([{invoice_id:original}]);
+    expect(totalsJson(totalsOf(f.engine().projectEconomics(f.project.id, '2026-11-01', '2026-11-30', f.finance).lines, 'EUR')))
+      .toMatchObject({incomeMinor:'10000', costMinor:'10000', profitMinor:'0'});
   });
 
   it('keeps customer recovery, worker cost, and outstanding cash separate', () => {

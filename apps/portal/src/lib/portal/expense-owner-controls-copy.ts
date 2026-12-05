@@ -356,6 +356,9 @@ const onInvoiceNoNumber: Triple = [
 
 /** Server sentences (OwnerExpenseControls, its routes, classification) in the viewer's language. */
 export const expenseOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
+  'Choose a supported currency': ['Choose a supported currency', 'Elige una moneda admitida.', 'Escolha uma moeda aceita.'],
+  'Enter the receipt amount in the selected currency': ['Enter the receipt amount in the selected currency', 'Introduce el importe del recibo en la moneda seleccionada.', 'Digite o valor do recibo na moeda selecionada.'],
+  'The note must be 2000 characters or fewer': ['The note must be 2000 characters or fewer', 'Usa hasta 2000 caracteres para la nota.', 'Use até 2000 caracteres na nota.'],
   'This person has no assignment on this project for that day. Extend the assignment first.': [
     'This person has no assignment on this project for that day. Extend the assignment first.',
     'Esta persona no tiene asignación en este proyecto ese día. Amplía primero la asignación.',
@@ -407,11 +410,6 @@ export const expenseOwnerControlsServerCopy: Readonly<Record<string, Triple>> = 
     'Choose a valid category',
     'Elige una categoría válida',
     'Escolha uma categoria válida',
-  ],
-  'A reason between 3 and 2000 characters is required': [
-    'A reason between 3 and 2000 characters is required',
-    'Hace falta un motivo de 3 a 2000 caracteres',
-    'É preciso um motivo de 3 a 2000 caracteres',
   ],
   'Owner administration required': [
     'Owner administration required',

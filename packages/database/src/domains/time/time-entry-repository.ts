@@ -1292,8 +1292,6 @@ export class TimeEntryRepository {
   ) {
     this.deps.assertActive(principal);
     const reviewReason = reason?.trim() || undefined;
-    if (decision !== 'approved' && !reviewReason)
-      throw this.deps.errors.validation('A reason is required');
     this.deps.transaction(() => {
       // The project/state/version read must occur after BEGIN IMMEDIATE. A
       // separate SQLite connection can otherwise change a submitted row in

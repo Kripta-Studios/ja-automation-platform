@@ -161,9 +161,9 @@ const copy = {
   presetOther: ['Other', 'Otro', 'Outro'],
   otherLabel: ['Describe the reason', 'Describe el motivo', 'Descreva o motivo'],
   otherHint: [
-    'Between 3 and 2000 characters.',
-    'Entre 3 y 2000 caracteres.',
-    'Entre 3 e 2000 caracteres.',
+    'Up to 2000 characters.',
+    'Hasta 2000 caracteres.',
+    'Até 2000 caracteres.',
   ],
   reasonMissing: ['Use up to 2,000 characters.', 'Usa hasta 2000 caracteres.', 'Use até 2000 caracteres.'],
   reference: [

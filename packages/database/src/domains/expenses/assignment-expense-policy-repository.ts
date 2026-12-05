@@ -26,7 +26,7 @@ export type AssignmentExpensePolicyInput = Readonly<{
   workerReimbursement: WorkerReimbursementMode;
   clientRecovery: ClientRecoveryMode;
   markupBps?: number;
-  reason: string;
+  reason?: string;
 }>;
 
 export type ExpensePolicyContext = Readonly<{
@@ -211,14 +211,14 @@ export class AssignmentExpensePolicyRepository {
   private assertPreferenceInput(
     mode: ReimbursementPreference,
     effectiveFrom: string,
-    reason: string,
+    reason: string | undefined,
   ): string {
     if (mode !== null && !['at_cost', 'none'].includes(mode))
       throw new ValidationError('Worker reimbursement preference is invalid');
     date(effectiveFrom, 'Reimbursement effective date');
-    const trimmed = reason.trim();
-    if (trimmed.length < 3 || trimmed.length > 2000)
-      throw new ValidationError('Reason must be 3 to 2000 characters');
+    const trimmed = storedAuditReason(reason, 3);
+    if (trimmed.length > 2000)
+      throw new ValidationError('The note must be at most 2000 characters.');
     return trimmed;
   }
 
@@ -361,7 +361,7 @@ export class AssignmentExpensePolicyRepository {
       expectedVersion: number;
       mode: ReimbursementPreference;
       effectiveFrom: string;
-      reason: string;
+      reason?: string;
     },
   ): void {
     this.assertFinance(principal);
@@ -400,7 +400,7 @@ export class AssignmentExpensePolicyRepository {
       expectedVersion: number;
       mode: ReimbursementPreference;
       effectiveFrom: string;
-      reason: string;
+      reason?: string;
     },
   ): void {
     this.assertFinance(principal);

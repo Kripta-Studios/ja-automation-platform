@@ -108,7 +108,6 @@ describe('digital work coordination', () => {
       caseId: opened.id,
       expectedVersion: 1,
       manifestSha256: opened.manifestSha256,
-      reason: 'Checked dated source inventory',
       requestKey: 'case-review-001',
     });
     expect(reviewed.reviewCurrent).toBe(true);
@@ -174,7 +173,7 @@ describe('digital work coordination', () => {
       caseId: opened.id,
       expectedVersion: 1,
       manifestSha256: opened.manifestSha256,
-      reason: 'Checked all sources',
+      reason: 'a',
       requestKey: 'case-review-002',
     });
     f.sqlite

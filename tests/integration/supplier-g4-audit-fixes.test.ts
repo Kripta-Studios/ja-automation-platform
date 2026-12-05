@@ -209,7 +209,7 @@ describe('supplier time categories and scope (T21, T46)', () => {
 });
 
 describe('revoking an installation authorization (T06)', () => {
-  it('requires a reason and ends the memberships the authorization created', () => {
+  it('ends exactly the authorized memberships when no reason is supplied', () => {
     const { fixture, suppliers, grant, coordinator, technician } = setup();
     const draft = suppliers.createTime(coordinator, {
       workerId: technician.id,
@@ -220,10 +220,8 @@ describe('revoking an installation authorization (T06)', () => {
       summary: 'Planned future shift',
     });
     expect(draft.id).toBeTruthy();
-    expect(() => suppliers.revokeProject(fixture.owner, { id: grant.id })).toThrow(ValidationError);
     const result = suppliers.revokeProject(fixture.owner, {
       id: grant.id,
-      reason: 'Installation finished',
     });
     expect(result.endedAssignments).toBe(2);
     expect(membership(fixture, coordinator.userId)).toMatchObject({
@@ -241,7 +239,7 @@ describe('revoking an installation authorization (T06)', () => {
           "SELECT json_extract(details_json,'$.reason') reason FROM audit_event WHERE action='supplier.revoke' AND entity_id=?",
         )
         .get(grant.id),
-    ).toEqual({ reason: 'Installation finished' });
+    ).toEqual({ reason: '' });
   });
 
   it('explains a coordinator of another supplier instead of a generic refusal', () => {

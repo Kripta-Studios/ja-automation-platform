@@ -69,11 +69,6 @@ const copy = {
   ],
   incomplete: ['not complete', 'incompleto', 'incompleto'],
   reason: ['Reason (optional, saved in the history)', 'Motivo (opcional, queda en el historial)', 'Motivo (opcional, fica no histórico)'],
-  reasonEmpty: [
-    'Write why you recalculate the cost.',
-    'Escribe por qué recalculas el coste.',
-    'Escreva por que você recalcula o custo.',
-  ],
   confirmYes: ['Recalculate the cost', 'Recalcular el coste', 'Recalcular o custo'],
   confirmNo: ['Keep the current cost', 'Mantener el coste actual', 'Manter o custo atual'],
   working: ['Recalculating…', 'Recalculando…', 'Recalculando…'],

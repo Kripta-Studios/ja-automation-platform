@@ -78,7 +78,7 @@ describe('POST /app/api/time/owner-controls/batch guards', () => {
       { ...valid, items: [{ id: 'time-1', version: 2, minutes: 60 }] },
       { ...valid, operation: 'revert_external' },
       { ...valid, operation: 'edit' },
-      { ...valid, reason: 'x' },
+      { ...valid, reason: 'x'.repeat(2001) },
       { ...valid, items: [] },
       { ...valid, items: [{ id: '../etc', version: 1 }] },
       { ...valid, items: [{ id: 'time-1', version: 0 }] },

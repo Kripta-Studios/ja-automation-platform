@@ -2222,7 +2222,7 @@ function buildAttention(
     for (const source of projectExpenses) {
       const holder = source.containingInvoice?.id;
       if (holder && !frozenReceipts.has(holder)) frozenReceipts.set(holder, repeatableInvoiceLines(context.sqlite,input.projectId,holder));
-      const prior = holder ? frozenReceipts.get(holder)?.filter(line => line.sourceType==='expense' && line.sourceId===source.id && line.currency===String(source.currency)) : undefined;
+      const prior = holder ? frozenReceipts.get(holder)?.filter(line => line.sourceType==='expense' && line.sourceId===source.id && line.currency===base.preview.currency && (!base.preview.issuerLegalEntityId || line.issuerId===base.preview.issuerLegalEntityId)) : undefined;
       const repeat = prior?.length === 1 ? prior[0] : undefined;
       const row = (detail.get(source.id) ?? {}) as Row;
       let policyAvailable = false;

@@ -206,16 +206,13 @@ describe('back-office expense editing (R5 on R2)', () => {
     expect(() => f.controls.editExpense(f.backOffice(), f.edit(id))).toThrow(AccessDeniedError);
   });
 
-  it('waiting expense: saved in place with the reason, still waiting (B3); no reason refused', () => {
+  it('waiting expense: saved in place without a note, still waiting (B3)', () => {
     const f = setup();
     f.grant(true);
     const id = f.submitted();
-    expect(() => f.changes().editExpense(f.backOffice(), f.edit(id, { reason: '' }))).toThrow(
-      ValidationError,
-    );
     const result = f.changes().editExpense(
       f.backOffice(),
-      f.edit(id, { description: 'Lodging, two nights', amountMinor: 13_000 }),
+      f.edit(id, { description: 'Lodging, two nights', amountMinor: 13_000, reason: '' }),
     );
     expect(result.outcome).toBe('saved');
     expect(f.row(id)).toMatchObject({

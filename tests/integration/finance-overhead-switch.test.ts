@@ -112,10 +112,9 @@ describe('Add overhead per hour', () => {
     });
   });
 
-  it('refuses a missing reason, a date before the tail, the same state and other roles', () => {
+  it('accepts a blank note and enforces the effective date, state and role', () => {
     const f = setup();
     const input = { projectId: f.project.id, enabled: true, effectiveFrom: '2026-11-15', reason: 'x' };
-    expect(() => f.repository.setProjectOverhead(f.owner, { ...input, reason: '  ' })).toThrow(/why/);
     expect(() =>
       f.repository.setProjectOverhead(f.owner, { ...input, effectiveFrom: '2026-07-01' }),
     ).toThrow(ConflictError);
@@ -127,6 +126,7 @@ describe('Add overhead per hour', () => {
     expect(
       f.sqlite.prepare('SELECT COUNT(*) n FROM project_commercial_policy WHERE project_id=?').get(f.project.id),
     ).toEqual({ n: 1 });
+    expect(f.repository.setProjectOverhead(f.owner, { ...input, reason: '  ' }).enabled).toBe(true);
   });
 
   it('does not create a first policy (that would end the legacy time rules)', () => {

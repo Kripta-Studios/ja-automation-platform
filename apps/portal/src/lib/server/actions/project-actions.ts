@@ -2661,7 +2661,7 @@ export const projectActions = {
         'review_assignments',
       );
     const reason =
-      formData.get('reason')?.toString().trim() || 'Removed by an authorized administrator';
+      formData.get('reason')?.toString().trim() ?? '';
     const context = openPortalRepository(locals);
     try {
       // "Added by mistake": the server refuses it while recorded work exists.

@@ -12,7 +12,7 @@ import type {
 export type UnusedIssuingAuthorityReplacementInput = Readonly<{
   originalAssignmentId: string;
   legalEntityRevisionId: string;
-  reason: string;
+  reason?: string;
   idempotencyKey: string;
 }>;
 
@@ -91,7 +91,7 @@ export function replaceUnusedIssuingAuthority(
           replacement_id: string;
           replacement_assignment_id: string;
           replacement_revision_id: string;
-          reason: string;
+          reason?: string;
           command_id: string;
         }
       | undefined;

@@ -32,7 +32,7 @@ export type CanonicalLegalEntityInput = Readonly<{
   countryCode: string;
   baseCurrency: string;
   timezone: string;
-  reason: string;
+  reason?: string;
   idempotencyKey: string;
 }>;
 
@@ -41,7 +41,7 @@ export type ProjectLegalEntityAssignmentInput = Readonly<{
   legalEntityRevisionId: string;
   effectiveFrom: string;
   effectiveTo?: string;
-  reason: string;
+  reason?: string;
   idempotencyKey: string;
 }>;
 

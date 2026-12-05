@@ -37,7 +37,7 @@ const copy = {
   ],
   by: [' by {name}', ' por {name}', ' por {name}'],
   referenceLabel: ['External invoice', 'Factura externa', 'Fatura externa'],
-  reasonLabel: ['Reason', 'Motivo', 'Motivo'],
+  reasonLabel: ['Reason (optional)', 'Motivo (opcional)', 'Motivo (opcional)'],
   revertTitle: ['Undo', 'Deshacer', 'Desfazer'],
   revertIntro: [
     'The hours become billable again and can be added to an invoice.',
@@ -352,11 +352,7 @@ export const timeOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
     'No se pudo guardar el cambio. No se modificó nada.',
     'Não foi possível salvar a alteração. Nada foi alterado.',
   ],
-  'A reason between 3 and 2000 characters is required': [
-    'A reason between 3 and 2000 characters is required',
-    'Se necesita un motivo de entre 3 y 2000 caracteres',
-    'É necessário um motivo de 3 a 2000 caracteres',
-  ],
+  'The note must be 2000 characters or fewer': ['The note must be 2000 characters or fewer', 'La nota debe tener 2000 caracteres o menos', 'A nota deve ter 2000 caracteres ou menos'],
   'Owner or Finance role required': [
     'Owner or Finance role required',
     'Se necesita el rol de propietario o de finanzas',

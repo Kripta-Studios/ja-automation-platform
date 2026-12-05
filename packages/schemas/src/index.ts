@@ -586,8 +586,8 @@ export const unusedProjectIssuingAuthorityReplacementInputSchema = z
     reason: z
       .string()
       .trim()
-      .min(5, 'problem.finance.input.unusedIssuerReplacement')
-      .max(2000, 'problem.finance.input.unusedIssuerReplacement'),
+      .max(2000, 'problem.finance.input.unusedIssuerReplacement')
+      .default(''),
     idempotencyKey: z
       .string()
       .trim()

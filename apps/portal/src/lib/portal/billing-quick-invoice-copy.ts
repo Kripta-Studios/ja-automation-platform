@@ -501,11 +501,6 @@ const copy = {
   entriesLoading: ['Loading entries…', 'Cargando entradas…', 'Carregando lançamentos…'],
   entryHours: ['Hours on {date}', 'Horas del {date}', 'Horas em {date}'],
   correctionReason: ['Note (optional)', 'Nota (opcional)', 'Nota (opcional)'],
-  correctionReasonShort: [
-    'Write a reason of at least 10 characters.',
-    'Escribe un motivo de al menos 10 caracteres.',
-    'Escreva um motivo de pelo menos 10 caracteres.',
-  ],
   apply: ['Apply', 'Aplicar', 'Aplicar'],
   undoInvoiceChange: ['Undo change on this invoice', 'Deshacer cambio en esta factura', 'Desfazer alteração nesta fatura'],
   invoiceOnlyBadge: ['this invoice only', 'solo esta factura', 'só nesta fatura'],

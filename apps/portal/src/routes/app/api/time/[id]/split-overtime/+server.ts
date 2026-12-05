@@ -14,7 +14,7 @@ const bodySchema = z
   .object({
     version: z.number().int().min(1),
     overtimeMinutes: z.number().int().min(1).max(1439),
-    reason: z.string().trim().min(3).max(2000),
+    reason: z.string().trim().max(2000).default(''),
     requestKey: z.string().regex(/^[A-Za-z0-9:._-]{8,200}$/u),
   })
   .strict();

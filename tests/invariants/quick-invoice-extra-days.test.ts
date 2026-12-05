@@ -332,7 +332,7 @@ describe('quick invoice: days of per diem / allowance on this invoice', () => {
     ]);
   });
 
-  it('requires a reason and a dated allowance, including when a chosen day is outside the invoice dates', () => {
+  it('accepts missing or short notes and validates dated allowances outside the invoice dates', () => {
     const s = setup();
     s.time('2026-08-03', 480);
     const run = (extra: Record<string, unknown>) => () =>

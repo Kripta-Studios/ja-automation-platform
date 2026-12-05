@@ -66,7 +66,7 @@
         body: JSON.stringify({
           version,
           overtimeMinutes,
-          reason: reason.trim() || o('splitReasonDefault'),
+          reason: reason.trim(),
           requestKey,
         }),
       });

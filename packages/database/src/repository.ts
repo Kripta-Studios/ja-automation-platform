@@ -2936,10 +2936,7 @@ export class PortalRepository {
     if (input.cells.length > 300) throw new ValidationError('Too many timesheet cells');
     const weekEnd = shiftIsoDate(input.weekStart, 6);
     const workerId = input.workerId || principal.userId;
-    const reason =
-      input.correctionReason?.trim() && input.correctionReason.trim().length >= 3
-        ? input.correctionReason.trim().slice(0, 2000)
-        : 'Hours corrected after reviewer request';
+    const reason = input.correctionReason?.trim().slice(0, 2000) ?? '';
     const withCell = <T>(
       cell: Readonly<{ projectId: string; workDate: string; category: string }>,
       work: () => T,
@@ -6749,7 +6746,6 @@ export class PortalRepository {
   ): { ownerClassification: OwnerApprovalClassificationOutcome | null } {
     this.assertActive(principal);
     const reviewReason = reason?.trim() || undefined;
-    if (decision !== 'approved' && !reviewReason) throw new ValidationError('A reason is required');
     if (
       (options.confirmation || options.claimCover) &&
       (principal.role !== 'owner_admin' || decision !== 'approved')
@@ -11262,6 +11258,7 @@ export class PortalRepository {
             repeatedFrom: { ...charge.reference, sourceType: charge.sourceType, sourceId: charge.sourceId, invoiceNumber: charge.invoiceNumber,
               calculationHash: charge.hash, amountMinor: charge.amount, currency: charge.currency },
             confirmedBy: keptDraft.repeatConfirmedBy ?? principal?.userId, originalDescription: charge.description,
+            workDate: periodEnd, originalPurchaseNo: charge.purchaseNo,
           });
         subtotal = add(subtotal, money(rule.currency, BigInt(charge.amount)));
       }
@@ -11658,7 +11655,7 @@ export class PortalRepository {
       originalInvoiceId: string;
       adjustmentType: 'credit' | 'debit' | 'correction';
       amountMinor: bigint;
-      reason: string;
+      reason?: string;
       idempotencyKey?: string;
     }>,
   ) {
@@ -11695,7 +11692,7 @@ export class PortalRepository {
             original_invoice_id: string;
             adjustment_invoice_id: string;
             adjustment_type: string;
-            reason: string;
+            reason?: string;
             subtotal_minor: number;
           }
         | undefined;
@@ -14410,23 +14407,23 @@ export class PortalRepository {
     if (idempotencyKey.trim().length < 8)
       throw new ValidationError('Void idempotency key is required');
     this.transaction(() => {
+      const cleanReason = assertText(storedAuditReason(reason), 'Void reason');
+      const existing = this.sqlite
+        .prepare('SELECT invoice_id,event_type,reason FROM invoice_event WHERE idempotency_key=?')
+        .get(idempotencyKey) as { invoice_id: string; event_type: string; reason: string } | undefined;
+      if (existing) {
+        if (existing.invoice_id !== invoiceId || existing.event_type !== 'void' || existing.reason !== cleanReason)
+          throw new ConflictError('Void idempotency key was already used');
+        return;
+      }
       const invoice = this.sqlite
         .prepare(
           "SELECT 1 ok FROM invoice WHERE id=? AND state IN ('issued','sent','partially_paid','paid','overdue')",
         )
         .get(invoiceId);
       if (!invoice) throw new ValidationError('Issued invoice required');
-      const existing = this.sqlite
-        .prepare('SELECT invoice_id,event_type FROM invoice_event WHERE idempotency_key=?')
-        .get(idempotencyKey) as { invoice_id: string; event_type: string } | undefined;
-      if (existing) {
-        if (existing.invoice_id !== invoiceId || existing.event_type !== 'void')
-          throw new ConflictError('Void idempotency key was already used');
-        return;
-      }
       if (liveCreditNote(this.sqlite, invoiceId))
         throw new ValidationError('Cancel the linked credit note before voiding this invoice');
-      const cleanReason = assertText(storedAuditReason(reason), 'Void reason');
       const paid = (
         this.sqlite
           .prepare('SELECT CAST(amount_minor AS TEXT) amount FROM payment WHERE invoice_id=?')

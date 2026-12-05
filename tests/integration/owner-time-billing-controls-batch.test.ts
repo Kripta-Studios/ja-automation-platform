@@ -336,7 +336,7 @@ describe('Owner time batch: authorization and limits', () => {
       { operation: 'delete', reason: 'Duplicate entry', items: many(51) },
       { operation: 'reopen', reason: 'Wrong hours', items: many(51) },
       { operation: 'mark_external', reason: 'Outside', items: [item(id), item(id)] },
-      { operation: 'mark_external', reason: 'x', items: [item(id)] },
+      { operation: 'mark_external', reason: 'x'.repeat(2001), items: [item(id)] },
       {
         operation: 'mark_external',
         reason: 'Outside',
@@ -351,6 +351,7 @@ describe('Owner time batch: authorization and limits', () => {
       expect(() => controls.applyBatch(f.owner, input), JSON.stringify(input).slice(0, 80)).toThrow(
         ValidationError,
       );
+    expect(() => controls.applyBatch(f.owner, {operation:'mark_external',reason:'x',items:[item(id)]})).not.toThrow();
     expect(() =>
       controls.statusMany(
         f.owner,

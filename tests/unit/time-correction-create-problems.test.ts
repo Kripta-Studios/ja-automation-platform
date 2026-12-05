@@ -165,8 +165,6 @@ describe('time correction creation conflict recovery', () => {
   });
 
   it.each([
-    ['empty', ''],
-    ['too short', 'ab'],
     ['too long', 'x'.repeat(2001)],
   ])('keeps the correction form and marks a %s reason', async (_label, reason) => {
     const response = await submit(correction({ reason, site: 'Retain entered site' }));

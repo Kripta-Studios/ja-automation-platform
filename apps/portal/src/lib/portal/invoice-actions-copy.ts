@@ -87,11 +87,6 @@ const copy = {
     'Sustituida por una factura nueva',
     'Substituída por uma fatura nova',
   ],
-  cancelReasonEmpty: [
-    'Type a reason of at least 3 characters.',
-    'Escribe un motivo de al menos 3 caracteres.',
-    'Digite um motivo com pelo menos 3 caracteres.',
-  ],
   cancelYes: ['Cancel the invoice', 'Anular la factura', 'Cancelar a fatura'],
   cancelNo: ['Keep the invoice', 'Conservar la factura', 'Manter a fatura'],
   cancelling: ['Cancelling…', 'Anulando…', 'Cancelando…'],
@@ -146,7 +141,6 @@ const copy = {
     'Esta fatura tem uma nota de crédito. Cancele a partir da nota de crédito.',
   ],
   blockCreditFix: ['Open credit note', 'Abrir abono', 'Abrir nota de crédito'],
-  deleteDraft: ['Delete draft', 'Eliminar borrador', 'Excluir rascunho'],
   deleteDraftConfirm: [
     'Delete this draft? Its hours and expenses stay ready to invoice.',
     '¿Eliminar este borrador? Sus horas y gastos siguen listos para facturar.',

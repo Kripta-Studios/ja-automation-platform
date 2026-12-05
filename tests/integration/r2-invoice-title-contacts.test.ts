@@ -25,7 +25,9 @@ import { invoiceNumberingDirectories, setupInvoiceNumbering } from '../fixtures/
 // the send form (9.2, 9.3).
 const restores: (() => void)[] = [];
 beforeEach(() => restores.push(installB5TestDeploymentIdentity()));
+const databases: Array<ReturnType<typeof setupInvoiceNumbering>['sqlite']> = [];
 afterEach(() => {
+  for (const sqlite of databases.splice(0)) sqlite.close();
   vi.useRealTimers();
   for (const directory of invoiceNumberingDirectories.splice(0)) rmSync(directory, { recursive: true, force: true });
   for (const restore of restores.splice(0).reverse()) restore();
@@ -35,6 +37,7 @@ type Row = Record<string, unknown>;
 
 function setup() {
   const f = setupInvoiceNumbering('client_project_sequence');
+  databases.push(f.sqlite);
   const p = f.project('001');
   const draft = () => f.repository.createInvoiceDraft(f.finance, p.ruleId, '2026-08-01', '2026-08-31');
   const row = (id: string) =>
@@ -146,7 +149,6 @@ describe('R2 delete for good', () => {
     expect(deleteForGoodPreview(f.sqlite, f.owner, draft.id)).toMatchObject({ mode: 'draft', state: 'draft' });
     expect(
       deleteInvoiceForGood(f.sqlite, f.owner, draft.id, {
-        reason: 'Test draft',
         expectedVersion: Number(f.row(draft.id).version),
       }),
     ).toMatchObject({ mode: 'draft' });
@@ -229,7 +231,7 @@ describe('R2 delete for good with payments (owner decision 2026-12-04)', () => {
     ).toThrow(ValidationError);
     expect(f.sqlite.prepare('SELECT COUNT(*) n FROM payment WHERE invoice_id=?').get(draft.id)).toEqual({ n: 2 });
     const deleted = deleteInvoiceForGood(f.sqlite, f.owner, draft.id, {
-      reason: 'Payment recorded by mistake',
+      reason: 'x',
       confirmation: String(issued.invoiceNumber),
       fingerprint: preview.plan.fingerprint,
     });

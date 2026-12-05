@@ -38,7 +38,7 @@ export type ExpenseCommercialClassificationInput = Readonly<{
     | 'informational';
   markupBps: number;
   taxBps: number;
-  reason: string;
+  reason?: string;
   idempotencyKey: string;
   overrideExpensePolicy?: boolean;
   /** Explicit finance decision about the receipt, independent of client recovery. */

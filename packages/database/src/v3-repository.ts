@@ -935,7 +935,7 @@ export class V3Repository {
       amountMinor: bigint;
       effectiveAt: string;
       reasonCode: string;
-      reasonText: string;
+      reasonText: string | null;
       idempotencyKey: string;
       createdAt: string;
     }>,
@@ -4294,13 +4294,14 @@ export class V3Repository {
     input: Readonly<{
       paymentEventId: string;
       reversedOn: string;
-      reason: string;
+      reason?: string;
       idempotencyKey: string;
     }>,
   ) {
     this.assertCompensationPaymentReversalAccess(principal);
     requireDate(input.reversedOn, 'Reversal date');
-    const reason = requireText(input.reason, 'Reversal reason', 2000);
+    const reason = input.reason?.trim() || null;
+    if (reason && reason.length > 2000) throw new V3ValidationError('The reversal note must be at most 2000 characters.');
     const idempotencyKey = requireText(input.idempotencyKey, 'Idempotency key', 240);
     return this.transaction(() => {
       const existing = this.sqlite
@@ -7718,7 +7719,7 @@ export class V3Repository {
       amountMinor: bigint;
       effectiveAt: string;
       reasonCode: string;
-      reason: string;
+      reason?: string;
       idempotencyKey: string;
     }>,
   ): Readonly<{
@@ -7739,7 +7740,8 @@ export class V3Repository {
     const reasonCode = requireText(input.reasonCode, 'Payment reversal reason code', 80);
     if (!/^[a-z][a-z0-9_]*$/.test(reasonCode))
       throw new V3ValidationError('Payment reversal reason code is invalid');
-    const reason = requireText(input.reason, 'Payment reversal reason', 2000);
+    const reason = input.reason?.trim() || null;
+    if (reason && reason.length > 2000) throw new V3ValidationError('The reversal note must be at most 2000 characters.');
     const idempotencyKey = requireText(
       input.idempotencyKey,
       'Payment reversal idempotency key',

@@ -2259,13 +2259,9 @@ export const reportActions = withOperationalActionNames({
             {},
             'Review the correction draft details before withdrawing it.',
             {
-              code:
-                'EXPENSE_CORRECTION_WITHDRAW_FIELDS_INVALID',
+              code: 'EXPENSE_CORRECTION_WITHDRAW_FIELDS_INVALID',
               actionName: 'withdrawCorrectionDraft',
               values: safeExpenseCorrectionValues(object),
-              ...(reason.length < 3
-                ? { fields: { reason: ['problem.expenseDetail.withdrawReasonInvalid'] } }
-                : {}),
               remedies: [{ id: 'review_expense' }],
             },
           )
@@ -2282,7 +2278,6 @@ export const reportActions = withOperationalActionNames({
                 : []),
               ...(!correctionId ? ['correctionId'] : []),
               ...(!Number.isSafeInteger(version) ? ['version'] : []),
-              ...(reason.length < 3 ? ['reason'] : []),
             ],
           );
     const context = openPortalRepository(locals);

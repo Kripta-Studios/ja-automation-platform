@@ -56,11 +56,6 @@ const copy = {
     'Escribe el importe, mayor que 0, y la fecha de la factura.',
     'Digite o valor, maior que 0, e a data da fatura.',
   ],
-  reasonRequired: [
-    'Write a reason of at least 3 characters.',
-    'Escribe un motivo de al menos 3 caracteres.',
-    'Escreva um motivo de pelo menos 3 caracteres.',
-  ],
   saving: ['Saving…', 'Guardando…', 'Salvando…'],
   saved: ['Saved.', 'Guardado.', 'Salvo.'],
   failed: ['Not saved: {reason}', 'No guardado: {reason}', 'Não salvo: {reason}'],

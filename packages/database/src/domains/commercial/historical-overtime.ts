@@ -82,7 +82,7 @@ export function historicalOvertimePreview(db: DatabaseSync, input: HistoricalOve
 
 export function recordHistoricalOvertime(db: DatabaseSync, principal: Principal, input: HistoricalOvertimeInput,
     token: string, reason: string) {
-  if (!reason.trim() || reason.trim().length>500) throw new ValidationError('historicalReason');
+  if ((reason ?? '').trim().length>500) throw new ValidationError('historicalReason');
   const preview=historicalOvertimePreview(db,input);
   if (!token || token!==preview.token) throw new ConflictError('historicalChanged');
   const cols=fields.split(',');
@@ -94,6 +94,6 @@ export function recordHistoricalOvertime(db: DatabaseSync, principal: Principal,
       new Date().toISOString(),seg.travel,seg.signoff,seg.overhead,...cols.map(c=>preview.source[c] ?? null));
     recordAuditEvent(db,principal,'project_commercial_policy.create','project_commercial_policy',id,
       {projectId:input.projectId,from:seg.start,to:seg.end,sourceProjectId:input.sourceProjectId,
-       sourcePolicyId:preview.source.id,beforePolicyId:seg.before,afterPolicyId:id,reason:reason.trim(),actorRole:principal.role});
+       sourcePolicyId:preview.source.id,beforePolicyId:seg.before,afterPolicyId:id,reason:reason?.trim() || null,actorRole:principal.role});
   }
 }

@@ -46,7 +46,7 @@ export function resolveRepeatCharges(sqlite: DatabaseSync, projectId: string, ch
   const cache = new Map<string,ReturnType<typeof repeatableInvoiceLines>>();
   return charges.map((charge) => {
     if (charge.confirmed !== true || (charge.reason != null && typeof charge.reason !== 'string') || (charge.reason?.trim().length ?? 0) > 500)
-      throw new ValidationError('Confirm charging this line again and enter the reason.');
+      throw new ValidationError('Confirm charging this line again. Any note must be 500 characters or fewer.');
     let lines = cache.get(charge.invoiceId);
     if (!lines) { lines = repeatableInvoiceLines(sqlite,projectId,charge.invoiceId); cache.set(charge.invoiceId,lines); }
     const original = lines.find((l) => l.lineId === charge.lineId && l.revision === charge.revision);

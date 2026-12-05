@@ -888,8 +888,8 @@ describe('answer 6 of 2026-12-04: own extras in HIS pay currency, never the proj
       expect(snapshot.ownExtras?.map((row) => row.line)).toEqual([
         {
           en: 'Per diem · 2 days x 31.31 USD = 62.62 USD',
-          es: 'Viáticos · 2 días x 31.31 USD = 62.62 USD',
-          pt: 'Diária · 2 dias x 31.31 USD = 62.62 USD',
+          es: 'Viáticos · 2 días x 31,31 USD = 62,62 USD',
+          pt: 'Diária · 2 dias x 31,31 USD = 62,62 USD',
         }[locale],
       ]);
       expect(JSON.stringify(snapshot.ownExtras)).not.toContain('EUR');

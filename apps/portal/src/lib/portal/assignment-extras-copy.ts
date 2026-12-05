@@ -412,8 +412,8 @@ export function ownExtraLine(
     name: row.itemName ?? null,
     counted: row.basis === 'month' ? 'month' : 'day',
     units: row.units,
-    unit: minorWithCurrency(BigInt(row.unitMinor), row.payCurrency),
-    total: minorWithCurrency(BigInt(row.amountMinor), row.payCurrency),
+    unit: minorWithCurrency(BigInt(row.unitMinor), row.payCurrency, locale),
+    total: minorWithCurrency(BigInt(row.amountMinor), row.payCurrency, locale),
   });
 }
 

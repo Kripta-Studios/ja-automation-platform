@@ -32,6 +32,8 @@
     unitMinor: string | null;
     unit: string;
     total: string;
+    totalMinor: string;
+    currency: string;
   };
   type SheetContext = {
     workerCurrency: string;
@@ -136,12 +138,17 @@
     const unitMinor = typedMinor(item.worker, workerCurrency);
     if (unitMinor === null)
       return typedMinor(item.client, currency) !== null ? { text: t('clientOnly'), clientOnly: true } : null;
-    const unit = minorWithCurrency(unitMinor, workerCurrency);
+    const unit = minorWithCurrency(unitMinor, workerCurrency, locale);
     const saved = sheet?.workerLines[itemKey(item)];
     if (saved && saved.unitMinor === unitMinor.toString() && saved.counted === item.counted)
       return {
         text: t('workerSees', {
-          text: workerExtraLine(locale, { ...item, units: saved.units, unit, total: saved.total }),
+          text: workerExtraLine(locale, {
+            ...item,
+            units: saved.units,
+            unit,
+            total: minorWithCurrency(saved.totalMinor, saved.currency, locale),
+          }),
         }),
         clientOnly: false,
       };
@@ -157,7 +164,7 @@
           ...item,
           units,
           unit,
-          total: minorWithCurrency(unitMinor * BigInt(units), workerCurrency),
+          total: minorWithCurrency(unitMinor * BigInt(units), workerCurrency, locale),
         }),
       }),
       clientOnly: false,

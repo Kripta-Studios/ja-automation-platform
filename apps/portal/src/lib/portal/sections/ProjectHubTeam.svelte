@@ -124,7 +124,15 @@
         approvedMonths: number;
         workerLines: Record<
           string,
-          { counted: 'day' | 'month' | 'quantity'; units: number; unitMinor: string | null; unit: string; total: string }
+          {
+            counted: 'day' | 'month' | 'quantity';
+            units: number;
+            unitMinor: string | null;
+            unit: string;
+            total: string;
+            totalMinor: string;
+            currency: string;
+          }
         >;
       }
     > | null;

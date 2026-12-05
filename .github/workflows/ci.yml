@@ -77,7 +77,7 @@ jobs:
           - name: Operational integration regressions
             portalTests: true
             command: >-
-              pnpm exec vitest run --no-file-parallelism
+              JA_TEST_DB_TEMPLATE=1 pnpm exec vitest run --no-file-parallelism
               tests/integration/crew-shared-expense-allocation.test.ts
               tests/integration/supplier-workforce.test.ts
     steps:
@@ -107,6 +107,8 @@ jobs:
       - name: Run integration tests
         if: matrix.check.type == 'integration'
         timeout-minutes: 40
+        env:
+          JA_TEST_DB_TEMPLATE: '1'
         run: pnpm exec vitest run tests/integration --no-file-parallelism --shard=${{ matrix.check.shard }}
       - name: Run selected check
         if: matrix.check.type != 'unit' && matrix.check.type != 'integration'

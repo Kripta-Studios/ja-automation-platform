@@ -63,6 +63,23 @@ describe('Accounting Pack exports of a pack stored before R4b', () => {
       expect(hashes).toEqual(PRE_R4B_HASHES[locale]);
     });
 
+  it('appends per-line FX to new exports and preserves the earlier receipt columns', () => {
+    const snapshot = { ...LEGACY_ACCOUNTING_PACK_SNAPSHOT,
+      expenseRegister: [{ expenseId: 'ex', amountMinor: '300' }],
+      costFxLines: [{ line_id: 'ex-cost', source_kind: 'expense', source_id: 'ex',
+        original_currency: 'USD', original_amount_minor: '300', converted_currency: 'EUR',
+        converted_amount_minor: '270', fx_rate: '0.9', fx_rate_date: '2026-12-01',
+        fx_source: 'manual', fx_status: 'confirmed' }],
+    };
+    const builders = accountingPackArtifactBuilders(snapshot);
+    const read = (type: string) => builders.find(b => b.type === type)!.build();
+    const [header, row] = new TextDecoder().decode(read('expense_csv')).trim().split(/\r?\n/u);
+    expect(header).toContain('expenseId,amountMinor,original_currency,original_amount_minor');
+    expect(row).toContain('USD,300,EUR,270,0.9,2026-12-01,manual,confirmed');
+    expect(sheetXml(read('xlsx'), 'xl/workbook.xml')).toContain('Cost exchange rates');
+    expect(JSON.parse(new TextDecoder().decode(read('json'))).costFxLines).toEqual(snapshot.costFxLines);
+  });
+
   it('adds no R4b column to a pre-R4b worker row, and shows them on an R4b row', () => {
     const legacy = accountingPackXlsx(LEGACY_ACCOUNTING_PACK_SNAPSHOT);
     const legacyText = [1, 2, 3, 4, 5, 6]

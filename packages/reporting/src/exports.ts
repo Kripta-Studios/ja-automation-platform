@@ -834,6 +834,29 @@ function withAccountingAmounts(
   });
 }
 
+const costFxColumns = ['original_currency', 'original_amount_minor', 'converted_currency', 'converted_amount_minor',
+  'fx_rate', 'fx_rate_date', 'fx_source', 'fx_status'] as const;
+
+function expenseFxRows(expenses: readonly Row[], lines: readonly Row[]): Row[] {
+  const byExpense = new Map<string, Row[]>();
+  for (const line of lines) {
+    if (line.source_kind !== 'expense') continue;
+    const id = String(line.source_id);
+    const group = byExpense.get(id) ?? [];
+    group.push(line);
+    byExpense.set(id, group);
+  }
+  return expenses.map((row) => {
+    const lines = byExpense.get(String(row.expenseId)) ?? [];
+    // The expense register keeps one receipt per row. Preserve all component amounts
+    // and their corresponding rates in order when one receipt has multiple cost lines.
+    const details = Object.fromEntries(costFxColumns.map((key) => [
+      key, lines.length > 1 ? JSON.stringify(lines.map((line) => line[key] ?? null)) : lines[0]?.[key] ?? null,
+    ]));
+    return { ...row, ...details };
+  });
+}
+
 export function accountingPackXlsx(
   snapshot: Readonly<{
     invoiceRegister: readonly Row[];
@@ -841,6 +864,7 @@ export function accountingPackXlsx(
     workerCosts: readonly Row[];
     expenseRegister: readonly Row[];
     invoicedOutsideSystem?: AccountingPackInvoicedOutside;
+    costFxLines?: readonly Row[];
   }>,
 ): Uint8Array {
   const invoiceRegister = withAccountingAmounts(snapshot.invoiceRegister, [
@@ -1016,7 +1040,7 @@ export function accountingPackXlsx(
     },
     {
       name: 'Expenses',
-      rows: expenseRegister,
+      rows: snapshot.costFxLines ? expenseFxRows(expenseRegister, snapshot.costFxLines) : expenseRegister,
       headerLabels: {
         date: 'Expense date',
         worker: 'Worker',
@@ -1075,6 +1099,10 @@ export function accountingPackXlsx(
     ...(snapshot.invoicedOutsideSystem
       ? [invoicedOutsideSheet(invoicedOutsidePackRows(snapshot.invoicedOutsideSystem))]
       : []),
+    ...(snapshot.costFxLines ? [{ name: 'Cost exchange rates', rows: snapshot.costFxLines,
+      columns: ['line_id', 'project_id', 'legal_entity_id', 'source_kind', 'source_id', 'worker_id', 'date',
+        'kind', 'basis', 'cost_basis', ...costFxColumns, 'line_state'],
+    }] : []),
   ]);
 }
 
@@ -3182,6 +3210,7 @@ export type AccountingPackSourceSnapshot = Readonly<{
   expenseRegister: readonly Record<string, unknown>[];
   totals: Record<string, unknown>;
   totalsByCurrency?: readonly Record<string, unknown>[];
+  costFxLines?: readonly Row[];
   /** Open point 26: present only in packs built after the change (versioned). */
   invoicedOutsideSystem?: AccountingPackInvoicedOutside;
 }>;
@@ -3296,7 +3325,7 @@ export function accountingPackArtifactBuilders(
       build: () =>
         new TextEncoder().encode(
           toCsv(
-            normalized.expenseRegister,
+            normalized.costFxLines ? expenseFxRows(normalized.expenseRegister, normalized.costFxLines) : normalized.expenseRegister,
             normalized.expenseRegister.length
               ? undefined
               : [
@@ -3312,6 +3341,7 @@ export function accountingPackArtifactBuilders(
                   'grossMinor',
                   'projectCurrencyAmountMinor',
                   'billingAmountMinor',
+                  ...(normalized.costFxLines ? costFxColumns : []),
                 ],
             {
               numericColumns: [
@@ -3321,6 +3351,7 @@ export function accountingPackArtifactBuilders(
                 'grossMinor',
                 'projectCurrencyAmountMinor',
                 'billingAmountMinor',
+                'original_amount_minor', 'converted_amount_minor', 'fx_rate',
               ],
             },
           ),

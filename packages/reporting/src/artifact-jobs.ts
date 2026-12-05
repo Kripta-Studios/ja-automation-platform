@@ -512,6 +512,7 @@ export function runArtifactJobs(context: ArtifactJobContext): {
         periodEnd: string;
         invoiceRegister: readonly Record<string, unknown>[];
         collections: readonly Record<string, unknown>[];
+        costFxSchema?: string;
         workerCosts: readonly Record<string, unknown>[];
         expenseRegister: readonly Record<string, unknown>[];
         totals: Record<string, unknown>;
@@ -533,14 +534,14 @@ export function runArtifactJobs(context: ArtifactJobContext): {
         (builder) => !requestedFormats || requestedFormats.has(builder.type),
       );
       for (const artifact of builders) {
-        if (templateVersions[artifact.type] !== accountingPackExportTemplateVersion(artifact.type))
+        if (templateVersions[artifact.type] !== accountingPackExportTemplateVersion(artifact.type, snapshot.costFxSchema))
           throw new Error('ACCOUNTING_PACK_RENDERER_VERSION_UNAVAILABLE');
       }
       const failures: Array<{ type: AccountingPackExportType; message: string }> = [];
       for (const artifact of builders) {
         try {
           const bytes = artifact.build();
-          const templateVersion = accountingPackExportTemplateVersion(artifact.type);
+          const templateVersion = accountingPackExportTemplateVersion(artifact.type, snapshot.costFxSchema);
           const key = `accounting-packs/${packId}/${artifact.type}-${templateVersion}.${artifact.extension}`;
           const metadata = writeArtifact(root, key, bytes);
           context.v3.recordAccountingPackExportFromJob(

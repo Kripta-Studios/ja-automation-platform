@@ -67,7 +67,25 @@ export type AccountingPackExpenseCost = {
   oldCostRule: boolean;
 };
 
+function costFxDetail(line: EconomicLine, legalEntityId: string | null) {
+  return {
+    line_id: line.id, project_id: line.projectId, legal_entity_id: legalEntityId,
+    source_kind: line.source.kind, source_id: line.source.id, worker_id: line.workerId,
+    date: line.date, kind: line.kind, basis: line.basis,
+    cost_basis: line.flags.includes('old_cost_rule') ? 'old_rule' : 'pay',
+    original_currency: line.currency, original_amount_minor: line.amountMinor,
+    converted_currency: line.convertedCurrency, converted_amount_minor: line.convertedMinor,
+    fx_rate: line.rate, fx_rate_date: line.rateDate, fx_source: line.confirmedRateSource ?? line.rateSource,
+    fx_status: line.convertedMinor === null ? 'unconverted' : line.rateSource === 'same' ? 'same'
+      : line.rateSource === 'ECB' ? 'estimate' : 'confirmed',
+    line_state: line.state,
+  };
+}
+
+export type AccountingPackCostFxLine = ReturnType<typeof costFxDetail>;
+
 export type AccountingPackEngineCosts = {
+  fxLines: AccountingPackCostFxLine[];
   costModel: typeof ACCOUNTING_PACK_COST_MODEL;
   workers: Map<string, AccountingPackWorkerCost>;
   expenses: Map<string, AccountingPackExpenseCost>;
@@ -116,6 +134,7 @@ export function accountingPackEngineCosts(
     if (!entityCache.has(key)) entityCache.set(key, legalEntityAt(projectId, date));
     return entityCache.get(key) ?? null;
   };
+  const fxLines: AccountingPackCostFxLine[] = [];
   const workers = new Map<string, AccountingPackWorkerCost>();
   const expenses = new Map<string, AccountingPackExpenseCost>();
   const timeIds = new Map<string, Set<string>>();
@@ -127,6 +146,7 @@ export function accountingPackEngineCosts(
       const legalEntityId = entityAt(projectId, line.date);
       const oldRule = line.flags.includes('old_cost_rule');
       if (isWorkerCostLine(line) || (line.kind === 'overhead' && line.workerId)) {
+        fxLines.push(costFxDetail(line, legalEntityId));
         const workerId = line.workerId!;
         const id = `${workerId}:${projectId}:${legalEntityId ?? 'unassigned'}`;
         const segment = workers.get(id) ?? {
@@ -182,6 +202,7 @@ export function accountingPackEngineCosts(
       }
       if (EXPENSE_COST_KINDS.has(line.kind) && line.source.kind === 'expense') {
         if (line.basis === 'outside') continue;
+        fxLines.push(costFxDetail(line, legalEntityId));
         const current = expenses.get(line.source.id);
         const amount = line.convertedMinor === null ? null : BigInt(line.convertedMinor);
         if (current) {
@@ -210,7 +231,7 @@ export function accountingPackEngineCosts(
     segment.costBasis =
       basisSet && basisSet.size > 1 ? 'mixed' : basisSet?.has('old_rule') ? 'old_rule' : 'pay';
   }
-  return { costModel: ACCOUNTING_PACK_COST_MODEL, workers, expenses };
+  return { costModel: ACCOUNTING_PACK_COST_MODEL, workers, expenses, fxLines };
 }
 
 /** The evidence payload of one worker-cost source item (part of the immutable source cut). */

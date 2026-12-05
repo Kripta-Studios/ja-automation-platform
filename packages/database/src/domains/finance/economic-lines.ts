@@ -88,6 +88,8 @@ export type EconomicLine = Readonly<{
   rate: string | null;
   rateDate: string | null;
   rateSource: EconomicRateSource | null;
+  /** Recorded provider of a confirmed conversion, when available. */
+  confirmedRateSource?: 'ECB' | 'manual';
   state: EconomicLineState;
   basis: EconomicLineBasis;
   termSource: 'invoice' | 'person' | 'project' | 'default' | null;

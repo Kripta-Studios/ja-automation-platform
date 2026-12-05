@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { overtimeRate, type OvertimeMethod } from '@ja/billing-engine';
-import { canManageBilling, type Principal } from '@ja/domain';
+import { ACCOUNTING_PACK_COST_FX_SCHEMA, canManageBilling, type Principal } from '@ja/domain';
 import { applyBasisPoints, hourlyRateForMinutes, money, type Currency } from '@ja/money';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-external-mark.ts';
@@ -21,6 +21,7 @@ import {
   accountingPackEngineCosts,
   workerCostEvidence,
   type AccountingPackWorkerCost,
+  type AccountingPackCostFxLine,
 } from '../finance/accounting-pack-cost-model.ts';
 
 /**
@@ -800,6 +801,7 @@ type CanonicalReconciliation = Readonly<{
 }>;
 
 type SourceAuthorityCheck = Readonly<{
+  fxLines?: readonly AccountingPackCostFxLine[];
   mismatchCount: number;
   reasons: readonly string[];
   allowsSignedCreditAggregates: boolean;
@@ -3007,6 +3009,8 @@ function validateAuthoritativeSourceItems(
   }
   const directCostMinor = workerCostMinor + expenseCostMinor;
   return {
+    ...(engineCosts ? { fxLines: engineCosts.fxLines.filter((line) =>
+      line.converted_currency === currency && line.legal_entity_id === scope.legacyLegalEntityId) } : {}),
     mismatchCount: reasons.length,
     reasons,
     allowsSignedCreditAggregates:
@@ -3891,7 +3895,9 @@ function normalizeSnapshot(
     expense_register: expenseRegister,
     ledger,
     totals,
-    totals_by_currency: totalsByCurrency.length ? totalsByCurrency : [totals],
+    totals_by_currency: (totalsByCurrency.length ? totalsByCurrency : [totals]).map((row) =>
+      sourceAuthority.fxLines ? { ...asObject(row), cost_fx_schema: ACCOUNTING_PACK_COST_FX_SCHEMA,
+        cost_fx_lines: sourceAuthority.fxLines } : row),
     source_reconciliation: sourceProjection,
     exact_reconciliation: exactProjection,
   };

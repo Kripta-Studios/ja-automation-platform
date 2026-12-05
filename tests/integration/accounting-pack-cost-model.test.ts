@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { recordCurrencyConversion } from '../../packages/database/src/domains/fx/currency-conversion.ts';
 import { AccountingPackRevisionService } from '@ja/database';
 import {
   AL_JOMAIH_ENTRIES,
@@ -39,6 +40,7 @@ function alJomaih(options: Readonly<{ internalCostMinor?: bigint }> = {}) {
 type Pack = {
   id: string;
   snapshot: Record<string, unknown> & {
+    costFxLines: Array<Record<string, string | null>>;
     totalsByCurrency: Array<Record<string, string | null>>;
     workerCostSegments: Array<Record<string, unknown>>;
     sourceItems: Array<{ itemKind: string; sourceId: string; amountMinor: string | null }>;
@@ -118,6 +120,41 @@ describe('Accounting Pack cost model (R4b)', () => {
       payMinor: '188700',
       payRoundingMinor: '300',
       extrasMinor: '24000',
+    });
+  });
+
+  it('freezes confirmed expense FX and indicative ECB worker FX as distinct cost lines', () => {
+    const f = createFinanceEngineFixture();
+    fixtures.push(f);
+    f.setup({ roundHoursUp: false, roundPaidHoursUp: false });
+    f.perDiemPaidIn('USD', '5000', '4000');
+    f.time('2026-11-27', 60, 'regular');
+    const expenseId = f.expense('2026-11-27', 'USD', 2000n, { refundOnly: 1800n });
+    const recorded = recordCurrencyConversion(f.sqlite, f.finance, {
+      sourceKind: 'expense', sourceId: expenseId, targetCurrency: 'EUR', rate: '0.9',
+      rateSource: 'manual', expectedCurrentId: null, idempotencyKey: 'pack-manual-expense-rate',
+    });
+    const pack = f.v3.createAccountingPack(f.finance, ...PERIOD) as unknown as Pack;
+    const lines = pack.snapshot.costFxLines;
+    const queued = f.sqlite.prepare('SELECT payload_json FROM job WHERE idempotency_key=?')
+      .get(`accounting-pack:${pack.id}`) as { payload_json: string };
+    expect(JSON.parse(queued.payload_json).templateVersions).toMatchObject({
+      xlsx: '2026.12.05.1', expense_csv: '2026.12.05.1', json: '2026.12.05.1',
+    });
+    expect(lines.find(line => line.source_id === expenseId)).toMatchObject({
+      original_currency: 'USD', original_amount_minor: '2000', converted_currency: 'EUR',
+      converted_amount_minor: '1800', fx_rate: recorded.rate, fx_rate_date: recorded.rateDate,
+      fx_source: 'manual', fx_status: 'confirmed',
+    });
+    expect(lines.find(line => line.kind === 'extra')).toMatchObject({
+      original_currency: 'USD', original_amount_minor: '4000', fx_source: 'ECB',
+      fx_rate_date: '2026-11-27', fx_status: 'estimate',
+    });
+    const revision = pack.reconciliation.canonicalRevision.revisions[0]!.revisionId;
+    const saved = f.sqlite.prepare('SELECT snapshot_json FROM accounting_pack_revision_snapshot WHERE revision_id=?')
+      .get(revision) as { snapshot_json: string };
+    expect(JSON.parse(saved.snapshot_json).totals_by_currency[0]).toMatchObject({
+      cost_fx_schema: pack.snapshot.costFxSchema, cost_fx_lines: lines,
     });
   });
 

@@ -1,4 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { termsText } from '../portal/client-worker-terms-copy';
+import { extrasText } from '../portal/assignment-extras-copy';
+import { projectOvertimeText } from '../portal/project-overtime-copy';
+import { expenseInvoiceText } from '../portal/expense-invoice-copy';
+import { quickInvoiceText } from '../portal/billing-quick-invoice-copy';
+import { timeOwnerControlsText } from '../portal/time-owner-controls-copy';
+import { invoiceActionsText } from '../portal/invoice-actions-copy';
+import { moneyText } from '../portal/money-copy';
+import { clientOfficesText } from '../portal/client-offices-copy';
 import { helpWorkflows } from '../portal/help-workflows';
 import { portalText } from '../portal-i18n';
 import { translate } from './catalog';
@@ -20,7 +29,6 @@ describe('localized help workflow labels', () => {
         [
           'finance?view=economic',
           [
-            'Economic Review',
             'Source records',
             'Compensation settlements',
             'Expected worker payment',
@@ -216,5 +224,41 @@ describe('R5 help topics (plan 12, section 7)', () => {
         (topic) => topic.title === 'Messages from the office',
       ),
     ).toBe(false);
+  });
+});
+
+describe('project, invoice and pay guides', () => {
+  it.each(['en', 'es', 'pt'] as const)('links each %s guide to its controls', (locale) => {
+    const owner = helpWorkflows('owner_admin', undefined, locale);
+    const worker = helpWorkflows('worker', undefined, locale);
+    for (const [id, route, labels] of [
+      ['economics', 'finance?view=economic', [moneyText(locale, 'detailed')]],
+      ['twoSides', 'projects', [termsText(locale, 'title'), termsText(locale, 'sourceProject')]],
+      ['extrasHelp', 'projects', [termsText(locale, 'addItem'), extrasText(locale, 'checkTitle')]],
+      ['overtimeSides', 'projects', [projectOvertimeText(locale, 'title')]],
+      ['invoiceSettings', 'projects', [expenseInvoiceText(locale, 'extrasLabel'), '10 h 20 min', '21 h']],
+      ['invoiceFromProject', 'projects', [quickInvoiceText(locale, 'newInvoice'), quickInvoiceText(locale, 'issueButton')]],
+      ['fixRecords', 'time', [timeOwnerControlsText(locale, 'actEditApprove')]],
+      ['fixInvoice', 'billing', [invoiceActionsText(locale, 'fix'), invoiceActionsText(locale, 'cancel'), invoiceActionsText(locale, 'deleteForGood')]],
+      ['profit', 'finance?view=overview', [moneyText(locale, 'income'), moneyText(locale, 'cost'), moneyText(locale, 'profit')]],
+      ['officesContacts', 'clients', [clientOfficesText(locale, 'section')]],
+    ] as const) {
+      const guide = owner.find((topic) => topic.id === id);
+      expect(guide?.route, id).toBe(route);
+      for (const label of labels) expect(guide?.body, id).toContain(label);
+      expect(worker.map((topic) => topic.id)).not.toContain(id);
+    }
+    const extras = worker.find((topic) => topic.id === 'workerExtras');
+    expect(extras?.route).toBe('pay');
+    expect(extras?.body).toContain(extrasText(locale, 'payExtras'));
+    expect(extras?.body).not.toContain(termsText(locale, 'title'));
+    for (const profile of ['chief', 'supplier_coordinator', 'external_technician']) {
+      const guides = helpWorkflows('worker', profile, locale);
+      expect(guides.map((guide) => guide.id)).not.toContain('fixRecords');
+    }
+    for (const guides of [owner, worker]) {
+      expect(new Set(guides.map((guide) => guide.id)).size).toBe(guides.length);
+      expect(JSON.stringify(guides)).not.toMatch(/\{[a-z{]/i);
+    }
   });
 });

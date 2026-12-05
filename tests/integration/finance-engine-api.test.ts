@@ -121,5 +121,16 @@ describe('finance endpoints', () => {
     // A new connection-level read sees the change (the fingerprint follows the tables).
     await call(summaryGet, `summary?${period}`, as(f.finance));
     expect(financeEngineComputeCount()).toBe(first + 1);
+    // A named item may be appended to the current extras version without a new parent row.
+    const extra = f.sqlite.prepare(
+      'SELECT e.id FROM assignment_extra e JOIN project_member m ON m.id=e.project_member_id WHERE m.project_id=? AND m.user_id=? ORDER BY e.version DESC LIMIT 1',
+    ).get(f.project.id, f.worker.userId)!;
+    f.sqlite.prepare(`
+      INSERT INTO assignment_extra_item(id,assignment_extra_id,position,kind,counted,worker_unit_minor)
+      SELECT 'cache-extra-meals',?,COALESCE(MAX(position),0)+1,'meals','day',400
+        FROM assignment_extra_item WHERE assignment_extra_id=?
+    `).run(extra.id!, extra.id!);
+    await call(summaryGet, `summary?${period}`, as(f.finance));
+    expect(financeEngineComputeCount()).toBe(first + 2);
   });
 });

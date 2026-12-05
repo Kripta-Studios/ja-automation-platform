@@ -97,6 +97,9 @@ export function clearFinanceEngineCache(): void {
 const R4_PER_PROJECT = [
   `SELECT m.project_id id,'ax',count(*),max(a.created_at) FROM assignment_extra a
      JOIN project_member m ON m.id=a.project_member_id GROUP BY m.project_id`,
+  `SELECT m.project_id id,'ai',count(*),max(i.rowid) FROM assignment_extra_item i
+     JOIN assignment_extra a ON a.id=i.assignment_extra_id
+     JOIN project_member m ON m.id=a.project_member_id GROUP BY m.project_id`,
   `SELECT i.project_id id,'il',count(*),max(l.rowid),total(l.subtotal_minor) FROM invoice_line l
      JOIN invoice i ON i.id=l.invoice_id GROUP BY i.project_id`,
   `SELECT project_id id,'fs',count(*),max(rowid) FROM finance_internal_cost_snapshot GROUP BY project_id`,

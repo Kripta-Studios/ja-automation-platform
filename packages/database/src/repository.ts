@@ -111,7 +111,6 @@ import {
   type Role,
 } from '@ja/domain';
 import {
-  calculateTaxComponents,
   isStrictIsoCalendarDate,
   overtimeRate,
   periodForCadence,
@@ -11280,6 +11279,8 @@ export class PortalRepository {
           if (edit) subtotal = add(subtotal, money(rule.currency, this.applyDraftLinePricing(row, edit)));
         }
       }
+      if (capRemaining !== null && subtotal.minorUnits > capRemaining)
+        throw new ValidationError('The edited invoice exceeds the remaining project cap.');
       if (subtotal.minorUnits <= 0n) {
         const coveredUnit = this.sqlite
           .prepare(
@@ -12527,10 +12528,6 @@ export class PortalRepository {
     return added;
   }
 
-  /**
-   * Taxable lines of a draft: hours (time lines) and their contractual daily-minimum top-ups.
-   * Expenses, per diem / allowances and other adjustments carry no tax.
-   */
   /**
    * Tax of a draft computed on its hours lines only, written onto those lines (largest
    * remainder, exact minor units) so the lines and the per-source allocation add up to it.
@@ -14090,7 +14087,9 @@ export class PortalRepository {
   private recheckSupplierRecoveryLines(invoice: InvoiceRow): void {
     const rows = this.sqlite
       .prepare(
-        `SELECT l.source_id,CAST(l.subtotal_minor AS TEXT) line_minor,CAST(r.amount_minor AS TEXT) linked_minor,
+        `SELECT l.source_id,CASE WHEN json_extract(l.snapshot_json,'$.invoicePricingOverridden')=1
+                  THEN CAST(json_extract(l.snapshot_json,'$.amountMinor') AS TEXT)
+                  ELSE CAST(l.subtotal_minor AS TEXT) END line_minor,CAST(r.amount_minor AS TEXT) linked_minor,
                 e.approval_state,e.currency,p.currency project_currency,
                 CAST(e.amount_minor AS TEXT) amount_minor,
                 CAST(e.project_currency_amount_minor AS TEXT) project_amount_minor,
@@ -15505,7 +15504,7 @@ export class PortalRepository {
     this.assertLiveSession(principal);
     return this.transaction(() => {
       const invoice = this.sqlite.prepare(`SELECT i.state,i.version,i.invoice_number,i.issued_at,i.snapshot_json,
-          i.currency,i.stream_type,i.subtotal_minor,i.tax_minor,i.total_minor,br.tax_profile_id,p.billing_model
+          i.currency,i.stream_type,i.subtotal_minor,i.tax_minor,i.total_minor,br.tax_profile_id,p.billing_model,p.id project_id,p.po_cap_minor
         FROM invoice i JOIN project p ON p.id=i.project_id LEFT JOIN billing_rule br ON br.id=i.billing_rule_id
         WHERE i.id=?`).get(invoiceId);
       if (!invoice) throw new ValidationError('Invoice not found.');
@@ -15531,6 +15530,12 @@ export class PortalRepository {
           ...(input.rateMinor === undefined ? {} : { rateMinor: input.rateMinor }),
         };
         deltaNet = this.applyDraftLinePricing(line, update);
+        if (deltaNet > 0n && invoice.billing_model === 'capped_tm' && invoice.po_cap_minor != null) {
+          const committed = this.sqlite.prepare(`SELECT CAST(COALESCE(SUM(subtotal_minor),0) AS TEXT) amount FROM invoice
+            WHERE project_id=? AND state IN ('draft','approved','issued','sent','partially_paid','paid','overdue')`).get(String(invoice.project_id))!;
+          if (BigInt(String(committed.amount)) + deltaNet > BigInt(String(invoice.po_cap_minor)))
+            throw new ValidationError('The edited invoice exceeds the remaining project cap.');
+        }
         draft.linePricing = { ...edits, [key]: { ...edits[key], ...update } };
         if (invoice.stream_type !== 'adjustment' && invoice.stream_type !== SUPPLIER_RECOVERY_STREAM) {
           const tax = loadInvoiceOverrides(this.sqlite, invoiceId)?.tax;
@@ -15540,8 +15545,27 @@ export class PortalRepository {
             components.map((component) => ({ basisPoints: Number(component.basis_points), compound: component.compound === 1 })));
           deltaTax = recomputed.minorUnits - BigInt(String(invoice.tax_minor));
         }
-        this.rebuildInvoiceCommercialManifest(invoiceId, String(invoice.billing_model), now());
+        this.rebuildInvoiceCommercialManifest(invoiceId,
+          invoice.stream_type === 'adjustment' || invoice.stream_type === SUPPLIER_RECOVERY_STREAM
+            ? invoice.stream_type : String(invoice.billing_model), now());
       }
+      const newTotal = BigInt(String(invoice.total_minor)) + deltaNet + deltaTax;
+      if (invoice.stream_type === 'adjustment' && numeric) {
+        const original = this.sqlite.prepare(`SELECT i.id,i.total_minor,a.adjustment_type FROM invoice_adjustment a
+          JOIN invoice i ON i.id=a.original_invoice_id WHERE a.adjustment_invoice_id=?`).get(invoiceId);
+        if (!original || (original.adjustment_type === 'credit' && newTotal >= 0n) ||
+            (original.adjustment_type === 'debit' && newTotal <= 0n))
+          throw new ValidationError('The amount must match the adjustment type.');
+        if (newTotal < 0n) {
+          const prior = this.sqlite.prepare(`SELECT CAST(COALESCE(SUM(i.total_minor),0) AS TEXT) amount FROM invoice_adjustment a
+            JOIN invoice i ON i.id=a.adjustment_invoice_id WHERE a.original_invoice_id=? AND i.id<>? AND i.total_minor<0 AND i.state<>'void'`)
+            .get(String(original.id), invoiceId)!;
+          if (-newTotal - BigInt(String(prior.amount)) > BigInt(String(original.total_minor)))
+            throw new ValidationError('Cumulative credit adjustments exceed original invoice gross.');
+        }
+      }
+      if (newTotal < 0n && invoice.stream_type !== 'adjustment')
+        throw new ValidationError('The invoice total cannot be negative.');
       this.sqlite.prepare(`UPDATE invoice SET snapshot_json=?,subtotal_minor=subtotal_minor+?,tax_minor=tax_minor+?,
         total_minor=total_minor+?,updated_at=?,version=version+1 WHERE id=?`).run(
         JSON.stringify(draft), deltaNet, deltaTax, deltaNet + deltaTax, now(), invoiceId,

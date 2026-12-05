@@ -97,7 +97,7 @@ function sentInvoice(db: DatabaseSync, documents: string) {
       columns.map((col) => (col in values ? '?' : col)).join(',') +
       ' FROM invoice WHERE id=?',
   ).run(...columns.filter((col) => col in values).map((col) => values[col]!), template.id);
-  return { id, safety: lines[0]!.id, number, frozen, pdfHash: sha(pdf) };
+  return { id, number, frozen, pdfHash: sha(pdf) };
 }
 
 function pdfText(bytes: Buffer): string {
@@ -142,11 +142,25 @@ test('changing only safety quantity on a sent invoice regenerates its PDF and pr
     const editor = page.getByRole('dialog');
     await expect(editor.locator('[name=quantity]')).toHaveValue('11');
     await expect(editor.locator('[name=rate]')).toHaveValue(/^100(?:[.,]00)?$/);
-    await editor.locator('[name=quantity]').fill('10');
+    const quantity = editor.locator('input[name=quantity]');
+    await quantity.fill('10.25');
+    expect(await quantity.evaluate((input) => (input as HTMLInputElement).checkValidity())).toBe(
+      true,
+    );
+    await expect(editor.locator('[data-invoice-edited-line-total]')).toContainText(
+      /1[, .]?025[.,]00/,
+    );
+    await quantity.fill('10');
     await expect(editor.locator('[data-invoice-edited-line-total]')).toContainText(
       /1[, .]?000[.,]00/,
     );
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && response.url().endsWith('?/correctIssuedInvoice'),
+    );
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    const result = await (await saved).json();
+    expect(result.type, result.data).toBe('success');
     await expect(document).toContainText(/1[, .]?690[.,]00/, { timeout: 45000 });
     const current = db
       .prepare(

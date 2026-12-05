@@ -18,7 +18,7 @@ afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
 const period = { periodStart: '2026-08-01', periodEnd: '2026-08-31' };
 type Row = Record<string, unknown>;
 
-function setup(withRate = true) {
+function setup(withRate = true, taxed = false) {
   const f = createB5LifecycleSecurityFixture();
   fixtures.push(f);
   const finance = stepUpB5Principal(f.sqlite, f.finance, 'inline-invoice');
@@ -69,7 +69,12 @@ function setup(withRate = true) {
     effectiveFrom: '2026-01-01',
     accountantApprovedAt: '2026-01-01T00:00:00Z',
   });
+  const profile = taxed ? f.repository.createTaxProfile(finance, {
+    legalEntityId: entity.id, name: 'Local tax', currency: 'EUR', effectiveFrom: '2026-01-01',
+    components: [{ name: 'Tax', basisPoints: 850 }],
+  }) : null;
   const rule = f.repository.createBillingRule(finance, {
+    taxProfileId: profile?.id,
     projectId: f.project.id,
     legalEntityId: entity.id,
     streamType: 'labor',
@@ -112,7 +117,7 @@ function draft() {
 
 describe('inline invoice editing', () => {
   it('keeps charged source dates through a draft refresh and an issued allowance correction', () => {
-    const { f, finance, owner, rule, time } = setup();
+    const { f, finance, owner, rule, time } = setup(true, true);
     const member = f.sqlite.prepare('SELECT id FROM project_member WHERE project_id=? AND user_id=?').get(f.project.id, f.worker.userId)!;
     new AssignmentExtrasRepository(f.sqlite).set(owner, {
       projectMemberId: String(member.id), expectedVersion: 0, perDiemClientMinor: '5000',
@@ -142,10 +147,18 @@ describe('inline invoice editing', () => {
     const updated = revised.lines.find((l: Row) => l.id === line.id);
     expect(updated).toMatchObject({ quantity_numerator: 10, quantity_denominator: 1, subtotal_minor: '100000', description: expect.stringContaining('10 days') });
     expect(JSON.parse(updated.snapshot_json).extraUnits).toEqual(originalDates);
+    expect(base.calculation.taxMinor).toBe('9350');
     expect(revised.calculation.taxMinor).toBe(base.calculation.taxMinor);
     expect(BigInt(revised.calculation.totalMinor)).toBe(BigInt(base.calculation.totalMinor) - 10000n);
     expect(String(f.sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(id)!.snapshot_json)).toBe(original);
-    expect(f.v3.masterLedger(finance, { projectId: f.project.id }).find((x) => x.invoiceId === id)?.totalMinor.toString()).toBe(revised.calculation.totalMinor);
+    expect(f.v3.masterLedger(finance, { projectId: f.project.id }).find((x) => x.invoiceId === id)).toMatchObject({
+      totalMinor: revised.calculation.totalMinor, outstandingMinor: revised.calculation.totalMinor });
+    const firstHour = revised.lines.find((l: Row) => l.source_type === 'time');
+    f.repository.correctIssuedInvoice(owner, id, { expectedRevision: 2, field: 'line', lineId: firstHour.id, unitPriceMinor: 10006n });
+    const last = JSON.parse(String(f.sqlite.prepare('SELECT snapshot_json FROM invoice_revision WHERE invoice_id=? AND revision_number=3').get(id)!.snapshot_json));
+    expect(last.calculation.taxMinor).toBe('9351');
+    expect(last.lines.reduce((sum: bigint, l: Row) => sum + BigInt(String(l.tax_minor ?? 0)), 0n)).toBe(9351n);
+    expect(BigInt(last.lines.find((l: Row) => l.id === line.id).tax_minor ?? 0)).toBe(0n);
   });
 
   it('keeps header texts on the draft, freezes them at issue and updates the client only when asked', () => {

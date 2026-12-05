@@ -2679,7 +2679,7 @@
           <div class="invoice-inline-editor__pair">
             <label>
               <span>{ia('lineQuantity')} ({editor.unitLabel})</span>
-              <input name="quantity" inputmode="decimal" pattern="[0-9]{1,9}([.,][0-9]{1,4})?" bind:value={editedQuantity} required />
+              <input name="quantity" inputmode="decimal" pattern={'[0-9]{1,9}([.,][0-9]{1,4})?'} bind:value={editedQuantity} required />
             </label>
             <label>
               <span>{ia('lineUnitPrice')} ({String(invoice.currency ?? '')})</span>

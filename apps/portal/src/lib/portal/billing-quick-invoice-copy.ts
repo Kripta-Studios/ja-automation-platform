@@ -742,6 +742,11 @@ const copy = {
     'Solo lo ves tú. No aparece en la factura.',
     'Só você vê isto. Não aparece na fatura.',
   ],
+  invoiceNoExchangeRate: [
+    'Profit not known. Set the exchange rate for {currencies}.',
+    'Ganancia desconocida. Define el tipo de cambio de {currencies}.',
+    'Lucro desconhecido. Defina a taxa de câmbio de {currencies}.',
+  ],
   invoiceNoPay: [
     'Profit not known: {name} has no pay set.',
     'Ganancia desconocida: {name} no tiene pago definido.',

@@ -30,6 +30,19 @@ export type QuickInvoiceProfit = {
   groups: EconomicLineGroup[];
 };
 
+/** Both invoices use the project currency. Income excludes tax, and margin uses their combined income. */
+export function combinedInvoiceProfit(main: QuickInvoiceProfit, companion: QuickInvoiceProfit) {
+  if (main.noPay.length || companion.noPay.length || main.unconverted.length || companion.unconverted.length)
+    return undefined;
+  const income = BigInt(main.incomeMinor) + BigInt(companion.incomeMinor);
+  const profit = BigInt(main.profitMinor) + BigInt(companion.profitMinor);
+  return {
+    profitMinor: profit.toString(),
+    marginBps: marginBps(profit, income)?.toString() ?? null,
+    estimate: main.estimate || companion.estimate,
+  };
+}
+
 export function quickInvoiceProfit(
   context: Context,
   input: Readonly<{
@@ -68,7 +81,7 @@ export function quickInvoiceProfit(
     const unconverted = new Map<string, bigint>();
     const noPay = new Set<string>();
     for (const line of cost) {
-      if (line.flags.includes('no_pay_set')) noPay.add(line.workerName ?? '');
+      if (line.flags.includes('no_pay_set')) noPay.add(line.workerName || line.workerId || '—');
       if (line.convertedMinor === null) {
         unconverted.set(line.currency, (unconverted.get(line.currency) ?? 0n) + BigInt(line.amountMinor));
         continue;

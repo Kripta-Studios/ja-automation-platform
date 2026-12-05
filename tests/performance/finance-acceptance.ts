@@ -177,7 +177,7 @@ it('measures Money, breakdown, lines, Home and invoice preview with real request
           expect(obs.result).toBeUndefined();
           before.push(obs.elapsed);
         } else {
-          expect(obs.result).toBeDefined();
+          expect(obs.result).toHaveProperty(name === 'preview' ? 'profitMinor' : 'currencies');
           after.push(obs.elapsed);
         }
       }

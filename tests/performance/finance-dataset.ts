@@ -20,7 +20,7 @@ export function positiveInteger(name: string, fallback: number) {
 function requestLocals(sqlite: DatabaseSync, projectId: string, start: string, end: string) {
   const user = sqlite
     .prepare(
-      "SELECT id,role,status,name,email FROM user WHERE role IN ('finance_admin','owner_admin') AND status='active' ORDER BY role,id LIMIT 1",
+      "SELECT id,role,status,name,email FROM user WHERE role IN ('finance_admin','owner_admin') AND status='active' ORDER BY CASE role WHEN 'owner_admin' THEN 0 ELSE 1 END,id LIMIT 1",
     )
     .get();
   if (!user) throw new Error('The performance copy needs an active finance user');

@@ -173,6 +173,11 @@ function now(): string {
   return new Date().toISOString();
 }
 
+// SQLite requires a distinct updated_at for every artifact transition, even within one millisecond.
+function transitionTime(row: WorkerStatementRow): string {
+  return new Date(Math.max(Date.now(), Date.parse(row.updated_at) + 1)).toISOString();
+}
+
 function sha256(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
@@ -685,7 +690,7 @@ export class WorkerStatementRepository {
     failureClass?: string,
   ): void {
     const binding = executionFromRow(row);
-    const timestamp = now();
+    const timestamp = transitionTime(row);
     this.sqlite
       .prepare(
         `INSERT INTO worker_statement_artifact_attempt(
@@ -917,7 +922,7 @@ export class WorkerStatementRepository {
       if (row.current_attempt_number >= row.max_attempts)
         throw new ConflictError('Worker statement retry limit reached');
       const nextAttempt = row.current_attempt_number + 1;
-      const timestamp = now();
+      const timestamp = transitionTime(row);
       const decisionHash = sha256(
         [
           row.artifact_id,
@@ -978,7 +983,7 @@ export class WorkerStatementRepository {
       const binding = execution(requestedExecution);
       this.assertStoredSnapshot(row);
       this.assertDurableExecution(row.artifact_id, expectedAttemptNumber, binding);
-      const timestamp = now();
+      const timestamp = transitionTime(row);
       const changed = this.sqlite
         .prepare(
           `UPDATE worker_statement_artifact
@@ -1040,7 +1045,7 @@ export class WorkerStatementRepository {
         return this.failIntegrity(row, binding, input, verification);
       }
       this.insertAttempt(row, 'ready', input);
-      const timestamp = now();
+      const timestamp = transitionTime(row);
       const changed = this.sqlite
         .prepare(
           `UPDATE worker_statement_artifact
@@ -1123,7 +1128,7 @@ export class WorkerStatementRepository {
         input,
         input.failureClass ? segment(input.failureClass, 'failureClass') : errorCode,
       );
-      const timestamp = now();
+      const timestamp = transitionTime(row);
       const changed = this.sqlite
         .prepare(
           `UPDATE worker_statement_artifact
@@ -1202,7 +1207,7 @@ export class WorkerStatementRepository {
           failure,
           leaseExpired ? 'lease_expired' : 'finalization_interrupted',
         );
-        const finishedAt = now();
+        const finishedAt = transitionTime(row);
         const changed = this.sqlite
           .prepare(
             `UPDATE worker_statement_artifact
@@ -1274,7 +1279,7 @@ export class WorkerStatementRepository {
     input: WorkerStatementCompletion,
     verification: WorkerStatementStorageVerification,
   ): WorkerStatementArtifact {
-    const timestamp = now();
+    const timestamp = transitionTime(row);
     const expectedHash = hash(input.contentSha256, 'contentSha256');
     const observedHashValue = observedHash(verification.contentSha256);
     const observedLengthValue = observedLength(verification.byteLength);
@@ -1386,7 +1391,7 @@ export class WorkerStatementRepository {
         'worker-statement-repository',
         incidentHash,
       );
-    const timestamp = now();
+    const timestamp = transitionTime(row);
     const changed = this.sqlite
       .prepare(
         `UPDATE worker_statement_artifact

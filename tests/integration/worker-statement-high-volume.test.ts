@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PortalRepository,
   V3Repository,
@@ -494,6 +494,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const sqlite of databases.splice(0)) sqlite.close();
   if (previousDatabasePath === undefined) delete process.env.JA_DATABASE_PATH;
   else process.env.JA_DATABASE_PATH = previousDatabasePath;
@@ -968,6 +969,9 @@ describe('worker statement high-volume exports', () => {
       }),
     });
     const artifact = queuedCsvArtifact(value, statements, 'integrity-invalid-observation');
+    // Fast renders can claim and finish within the same wall-clock millisecond.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(Date.now() + 1_000));
     const v3 = new V3Repository(value.sqlite);
 
     const run = v3.runDueJobs(20, {

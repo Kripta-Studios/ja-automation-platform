@@ -119,8 +119,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     if (!originalId) throw new Error('New crew time ID was not visible');
     await returnedRow.getByRole('link', { name: 'Edit draft' }).click();
     await chiefPage.getByRole('button', { name: 'Submit for approval now' }).click();
-    await chiefPage.getByRole('link', { name: 'Back to crew hours' }).click();
-    await expect(returnedRow).toContainText('Submitted');
+    await expect(chiefPage.locator('dl')).toContainText('Submitted');
     const reviewDb = createDatabase(readE2EFixturePointer().databasePath);
     try {
       const repository = new PortalRepository(reviewDb.sqlite);
@@ -138,7 +137,7 @@ test('crew chief edits and discards a colleague draft in the browser', async ({
     } finally {
       reviewDb.sqlite.close();
     }
-    await chiefPage.reload();
+    await chiefPage.goto(portal(`/crew?project=${projectId}&date=${today}`));
     const returned = chiefPage.locator('.entry-list li').filter({ hasText: returnedSummary });
     await expect(returned.getByRole('link', { name: 'Review outcome' })).toBeVisible();
     await expect(returned.getByRole('link', { name: /Add expense for/ })).toHaveCount(0);

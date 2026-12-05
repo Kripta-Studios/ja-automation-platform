@@ -29,7 +29,7 @@ test('technical report detail displays the recorded work date after reload', asy
     'Change performed',
   ])
     await form.getByLabel(label, { exact: true }).fill('Synthetic browser audit only.');
-  const validation = form.locator('details').filter({ has: form.locator('[name=validationResult]') });
+  const validation = form.locator('details').filter({ has: page.locator('[name=validationResult]') });
   await validation.locator(':scope > summary').click();
   await form.getByLabel('Validation result', { exact: true }).fill('Validated during the synthetic audit.');
   await form.getByRole('button', { name: 'Save draft', exact: true }).click();

@@ -14,6 +14,14 @@ import {
   type FinanceEvidence,
   type FinanceCommandInput,
 } from '../finance/finance-command-writer.ts';
+import {
+  ACCOUNTING_PACK_COST_MODEL,
+  ACCOUNTING_PACK_LEGACY_COST_MODEL,
+  WORKER_COST_SOURCE_PREFIX,
+  accountingPackEngineCosts,
+  workerCostEvidence,
+  type AccountingPackWorkerCost,
+} from '../finance/accounting-pack-cost-model.ts';
 
 /**
  * The Accounting Pack tables are intentionally a small immutable projection of
@@ -89,6 +97,13 @@ export type AccountingPackSnapshotInput = Readonly<{
   effectiveAt?: string;
   revisionNumber?: number;
   predecessorRevisionId?: string | null;
+  /**
+   * R4b cost model of the pack. `finance-engine-cost-v1`: worker cost = pay + pay rounding +
+   * worker extras and expense cost = refunds + company expenses, read from the finance engine
+   * (`worker-cost:` items). Absent or `internal-cost-rule-v1`: the pre-R4b internal cost rule
+   * (`labor:` items), kept so a caller of the old contract is still checked as before.
+   */
+  costModel?: string;
   reconciliationStatus?: 'CLEAN' | 'BLOCKED';
   reconciliationDifferenceMinor?: AccountingPackMoney;
   blockerCount?: number;
@@ -817,13 +832,18 @@ function validateAuthoritativeSourceItems(
     deployment: Deployment;
     legacyLegalEntityId: string;
     legalEntityRevisionId: string;
+    costModel?: string;
   }>,
 ): SourceAuthorityCheck {
   const reasons: string[] = [];
+  const engineCostModel = scope.costModel === ACCOUNTING_PACK_COST_MODEL;
   const invoiceIds = new Set<string>();
   const paymentIds = new Set<string>();
   const paymentReversalIds = new Set<string>();
   const workerCostIds = new Set<string>();
+  // R4b: on the engine cost model the worker-cost rows are the compensation segments; an
+  // engine segment without approved hours in the cut (extras only) adds cost, not a row.
+  const compensationSegmentIds = new Set<string>();
   const expenseCostIds = new Set<string>();
   const declaredInvoiceIds = new Set(
     sourceItems
@@ -1656,7 +1676,10 @@ function validateAuthoritativeSourceItems(
         row.billability_state === 'non_billable' &&
         !(
           row.id &&
-          rowFor(`SELECT 1 FROM time_entry t WHERE t.id=? AND ${EXTERNALLY_INVOICED_TIME_SQL}`, row.id)
+          rowFor(
+            `SELECT 1 FROM time_entry t WHERE t.id=? AND ${EXTERNALLY_INVOICED_TIME_SQL}`,
+            row.id,
+          )
         )
       )
         return 0n;
@@ -1827,8 +1850,35 @@ function validateAuthoritativeSourceItems(
   for (const [identity, rows] of canonicalTimeGroups) {
     if (rows.some((row) => compensationAmountFor(row) !== null))
       expectedCompensationIds.add(identity);
-    if (rows.some((row) => authoritativeTimeCost(row) !== null))
+    if (!engineCostModel && rows.some((row) => authoritativeTimeCost(row) !== null))
       expectedLaborDirectCostIds.add(`labor:${identity}`);
+  }
+  // R4b: the finance engine is the authority for worker and expense cost of a pack built on
+  // the engine cost model. It runs inside this transaction, on the same rows as the producer.
+  const engineCosts = engineCostModel
+    ? accountingPackEngineCosts(sqlite, periodStart, periodEnd, (projectId, businessDate) =>
+        projectLegalEntityIdAt(projectId, businessDate),
+      )
+    : null;
+  const engineWorkers = new Map<string, AccountingPackWorkerCost>();
+  const engineExpenseCosts = new Map<string, bigint>();
+  if (engineCosts) {
+    for (const segment of engineCosts.workers.values())
+      if (
+        segment.currency === currency &&
+        segment.legalEntityId === scope.legacyLegalEntityId &&
+        (segment.workerCostMinor !== 0n || segment.sourceTimeIds.length > 0)
+      ) {
+        engineWorkers.set(segment.id, segment);
+        expectedLaborDirectCostIds.add(`${WORKER_COST_SOURCE_PREFIX}${segment.id}`);
+      }
+    for (const cost of engineCosts.expenses.values())
+      if (
+        cost.currency === currency &&
+        cost.legalEntityId === scope.legacyLegalEntityId &&
+        cost.amountMinor !== null
+      )
+        engineExpenseCosts.set(cost.expenseId, cost.amountMinor);
   }
   const canonicalExpenseRows = (
     sqlite
@@ -1861,15 +1911,17 @@ function validateAuthoritativeSourceItems(
   const expectedExpenseIds = new Set(
     canonicalExpenseRows.map((row) => rowValue<string>(row, 'id')!).filter(Boolean),
   );
-  const expectedExpenseDirectCostIds = new Set(
-    canonicalExpenseRows
-      .filter(
-        (row) =>
-          rowValue<string>(row, 'who_paid') !== 'client' &&
-          rowValue<string>(row, 'treatment') !== 'client_direct',
-      )
-      .map((row) => `expense:${rowValue<string>(row, 'id')!}`),
-  );
+  const expectedExpenseDirectCostIds = engineCostModel
+    ? new Set([...engineExpenseCosts.keys()].map((id) => `expense:${id}`))
+    : new Set(
+        canonicalExpenseRows
+          .filter(
+            (row) =>
+              rowValue<string>(row, 'who_paid') !== 'client' &&
+              rowValue<string>(row, 'treatment') !== 'client_direct',
+          )
+          .map((row) => `expense:${rowValue<string>(row, 'id')!}`),
+      );
   const expectedDirectCostIds = new Set([
     ...expectedLaborDirectCostIds,
     ...expectedExpenseDirectCostIds,
@@ -2017,6 +2069,7 @@ function validateAuthoritativeSourceItems(
             reasons.push(`${kind}:${sourceId}:time_not_approved`);
           const laborDirectCostId = `labor:${row.worker_id}:${row.project_id}:${row.legal_entity_id ?? 'unassigned'}`;
           if (
+            !engineCostModel &&
             expectedLaborDirectCostIds.has(laborDirectCostId) &&
             authoritativeTimeCost(row) === null
           )
@@ -2637,6 +2690,7 @@ function validateAuthoritativeSourceItems(
                 canonicalAmountKnown = true;
               }
             }
+            compensationSegmentIds.add(group.identity);
             if (canonicalAmountKnown) expectedAmount = canonicalAmount;
             else reasons.push(`${kind}:${sourceId}:compensation_source_amount_unavailable`);
           }
@@ -2684,17 +2738,48 @@ function validateAuthoritativeSourceItems(
                 : projectAmount;
           expectedCurrency = projectCurrency;
           sourceDate = rowValue<string>(row, 'spent_on');
+          if (engineCostModel) {
+            // R4b: the engine's cost of the expense (refund or company cost, frozen when on
+            // an issued invoice); an expense the engine does not cost is not a direct cost.
+            const engineAmount = engineExpenseCosts.get(expenseId);
+            canonicalPayload = { expenseId, costModel: ACCOUNTING_PACK_COST_MODEL };
+            if (engineAmount === undefined) {
+              authoritative = false;
+              reasons.push(`${kind}:${sourceId}:no_engine_cost`);
+            }
+            expectedAmount = engineAmount;
+          }
           if (
             authoritative &&
             row &&
-            rowValue<string>(row, 'who_paid') !== 'client' &&
-            rowValue<string>(row, 'treatment') !== 'client_direct' &&
+            (engineCostModel ||
+              (rowValue<string>(row, 'who_paid') !== 'client' &&
+                rowValue<string>(row, 'treatment') !== 'client_direct')) &&
             !expenseCostIds.has(expenseId) &&
             expectedAmount !== undefined
           ) {
             expenseCostIds.add(expenseId);
             expenseCostMinor += BigInt(String(expectedAmount));
           }
+        } else if (sourceId.startsWith(WORKER_COST_SOURCE_PREFIX)) {
+          // R4b worker cost: pay + pay rounding + worker extras of one segment (engine).
+          const segment = engineWorkers.get(sourceId.slice(WORKER_COST_SOURCE_PREFIX.length));
+          if (!engineCostModel) reasons.push(`${kind}:${sourceId}:cost_model_mismatch`);
+          authoritative = engineCostModel && Boolean(segment);
+          expectedVersion = 1;
+          sourceDate = periodEnd;
+          sourceProjectId = segment?.projectId;
+          expectedCurrency = segment?.currency;
+          expectedAmount = segment?.workerCostMinor;
+          if (segment) canonicalPayload = workerCostEvidence(segment);
+          if (authoritative && segment && !workerCostIds.has(sourceId)) {
+            workerCostIds.add(sourceId);
+            workerCostMinor += segment.workerCostMinor;
+          }
+        } else if (sourceId.startsWith('labor:') && engineCostModel) {
+          // A pack on the engine cost model never books the internal cost rule as labor.
+          reasons.push(`${kind}:${sourceId}:cost_model_mismatch`);
+          authoritative = false;
         } else if (sourceId.startsWith('labor:')) {
           const group = resolveCanonicalTimeGroup(sourceId.slice('labor:'.length));
           const { projectId, rows } = group;
@@ -2929,7 +3014,7 @@ function validateAuthoritativeSourceItems(
     values: {
       invoiceCount: invoiceIds.size,
       paymentCount: paymentIds.size + paymentReversalIds.size,
-      workerCostCount: workerCostIds.size,
+      workerCostCount: engineCostModel ? compensationSegmentIds.size : workerCostIds.size,
       expenseCount: approvedExpenseCount,
       sourceItemCount: sourceItems.length,
       invoiceSourceCount,
@@ -3254,6 +3339,24 @@ function assertSnapshotDetailsAuthoritative(
       'workerCosts',
     );
     const labor = id ? sourceMap.get(`direct_cost:labor:${id}`) : undefined;
+    const engineWorkerCost = id
+      ? sourceMap.get(`direct_cost:${WORKER_COST_SOURCE_PREFIX}${id}`)
+      : undefined;
+    if (engineWorkerCost) {
+      assertMoneyField(
+        'workerCosts worker cost',
+        row,
+        engineWorkerCost.amountMinor,
+        'workerCostMinor',
+        'worker_cost_minor',
+      );
+      assertTextField(
+        'workerCosts worker cost currency',
+        row,
+        engineWorkerCost.currency,
+        'currency',
+      );
+    }
     assertMoneyField(
       'workerCosts compensation amount',
       row,
@@ -3452,6 +3555,8 @@ function assertSnapshotDetailsAuthoritative(
       'totalsByCurrency worker cost',
       row,
       values.workerCostMinor,
+      'workerCostMinor',
+      'worker_cost_minor',
       'internalLaborCostMinor',
       'internal_labor_cost_minor',
     );
@@ -4181,6 +4286,12 @@ export class AccountingPackRevisionService {
         'Legacy legal entity id',
         200,
       );
+      const costModel = input.costModel ?? ACCOUNTING_PACK_LEGACY_COST_MODEL;
+      if (
+        costModel !== ACCOUNTING_PACK_COST_MODEL &&
+        costModel !== ACCOUNTING_PACK_LEGACY_COST_MODEL
+      )
+        throw new AccountingPackRevisionError('Accounting Pack cost model is not supported');
       const legacy = this.sqlite
         .prepare('SELECT * FROM legal_entity WHERE id=?')
         .get(legacyLegalEntityId) as DbRow | undefined;
@@ -4263,7 +4374,7 @@ export class AccountingPackRevisionService {
         periodEnd,
         currency,
         timezone,
-        { deployment, legacyLegalEntityId, legalEntityRevisionId },
+        { deployment, legacyLegalEntityId, legalEntityRevisionId, costModel },
       );
       const snapshotHash = sha256(snapshot.snapshotJson);
       const reconciliationHash = sha256(snapshot.reconciliationJson);

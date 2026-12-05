@@ -1,3 +1,14 @@
+import { termsText } from './client-worker-terms-copy';
+import { extrasText } from './assignment-extras-copy';
+import { projectOvertimeText } from './project-overtime-copy';
+import { hoursTaxText } from './hours-tax-copy';
+import { expenseInvoiceText } from './expense-invoice-copy';
+import { quickInvoiceText } from './billing-quick-invoice-copy';
+import { contactsText } from './client-contacts-copy';
+import { timeOwnerControlsText } from './time-owner-controls-copy';
+import { invoiceActionsText } from './invoice-actions-copy';
+import { moneyText } from './money-copy';
+import { clientOfficesText } from './client-offices-copy';
 import { portalText, type PortalLocale } from '../portal-i18n';
 import { approvalQueueText, type ApprovalQueueCopyKey } from './sections/approval-queue-copy';
 import { supplierCopy, supplierDraftCopy } from '../../routes/app/supplier/copy';
@@ -9,7 +20,22 @@ import { workerMessagesText, type WorkerMessagesCopyKey } from './worker-message
  * `{{c:module.key}}` (plan 12, section 7): a label from a tuple copy module, so a help text
  * always shows the same words as the button. Only the modules listed here resolve.
  */
+function copyLookup<K extends string>(lookup: (locale: PortalLocale, key: K) => string) {
+  return (locale: PortalLocale, key: string) => lookup(locale, key as K);
+}
+
 const copyModules: Record<string, (locale: PortalLocale, key: string) => string> = {
+  terms: copyLookup(termsText),
+  extras: copyLookup(extrasText),
+  ot: copyLookup(projectOvertimeText),
+  tax: copyLookup(hoursTaxText),
+  placement: copyLookup(expenseInvoiceText),
+  quick: copyLookup(quickInvoiceText),
+  contacts: copyLookup(contactsText),
+  time: copyLookup(timeOwnerControlsText),
+  invoice: copyLookup(invoiceActionsText),
+  money: copyLookup(moneyText),
+  offices: copyLookup(clientOfficesText),
   backOffice: (locale, key) => backOfficeText(locale, key as BackOfficeCopyKey),
   workerMessages: (locale, key) => workerMessagesText(locale, key as WorkerMessagesCopyKey),
   workerMessage: (locale, key) => workerMessageText(locale, key as WorkerMessageCopyKey),
@@ -32,7 +58,7 @@ function supplierLabel(locale: PortalLocale, key: string): string {
     key;
   return text.replace(/\s*\(\{count\}\)/u, '').replaceAll('{count}', 'N');
 }
-type Topic = { title: string; body: string; route: string };
+type Topic = { id: string; title: string; body: string; route: string };
 const topics: Record<
   string,
   {
@@ -106,18 +132,17 @@ const topics: Record<
   pay: {
     roles: ['worker', 'project_manager'],
     route: 'pay',
-    // Owner request 2026-11-29: workers and PMs see no pay amounts in My Pay.
     en: [
       'Your hours and payment dates',
-      '{{My Pay}} shows only your own hours and their approval, your expense refunds, and for each pay period whether it is scheduled or paid and on which day. It shows no pay amounts: the owner sends you your pay statement.',
+      '{{My Pay}} shows only your own hours and their approval, your expense refunds, and for each pay period whether it is scheduled or paid and on which day. Your hourly rate is private. The owner sends your pay statement separately.',
     ],
     es: [
       'Tus horas y fechas de pago',
-      '{{My Pay}} muestra solo tus propias horas y su aprobación, tus reembolsos de gastos y, para cada periodo de pago, si está programado o pagado y en qué día. No muestra importes de pago: el propietario te envía tu liquidación.',
+      '{{My Pay}} muestra solo tus propias horas y su aprobación, tus reembolsos de gastos y, para cada periodo de pago, si está programado o pagado y en qué día. Tu tarifa por hora es privada. El propietario te envía la liquidación por separado.',
     ],
     pt: [
       'Suas horas e datas de pagamento',
-      '{{My Pay}} mostra apenas as suas horas e a aprovação delas, os reembolsos das suas despesas e, para cada período de pagamento, se está programado ou pago e em que dia. Não mostra valores de pagamento: o proprietário envia o seu demonstrativo.',
+      '{{My Pay}} mostra apenas as suas horas e a aprovação delas, os reembolsos das suas despesas e, para cada período de pagamento, se está programado ou pago e em que dia. Sua tarifa por hora é privada. O proprietário envia seu demonstrativo separadamente.',
     ],
   },
   reports: {
@@ -173,15 +198,15 @@ const topics: Record<
     route: 'finance?view=economic',
     en: [
       'Economics and expected worker payment',
-      'Economic Review compares invoiced revenue with direct labor and expense costs. Source records opens the contributing entries. Compensation settlements groups approved worker compensation for a period. Expected worker payment is a planned amount or date, not proof of payment. Finalize only after reviewing the source hours and rules; record the actual payment separately.',
+      '{{c:money.detailed}} compares invoiced revenue with direct labor and expense costs. Source records opens the contributing entries. Compensation settlements groups approved worker compensation for a period. Expected worker payment is a planned amount or date, not proof of payment. Finalize only after reviewing the source hours and rules; record the actual payment separately.',
     ],
     es: [
       'Economía y pago previsto al trabajador',
-      '{{Economic Review}} compara ingresos facturados con costes directos de personal y gastos. {{Source records}} muestra los registros que los forman. {{Compensation settlements}} agrupa compensación aprobada por periodo. {{Expected worker payment}} es una previsión, no un pago realizado. Finaliza tras revisar horas y reglas; registra el pago real por separado.',
+      '{{c:money.detailed}} compara ingresos facturados con costes directos de personal y gastos. {{Source records}} muestra los registros que los forman. {{Compensation settlements}} agrupa compensación aprobada por periodo. {{Expected worker payment}} es una previsión, no un pago realizado. Finaliza tras revisar horas y reglas; registra el pago real por separado.',
     ],
     pt: [
       'Economia e pagamento previsto',
-      '{{Economic Review}} compara receita faturada com custos diretos de pessoal e despesas. {{Source records}} mostra os registros de origem. {{Compensation settlements}} agrupa remuneração aprovada por período. {{Expected worker payment}} é uma previsão, não um pagamento realizado. Finalize após revisar horas e regras; registre o pagamento real separadamente.',
+      '{{c:money.detailed}} compara receita faturada com custos diretos de pessoal e despesas. {{Source records}} mostra os registros de origem. {{Compensation settlements}} agrupa remuneração aprovada por período. {{Expected worker payment}} é uma previsão, não um pagamento realizado. Finalize após revisar horas e regras; registre o pagamento real separadamente.',
     ],
   },
   financialSettlement: {
@@ -265,6 +290,166 @@ const topics: Record<
     ],
   },
   // R5 help topics (plan 12, section 7). Words in {{c:...}} are the labels of the buttons.
+  twoSides: {
+    roles: ['owner_admin', 'finance_admin'],
+    route: 'projects',
+    en: [
+      'What the client pays and what the worker gets',
+      'In {{Projects}}, open a project, choose {{Team}} and select a person. In {{c:terms.title}}, the left column shows what goes on the invoice in the project currency. The right column shows what the person earns in their pay currency. A field marked {{c:terms.sourceProject}} follows the project default until you enter a value for the person.',
+    ],
+    es: [
+      'Lo que paga el cliente y lo que recibe el trabajador',
+      'En {{Projects}}, abre el proyecto, entra en {{Team}} y elige una persona. En «{{c:terms.title}}», la columna izquierda muestra lo que se factura en la moneda del proyecto. La derecha muestra lo que cobra la persona en su moneda de pago. Un campo marcado como «{{c:terms.sourceProject}}» sigue la configuración del proyecto hasta que indiques un valor para esa persona.',
+    ],
+    pt: [
+      'O que o cliente paga e o que o trabalhador recebe',
+      'Em {{Projects}}, abra o projeto, entre em {{Team}} e escolha uma pessoa. Em “{{c:terms.title}}”, a coluna da esquerda mostra o valor faturado na moeda do projeto. A da direita mostra o que a pessoa recebe na moeda de pagamento dela. Um campo marcado como “{{c:terms.sourceProject}}” segue a configuração do projeto até você informar um valor para a pessoa.',
+    ],
+  },
+  extrasHelp: {
+    roles: ['owner_admin', 'finance_admin'],
+    route: 'projects',
+    en: [
+      'Per diem and allowances',
+      'Under {{c:terms.cardExtras}}, choose {{c:terms.addItem}}. Enter the amount on either or both sides. A worker sees only their own extras. {{c:terms.counted}} determines whether the amount applies by day with approved hours, by month, or by recorded quantity. Use {{c:extras.checkTitle}} to review the amounts by date.',
+    ],
+    es: [
+      'Viáticos y complementos',
+      'En {{c:terms.cardExtras}}, elige «{{c:terms.addItem}}». Indica el importe de uno o de ambos lados. Cada trabajador ve únicamente sus propios extras. «{{c:terms.counted}}» determina si el importe se aplica por día con horas aprobadas, por mes o por cantidad registrada. Usa «{{c:extras.checkTitle}}» para revisar los importes por fecha.',
+    ],
+    pt: [
+      'Diária e adicionais',
+      'Em {{c:terms.cardExtras}}, escolha “{{c:terms.addItem}}”. Informe o valor de um ou dos dois lados. Cada trabalhador vê apenas os próprios extras. “{{c:terms.counted}}” determina se o valor se aplica por dia com horas aprovadas, por mês ou pela quantidade registrada. Use “{{c:extras.checkTitle}}” para conferir os valores por data.',
+    ],
+  },
+  overtimeSides: {
+    roles: ['owner_admin', 'finance_admin'],
+    route: 'projects',
+    en: [
+      'Overtime for the client and for the worker',
+      'Open {{c:ot.title}} in the project settings. Set the daily or weekly threshold, week start and double-time days. {{c:ot.columnClient}} and {{c:ot.columnWorker}} can use different rates. For example, the client can pay 1.5 times the regular rate while the worker keeps their regular rate. Travel hours do not count towards overtime.',
+    ],
+    es: [
+      'Horas extra para el cliente y para el trabajador',
+      'Abre «{{c:ot.title}}» en la configuración del proyecto. Indica el umbral diario o semanal, el inicio de la semana y los días de horas dobles. «{{c:ot.columnClient}}» y «{{c:ot.columnWorker}}» pueden tener tarifas distintas. Por ejemplo, el cliente puede pagar 1,5 veces la tarifa normal mientras el trabajador cobra su tarifa habitual. Las horas de viaje quedan fuera del cálculo de horas extra.',
+    ],
+    pt: [
+      'Horas extras para o cliente e para o trabalhador',
+      'Abra “{{c:ot.title}}” nas configurações do projeto. Defina o limite diário ou semanal, o início da semana e os dias de horas em dobro. “{{c:ot.columnClient}}” e “{{c:ot.columnWorker}}” podem ter tarifas diferentes. Por exemplo, o cliente pode pagar 1,5 vez a tarifa normal enquanto o trabalhador recebe a tarifa habitual. As horas de viagem ficam fora do cálculo de horas extras.',
+    ],
+  },
+  invoiceSettings: {
+    roles: ['owner_admin', 'finance_admin'],
+    route: 'projects',
+    en: [
+      'Tax, rounding and where per diem is printed',
+      'In the project billing settings, hours on the same invoice line are added before rounding up. Two entries of 10 h 20 min on that line bill as 21 h. {{c:tax.label}} applies to hours. {{c:placement.extrasLabel}} selects the hours or expenses invoice. Review the tax and placement on the invoice preview before issuing it.',
+    ],
+    es: [
+      'Impuesto, redondeo y dónde se imprimen los viáticos',
+      'En la configuración de facturación del proyecto, primero se suman las horas de una misma línea y luego se redondean al alza. Dos registros de 10 h 20 min en esa línea se facturan como 21 h. «{{c:tax.label}}» se aplica a las horas. «{{c:placement.extrasLabel}}» permite elegir la factura de horas o la de gastos. Revisa el impuesto y los extras en la vista previa antes de emitirla.',
+    ],
+    pt: [
+      'Imposto, arredondamento e onde a diária é impressa',
+      'Na configuração de faturamento do projeto, as horas da mesma linha são somadas antes do arredondamento para cima. Dois registros de 10 h 20 min nessa linha são faturados como 21 h. “{{c:tax.label}}” incide sobre as horas. “{{c:placement.extrasLabel}}” permite escolher a fatura de horas ou a de despesas. Confira o imposto e os extras na prévia antes de emitir a fatura.',
+    ],
+  },
+  invoiceFromProject: {
+    roles: ['owner_admin', 'finance_admin'],
+    route: 'projects',
+    en: [
+      'Make and send an invoice from the project',
+      'Open the project and choose {{c:quick.newInvoice}}. Select the stream and period, then check the lines, amount, tax and proposed number. Follow any instructions in the preview. {{c:quick.issueButton}} assigns the invoice number. Check {{c:contacts.sendTo}} before confirming the separate email action.',
+    ],
+    es: [
+      'Hacer y enviar una factura desde el proyecto',
+      'Abre el proyecto y elige «{{c:quick.newInvoice}}». Selecciona qué facturar y el período. Revisa las líneas, el importe, el impuesto y el número propuesto. Sigue las instrucciones de la vista previa si aparece algún aviso. «{{c:quick.issueButton}}» asigna el número de factura. Comprueba «{{c:contacts.sendTo}}» antes de confirmar el envío por correo.',
+    ],
+    pt: [
+      'Fazer e enviar uma fatura a partir do projeto',
+      'Abra o projeto e escolha “{{c:quick.newInvoice}}”. Selecione o que faturar e o período. Confira as linhas, o valor, o imposto e o número previsto. Siga as orientações da prévia se houver um aviso. “{{c:quick.issueButton}}” atribui o número da fatura. Confira “{{c:contacts.sendTo}}” antes de confirmar o envio por e-mail.',
+    ],
+  },
+  fixRecords: {
+    roles: ['owner_admin', 'finance_admin'],
+    route: 'time',
+    en: [
+      'Fix hours and expenses',
+      'Open the project, choose {{Time}} or {{Expenses}}, and filter by week or state. The owner can edit or remove registered and approved records. For a waiting time entry, {{c:time.actEditApprove}} saves the correction and approves it. Select several eligible records for a bulk change. If an invoice or settlement has locked a record, open the remedy shown beside it and review the linked document first.',
+    ],
+    es: [
+      'Corregir horas y gastos',
+      'Abre el proyecto, elige {{Time}} o {{Expenses}} y filtra por semana o estado. El propietario puede editar o eliminar registros ya guardados o aprobados. En horas pendientes, «{{c:time.actEditApprove}}» guarda la corrección y aprueba el registro. Selecciona varios registros disponibles para modificarlos juntos. Si una factura o liquidación bloquea un registro, abre la solución indicada y revisa primero el documento asociado.',
+    ],
+    pt: [
+      'Corrigir horas e despesas',
+      'Abra o projeto, escolha {{Time}} ou {{Expenses}} e filtre por semana ou estado. O proprietário pode editar ou excluir registros já salvos ou aprovados. Para horas pendentes, “{{c:time.actEditApprove}}” salva a correção e aprova o registro. Selecione vários registros disponíveis para alterá-los juntos. Se uma fatura ou um acerto bloquear um registro, abra a ação indicada e confira primeiro o documento vinculado.',
+    ],
+  },
+  fixInvoice: {
+    roles: ['owner_admin', 'finance_admin'],
+    route: 'billing',
+    en: [
+      'Fix, cancel or delete an invoice',
+      'On an issued invoice, the owner can choose {{c:invoice.fix}} to create a revision with the same number. Earlier versions remain available. Send the revision separately if the client needs it. {{c:invoice.cancel}} releases the source records for a replacement. For permanent removal, open {{c:invoice.more}} and choose {{c:invoice.deleteForGood}}. Review any recorded payments and enter the displayed invoice number to confirm.',
+    ],
+    es: [
+      'Corregir, anular o eliminar una factura',
+      'En una factura emitida, el propietario puede elegir «{{c:invoice.fix}}» para crear una versión con el mismo número. Las versiones anteriores siguen disponibles. Envía la versión corregida por separado si el cliente la necesita. «{{c:invoice.cancel}}» libera los registros para la factura de reemplazo. Para eliminarla definitivamente, abre «{{c:invoice.more}}» y elige «{{c:invoice.deleteForGood}}». Revisa los cobros registrados y escribe el número de factura que se muestra para confirmar.',
+    ],
+    pt: [
+      'Corrigir, cancelar ou excluir uma fatura',
+      'Em uma fatura emitida, o proprietário pode escolher “{{c:invoice.fix}}” para criar uma versão com o mesmo número. As versões anteriores continuam disponíveis. Envie a versão corrigida separadamente se o cliente precisar dela. “{{c:invoice.cancel}}” libera os registros para a fatura substituta. Para excluir em definitivo, abra “{{c:invoice.more}}” e escolha “{{c:invoice.deleteForGood}}”. Confira os recebimentos registrados e digite o número de fatura exibido para confirmar.',
+    ],
+  },
+  profit: {
+    roles: ['owner_admin', 'finance_admin'],
+    route: 'finance?view=overview',
+    en: [
+      'Income, cost and profit',
+      '{{c:money.income}} is the invoiced amount before tax. {{c:money.cost}} includes worker pay, reimbursements and expenses paid by the company. {{c:money.profit}} is the difference. Select a figure to see the records behind it. An estimated conversion or missing cost is marked so you can check it before relying on the result.',
+    ],
+    es: [
+      'Ingresos, coste y ganancia',
+      '«{{c:money.income}}» es el importe facturado antes de impuestos. «{{c:money.cost}}» incluye el pago a los trabajadores, los reembolsos y los gastos pagados por la empresa. «{{c:money.profit}}» es la diferencia. Selecciona una cifra para ver los registros que la componen. Las conversiones estimadas y los costes pendientes se indican para que puedas revisarlos.',
+    ],
+    pt: [
+      'Receita, custo e lucro',
+      '“{{c:money.income}}” é o valor faturado antes dos impostos. “{{c:money.cost}}” inclui pagamentos a trabalhadores, reembolsos e despesas pagas pela empresa. “{{c:money.profit}}” é a diferença. Selecione um valor para ver os registros que o compõem. As conversões estimadas e os custos pendentes são indicados para que você possa conferi-los.',
+    ],
+  },
+  officesContacts: {
+    roles: ['owner_admin', 'finance_admin'],
+    route: 'clients',
+    en: [
+      'Client offices and contacts',
+      'In {{Clients}}, use {{c:offices.section}} to register an office address and contacts. Choose an active office when creating a project so its invoices use that address. Check {{c:contacts.sendTo}} on each invoice. {{c:contacts.addContact}} adds a recipient. An archived office or contact can be restored.',
+    ],
+    es: [
+      'Oficinas y contactos del cliente',
+      'En {{Clients}}, usa «{{c:offices.section}}» para registrar la dirección y los contactos de cada oficina. Elige una oficina activa al crear el proyecto para que sus facturas lleven esa dirección. Revisa «{{c:contacts.sendTo}}» en cada factura. «{{c:contacts.addContact}}» añade un destinatario. Puedes restaurar una oficina o un contacto archivados.',
+    ],
+    pt: [
+      'Escritórios e contatos do cliente',
+      'Em {{Clients}}, use “{{c:offices.section}}” para cadastrar o endereço e os contatos de cada escritório. Escolha um escritório ativo ao criar o projeto para que suas faturas usem esse endereço. Confira “{{c:contacts.sendTo}}” em cada fatura. “{{c:contacts.addContact}}” adiciona um destinatário. Você pode restaurar um escritório ou contato arquivado.',
+    ],
+  },
+  workerExtras: {
+    roles: ['worker'],
+    route: 'pay',
+    en: [
+      'Check your per diem and allowances',
+      'Open {{My Pay}} and choose the period. Review your approved hours. {{c:extras.payExtras}} lists your daily, monthly or quantity-based extras when you have any. If an amount or day looks wrong, tell the office which project and date to check.',
+    ],
+    es: [
+      'Consultar mis viáticos y complementos',
+      'Abre {{My Pay}} y elige el período. Revisa tus horas aprobadas. «{{c:extras.payExtras}}» muestra tus extras por día, por mes o por cantidad cuando los tienes asignados. Si un importe o un día te parece incorrecto, indica a la oficina qué proyecto y fecha debe revisar.',
+    ],
+    pt: [
+      'Conferir minhas diárias e adicionais',
+      'Abra {{My Pay}} e escolha o período. Confira suas horas aprovadas. “{{c:extras.payExtras}}” mostra seus extras por dia, por mês ou por quantidade quando houver. Se algum valor ou dia parecer incorreto, informe ao escritório o projeto e a data que devem ser conferidos.',
+    ],
+  },
   messagesMissing: {
     roles: ['owner_admin', 'finance_admin'],
     financeNeedsBackOffice: true,
@@ -417,30 +602,35 @@ export function helpWorkflows(
       if (key.startsWith('c:')) return copyLabel(locale, key.slice(2));
       return portalText(locale, key);
     });
-  const toTopic = (topic: {
+  const toTopic = (id: string, topic: {
     route: string;
     en: [string, string];
     es: [string, string];
     pt: [string, string];
   }) => ({
+    id,
     title: render(topic[locale][0]),
     body: render(topic[locale][1]),
     route: topic.route,
   });
   if (isSupplierProfile(profile)) {
-    const own = Object.values(supplierTopics).filter((topic) => topic.profiles.includes(profile!));
-    return [toTopic(topics.navigation!), ...own.map(toTopic), toTopic(topics.supplier!)];
+    const own = Object.entries(supplierTopics).filter(([, topic]) => topic.profiles.includes(profile!));
+    return [
+      toTopic('navigation', topics.navigation!),
+      ...own.map(([id, topic]) => toTopic(`supplier-${id}`, topic)),
+      toTopic('supplier', topics.supplier!),
+    ];
   }
-  return Object.values(topics)
+  return Object.entries(topics)
     .filter(
-      (topic) =>
+      ([, topic]) =>
         (topic.roles.includes(effectiveRole) &&
           !(
             topic.financeNeedsBackOffice &&
             effectiveRole === 'finance_admin' &&
             !options.backOffice
           )) ||
-        (profile && ['time', 'expenses', 'reports'].includes(topic.route)),
+        (profile && topic.roles.includes('worker') && ['time', 'expenses', 'reports'].includes(topic.route)),
     )
-    .map(toTopic);
+    .map(([id, topic]) => toTopic(id, topic));
 }

@@ -47,6 +47,8 @@
   };
 
   let { data }: { data: HelpData } = $props();
+  const guides = $derived(helpWorkflows(data.user.role ?? 'worker', data.user.workforceProfile, data.locale, { backOffice: Boolean(data.backOffice) }));
+  const correctionGuide = $derived(guides.find((guide) => guide.id === 'fixInvoice'));
   let busyManualId = $state<string | null>(null);
   let downloadFailure = $state<{ id: string; reason: ManualDownloadFailure } | null>(null);
   let downloadFeedbackElement = $state<HTMLDivElement | undefined>(undefined);
@@ -465,10 +467,13 @@
   <section class="tasks" aria-labelledby="tasks-heading">
     <h2 id="tasks-heading">{text('tasksHeading')}</h2>
     <div class="task-grid">
-      {#each helpWorkflows(data.user.role ?? 'worker', data.user.workforceProfile, data.locale, { backOffice: Boolean(data.backOffice) }) as topic}
-        <article>
-          <h3><a href={`${base}/app/${topic.route}`}>{topic.title} <DirectionIcon /></a></h3>
+      {#each guides as topic (topic.id)}
+        <article aria-labelledby={`guide-${topic.id}`}>
+          <h3 id={`guide-${topic.id}`}><a href={`${base}/app/${topic.route}`}>{topic.title} <DirectionIcon /></a></h3>
           <p>{topic.body}</p>
+          {#if topic.id === 'billing' && correctionGuide}
+            <a href="#guide-fixInvoice">{correctionGuide.title}</a>
+          {/if}
         </article>
       {/each}
     </div>

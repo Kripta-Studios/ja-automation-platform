@@ -1,3 +1,4 @@
+import { datedPolicyTable } from './policy-dates.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { weeklyPeriod } from '@ja/billing-engine';
 import { hourlyRateForMinutes, money, type Currency } from '@ja/money';
@@ -81,7 +82,7 @@ export class ClientLaborChargeAllocator {
               ON correction.id=link.correction_id WHERE link.record_type='time_entry'
               AND link.original_id=t.id AND correction.approval_state IN ('draft','submitted','approved'))
             AND NOT (t.category='travel' AND COALESCE((SELECT travel_client_billable
-              FROM project_commercial_policy policy WHERE policy.project_id=t.project_id
+              FROM ${datedPolicyTable(this.sqlite)} policy WHERE policy.project_id=t.project_id
               AND policy.effective_from<=t.work_date AND (policy.effective_to IS NULL OR policy.effective_to>=t.work_date)
               ORDER BY policy.effective_from DESC,policy.version DESC LIMIT 1),1)=0)
           ORDER BY t.work_date,COALESCE(t.start_time,t.created_at),t.id`,

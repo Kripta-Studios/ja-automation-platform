@@ -69,18 +69,19 @@ function migrationsWhere(label: string, keep: (version: number) => boolean) {
   return directory;
 }
 
-// Objects of 0107 (amount invoiced outside), applied after 0104 in both scenarios.
-const MIGRATION_107_OBJECTS = [
+// Objects added after 0104 by 0107 and 0108 in both scenarios.
+const LATER_OBJECTS = [
   'external_invoice_income',
   'external_invoice_income_time_uq',
   'external_invoice_income_expense_uq',
+  'dated_project_commercial_policy',
 ];
 
 const SCENARIOS = [
-  // 0104 alone is missing: it applies after 0105 and 0106 (exactly additive), then 0107.
+  // 0104 alone is missing: it applies after 0105 and 0106 (exactly additive), then 0107 and 0108.
   { name: '0104 applied last after 0106', label: 'without104', keep: (v: number) => v !== 104 && v <= 106, before: 106, last: true },
-  // A schema-101 database gets 0102..0107 in file order.
-  { name: 'schema 101 upgraded through 0107', label: 'schema101', keep: (v: number) => v <= 101, before: 101, last: false },
+  // A schema-101 database gets 0102..0108 in file order.
+  { name: 'schema 101 upgraded through 0108', label: 'schema101', keep: (v: number) => v <= 101, before: 101, last: false },
 ] as const;
 
 describe('client offices migration 104', () => {
@@ -130,7 +131,7 @@ describe('client offices migration 104', () => {
     f.sqlite = createDatabase(join(f.directory, 'app.db')).sqlite;
     const sqlite = f.sqlite;
     expect(sqlite.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
-      version: 107,
+      version: 108,
     });
     expect(
       sqlite
@@ -139,12 +140,12 @@ describe('client offices migration 104', () => {
         )
         .all(),
     ).toEqual(metadata);
-    // The rebuilt metadata table still admits every reviewed version up to 107.
+    // The rebuilt metadata table still admits every reviewed version up to 108.
     expect(
       sqlite
         .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='migration_contract_metadata'")
         .get(),
-    ).toMatchObject({ sql: expect.stringContaining('BETWEEN 19 AND 107') });
+    ).toMatchObject({ sql: expect.stringContaining('BETWEEN 19 AND 108') });
     expect(
       sqlite
         .prepare('SELECT migration_name FROM migration_contract_metadata WHERE migration_version=104')
@@ -191,10 +192,10 @@ describe('client offices migration 104', () => {
       )
       .all() as Array<{ type: string; name: string }>;
     // Only additions: everything that existed is still there, plus exactly the new objects (from
-    // schema 101 the objects of 0102, 0103, 0105 and 0106 are added as well; 0107 always runs after).
+    // schema 101 the objects of 0102, 0103, 0105 and 0106 are added as well; 0107 and 0108 always run after).
     if (scenario.last)
       expect(
-        after.filter((row) => !NEW_OBJECTS.includes(row.name) && !MIGRATION_107_OBJECTS.includes(row.name)),
+        after.filter((row) => !NEW_OBJECTS.includes(row.name) && !LATER_OBJECTS.includes(row.name)),
       ).toEqual(schema);
     else expect(after).toEqual(expect.arrayContaining(schema));
     expect(

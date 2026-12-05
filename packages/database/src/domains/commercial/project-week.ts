@@ -1,3 +1,4 @@
+import { datedPolicyTable } from './policy-dates.ts';
 /**
  * "Project week" (owner call 2026-12-04, items 17 and 27): the week that contains a date for one
  * project, using the week start day of that project's overtime rules in force on that date
@@ -34,7 +35,7 @@ export function projectWeekOf(date: string, weekStartDay: number = DEFAULT_WEEK_
 export function projectWeekStartDay(sqlite: DatabaseSync, projectId: string, date: string): number {
   const row = sqlite
     .prepare(
-      `SELECT week_start_day FROM project_commercial_policy
+      `SELECT week_start_day FROM ${datedPolicyTable(sqlite)}
         WHERE project_id=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)
         ORDER BY effective_from DESC,version DESC,id DESC LIMIT 1`,
     )

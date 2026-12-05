@@ -1,3 +1,4 @@
+import { datedPolicyTable } from '../commercial/policy-dates.ts';
 /**
  * R4 finance engine (plan 08): builds the economic lines of a project for a period of work
  * dates and adds them up. It has no price logic of its own; each line comes from the code
@@ -1177,7 +1178,7 @@ export class FinanceEngine {
     if (!hasR4OverheadSchema(this.sqlite)) return days;
     const policies = this.sqlite
       .prepare(
-        `SELECT effective_from,effective_to,overhead_enabled FROM project_commercial_policy
+        `SELECT effective_from,effective_to,overhead_enabled FROM ${datedPolicyTable(this.sqlite)}
           WHERE project_id=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)
           ORDER BY effective_from,version`,
       )

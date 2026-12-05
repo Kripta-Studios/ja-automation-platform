@@ -232,7 +232,7 @@ describe('CORE-07 report attachment migration', () => {
           version: number;
         }
       ).version,
-    ).toBe(107);
+    ).toBe(108);
     expect(
       (
         sqlite

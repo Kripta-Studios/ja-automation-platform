@@ -55,6 +55,13 @@ const copySchema = z
   })
   .strict();
 
+const historical = z.object({
+  action: z.enum(['previewHistorical','applyHistorical']),
+  copyFromProjectId: projectId,
+  from: z.string().max(10), to: z.string().max(10),
+  token: z.string().max(64).optional(), reason: z.string().max(500).optional(),
+}).strict();
+
 type Context = ReturnType<typeof openPortalRepository>;
 
 function failure(caught: unknown, correlationId: string) {
@@ -89,10 +96,11 @@ function state(context: Context, id: string) {
   const policies = context.repository.listProjectCommercialPolicies(context.principal, id);
   const today = new Date().toISOString().slice(0, 10);
   const current =
-    [...policies].reverse().find((policy) => policy.effectiveFrom <= today) ?? policies.at(-1) ?? null;
+    [...policies].reverse().find((policy) => policy.effectiveFrom <= today && (!policy.effectiveTo || policy.effectiveTo >= today)) ?? null;
   return {
     currency: project.currency,
     minorDigits: currencyMinorDigits(project.currency),
+    canCorrectHistory: context.principal.role === 'owner_admin',
     canEdit: ['owner_admin', 'finance_admin'].includes(context.principal.role),
     current,
     policies: [...policies].reverse(),
@@ -157,6 +165,21 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
   } catch {
     return json({ success: false, correlationId }, { status: 400, headers });
   }
+  const history = historical.safeParse(body);
+  if (id.success && history.success) {
+    if (locals.user.role !== 'owner_admin') return json({ success: false, correlationId }, { status: 403, headers });
+    const data = history.data;
+    const context = openPortalRepository(locals);
+    const input = { projectId: id.data, sourceProjectId: data.copyFromProjectId, from: data.from, to: data.to };
+    try {
+      if (data.action === 'previewHistorical')
+        return json({ success:true, preview:context.repository.previewHistoricalOvertime(context.principal,input) },{headers});
+      context.repository.applyHistoricalOvertime(context.principal,input,data.token ?? '',data.reason ?? '');
+      return json({ success:true,...state(context,id.data) },{headers});
+    } catch (caught) {
+      return failure(caught, correlationId);
+    } finally { context.sqlite.close(); }
+  }
   const copy = copySchema.safeParse(body);
   if (id.success && copy.success) {
     let context: Context | undefined;
@@ -182,7 +205,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
   try {
     context = openPortalRepository(locals);
     const before = state(context, id.data);
-    const tail = before.policies[0] ?? null;
+    const tail = before.policies.find((policy) => !policy.historical) ?? null;
     let clientOvertimeRateMinor: number | null = null;
     if (input.clientOvertimeMethod === 'fixed_rate') {
       const minor = parseMajorToMinor(input.clientOvertimeRate ?? '', before.currency);

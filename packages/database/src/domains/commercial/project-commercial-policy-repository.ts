@@ -1,3 +1,4 @@
+import { datedPolicyTable } from './policy-dates.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { canManageBilling, newId, type Principal } from '@ja/domain';
 import {
@@ -76,6 +77,7 @@ export type ProjectCommercialPolicy = Readonly<{
   supersedesPolicyId: string | null;
   effectiveFrom: string;
   effectiveTo: string | null;
+  historical?: boolean;
   overtimeEnabled: boolean;
   overtimeThresholdMinutes: number | null;
   travelClientBillable: boolean;
@@ -114,6 +116,7 @@ type ProjectCommercialPolicyRow = Readonly<{
   supersedes_policy_id: string | null;
   effective_from: string;
   effective_to: string | null;
+  historical_until?: string | null;
   overtime_enabled: number;
   overtime_threshold_minutes: number | null;
   travel_client_billable: number;
@@ -269,6 +272,7 @@ function mapPolicy(row: ProjectCommercialPolicyRow): ProjectCommercialPolicy {
     supersedesPolicyId: row.supersedes_policy_id,
     effectiveFrom: row.effective_from,
     effectiveTo: row.effective_to,
+    ...(row.historical_until ? { historical: true } : {}),
     overtimeEnabled: row.overtime_enabled === 1,
     overtimeThresholdMinutes: row.overtime_threshold_minutes,
     travelClientBillable: row.travel_client_billable === 1,
@@ -414,7 +418,7 @@ export class ProjectCommercialPolicyRepository {
         `SELECT ${POLICY_COLUMNS}
          FROM project_commercial_policy
          WHERE project_id=?
-           AND NOT EXISTS(
+           AND ${datedPolicyTable(this.deps.sqlite)==='dated_project_commercial_policy'?'historical_until IS NULL AND ':''}NOT EXISTS(
              SELECT 1 FROM project_commercial_policy successor
              WHERE successor.supersedes_policy_id=project_commercial_policy.id
            )
@@ -428,12 +432,12 @@ export class ProjectCommercialPolicyRepository {
     return this.deps.sqlite
       .prepare(
         `SELECT ${POLICY_COLUMNS}
-         FROM project_commercial_policy
-         WHERE project_id=? AND effective_from<=?
+         FROM ${datedPolicyTable(this.deps.sqlite)}
+         WHERE project_id=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)
          ORDER BY effective_from DESC, version DESC, id DESC
          LIMIT 1`,
       )
-      .get(projectId, onDate) as ProjectCommercialPolicyRow | undefined;
+      .get(projectId, onDate,onDate) as ProjectCommercialPolicyRow | undefined;
   }
 
   private createPolicyVersion(
@@ -555,7 +559,7 @@ export class ProjectCommercialPolicyRepository {
         `SELECT ${POLICY_COLUMNS}
          FROM project_commercial_policy
          WHERE project_id=?
-           AND NOT EXISTS(
+           AND ${datedPolicyTable(this.deps.sqlite)==='dated_project_commercial_policy'?'historical_until IS NULL AND ':''}NOT EXISTS(
              SELECT 1 FROM project_commercial_policy successor
              WHERE successor.supersedes_policy_id=project_commercial_policy.id
            )
@@ -678,10 +682,10 @@ export class ProjectCommercialPolicyRepository {
     this.assertProjectExists(projectId);
     const rows = this.deps.sqlite
       .prepare(
-        `SELECT ${POLICY_COLUMNS}
-         FROM project_commercial_policy
+        `SELECT ${POLICY_COLUMNS},${datedPolicyTable(this.deps.sqlite)==='dated_project_commercial_policy'?'historical_until':'NULL'} AS historical_until
+         FROM ${datedPolicyTable(this.deps.sqlite)}
          WHERE project_id=?
-         ORDER BY version ASC, effective_from ASC, id ASC`,
+         ORDER BY effective_from ASC,version ASC,id ASC`,
       )
       .all(projectId) as ProjectCommercialPolicyRow[];
     return rows.map(mapPolicy);

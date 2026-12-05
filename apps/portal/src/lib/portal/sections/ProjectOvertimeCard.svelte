@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HistoricalOvertimeForm from './HistoricalOvertimeForm.svelte';
   import { onMount } from 'svelte';
   import { base } from '$app/paths';
   import type { PortalLocale } from '$lib/portal-i18n';
@@ -18,6 +19,8 @@
    */
   type Policy = {
     id: string;
+    historical?: boolean;
+    effectiveTo?: string | null;
     version: number;
     effectiveFrom: string;
     overtimeEnabled: boolean;
@@ -38,6 +41,7 @@
     currency: string;
     minorDigits: number;
     canEdit: boolean;
+    canCorrectHistory: boolean;
     current: Policy | null;
     policies: Policy[];
     copySources: CopySource[];
@@ -99,7 +103,7 @@
   const today = new Date().toISOString().slice(0, 10);
   const nextDay = (date: string) =>
     new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  const tail = $derived(data?.policies[0] ?? null);
+  const tail = $derived(data?.policies.find((policy) => !policy.historical) ?? null);
   const minDate = $derived(tail ? nextDay(tail.effectiveFrom) : '');
 
   function priceText(policy: Policy): string {
@@ -141,6 +145,7 @@
     return {
       currency: body.currency ?? data?.currency ?? '',
       minorDigits: body.minorDigits ?? data?.minorDigits ?? 2,
+      canCorrectHistory: body.canCorrectHistory ?? false,
       canEdit: body.canEdit ?? data?.canEdit ?? false,
       current: body.current ?? null,
       policies: body.policies ?? [],
@@ -345,6 +350,10 @@
           <button type="button" class="secondary-button" onclick={openCopy} data-overtime-copy>{o('copyRules')}</button>
         {/if}
       </div>
+    {/if}
+
+    {#if data.canCorrectHistory && data.copySources.length && tail && !editing && !copyOpen}
+      <HistoricalOvertimeForm {api} {locale} sources={data.copySources} currency={data.currency} onSaved={load} />
     {/if}
 
     {#if copyOpen && data.canEdit}

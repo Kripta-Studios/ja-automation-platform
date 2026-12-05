@@ -156,20 +156,11 @@ describe('supplier consistency fixes (2026-11-30)', () => {
     expect(ok).toMatchObject({ success: true, outcome: { createdCount: 1, totalMinutes: 225 } });
   });
 
-  it('B10: the send-back note needs 3 to 2000 characters', async () => {
+  it('B10: send-back accepts a short note and rejects more than 2000 characters', async () => {
     const { supplier, coordinator, draft, state } = team();
     const entry = draft(60, 'Waiting for J&A');
     supplier.submitTime(coordinator, { id: entry.id, version: entry.version });
     const version = entry.version + 1;
-    expect(
-      await submit('sendBackTime', { id: entry.id, version: String(version), reason: ' ok ' }),
-    ).toMatchObject({
-      status: 400,
-      data: {
-        code: 'SUPPLIER_SEND_BACK_REASON_REQUIRED',
-        fieldErrors: { reason: [expect.any(String)] },
-      },
-    });
     expect(
       await submit('sendBackTime', {
         id: entry.id,
@@ -182,7 +173,7 @@ describe('supplier consistency fixes (2026-11-30)', () => {
       await submit('sendBackTime', {
         id: entry.id,
         version: String(version),
-        reason: 'Wrong date, please fix',
+        reason: ' ok ',
       }),
     ).toMatchObject({ success: true });
     expect(state(entry.id)).toBe('needs_changes');

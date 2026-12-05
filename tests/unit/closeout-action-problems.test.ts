@@ -228,18 +228,21 @@ describe('project closeout action problems', () => {
     expect(repository.reopenProjectCloseout).not.toHaveBeenCalled();
   });
 
-  it('reports a missing reopen reason beside the field', async () => {
-    repository.reopenProjectCloseout.mockImplementation(() => {
-      throw new ValidationError('Reopen reason is required');
-    });
+  it('reopens the selected revision when the owner omits the note', async () => {
     const result = await submit('reopen', [['revisionId', 'revision-1']], 'owner_admin');
+    expect(result).toMatchObject({ success: true });
+    expect(repository.reopenProjectCloseout).toHaveBeenCalledWith(expect.anything(), 'revision-1', '');
+
+  });
+
+  it('identifies an overlong reopen note beside the field', async () => {
+    repository.reopenProjectCloseout.mockImplementation(() => {
+      throw new ValidationError('Reopen reason is too long');
+    });
+    const result = await submit('reopen', [['revisionId', 'revision-1'], ['reason', 'x'.repeat(2001)]], 'owner_admin');
     expect(result).toMatchObject({
       status: 400,
-      data: {
-        code: 'CLOSEOUT_REOPEN_REASON_REQUIRED',
-        actionName: 'reopen',
-        fieldErrors: { reason: ['problem.closeout.reopenReasonRequired'] },
-      },
+      data: { code: 'CLOSEOUT_REOPEN_REASON_TOO_LONG', fieldErrors: { reason: ['problem.closeout.reopenReasonRequired'] } },
     });
   });
 

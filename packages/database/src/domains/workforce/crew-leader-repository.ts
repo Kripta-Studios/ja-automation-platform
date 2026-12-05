@@ -950,7 +950,7 @@ export class CrewLeaderRepository {
       originalId: string;
       version: number;
       requestId: string;
-      reason: string;
+      reason?: string;
       workDate: string;
       category: string;
       minutes: number;
@@ -986,7 +986,7 @@ export class CrewLeaderRepository {
       const result = this.time.createCorrectionDraft(principal, {
         originalId: input.originalId,
         requestId: input.requestId,
-        reason: text(input.reason, 'Correction reason', 2000),
+        reason: input.reason ?? '',
         patch: {
           workDate: input.workDate,
           category: input.category,

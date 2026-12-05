@@ -189,8 +189,8 @@ describe('project overtime rules (weekly limit, double-time weekday)', () => {
     expect(()=>f.repository.previewHistoricalOvertime(f.worker,range)).toThrow('Owner');
     const preview=f.repository.previewHistoricalOvertime(f.owner,range);
     expect(preview.segments.map(x=>[x.start,x.end])).toEqual([['2026-08-01','2026-08-02'],['2026-08-03','2026-08-07']]);
-    expect(()=>f.repository.applyHistoricalOvertime(f.owner,range,preview.token,'')).toThrow('historicalReason');
-    f.repository.applyHistoricalOvertime(f.owner,range,preview.token,'Correct the open week');
+    expect(()=>f.repository.applyHistoricalOvertime(f.owner,range,preview.token,'x'.repeat(501))).toThrow('historicalReason');
+    f.repository.applyHistoricalOvertime(f.owner,range,preview.token,'');
     expect(()=>f.repository.applyHistoricalOvertime(f.owner,range,preview.token,'Stale')).toThrow('historicalChanged');
     expect(f.repository.resolveProjectCommercialPolicy(f.owner,f.project.id,'2026-08-03')).toMatchObject({
       weeklyThresholdMinutes:2400,clientOvertimeMultiplierBps:15000,travelClientBillable:true,customerSignoffRequired:false,

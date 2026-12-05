@@ -2895,6 +2895,7 @@
               personDefaults={data.personDefaults}
               version={billingSetup.version}
               rulesFingerprint={billingSetup.rulesFingerprint}
+              roundingPromptFrom={billingSetup.roundingPromptFrom}
               roundHoursUp={billingSetup.roundHoursUp}
               roundPaidHoursUp={billingSetup.roundPaidHoursUp}
               issuingPrerequisites={billingSetup.issuingPrerequisites}

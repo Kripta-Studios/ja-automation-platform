@@ -174,6 +174,15 @@ const copy = {
     'Puedes continuar y fijar ya las tarifas y el pago de cada persona; el emisor solo hace falta para guardar la configuración de facturas.',
     'Você pode continuar e definir já as tarifas e o pagamento de cada pessoa; o emissor só é necessário para salvar a configuração de faturas.',
   ],
+  roundPrompt: ['Round up unbilled hours on this project?', '¿Redondear las horas pendientes de facturar de este proyecto?', 'Arredondar as horas ainda não faturadas neste projeto?'],
+  roundPromptBody: [
+    'From the work date you select, each invoice hours line rounds up after the hours are added together. Issued invoices keep their original amounts.',
+    'Desde la fecha de trabajo que elijas, las horas de cada línea de factura se suman y después se redondean hacia arriba. Las facturas emitidas conservan sus importes.',
+    'A partir da data de trabalho escolhida, as horas de cada linha da fatura são somadas e depois arredondadas para cima. As faturas emitidas mantêm os valores originais.',
+  ],
+  roundPromptFrom: ['Work date from', 'Fecha de trabajo desde', 'Data de trabalho inicial'],
+  roundPromptYes: ['Yes, round up', 'Sí, redondear', 'Sim, arredondar'],
+  roundPromptNo: ['Not now', 'Ahora no', 'Agora não'],
   roundHoursUp: [
     'Round hours up on invoices',
     'Redondear horas hacia arriba en las facturas',

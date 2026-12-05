@@ -1,3 +1,4 @@
+import { ALL_WORK_DATES, invoiceRoundingFrom } from './domains/billing/invoice-rounding.ts';
 import {
   projectSiteSettings,
   type ProjectSiteInput,
@@ -8339,6 +8340,7 @@ export class PortalRepository {
           sources: selection,
         }),
       );
+    const roundingFrom = rule.stream_type === 'labor' ? invoiceRoundingFrom(this.sqlite, projectId) : null;
     const capInvoices =
       project?.billing_model === 'capped_tm'
         ? this.sqlite
@@ -8379,8 +8381,8 @@ export class PortalRepository {
             : {}),
           // Present only where the project rounds invoice hours up, so other fingerprints stay
           // byte-for-byte the same; switching it makes an open draft stale.
-          ...(rule.stream_type === 'labor' && this.projectRoundsInvoiceHoursUp(projectId)
-            ? { invoiceHoursRounding: 'up_per_invoice_row' }
+          ...(roundingFrom && roundingFrom <= periodEnd
+            ? { invoiceHoursRounding: 'up_per_invoice_row', ...(roundingFrom !== ALL_WORK_DATES ? { roundingFrom } : {}) }
             : {}),
           // Absent for invoices without overrides, so their fingerprints are unchanged.
           ...(overrides && hasInvoiceOverrides(overrides)
@@ -10840,10 +10842,11 @@ export class PortalRepository {
             },
           );
         }
-        if (this.projectRoundsInvoiceHoursUp(rule.project_id))
+        const roundingFrom = invoiceRoundingFrom(this.sqlite, rule.project_id);
+        if (roundingFrom && roundingFrom <= periodEnd)
           subtotal = add(
             subtotal,
-            money(rule.currency, this.roundInvoiceHoursUp(id, rule.currency, overrides)),
+            money(rule.currency, this.roundInvoiceHoursUp(id, rule.currency, overrides, roundingFrom)),
           );
         const minimum = this.sqlite
           .prepare('SELECT client_daily_minimum_minutes FROM project WHERE id=?')
@@ -12230,10 +12233,11 @@ export class PortalRepository {
       });
     }
     const rounding: ReturnType<PortalRepository['financeEngineUninvoicedLabor']>['rounding'] = [];
-    if (this.projectRoundsInvoiceHoursUp(projectId)) {
+    const roundingFrom = invoiceRoundingFrom(this.sqlite, projectId);
+    if (roundingFrom && roundingFrom <= periodEnd) {
       const groups = new Map<string, Array<(typeof hours)[number]>>();
       for (const line of hours) {
-        if (line.unit !== 'hourly') continue;
+        if (line.unit !== 'hourly' || line.workDate < roundingFrom) continue;
         const key = JSON.stringify([line.workerId, line.rateMinor.toString(), line.hoursLabel]);
         const group = groups.get(key) ?? [];
         group.push(line);
@@ -12277,17 +12281,6 @@ export class PortalRepository {
     return { hours, rounding, missingRate, extras };
   }
 
-  /** "Round hours up on invoices" of the project's billing setup (owner decision 2026-12-04). */
-  private projectRoundsInvoiceHoursUp(projectId: string): boolean {
-    const row = this.sqlite
-      .prepare(
-        `SELECT json_extract(config_json,'$.roundHoursUp') roundHoursUp
-           FROM project_billing_setup_revision WHERE project_id=? ORDER BY version DESC LIMIT 1`,
-      )
-      .get(projectId) as { roundHoursUp: number | null } | undefined;
-    return row?.roundHoursUp === 1;
-  }
-
   /**
    * Client invoice hours always round UP to the next full hour (owner decision 2026-12-04):
    * per invoice hours row as the invoice shows it, i.e. per worker, hour type, PO and rate
@@ -12300,6 +12293,7 @@ export class PortalRepository {
     invoiceId: string,
     currency: Currency,
     overrides: ResolvedInvoiceOverrides | null,
+    roundingFrom: string,
   ): bigint {
     const lines = this.sqlite
       .prepare(
@@ -12320,6 +12314,7 @@ export class PortalRepository {
     const groups = new Map<string, Array<{ line: (typeof lines)[number]; snapshot: Record<string, unknown> }>>();
     for (const line of lines) {
       const snapshot = JSON.parse(line.snapshot_json) as Record<string, unknown>;
+      if (roundingFrom !== ALL_WORK_DATES && String(snapshot.work_date ?? '') < roundingFrom) continue;
       if (snapshot.customerBillingUnit !== 'hourly' || line.quantity_denominator !== 60) continue;
       if (line.quantity_numerator <= 0) continue;
       const workerId = String(snapshot.worker_id ?? '');

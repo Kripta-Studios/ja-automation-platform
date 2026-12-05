@@ -26,6 +26,7 @@ import {
 } from '@ja/database';
 import { openPortalRepository } from './portal-repository';
 import { databaseKey, projectFingerprints } from './home-project-finance';
+import { financeDatabaseGeneration, financeResultCache } from './finance-read-cache';
 import { hidesWorkerPay } from './back-office-visibility';
 
 export const financeApiHeaders = {
@@ -79,8 +80,9 @@ export function openFinanceEngineContext(
 // ---- Shared per-project cache ---------------------------------------------------------------
 const MAX_AGE_MS = 5 * 60 * 1000;
 const MAX_ENTRIES = 400;
-const cache = new Map<string, { fingerprint: string; at: number; value: ProjectEconomics }>();
+const cache = new Map<string, { fingerprint: string; at: number; generation?: object; value: ProjectEconomics }>();
 const extraFingerprints = new WeakMap<DatabaseSync, Map<string, string>>();
+let summaryCache = financeResultCache<FinanceSummary>();
 let computeCount = 0;
 
 /** Test hook: how many project calculations ran (a change in one project recomputes it only). */
@@ -89,10 +91,14 @@ export function financeEngineComputeCount(): number {
 }
 export function clearFinanceEngineCache(): void {
   cache.clear();
+  summaryCache = financeResultCache<FinanceSummary>();
 }
 
 const R4_PER_PROJECT = [
   `SELECT m.project_id id,'ax',count(*),max(a.created_at) FROM assignment_extra a
+     JOIN project_member m ON m.id=a.project_member_id GROUP BY m.project_id`,
+  `SELECT m.project_id id,'ai',count(*),max(i.rowid) FROM assignment_extra_item i
+     JOIN assignment_extra a ON a.id=i.assignment_extra_id
      JOIN project_member m ON m.id=a.project_member_id GROUP BY m.project_id`,
   `SELECT i.project_id id,'il',count(*),max(l.rowid),total(l.subtotal_minor) FROM invoice_line l
      JOIN invoice i ON i.id=l.invoice_id GROUP BY i.project_id`,
@@ -102,7 +108,8 @@ const R4_PER_PROJECT = [
 ] as const;
 const R4_GLOBAL = [
   `SELECT 'fx',max(rate_date),count(*) FROM exchange_rate`,
-  `SELECT 'xm',count(*),max(rowid) FROM audit_event WHERE action IN ('time.external_invoice_mark','time.external_invoice_revert',
+  `SELECT 'xm',count(*),max(rowid) FROM audit_event
+    WHERE entity_type IN ('time_entry','expense') AND action IN ('time.external_invoice_mark','time.external_invoice_revert',
      'expense.external_invoice_mark','expense.external_invoice_revert',
      'time.external_invoice_income','expense.external_invoice_income')`,
 ] as const;
@@ -140,20 +147,55 @@ function r4Fingerprints(sqlite: DatabaseSync): Map<string, string> {
  * for one role is never served to another (plan 16 FP6).
  */
 export function cachedEconomicsLoader(context: Context, engine: FinanceEngine): ProjectEconomicsLoader {
+  const generation = financeDatabaseGeneration(context.sqlite);
+  const database = databaseKey(context.sqlite);
   return (projectId, from, to, principal) => {
+    const key = [database, principal.role, projectId, from, to].join('\u0000');
+    const hit = cache.get(key);
+    const now = Date.now();
+    if (generation && hit?.generation === generation && now - hit.at < MAX_AGE_MS) return hit.value;
     const base = projectFingerprints(context.sqlite).get(projectId) ?? '';
     const extra = r4Fingerprints(context.sqlite);
     const fingerprint = `${base}#${extra.get('') ?? ''}#${extra.get(projectId) ?? ''}`;
-    const key = [databaseKey(context.sqlite), principal.role, projectId, from, to].join('\u0000');
-    const hit = cache.get(key);
-    const now = Date.now();
-    if (hit && hit.fingerprint === fingerprint && now - hit.at < MAX_AGE_MS) return hit.value;
+    if (hit && hit.fingerprint === fingerprint && now - hit.at < MAX_AGE_MS) {
+      hit.generation = generation;
+      return hit.value;
+    }
     computeCount += 1;
     const value = engine.projectEconomics(projectId, from, to, principal);
     if (cache.size >= MAX_ENTRIES) cache.delete(cache.keys().next().value!);
-    cache.set(key, { fingerprint, at: now, value });
+    cache.set(key, { fingerprint, at: now, generation, value });
     return value;
   };
+}
+
+/** Read the work-value inputs already priced by Money's finance summary during this load.
+ * Fall back to the repository whenever any visible project is absent or has changed. */
+export function moneyWorkProjects(
+  context: Context,
+  projectIds: ReadonlySet<string>,
+  period: Pick<FinancePeriod, 'from' | 'to'>,
+): Array<Record<string, unknown>> | undefined {
+  if (!canReadFinanceEngine(context.principal)) return;
+  const generation = financeDatabaseGeneration(context.sqlite);
+  if (!generation) return;
+  const database = databaseKey(context.sqlite);
+  const projects: Array<Record<string, unknown>> = [];
+  for (const id of projectIds) {
+    const key = [database, context.principal.role, id, period.from, period.to].join('\u0000');
+    const hit = cache.get(key);
+    if (!hit || hit.generation !== generation || Date.now() - hit.at >= MAX_AGE_MS) return;
+    const project = hit.value;
+    projects.push({
+      projectId: id,
+      projectNumber: project.projectNumber,
+      projectName: project.projectName,
+      clientName: project.clientName,
+      currency: project.currency,
+      ...project.workOverview,
+    });
+  }
+  return projects;
 }
 
 export function requestPeriod(url: URL, today = new Date().toISOString().slice(0, 10)): FinancePeriod {
@@ -205,12 +247,15 @@ export function moneyFinanceSummary(
 ): FinanceSummary | null {
   if (!canReadFinanceEngine(context.principal)) return null;
   try {
-    const engine = new FinanceEngine(context.sqlite);
     const period = financePeriod(
       ['this_month', 'last_month', 'this_year', 'last_year'].includes(periodKey ?? '') ? periodKey : 'this_month',
       today,
     );
-    return financeSummary(engine, context.principal, period, {}, cachedEconomicsLoader(context, engine));
+    const key = JSON.stringify([context.principal.userId, context.principal.role, period]);
+    return summaryCache(context.sqlite, key, () => {
+      const engine = new FinanceEngine(context.sqlite);
+      return financeSummary(engine, context.principal, period, {}, cachedEconomicsLoader(context, engine));
+    });
   } catch (error) {
     console.error('finance summary unavailable', error instanceof Error ? error.message : error);
     return null;

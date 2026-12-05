@@ -199,7 +199,8 @@ export function latestInvoicedOutsideChange(sqlite: DatabaseSync): string | null
   const row = sqlite
     .prepare(
       `SELECT MAX(occurred_at) changed_at FROM audit_event
-        WHERE action IN ('time.external_invoice_income','expense.external_invoice_income')`,
+        WHERE entity_type IN ('time_entry','expense')
+          AND action IN ('time.external_invoice_income','expense.external_invoice_income')`,
     )
     .get() as { changed_at: string | null } | undefined;
   return row?.changed_at ?? null;

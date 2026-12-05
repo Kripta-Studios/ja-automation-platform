@@ -9,29 +9,37 @@ import { performance } from 'node:perf_hooks';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { financeAcceptanceDataset, positiveInteger } from './finance-dataset.ts';
 
-const flags = vi.hoisted(() => ({ homeBaseline: false, previewBaseline: false }));
-// Paired measurements use the identical load/GET route and dataset. Switch off only
-// the incremental R4 calculation in the baseline, leaving all older work intact.
-vi.mock('$lib/server/finance-engine-api', async (original) => {
-  const api = await original<typeof import('$lib/server/finance-engine-api')>();
-  return {
-    ...api,
-    moneyFinanceSummary: (...args: Parameters<typeof api.moneyFinanceSummary>) =>
-      flags.homeBaseline ? undefined : api.moneyFinanceSummary(...args),
-  };
-});
-vi.mock('$lib/server/invoice-profit', async (original) => {
-  const api = await original<typeof import('$lib/server/invoice-profit')>();
-  return {
-    ...api,
-    quickInvoiceProfit: (...args: Parameters<typeof api.quickInvoiceProfit>) =>
-      flags.previewBaseline ? undefined : api.quickInvoiceProfit(...args),
-  };
-});
+const flags = { homeBaseline: false, previewBaseline: false };
+function installBaselines() {
+  // Paired measurements use the identical load/GET route and dataset. Switch off only
+  // the incremental R4 calculation in the baseline, leaving all older work intact.
+  vi.doMock('$lib/server/finance-engine-api', async (original) => {
+    const api = await original<typeof import('$lib/server/finance-engine-api')>();
+    return {
+      ...api,
+      moneyFinanceSummary: (...args: Parameters<typeof api.moneyFinanceSummary>) =>
+        flags.homeBaseline ? undefined : api.moneyFinanceSummary(...args),
+    };
+  });
+  vi.doMock('$lib/server/invoice-profit', async (original) => {
+    const api = await original<typeof import('$lib/server/invoice-profit')>();
+    return {
+      ...api,
+      quickInvoiceProfit: (...args: Parameters<typeof api.quickInvoiceProfit>) =>
+        flags.previewBaseline ? undefined : api.quickInvoiceProfit(...args),
+    };
+  });
+}
 
 let dataset: Awaited<ReturnType<typeof financeAcceptanceDataset>>;
 const samples = positiveInteger('R4_PERF_SAMPLES', 20);
-const certifying = samples >= 20;
+const certifying =
+  samples >= 20 &&
+  Boolean(
+    process.env.R4_PERF_SNAPSHOT ||
+    (positiveInteger('R4_PERF_PROJECTS', 50) >= 50 &&
+      positiveInteger('R4_PERF_ENTRIES', 20000) >= 20000),
+  );
 beforeAll(async () => {
   if (!process.env.R4_PERF_SNAPSHOT) {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -102,6 +110,15 @@ async function routes() {
           ),
         ),
       );
+      if (!flags.previewBaseline && !result.preview.profit)
+        throw new Error(
+          'Choose a ready invoice period with priced sources: state=' +
+            result.preview.state +
+            ' sources=' +
+            result.preview.sourceCount +
+            ' attention=' +
+            result.preview.attention.map((item: { kind: string }) => item.kind).join(','),
+        );
       return result.preview.profit;
     },
   };
@@ -139,7 +156,7 @@ it('measures Money, breakdown, lines, Home and invoice preview with real request
       cold.push(first.elapsed);
       const next = await timed(handlers[name]);
       warm.push(next.elapsed);
-      expect(next.result).toBeDefined();
+      expect(next.result).toBeTruthy();
       maxBytes = Math.max(maxBytes, Buffer.byteLength(JSON.stringify(next.result)));
     }
     const result = { coldP95: p95(cold), warmP95: p95(warm), maxBytes };
@@ -150,34 +167,42 @@ it('measures Money, breakdown, lines, Home and invoice preview with real request
     }
     expect.soft(maxBytes, name + ' payload bytes').toBeLessThanOrEqual(byteLimit);
   }
+  vi.resetModules();
+  installBaselines();
+  // Resolve both A/B adapters before concurrent imports of route modules.
+  await import('$lib/server/finance-engine-api');
+  await import('$lib/server/invoice-profit');
+  const pairedRoutes = await routes();
   for (const [name, flag, limit] of [
-    ['preview', 'previewBaseline', 50],
     ['home', 'homeBaseline', 0],
+    ['preview', 'previewBaseline', 50],
   ] as const) {
-    const handlers = await routes(),
-      before: number[] = [],
-      after: number[] = [];
-    await handlers[name](); // warm the normal route before both legs
+    const before: number[] = [];
+    const after: number[] = [];
+    await pairedRoutes[name](); // warm the normal route before both legs
     for (let i = 0; i < samples; i++) {
       for (const baseline of i % 2 === 0 ? [true, false] : [false, true]) {
         flags[flag] = baseline;
-        const obs = await timed(handlers[name]);
+        const obs = await timed(pairedRoutes[name]);
         if (baseline) {
           expect(obs.result).toBeUndefined();
           before.push(obs.elapsed);
         } else {
-          expect(obs.result).toBeDefined();
+          expect(obs.result).toHaveProperty(name === 'preview' ? 'profitMinor' : 'currencies');
           after.push(obs.elapsed);
         }
       }
     }
     flags[flag] = false;
+    const paired = after.map((time, index) => time - before[index]!).sort((a, b) => a - b);
     console.log(
       name,
       JSON.stringify({
         baselineP95: p95(before),
         currentP95: p95(after),
         deltaMs: p95(after) - p95(before),
+        medianPairedDeltaMs: paired[Math.floor((paired.length - 1) / 2)],
+        p95PairedDeltaMs: p95(paired),
       }),
     );
     if (certifying)

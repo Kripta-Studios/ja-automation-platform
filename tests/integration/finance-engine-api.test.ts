@@ -19,6 +19,7 @@ import { GET as linesGet } from '../../apps/portal/src/routes/app/api/finance/li
 import {
   clearFinanceEngineCache,
   financeEngineComputeCount,
+  moneyWorkProjects,
 } from '../../apps/portal/src/lib/server/finance-engine-api.ts';
 
 /** R4-PV (plan 16 9.4) and RE1/RE3 through HTTP. */
@@ -104,11 +105,32 @@ describe('finance endpoints', () => {
     const locals = as(f.finance);
     await call(summaryGet, `summary?${period}`, locals);
     const first = financeEngineComputeCount();
+    const ids = new Set([f.project.id]);
+    const window = { from: '2026-11-27', to: '2026-12-02' };
+    const ctx = state.context as Parameters<typeof moneyWorkProjects>[0];
+    const work = moneyWorkProjects(ctx, ids, window);
+    expect(work).toHaveLength(1);
+    const expected = f.v3.financePortfolio(f.finance, window.from, window.to).projects;
+    expect(expected.find((project) => project.projectId === f.project.id)).toMatchObject(work![0]!);
+    expect(moneyWorkProjects(ctx, ids, { ...window, from: '2026-11-26' })).toBeUndefined();
+
     await call(breakdownGet, `breakdown?by=project&currency=EUR&${period}`, locals);
     expect(financeEngineComputeCount()).toBe(first);
     f.time('2026-12-02', 60);
+    expect(moneyWorkProjects(ctx, ids, window)).toBeUndefined();
     // A new connection-level read sees the change (the fingerprint follows the tables).
     await call(summaryGet, `summary?${period}`, as(f.finance));
     expect(financeEngineComputeCount()).toBe(first + 1);
+    // A named item may be appended to the current extras version without a new parent row.
+    const extra = f.sqlite.prepare(
+      'SELECT e.id FROM assignment_extra e JOIN project_member m ON m.id=e.project_member_id WHERE m.project_id=? AND m.user_id=? ORDER BY e.version DESC LIMIT 1',
+    ).get(f.project.id, f.worker.userId)!;
+    f.sqlite.prepare(`
+      INSERT INTO assignment_extra_item(id,assignment_extra_id,position,kind,counted,worker_unit_minor)
+      SELECT 'cache-extra-meals',?,COALESCE(MAX(position),0)+1,'meals','day',400
+        FROM assignment_extra_item WHERE assignment_extra_id=?
+    `).run(extra.id!, extra.id!);
+    await call(summaryGet, `summary?${period}`, as(f.finance));
+    expect(financeEngineComputeCount()).toBe(first + 2);
   });
 });

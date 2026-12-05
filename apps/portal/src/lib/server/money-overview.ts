@@ -65,6 +65,7 @@ export function buildMoneyOverview(
     today?: string;
     search?: string;
     limit?: number;
+    periodProjects?: (period: { from: string; to: string }) => Array<Record<string, unknown>> | undefined;
     /**
      * Invoice holding each approved source (see invoice-source-holders.ts). When given,
      * "Ready to invoice" uses the Home definition: work on an unissued draft is not
@@ -82,11 +83,12 @@ export function buildMoneyOverview(
   const period = moneyPeriod(requestedPeriod, today);
   // Net of credit notes (T12): one open-balance rule for Money, projects, clients and payments.
   const ledger = withNetOutstanding(v3.masterLedger(principal));
-  const periodPortfolio = v3.financePortfolio(principal, period.from, period.to, {
+  const periodProjects = options.periodProjects?.(period) ?? v3.financePortfolio(principal, period.from, period.to, {
     includeArchived: options.includeArchived,
-  });
+  }).projects;
   const allTime = v3.financePortfolio(principal, undefined, undefined, {
     includeArchived: options.includeArchived,
+    unbilledOnly: true,
   });
 
   type Totals = {
@@ -201,7 +203,7 @@ export function buildMoneyOverview(
   }
 
   const projects: MoneyOverview['projects'] = [];
-  for (const project of periodPortfolio.projects) {
+  for (const project of periodProjects) {
     const currency = String(project.currency);
     const projectId = String(project.projectId);
     const labor = big(project.directLaborCostMinor);

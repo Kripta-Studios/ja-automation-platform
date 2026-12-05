@@ -1417,6 +1417,7 @@ export class OwnerTimeControls {
       reason: string;
       reference?: string | null;
       releaseDraft?: boolean;
+      draftInvoiceId?: string;
       /** Optional: what the client was invoiced outside (income in Money). */
       income?: ExternalIncomeInput | null;
     },
@@ -1448,6 +1449,7 @@ export class OwnerTimeControls {
         releaseDraft,
         'mark_external',
         reason,
+        input.draftInvoiceId,
       );
       ({ row, facts } = release);
       const releasedFrom = [

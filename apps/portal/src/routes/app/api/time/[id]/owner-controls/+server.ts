@@ -54,6 +54,7 @@ const bodySchema = z.discriminatedUnion('operation', [
       reason,
       reference: z.string().trim().max(200).optional(),
       releaseDraft,
+      draftInvoiceId,
       income: externalIncomeBody.optional(),
     })
     .strict(),
@@ -164,6 +165,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         reason: input.reason,
         reference: input.reference ?? null,
         releaseDraft: input.releaseDraft === true,
+        draftInvoiceId: input.draftInvoiceId,
         income: input.income ?? null,
       });
     else if (input.operation === 'external_income')

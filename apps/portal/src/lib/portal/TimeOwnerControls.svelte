@@ -56,7 +56,7 @@
     canOwnerManage: boolean;
     ownerManageBlock: string | null;
     draftInvoice?: { invoiceId: string; label: string; releasable: boolean } | null;
-    blocks?: Partial<Record<'edit' | 'delete' | 'reopen', OwnerBlockInput | null>>;
+    blocks?: Partial<Record<'mark_external' | 'edit' | 'delete' | 'reopen', OwnerBlockInput | null>>;
     /** R5: the viewer is the back office (edit only; proposal while the owner switch is on). */
     backOffice?: boolean;
     backOfficeProposes?: boolean;
@@ -122,8 +122,9 @@
 
   let busy = $state<string | null>(null);
   let consentFor = $state('');
-  const consentKey = $derived(status.draftInvoice?.releasable && isOwner ? `${id}:${version}:${status.draftInvoice.invoiceId}` : '');
+  const consentKey = $derived(status.draftInvoice?.releasable && (isOwner || role === 'finance_admin') ? `${id}:${version}:${status.draftInvoice.invoiceId}` : '');
   const releasesDraft = $derived(Boolean(consentKey && consentFor === consentKey));
+  const canMark = $derived(status.canMarkExternal || (releasesDraft && status.blocks?.mark_external?.code === 'on_draft_invoice'));
   const canEdit = $derived(status.canOwnerEdit || (releasesDraft && status.blocks?.edit?.code === 'on_draft_invoice'));
   const canManage = $derived(status.canOwnerManage || (releasesDraft && ['delete', 'reopen'].some((verb) => status.blocks?.[verb as 'delete' | 'reopen']?.code === 'on_draft_invoice')));
   const canManageVerb = (verb: 'delete' | 'reopen') => !status.blocks?.[verb] || (releasesDraft && status.blocks[verb]?.code === 'on_draft_invoice');
@@ -249,7 +250,7 @@
           method: 'POST',
           headers: { 'content-type': 'application/json', accept: 'application/json' },
           body: JSON.stringify({ operation, version, reason: reason.trim(),
-            ...(releasesDraft && ['edit','delete','reopen'].includes(operation) ? { releaseDraft: true, draftInvoiceId: status.draftInvoice?.invoiceId } : {}),
+            ...(releasesDraft && ['edit','delete','reopen','mark_external'].includes(operation) ? { releaseDraft: true, draftInvoiceId: status.draftInvoice?.invoiceId } : {}),
             ...payload }),
         },
       );
@@ -466,7 +467,7 @@
   /** Nothing can be done: one notice with the most relevant reason instead of three blocks. */
   const nothingPossible = $derived(
     !status.externalInvoice &&
-      !status.canMarkExternal &&
+      !canMark &&
       !status.canRevertExternal &&
       !(isOwner && (canEdit || canManage)) &&
       !(status.backOffice && status.canOwnerEdit),
@@ -611,7 +612,7 @@
           <summary>{c('externalTitle')}</summary>
           <div class="otc-body">
             <p class="otc-help">{c('externalIntro')}</p>
-            {#if status.canMarkExternal}
+            {#if canMark}
               <form class="otc-form" novalidate onsubmit={submitExternal}>
                 <label>
                   <span>{c('externalReference')}</span>

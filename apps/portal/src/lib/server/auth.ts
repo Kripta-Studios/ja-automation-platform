@@ -7,6 +7,7 @@ import type { AuthMiddleware } from 'better-auth/api';
 import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { twoFactor } from 'better-auth/plugins';
 import { authAuditAfter, authAuditBefore } from './auth-audit';
+import { authSqliteDatabase } from './auth-sqlite';
 import { resolveAuthOriginConfig } from './auth-origins';
 import { temporaryOwnerSessionData } from './temporary-owner-login';
 import {
@@ -96,7 +97,7 @@ export function revokeSessionsUnlessUserIsActive(userId: string): ActiveAuthUser
 
 export const auth = betterAuth({
   appName: 'J&A Automation',
-  database: createDatabase().sqlite,
+  database: authSqliteDatabase(createDatabase().sqlite),
   baseURL: authOriginConfig.baseURL,
   trustedOrigins: authOriginConfig.trustedOrigins,
   basePath: `${portalBase}/api/auth`,

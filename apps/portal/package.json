@@ -12,6 +12,7 @@
     "mailboxes:sync": "node --experimental-transform-types src/cli/sync-mailboxes.ts"
   },
   "dependencies": {
+    "@better-auth/kysely-adapter": "1.7.0",
     "@better-auth/passkey": "catalog:",
     "@ja/billing-engine": "workspace:*",
     "@ja/database": "workspace:*",

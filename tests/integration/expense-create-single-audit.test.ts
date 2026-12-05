@@ -66,6 +66,40 @@ const creates = (fixture: B5LifecycleSecurityFixture) =>
     .all() as Array<{ entity_id: string; details_json: string }>;
 
 describe('expense create audit (T17 double emit)', () => {
+  it('saves a worker expense with four units exactly once across retries', async () => {
+    const fixture = setup();
+    context.current = { ...fixture, principal: fixture.worker };
+    const fields = { requestId: 'worker-expense-four-units', amount: '12.34', quantity: '4' };
+    expect(await expenseActions.createExpense(event(fixture, fields))).toMatchObject({
+      success: true,
+    });
+    expect(await expenseActions.createExpense(event(fixture, fields))).toMatchObject({
+      success: true,
+    });
+    // Same total, different unit breakdown: this is a changed request, not a replay.
+    expect(
+      await expenseActions.createExpense(
+        event(fixture, { ...fields, amount: '24.68', quantity: '2' }),
+      ),
+    ).toMatchObject({ status: 409 });
+    expect(
+      fixture.sqlite
+        .prepare(
+          'SELECT worker_id,quantity,unit_amount_minor,amount_minor,approval_state FROM expense',
+        )
+        .all(),
+    ).toEqual([
+      {
+        worker_id: fixture.worker.userId,
+        quantity: 4,
+        unit_amount_minor: 1234,
+        amount_minor: 4936,
+        approval_state: 'draft',
+      },
+    ]);
+    expect(creates(fixture)).toHaveLength(1);
+  });
+
   it('records exactly one expense.create per expense on Save & send, and a replay adds none', async () => {
     const fixture = setup();
     const fields = {

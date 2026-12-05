@@ -1874,6 +1874,7 @@ export const expenseActions = withOperationalActionNames({
           JSON.stringify({
             ...preflight.data,
             amountMinor: preflight.data.amountMinor.toString(),
+            unitAmountMinor: preflight.data.unitAmountMinor?.toString(),
             receiptDocumentId: undefined,
             receiptHash,
             workerId: workerId || context.principal.userId,

@@ -581,6 +581,15 @@ describe('CORE-07 report attachment repository service', () => {
       },
     ]);
 
+    const nextVersion = value.v3.reserveReportAttachment(value.owner, {
+      reportType: 'technical',
+      reportId: report.id,
+      attachmentKind: 'plc_backup_before',
+      originalFilename: 'plc-before-v3.zip',
+      supersedesDocumentId: replacement.reservationId,
+    });
+    expect(nextVersion.supersedesDocumentId).toBe(replacement.reservationId);
+
     const alternateReport = createTechnical(value, value.owner, value.alternateProjectId);
     expect(() =>
       value.v3.reserveReportAttachment(value.owner, {

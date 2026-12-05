@@ -357,8 +357,9 @@
     remedies: [{ id: 'review_report_fields' }],
     correlationId: '',
   };
+  const replacedAttachments = $derived(new Set(attachments.map((item) => item.supersedes_id)));
   const attachmentSupersedeCandidates = $derived(
-    attachments.filter((item) => attachmentDownloadable(item) && !item.supersedes_id),
+    attachments.filter((item) => attachmentDownloadable(item) && !replacedAttachments.has(item.document_id)),
   );
   let attachmentMessage = $state('');
   let attachmentError = $state(false);

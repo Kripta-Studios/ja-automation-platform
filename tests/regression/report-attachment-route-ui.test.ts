@@ -96,6 +96,8 @@ describe('CORE-07 report detail attachment UX', () => {
     expect(page).toContain("['clean', 'not_scanned'].includes");
     expect(page).toContain("['temporary', 'quarantined', 'rejected'].includes");
     expect(page).toContain('attachmentCanEdit');
+    expect(page).toContain('new Set(attachments.map((item) => item.supersedes_id))');
+    expect(page).toContain('!replacedAttachments.has(item.document_id)');
     expect(page).toContain("data.user.role === 'project_manager'");
     expect(page).toContain("data.user.role === 'worker'");
     expect(page).toContain('aria-live="polite"');

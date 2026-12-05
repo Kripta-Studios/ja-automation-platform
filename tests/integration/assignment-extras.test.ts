@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { projectExtrasChecks } from '../../apps/portal/src/lib/server/assignment-extras-form.ts';
+import { extrasText } from '../../apps/portal/src/lib/portal/assignment-extras-copy.ts';
 import {
   AccessDeniedError,
   AssignmentExtrasRepository,
   ConflictError,
+  PayCurrencyRepository,
   assignmentExtrasCheck,
   ValidationError,
 } from '@ja/database';
@@ -614,6 +617,44 @@ describe('assignment extras', () => {
     const overtime = draft.lines.filter((line) => line.sourceType === 'time');
     expect(overtime.length).toBeGreaterThan(0);
     expect(overtime.every((line) => BigInt(line.subtotalMinor) > 0n)).toBe(true);
+  });
+
+  it('labels approved and pending worker allowances in their own currencies', () => {
+    const f = setup();
+    const context = { sqlite: f.sqlite, principal: f.owner };
+    const pay = new PayCurrencyRepository(f.sqlite);
+    pay.set(f.owner, { projectMemberId: f.member, payCurrency: 'USD' });
+    const perDiem = { projectMemberId: f.member, perDiemClientMinor: '5000', perDiemWorkerMinor: '4000' };
+    f.extras.set(f.owner, { ...perDiem, expectedVersion: 0, effectiveFrom: '2026-08-03' });
+    for (const date of ['2026-08-03', '2026-08-04', '2026-08-05']) f.time(date);
+    f.repository.createTimeEntry(f.worker, {
+      projectId: f.project.id,
+      workDate: '2026-08-06',
+      category: 'regular',
+      minutes: 60,
+      summary: 'Waiting for approval',
+    });
+    const check = projectExtrasChecks(context, f.project.id)![f.member]!;
+    expect(check.totals).toMatchObject({ worker: '120.00 USD', workerWaiting: '40.00 USD' });
+    for (const locale of ['en', 'es', 'pt']) {
+      const approved = extrasText(locale, 'checkTotals', { ...check.totals, currency: check.currency });
+      const waiting = extrasText(locale, 'checkWaitingTotals', {
+        client: check.totals.clientWaiting,
+        worker: check.totals.workerWaiting,
+        currency: check.currency,
+      });
+      expect(approved).toContain('150.00 EUR');
+      expect(approved).toMatch(/120\.00 USD$/);
+      expect(waiting).toContain('50.00 EUR');
+      expect(waiting).toMatch(/40\.00 USD$/);
+    }
+
+    pay.set(f.owner, { projectMemberId: f.member, payCurrency: 'GBP' });
+    f.extras.set(f.owner, { ...perDiem, expectedVersion: 1, effectiveFrom: '2026-08-07' });
+    f.time('2026-08-07');
+    const changed = projectExtrasChecks(context, f.project.id)![f.member]!;
+    expect(changed.totals.worker).toBe('120.00 USD + 40.00 GBP');
+    expect(changed.days.map((day) => day.workerCurrency)).toEqual(['USD', 'USD', 'USD', 'USD', 'GBP']);
   });
 
   it('shows the per diem check per day and finds days before the extras start', () => {

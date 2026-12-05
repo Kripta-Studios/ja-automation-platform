@@ -38,6 +38,7 @@ export type ExtrasCheckDay = Readonly<{
   status: ExtrasCheckDayStatus;
   /** Extras version in force that day (null: no extras that day, e.g. before its start). */
   extrasVersion: number | null;
+  workerCurrency: string | null;
   clientPerDiemMinor: string | null;
   workerPerDiemMinor: string | null;
   /** Allowance on this row: a daily allowance, or a monthly one on the month's first day. */
@@ -85,11 +86,14 @@ export type ExtrasCheck = Readonly<{
     approvedDays: number;
     waitingDays: number;
     clientMinor: string;
-    workerMinor: string;
+    /** A scalar is only meaningful when the days use a single pay currency. */
+    workerMinor: string | null;
+    workerByCurrency: Record<string, string>;
     clientInvoicedMinor: string;
     clientNotInvoicedMinor: string;
     clientWaitingMinor: string;
-    workerWaitingMinor: string;
+    workerWaitingMinor: string | null;
+    workerWaitingByCurrency: Record<string, string>;
   }>;
   /** Items seen on any day, in first-seen order (columns of the check table). */
   itemColumns: ReadonlyArray<
@@ -245,10 +249,10 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
     approvedDays: 0,
     waitingDays: 0,
     client: 0n,
-    worker: 0n,
+    worker: new Map<string, bigint>(),
     clientInvoiced: 0n,
     clientWaiting: 0n,
-    workerWaiting: 0n,
+    workerWaiting: new Map<string, bigint>(),
   };
   const columns = new Map<
     string,
@@ -292,22 +296,25 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
     const allowance = items.find((item) => item.kind === 'safety');
     const clientDay = items.reduce((sum, item) => sum + BigInt(item.clientMinor ?? 0), 0n);
     const workerDay = items.reduce((sum, item) => sum + BigInt(item.workerMinor ?? 0), 0n);
+    if (extras && workerDay > 0n) {
+      const byCurrency = dayStatus === 'approved' ? totals.worker : totals.workerWaiting;
+      byCurrency.set(extras.workerCurrency, (byCurrency.get(extras.workerCurrency) ?? 0n) + workerDay);
+    }
     if (dayStatus === 'approved') {
       totals.approvedDays += 1;
       totals.client += clientDay;
-      totals.worker += workerDay;
       for (const item of items)
         if (item.invoiced) totals.clientInvoiced += BigInt(item.clientMinor ?? 0);
     } else {
       totals.waitingDays += 1;
       totals.clientWaiting += clientDay;
-      totals.workerWaiting += workerDay;
     }
     days.push({
       date,
       minutes: day.minutes,
       status: dayStatus,
       extrasVersion: extras?.version ?? null,
+      workerCurrency: extras?.workerCurrency ?? null,
       clientPerDiemMinor: perDiem?.clientMinor ?? null,
       workerPerDiemMinor: perDiem?.workerMinor ?? null,
       allowanceBasis: allowance?.counted ?? null,
@@ -318,6 +325,10 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
       items,
     });
   }
+  const scalar = (amounts: Map<string, bigint>) =>
+    amounts.size > 1 ? null : (amounts.values().next().value ?? 0n).toString();
+  const byCurrency = (amounts: Map<string, bigint>) =>
+    Object.fromEntries([...amounts].map(([code, amount]) => [code, amount.toString()]));
   return {
     projectMemberId: member.id,
     workerId: member.user_id,
@@ -330,11 +341,13 @@ export function assignmentExtrasCheck(sqlite: DatabaseSync, projectMemberId: str
       approvedDays: totals.approvedDays,
       waitingDays: totals.waitingDays,
       clientMinor: totals.client.toString(),
-      workerMinor: totals.worker.toString(),
+      workerMinor: scalar(totals.worker),
+      workerByCurrency: byCurrency(totals.worker),
       clientInvoicedMinor: totals.clientInvoiced.toString(),
       clientNotInvoicedMinor: (totals.client - totals.clientInvoiced).toString(),
       clientWaitingMinor: totals.clientWaiting.toString(),
-      workerWaitingMinor: totals.workerWaiting.toString(),
+      workerWaitingMinor: scalar(totals.workerWaiting),
+      workerWaitingByCurrency: byCurrency(totals.workerWaiting),
     },
     itemColumns: [...columns.values()],
     daysBeforeExtras,

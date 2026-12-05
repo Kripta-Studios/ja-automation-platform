@@ -129,17 +129,17 @@ const copy = {
   checkSentBack: ['Sent back', 'Devueltas', 'Devolvidas'],
   checkDraft: ['Draft', 'Borrador', 'Rascunho'],
   checkTotals: [
-    'Approved days: {days} · Client {client} {currency} (on invoices {invoiced}, not yet {open}) · Worker {worker} {currency}',
-    'Días aprobados: {days} · Cliente {client} {currency} (en facturas {invoiced}, pendiente {open}) · Trabajador {worker} {currency}',
-    'Dias aprovados: {days} · Cliente {client} {currency} (em faturas {invoiced}, pendente {open}) · Trabalhador {worker} {currency}',
+    'Approved days: {days} · Client {client} {currency} (on invoices {invoiced}, not yet {open}) · Worker {worker}',
+    'Días aprobados: {days} · Cliente {client} {currency} (en facturas {invoiced}, pendiente {open}) · Trabajador {worker}',
+    'Dias aprovados: {days} · Cliente {client} {currency} (em faturas {invoiced}, pendente {open}) · Trabalhador {worker}',
   ],
   checkNights: ['{date} · {item} · {n} nights', '{date} · {item} · {n} noches', '{date} · {item} · {n} noites'],
   checkNightOne: ['{date} · {item} · 1 night', '{date} · {item} · 1 noche', '{date} · {item} · 1 noite'],
   checkUnits: ['{date} · {item} · {n} x', '{date} · {item} · {n} x', '{date} · {item} · {n} x'],
   checkWaitingTotals: [
-    'Waiting for approval: {days} days · client {client} · worker {worker} {currency}',
-    'Pendientes de aprobar: {days} días · cliente {client} · trabajador {worker} {currency}',
-    'Aguardando aprovação: {days} dias · cliente {client} · trabalhador {worker} {currency}',
+    'Waiting for approval: {days} days · client {client} {currency} · worker {worker}',
+    'Pendientes de aprobar: {days} días · cliente {client} {currency} · trabajador {worker}',
+    'Aguardando aprovação: {days} dias · cliente {client} {currency} · trabalhador {worker}',
   ],
   checkNoDays: [
     'No hours logged yet.',

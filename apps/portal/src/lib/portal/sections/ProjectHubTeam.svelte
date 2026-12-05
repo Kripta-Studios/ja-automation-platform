@@ -147,12 +147,14 @@
       string,
       {
         currency: string;
+        workerCurrencies: string[];
         startsOn: string;
         firstExtrasFrom: string | null;
         daysBeforeExtras: number;
         /** R1: one client / worker column pair per item seen on any day. */
         columns?: Array<{ key: string; kind: string; name: string | null; counted: 'day' | 'month' }>;
         days: Array<{
+          workerCurrency: string;
           date: string;
           hours: string;
           status: string;
@@ -1320,7 +1322,7 @@
                               >
                               <th scope="col"
                                 >{extraItemDisplayName(locale, column.kind, column.name)} · {termsText(locale, 'colWorker', {
-                                  currency: sheets?.[row.id]?.workerCurrency ?? check.currency,
+                                  currency: check.workerCurrencies.join(' / '),
                                 })}</th
                               >
                             {/each}
@@ -1355,8 +1357,8 @@
                                 <td data-label={`${name} · ${termsText(locale, 'colClient', { currency: check.currency })}`}
                                   >{day.items?.[column.key]?.client || '—'}</td
                                 >
-                                <td data-label={`${name} · ${termsText(locale, 'colWorker', { currency: sheets?.[row.id]?.workerCurrency ?? check.currency })}`}
-                                  >{day.items?.[column.key]?.worker || '—'}</td
+                                <td data-label={`${name} · ${termsText(locale, 'colWorker', { currency: day.workerCurrency })}`}
+                                  >{day.items?.[column.key]?.worker || '—'}{#if check.workerCurrencies.length > 1 && day.items?.[column.key]?.worker} {day.workerCurrency}{/if}</td
                                 >
                               {/each}
                             {:else}

@@ -546,6 +546,7 @@ export function saveProjectExtraDefaults(
 
 /** One day of the per diem check, amounts already formatted in the extras currency. */
 export type ExtrasCheckDayView = {
+  workerCurrency: string;
   date: string;
   hours: string;
   status: string;
@@ -560,6 +561,7 @@ export type ExtrasCheckDayView = {
 };
 
 export type ExtrasCheckView = {
+  workerCurrencies: string[];
   currency: string;
   startsOn: string;
   firstExtrasFrom: string | null;
@@ -598,7 +600,7 @@ export type ExtrasCheckView = {
  * sides, so the owner can check it. Owner and Finance only (client amounts inside).
  */
 export function projectExtrasChecks(
-  context: Context,
+  context: Pick<Context, 'principal' | 'sqlite'>,
   projectId: string,
 ): Record<string, ExtrasCheckView> | null {
   if (context.principal.role !== 'owner_admin' && context.principal.role !== 'finance_admin')
@@ -613,44 +615,55 @@ export function projectExtrasChecks(
   for (const { id } of members) {
     const check = assignmentExtrasCheck(context.sqlite, id);
     const currency = check.currency ?? '';
-    const workerCurrency =
-      new AssignmentExtrasRepository(context.sqlite).get(context.principal, id).extras
-        ?.workerCurrency ?? currency;
-    const workerMoney = (minor: string | null) =>
-      minor === null || minor === '0' || !workerCurrency ? '' : formatMinorPlain(minor, workerCurrency);
+    const payCurrency = check.workerCurrency ?? currency;
+    const workerCurrencies = [
+      ...new Set(check.days.flatMap((day) => (day.workerCurrency ? [day.workerCurrency] : []))),
+    ];
+    if (!workerCurrencies.length) workerCurrencies.push(payCurrency);
+    const workerTotal = (amounts: Record<string, string>) =>
+      Object.entries(amounts)
+        .map(([code, minor]) => `${formatMinorPlain(minor, code)} ${code}`)
+        .join(' + ') || `0 ${payCurrency}`.trim();
     const money = (minor: string | null) =>
       minor === null || minor === '0' || !currency ? '' : formatMinorPlain(minor, currency);
     views[id] = {
       currency,
+      workerCurrencies,
       startsOn: check.startsOn,
       firstExtrasFrom: check.firstExtrasFrom,
       daysBeforeExtras: check.daysBeforeExtras,
       columns: check.itemColumns.map((column) => ({ ...column })),
-      days: check.days.map((day) => ({
-        date: day.date,
-        hours: (day.minutes / 60).toFixed(2),
-        status: day.status,
-        version: day.extrasVersion,
-        clientPerDiem: money(day.clientPerDiemMinor),
-        clientAllowance: money(day.clientAllowanceMinor),
-        workerPerDiem: workerMoney(day.workerPerDiemMinor),
-        workerAllowance: workerMoney(day.workerAllowanceMinor),
-        invoice: day.items
-          .map((item) => item.invoiced)
-          .filter((value, index, all): value is string => !!value && all.indexOf(value) === index)
-          .join(', '),
-        items: Object.fromEntries(
-          day.items.map((item) => [
-            item.key,
-            {
-              client: money(item.clientMinor),
-              // Worker amounts are in the worker (pay) currency of that version.
-              worker: workerMoney(item.workerMinor),
-              invoice: item.invoiced ?? '',
-            },
-          ]),
-        ),
-      })),
+      days: check.days.map((day) => {
+        const workerCurrency = day.workerCurrency ?? payCurrency;
+        const workerMoney = (minor: string | null) =>
+          minor === null || minor === '0' || !workerCurrency ? '' : formatMinorPlain(minor, workerCurrency);
+        return {
+          workerCurrency,
+          date: day.date,
+          hours: (day.minutes / 60).toFixed(2),
+          status: day.status,
+          version: day.extrasVersion,
+          clientPerDiem: money(day.clientPerDiemMinor),
+          clientAllowance: money(day.clientAllowanceMinor),
+          workerPerDiem: workerMoney(day.workerPerDiemMinor),
+          workerAllowance: workerMoney(day.workerAllowanceMinor),
+          invoice: day.items
+            .map((item) => item.invoiced)
+            .filter((value, index, all): value is string => !!value && all.indexOf(value) === index)
+            .join(', '),
+          items: Object.fromEntries(
+            day.items.map((item) => [
+              item.key,
+              {
+                client: money(item.clientMinor),
+                // Worker amounts are in the worker (pay) currency of that version.
+                worker: workerMoney(item.workerMinor),
+                invoice: item.invoiced ?? '',
+              },
+            ]),
+          ),
+        };
+      }),
       ...(check.nights?.length
         ? {
             nights: check.nights.map((row) => ({
@@ -672,11 +685,11 @@ export function projectExtrasChecks(
         approvedDays: check.totals.approvedDays,
         waitingDays: check.totals.waitingDays,
         client: money(check.totals.clientMinor) || '0',
-        worker: workerMoney(check.totals.workerMinor) || '0',
+        worker: workerTotal(check.totals.workerByCurrency),
         clientInvoiced: money(check.totals.clientInvoicedMinor) || '0',
         clientNotInvoiced: money(check.totals.clientNotInvoicedMinor) || '0',
         clientWaiting: money(check.totals.clientWaitingMinor) || '0',
-        workerWaiting: workerMoney(check.totals.workerWaitingMinor) || '0',
+        workerWaiting: workerTotal(check.totals.workerWaitingByCurrency),
       },
     };
   }

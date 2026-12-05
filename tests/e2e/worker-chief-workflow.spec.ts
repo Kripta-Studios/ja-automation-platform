@@ -59,6 +59,13 @@ test('Worker and crew permissions retain project scope and cannot approve submit
           .get(assigned.id, chief.id, worker.id).n,
     )
     .toBe(1);
+  repo.createTimeEntry(repo.principalFor(worker.id), {
+    projectId: assigned.id,
+    workDate: day,
+    category: 'regular',
+    minutes: 60,
+    summary: 'Draft before the worker corrects its hours',
+  });
   for (const role of ['worker2', 'worker']) {
     const c = await browser.newContext();
     try {
@@ -82,15 +89,22 @@ test('Worker and crew permissions retain project scope and cannot approve submit
         await form.getByTestId('time-detail-end').fill('09:18');
         await form.getByTestId('time-detail-note').fill(note);
         await form.getByTestId('time-detail-done').click();
-        for (const id of ['time-day-save', 'time-day-send']) {
-          await Promise.all([
-            p.waitForResponse(
-              (resp) => resp.request().method() === 'POST' && resp.url().includes('saveTimeWeek'),
-            ),
-            form.getByTestId(id).click(),
-          ]);
-          await expect(form.getByTestId('time-day-done')).toBeVisible();
+        // Pause the post-save reload with the previous draft version still on screen.
+        const refreshedData = (url: URL) => url.pathname.endsWith('/time/__data.json');
+        const refreshRequested = p.waitForRequest((req) => refreshedData(new URL(req.url())));
+        const { promise: resume, resolve: release } = Promise.withResolvers<void>();
+        await p.route(refreshedData, async (route) => {
+          await resume;
+          await route.continue();
+        }, { times: 1 });
+        try {
+          await form.getByTestId('time-day-save').click();
+          await refreshRequested;
+          await expect(form.getByTestId('time-day-send')).toBeDisabled();
+        } finally {
+          release();
         }
+        await form.getByTestId('time-day-send').click();
         await expect
           .poll(
             () =>

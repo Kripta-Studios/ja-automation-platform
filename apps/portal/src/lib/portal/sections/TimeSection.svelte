@@ -145,7 +145,6 @@
   type DoneKind = 'saved' | 'sent' | 'approved' | 'deleted';
   type DayDone = { kind: DoneKind; minutes: number; day: string; category?: string };
   let dayDone = $state<DayDone | null>(null);
-  let pendingDone: DayDone | null = null;
   let addingRow = $state(false);
   let newRowProject = $state('');
   let newRowCategory = $state('travel');
@@ -641,14 +640,14 @@
   });
 
   const submitSheet: SubmitFunction = ({ cancel }) => {
-    if (switchingWorker && switchingWorker !== workerId) {
+    if (busy || (switchingWorker && switchingWorker !== workerId)) {
       cancel();
       return;
     }
     busy = intent;
     const sentIntent = intent;
     const deleting = deletingDay;
-    pendingDone = deleting
+    const pendingDone: DayDone | null = deleting
       ? { kind: 'deleted', minutes: dayCell?.originalMinutes ?? 0, day: selectedDay }
       : mode === 'day' && (intent === 'save' || intent === 'submit_day' || intent === 'submit_day_approve')
         ? intent === 'save'
@@ -661,7 +660,6 @@
             }
         : null;
     return async ({ result: outcome, update }) => {
-      busy = '';
       deletingDay = false;
       confirmingDelete = false;
       if (outcome.type !== 'success' && deleting) deleteError = t('deleteFailed');
@@ -671,17 +669,21 @@
         detailKey = '';
         extraRows = [];
         extraRowDays = {};
-      extraRowDays = {};
-    extraRowDays = {};
         reason = '';
         copyNote = '';
         rememberDayChoice();
       }
-      await update({ reset: false, invalidateAll: true });
-      dayDone = outcome.type === 'success' ? pendingDone : null;
-      if (outcome.type === 'failure') extensionIntent = sentIntent;
-      ensureAssignment = false;
-      intent = 'save';
+      try {
+        // The next submission must use the versions reloaded after this save.
+        await update({ reset: false, invalidateAll: true });
+        await tick();
+        dayDone = outcome.type === 'success' ? pendingDone : null;
+        if (outcome.type === 'failure') extensionIntent = sentIntent;
+      } finally {
+        ensureAssignment = false;
+        intent = 'save';
+        busy = '';
+      }
     };
   };
   const saveAndSend = (approve = false) => {
@@ -1433,8 +1435,8 @@
       bind:this={sheetForm}
       use:enhance={submitSheet}
       class="sheet-form"
-      inert={Boolean(switchingWorker) && switchingWorker !== workerId}
-      aria-busy={Boolean(switchingWorker) && switchingWorker !== workerId}
+      inert={Boolean(busy) || (Boolean(switchingWorker) && switchingWorker !== workerId)}
+      aria-busy={Boolean(busy) || (Boolean(switchingWorker) && switchingWorker !== workerId)}
     >
       <input type="hidden" name="weekStart" value={weekStart} />
       <input type="hidden" name="workerId" value={workerId} />

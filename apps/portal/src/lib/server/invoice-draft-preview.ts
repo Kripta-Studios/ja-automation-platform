@@ -129,7 +129,7 @@ export function draftInvoiceTemplateSnapshot(
       totalMinor: minor(invoice.total_minor).toString(),
     },
     // Time lines one row per worker unless this draft asked for one row per entry.
-    lineGrouping: invoice.line_grouping === 'detailed' ? 'detailed' : 'worker',
+    lineGrouping: invoice.line_grouping === 'detailed' || invoice.line_grouping === 'hour_type' ? invoice.line_grouping : 'worker',
     // R2: the title typed on the draft (snapshot only); absent = no key, output unchanged.
     ...titleEntry(invoice.snapshot_json),
     lines,
@@ -205,7 +205,7 @@ export function invoiceDocumentSnapshot(
     // Older issued invoices keep exactly the header their PDF was rendered with.
     documentHeaderVersion: frozen.documentHeaderVersion,
     // Issued invoices print the line layout frozen with them (older ones: one row per entry).
-    ...(frozen.lineGrouping === 'worker' ? { lineGrouping: 'worker' } : {}),
+    ...(frozen.lineGrouping === 'worker' || frozen.lineGrouping === 'hour_type' ? { lineGrouping: frozen.lineGrouping } : {}),
     ...(frozen.documentKind === 'expenses' ? { documentKind: 'expenses' } : {}),
     // Corrected issued invoices (migration 0092) show their version number.
     ...(frozen.version && typeof frozen.version === 'object' ? { version: frozen.version } : {}),

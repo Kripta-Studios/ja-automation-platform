@@ -11,6 +11,7 @@ export {
   getInvoiceTemplateRegistry,
   invoiceTemplateRegistry,
   renderInvoiceTemplate,
+  groupInvoiceLinesByHourType,
   resolveInvoiceTemplate,
   validateInvoiceTemplate,
   type InvoiceTemplateDefinition,

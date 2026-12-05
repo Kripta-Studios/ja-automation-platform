@@ -412,6 +412,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
         ? {
             version: billingSetup.currentVersion(context.principal, params.id),
             rulesFingerprint: billingSetup.rulesFingerprint(context.principal, params.id),
+            lineLayout: billingSetup.invoiceLineLayout(context.principal, params.id),
             roundHoursUp: billingSetup.invoiceHoursRoundingForSetup(context.principal, params.id),
             roundPaidHoursUp: billingSetup.roundsPaidHoursUp(context.principal, params.id),
             issuingPrerequisites: latestLaborRule
@@ -2063,6 +2064,7 @@ export const actions: Actions = {
           .optional(),
         invoiceLayout: z.enum(['default', 'labor-detailed', 'labor-summary']),
         groupingMode: z.enum(['detail', 'summary', 'by_worker', 'by_day', 'by_category']),
+        lineLayout: z.enum(['worker', 'detailed', 'hour_type']).optional(),
         billingContactId: z.union([z.literal(''), clientRecordIdSchema]).optional(),
         recipientEmail: z.union([z.literal(''), z.email().max(254)]).optional(),
         paymentTermsDays: z.coerce.number().int().min(0).max(365),

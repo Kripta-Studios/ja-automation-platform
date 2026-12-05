@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backOfficeText } from '$lib/portal/back-office-copy';
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
   import { approvalQueueHref } from '$lib/portal/approval-queue-page';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
@@ -346,6 +347,9 @@
 <svelte:head><title>{t('Time entry')} | {record.project_number}</title></svelte:head>
 {#if data.reviewOnly}
   <main class="record-detail-page" data-review-only="time">
+    {#if data.waitingForOwner}
+      <p data-waiting-for-owner>{backOfficeText(locale, 'waitingOwner')}</p>
+    {/if}
     <nav class="detail-nav" data-review-navigation aria-label={t('Back to approvals')}>
       <a href={timeQueueHref}><DirectionIcon direction="left" /> {t('Back to approvals')}</a>
     </nav>
@@ -403,6 +407,9 @@
   </main>
 {:else}
   <main class="record-detail-page">
+    {#if data.waitingForOwner}
+      <p data-waiting-for-owner>{backOfficeText(locale, 'waitingOwner')}</p>
+    {/if}
     <nav class="detail-nav">
       <a href={base + '/app/time'} data-origin-back
         ><DirectionIcon direction="left" /> {t('Time')}</a

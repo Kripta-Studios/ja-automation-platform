@@ -382,6 +382,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
     return {
       homeInbox,
       missingCount,
+      pendingBackOfficeChanges: context.repository.pendingBackOfficeChanges(context.principal),
       pmApprovals,
       workerMessages: workerMessages(),
       user: { ...locals.user, canonicalOwner: assistantCanonicalOwner(locals.user) },

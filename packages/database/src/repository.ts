@@ -7,7 +7,7 @@ import {
   type ProjectSiteInput,
 } from './domains/projects/project-site-settings.ts';
 import { releaseVoidInvoiceSources } from './domains/billing/invoice-void-release.ts';
-import { backOfficeProposalDetails, isBackOfficeProposal } from './core/back-office-proposal.ts';
+import { backOfficeProposalDetails, isBackOfficeProposal, pendingBackOfficeProposals } from './core/back-office-proposal.ts';
 import { assertNotBackOffice, readBackOffice } from './core/back-office-read.ts';
 import {
   effectiveSupplierExpenseRule,
@@ -3256,6 +3256,12 @@ export class PortalRepository {
       return;
     }
     throw new AccessDeniedError('Owner or project manager approval required');
+  }
+
+  pendingBackOfficeChanges(principal: Principal, record?: { type: 'time_entry' | 'expense'; id: string }) {
+    if (principal.role !== 'owner_admin' && !this.recordsForAsBackOffice(principal)) return 0;
+    this.assertActive(principal);
+    return pendingBackOfficeProposals(this.sqlite, record);
   }
 
   backOfficeProposalForReview(principal: Principal, type: 'time_entry' | 'expense', id: string) {

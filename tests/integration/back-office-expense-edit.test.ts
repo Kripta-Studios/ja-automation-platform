@@ -277,8 +277,15 @@ describe('back-office expense editing (R5 on R2)', () => {
     expect(() => f.repository.operationalApproveExpense(f.manager, result.correctionId, 'approved')).toThrow(AccessDeniedError);
     expect(() => f.repository.backOfficeProposalForReview(f.manager, 'expense', result.correctionId)).toThrow(AccessDeniedError);
     expect(f.repository.listApprovalQueue(f.manager, {view:'pending'}).map(row => row.id)).not.toContain(result.correctionId);
+    expect(f.repository.pendingBackOfficeChanges(f.owner)).toBe(1);
+    expect(f.repository.pendingBackOfficeChanges(f.backOffice(), { type: 'expense', id })).toBe(1);
+    expect(f.repository.pendingBackOfficeChanges(f.owner, { type: 'expense', id: result.correctionId })).toBe(1);
+    expect(f.repository.pendingBackOfficeChanges(f.manager)).toBe(0);
     // The open proposal blocks a second change until the owner decides.
     expect(f.controls.status(f.backOffice(), id).blocks.edit?.code).toBe('correction_open');
+    f.repository.operationalApproveExpense(f.owner, result.correctionId, 'rejected', 'Keep the original expense');
+    expect(f.repository.pendingBackOfficeChanges(f.owner)).toBe(0);
+    expect(f.row(id).approval_state).toBe('approved');
   });
 
   it('approved quantity expense, switch on: the proposal keeps amount = quantity x unit', () => {

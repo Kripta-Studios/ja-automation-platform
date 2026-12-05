@@ -9,6 +9,17 @@ const source = `FROM record_correction_link l JOIN audit_event a
   AND a.action='record.back_office_change_request'
   AND json_extract(a.details_json,'$.correctionId')=l.correction_id`;
 
+export function pendingBackOfficeProposals(sqlite: DatabaseSync, record?: { type: RecordType; id: string }) {
+  const match = record ? ' AND l.record_type=? AND (l.original_id=? OR l.correction_id=?)' : '';
+  const row = readStatement(sqlite, `SELECT COUNT(DISTINCT l.correction_id) AS n ${source}
+    WHERE ((l.record_type='time_entry' AND EXISTS (
+      SELECT 1 FROM time_entry t WHERE t.id=l.correction_id AND t.approval_state='submitted'))
+    OR (l.record_type='expense' AND EXISTS (
+      SELECT 1 FROM expense e WHERE e.id=l.correction_id AND e.approval_state='submitted')))${match}`)
+    .get(...(record ? [record.type, record.id, record.id] : [])) as { n: number };
+  return row.n;
+}
+
 export function isBackOfficeProposal(sqlite: DatabaseSync, type: RecordType, correction: string) {
   return !!readStatement(
     sqlite,

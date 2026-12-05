@@ -9,6 +9,8 @@ import type { PortalLocale } from '$lib/portal-i18n';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  waitingOwner: ['Waiting for the owner', 'Pendiente del propietario', 'Aguardando o proprietário'],
+  pendingChanges: ['Changes waiting for the owner ({count})', 'Cambios pendientes del propietario ({count})', 'Alterações aguardando o proprietário ({count})'],
   role: ['Back office', 'Back office', 'Back office'],
   roleHelp: [
     'Edits hours and expenses and messages workers. Cannot approve, cancel invoices or delete for good.',

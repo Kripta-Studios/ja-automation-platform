@@ -8,6 +8,7 @@
   }
 
   import { shownExpenseDescription } from '$lib/portal/expense-description';
+  import { backOfficeText } from '$lib/portal/back-office-copy';
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
   import { approvalQueueHref } from '$lib/portal/approval-queue-page';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
@@ -688,6 +689,9 @@
 <svelte:head><title>{t('Expense')} | {record.project_number}</title></svelte:head>
 {#if data.reviewOnly}
   <main class="record-detail-page" data-review-only="expense">
+    {#if data.waitingForOwner}
+      <p data-waiting-for-owner>{backOfficeText(locale, 'waitingOwner')}</p>
+    {/if}
     <nav class="detail-nav" data-review-navigation aria-label={t('Back to approvals')}>
       <a
         href={approvalQueueHref(base, {
@@ -750,6 +754,9 @@
   </main>
 {:else}
   <main class="record-detail-page">
+    {#if data.waitingForOwner}
+      <p data-waiting-for-owner>{backOfficeText(locale, 'waitingOwner')}</p>
+    {/if}
     <nav class="detail-nav">
       <a href={base + '/app/expenses'} data-origin-back
         ><DirectionIcon direction="left" /> {t('Expenses')}</a

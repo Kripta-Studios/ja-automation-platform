@@ -4,6 +4,7 @@
    * the fixed sentence in his language, the typed text as written, one button that opens the
    * right screen and "Mark as done". A message closes by itself when he sends what was asked.
    */
+  import { backOfficeText } from '../back-office-copy';
   import { page } from '$app/state';
   import { workerMessageAction, workerMessageText, type WorkerMessageTopic } from '@ja/domain';
   import WorkerMessageLines from './WorkerMessageLines.svelte';
@@ -25,6 +26,7 @@
       (row) => row.status === 'open',
     ),
   );
+  const pendingChanges = $derived((page.data as { pendingBackOfficeChanges?: number }).pendingBackOfficeChanges ?? 0);
   const missingCount = $derived((page.data as { missingCount?: number | null }).missingCount ?? null);
   const href = (row: Row) => {
     const target = workerMessageAction(row.topic, row.dateFrom).target;
@@ -32,6 +34,9 @@
   };
 </script>
 
+{#if pendingChanges > 0}
+  <p data-pending-back-office-count>{backOfficeText(locale, 'pendingChanges', { count: pendingChanges })}</p>
+{/if}
 {#if missingCount !== null}
   <!-- R5: the back office starts the day from the Missing list. -->
   <p class="home-missing">

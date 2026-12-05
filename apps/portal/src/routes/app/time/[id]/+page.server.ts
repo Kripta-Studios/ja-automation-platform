@@ -292,6 +292,7 @@ export const load: PageServerLoad = ({ locals, params }) => {
       ),
       // T41 (round 2): no "Add related expense" on a closing/closed project that takes no new records.
       projectAcceptsNewRecords: projectAcceptsNewRecords(context.sqlite, String(record.project_id)),
+      waitingForOwner: context.repository.pendingBackOfficeChanges(context.principal, { type: 'time_entry', id: params.id }) > 0,
       correctionOrigin,
       activeCorrection,
       correctionRequestId,

@@ -11394,6 +11394,7 @@ export class PortalRepository {
             paymentTermsDays: rule.payment_terms_days,
             invoiceDate: timestamp.slice(0, 10),
             billingRuleVersion: rule.version,
+            billingRuleEffectiveTo: rule.effective_to,
             includeExpenses: rule.include_expenses === 1,
             billingCalculationFingerprint: provenance.fingerprint,
             calculationSelections: provenance.selectedRules,
@@ -13036,8 +13037,15 @@ export class PortalRepository {
       current.enabled !== 1 ||
       current.version < Number(configuration.billingRuleVersion) ||
       (current.include_expenses === 1) !== configuration.includeExpenses ||
-      invoice.period_start < current.effective_from ||
-      (current.effective_to !== null && invoice.period_end > current.effective_to)
+      // Manual service dates may extend beyond the rule's original window. A change to
+      // effective_from is part of the calculation fingerprint. A later cutoff matters
+      // only when it shortens the original window and touches this invoice.
+      (current.effective_to !== null && invoice.period_end > current.effective_to &&
+        (configuration.billingRuleEffectiveTo === undefined
+          ? current.version !== Number(configuration.billingRuleVersion)
+          : configuration.billingRuleEffectiveTo === null ||
+            (typeof configuration.billingRuleEffectiveTo === 'string' &&
+              current.effective_to < configuration.billingRuleEffectiveTo)))
     )
       throw stale();
     try {

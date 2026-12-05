@@ -134,7 +134,7 @@ function issueLabor(env: ReturnType<typeof setup>, key: string) {
     requestKey: key,
     locale: 'en',
   });
-  if (!issued.ok) throw new Error(`issue failed: ${issued.reason}`);
+  if (!issued.ok) throw new Error(`issue failed: ${issued.message ?? issued.reason}`);
   return issued;
 }
 
@@ -569,7 +569,7 @@ describe('expenses on a labor-only project (post-final)', () => {
       requestKey: 'postfix-issue',
       locale: 'en',
     });
-    if (!issued.ok) throw new Error(`issue failed: ${issued.reason}`);
+    if (!issued.ok) throw new Error(`issue failed: ${issued.message ?? issued.reason}`);
     // Category in words (never the code); the foreign expense shows its original amount and rate.
     expect(
       f.sqlite.prepare('SELECT description FROM invoice_line WHERE invoice_id=? ORDER BY description').all(issued.invoiceId),

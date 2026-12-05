@@ -11,8 +11,6 @@ import { financeAcceptanceDataset, positiveInteger } from './finance-dataset.ts'
 
 const flags = { homeBaseline: false, previewBaseline: false };
 function installBaselines() {
-  vi.doUnmock('$lib/server/finance-engine-api');
-  vi.doUnmock('$lib/server/invoice-profit');
   // Paired measurements use the identical load/GET route and dataset. Switch off only
   // the incremental R4 calculation in the baseline, leaving all older work intact.
   vi.doMock('$lib/server/finance-engine-api', async (original) => {
@@ -153,7 +151,6 @@ it('measures Money, breakdown, lines, Home and invoice preview with real request
     let maxBytes = 0;
     for (let i = 0; i < samples; i++) {
       vi.resetModules(); // fresh server module caches; SQLite OS page cache is not flushed
-      installBaselines();
       const handlers = await routes();
       const first = await timed(handlers[name]);
       cold.push(first.elapsed);
@@ -170,18 +167,23 @@ it('measures Money, breakdown, lines, Home and invoice preview with real request
     }
     expect.soft(maxBytes, name + ' payload bytes').toBeLessThanOrEqual(byteLimit);
   }
+  vi.resetModules();
+  installBaselines();
+  // Resolve both A/B adapters before concurrent imports of route modules.
+  await import('$lib/server/finance-engine-api');
+  await import('$lib/server/invoice-profit');
+  const pairedRoutes = await routes();
   for (const [name, flag, limit] of [
     ['home', 'homeBaseline', 0],
     ['preview', 'previewBaseline', 50],
   ] as const) {
-    const handlers = await routes(),
-      before: number[] = [],
-      after: number[] = [];
-    await handlers[name](); // warm the normal route before both legs
+    const before: number[] = [];
+    const after: number[] = [];
+    await pairedRoutes[name](); // warm the normal route before both legs
     for (let i = 0; i < samples; i++) {
       for (const baseline of i % 2 === 0 ? [true, false] : [false, true]) {
         flags[flag] = baseline;
-        const obs = await timed(handlers[name]);
+        const obs = await timed(pairedRoutes[name]);
         if (baseline) {
           expect(obs.result).toBeUndefined();
           before.push(obs.elapsed);

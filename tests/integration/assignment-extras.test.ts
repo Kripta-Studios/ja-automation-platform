@@ -295,7 +295,12 @@ describe('assignment extras', () => {
       /^Per diem · .+ · 2 days \(2026-08-03 to 2026-08-04\)$/u,
     );
     // Worker pay amounts never reach the invoice.
-    expect(JSON.stringify(extras)).not.toContain('3000');
+    for (const extra of extras) {
+      const snapshot = JSON.parse(String(extra.snapshot_json));
+      expect(snapshot).not.toHaveProperty('workerUnitMinor');
+      expect(snapshot).not.toHaveProperty('workerAmountMinor');
+      expect(Object.values(snapshot).map(String)).not.toContain('3000');
+    }
     const invoice = f.sqlite
       .prepare('SELECT subtotal_minor FROM invoice WHERE id=?')
       .get(first.id) as { subtotal_minor: number };

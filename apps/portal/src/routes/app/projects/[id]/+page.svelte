@@ -2205,7 +2205,25 @@
             <dl class="expense-totals" data-project-expense-totals>
               <div data-expense-total-client>
                 <dt>{expenseCopy(locale, 'totalClient')}</dt>
-                <dd>{money(totals.clientMinor, totals.currency)}</dd>
+                <dd>
+                  <details data-project-client-expense-breakdown>
+                    <summary>{money(totals.clientMinor, totals.currency)}</summary>
+                    {#if totals.clientReceipts.length}
+                      <ul>
+                        {#each totals.clientReceipts as receipt (receipt.id)}
+                          <li>
+                            <a href={`${base}/app/expenses/${encodeURIComponent(receipt.id)}?lang=${locale}`}>
+                              {receipt.date} · {controlled('expenseCategory', receipt.category)} · {money(receipt.amountMinor, receipt.currency)}
+                              {#if receipt.currency !== totals.currency}
+                                → {money(receipt.projectAmountMinor, totals.currency)}
+                              {/if}
+                            </a>
+                          </li>
+                        {/each}
+                      </ul>
+                    {:else}<p>{h('noExpenses')}</p>{/if}
+                  </details>
+                </dd>
               </div>
               <div data-expense-total-worker-only>
                 <dt>{expenseCopy(locale, 'totalWorkerOnly')}</dt>

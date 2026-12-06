@@ -145,6 +145,10 @@ test('worker opens their draft in the capture form and an approved receipt on it
     });
     await page.locator('[data-expense-row-amount="' + approved.id + '"]').click();
     await expect(page).toHaveURL(new RegExp('/expenses/' + approved.id));
+    const receiptAmount = page.locator('[data-expense-amount-source]');
+    await receiptAmount.locator('summary').press('Enter');
+    await expect(receiptAmount).toContainText('Worker-approved meal');
+    await expect(receiptAmount).toContainText('2026-12-03');
     await expect(page.locator('[data-owner-expense-edit]')).toHaveCount(0);
   } finally {
     db.sqlite.close();
@@ -168,6 +172,15 @@ test('owner can select all five approved receipts and operate on eligible rows f
       lang: 'en',
     });
     await page.goto(portal('/expenses?' + params));
+    const overviewUrl = page.url();
+    await page.goto(portal('/projects/' + project.id + '?tab=expenses&lang=en'));
+    const breakdown = page.locator('[data-project-client-expense-breakdown]');
+    await expect(breakdown.locator('summary')).toContainText('140.00');
+    await breakdown.locator('summary').press('Enter');
+    await expect(breakdown.getByRole('link')).toHaveCount(3);
+    await breakdown.locator('a[href*="' + sent[0] + '"]').click();
+    await expect(page).toHaveURL(new RegExp('/expenses/' + sent[0]));
+    await page.goto(overviewUrl);
     await page.locator('[data-expense-total-currency="USD"]').click();
     await expect(page.locator('[data-expense-overview-count]')).toContainText('1');
     await expect(page.locator('a[download]').first()).toHaveAttribute('href', /currency=USD/);

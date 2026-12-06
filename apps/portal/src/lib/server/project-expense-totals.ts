@@ -29,6 +29,7 @@ export type ProjectExpenseTotals = {
   /** "Charge to client" in the project currency (converted with stored conversions). */
   clientMinor: string;
   clientCount: number;
+  clientReceipts: Array<ExpenseTotalMoney & { id: string; date: string; category: string; projectAmountMinor: string }>;
   /** Charged expenses with no stored conversion: not in `clientMinor`. */
   clientNoRate: { count: number; amounts: ExpenseTotalMoney[] };
   /** "Worker only", one entry per original currency. */
@@ -42,6 +43,7 @@ export type ExpenseTotalsRow = {
   /** Verified project-currency amount; null when a foreign amount has no conversion. */
   projectAmountMinor: string | null;
   billable: boolean;
+  source?: { id: string; date: string; category: string };
 };
 
 const BILLABLE_TREATMENTS = new Set([
@@ -78,6 +80,7 @@ export function summarizeExpenseTotals(
 ): ProjectExpenseTotals {
   let client = 0n;
   let clientCount = 0;
+  const clientReceipts: ProjectExpenseTotals['clientReceipts'] = [];
   let noRateCount = 0;
   let workerOnlyCount = 0;
   const noRate = new Map<string, bigint>();
@@ -90,6 +93,9 @@ export function summarizeExpenseTotals(
     } else if (row.projectAmountMinor !== null && exact.test(row.projectAmountMinor)) {
       client += BigInt(row.projectAmountMinor);
       clientCount += 1;
+      if (row.source) clientReceipts.push({
+        ...row.source, currency: row.currency, amountMinor: row.amountMinor, projectAmountMinor: row.projectAmountMinor,
+      });
     } else {
       noRate.set(row.currency, (noRate.get(row.currency) ?? 0n) + BigInt(row.amountMinor));
       noRateCount += 1;
@@ -99,6 +105,7 @@ export function summarizeExpenseTotals(
     currency,
     clientMinor: client.toString(),
     clientCount,
+    clientReceipts,
     clientNoRate: { count: noRateCount, amounts: perCurrency(noRate) },
     workerOnly: perCurrency(workerOnly),
     workerOnlyCount,
@@ -108,6 +115,7 @@ export function summarizeExpenseTotals(
 type ExpenseRow = {
   id: string;
   spent_on: string;
+  category: string;
   currency: string;
   amount_minor: string;
   project_currency_amount_minor: string | null;
@@ -128,7 +136,7 @@ export function projectExpenseTotals(
   const currency = String(project?.currency ?? '');
   const rows = sqlite
     .prepare(
-      `SELECT e.id,e.spent_on,e.currency,CAST(e.amount_minor AS TEXT) amount_minor,
+      `SELECT e.id,e.spent_on,e.category,e.currency,CAST(e.amount_minor AS TEXT) amount_minor,
               CAST(e.project_currency_amount_minor AS TEXT) project_currency_amount_minor,
               p.currency project_currency,e.client_treatment,e.billing_treatment,e.who_paid
          FROM ${currentExpenseSql(sqlite)} e JOIN project p ON p.id=e.project_id
@@ -141,7 +149,8 @@ export function projectExpenseTotals(
                  OR (rcl.correction_id=e.id AND correction.approval_state<>'approved'
                    AND NOT EXISTS (SELECT 1 FROM expense superseded
                      WHERE superseded.id=rcl.original_id
-                       AND superseded.approval_state IN ('rejected','void')))))`,
+                       AND superseded.approval_state IN ('rejected','void')))))
+        ORDER BY e.spent_on DESC,e.id`,
     )
     .all(projectId) as ExpenseRow[];
   return summarizeExpenseTotals(
@@ -151,6 +160,7 @@ export function projectExpenseTotals(
       amountMinor: row.amount_minor,
       projectAmountMinor: verifiedExpenseProjectAmountMinor(sqlite, row),
       billable: expenseIsBillable(row),
+      source: { id: row.id, date: row.spent_on, category: row.category },
     })),
   );
 }

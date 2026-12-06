@@ -11,6 +11,9 @@
 | Add & submit | An individual amount, quantity calculation or status | The capture editor for an editable draft or the authorized receipt detail for an approved worker receipt. |
 | Approvals → Expenses | A group heading, then a receipt amount | The underlying receipt. The approval decision remains a separate action. A reviewer who can see a worker reimbursement or client charge can also follow that value to the receipt. |
 
+On an individual receipt, press the amount under **Amount**. An editable receipt opens the amount editor. A read-only amount expands to show the recorded date, vendor or category, currency, and the stored quantity and unit price when available.
+
+On **Projects → [project] → Expenses**, press **Charge to client**'s amount to see the receipts that add up to it. Each link shows the receipt date, category and original amount. A foreign receipt also shows its verified contribution in project currency. Press a receipt to open its detail. This project breakdown uses the existing financial-visibility permission.
 Currency totals represent separate currencies. Status counts and amounts reflect the selected period and filters. Labels and available actions depend on role and receipt state.
 
 ## Browser checks

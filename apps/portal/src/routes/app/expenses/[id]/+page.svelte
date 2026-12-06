@@ -1179,7 +1179,15 @@
           {#if sourceEditAllowed}
             <a href="#owner-expense-edit" onclick={(event) => { event.preventDefault(); editExpenseField('[data-owner-expense-amount], [data-owner-expense-unit]'); }}>{money(record.amount_minor, String(record.currency))}</a>
             <a href="#owner-expense-edit" onclick={(event) => { event.preventDefault(); editExpenseField('[data-owner-expense-currency]'); }}>{record.currency}</a>
-          {:else}<strong>{money(record.amount_minor, String(record.currency))}</strong>{/if}
+          {:else}
+            <details data-expense-amount-source>
+              <summary>{money(record.amount_minor, String(record.currency))}</summary>
+              <p>{record.spent_on} · {record.vendor || controlled('expenseCategory', record.category)} · {record.currency}</p>
+              {#if record.quantity != null && record.unit_amount_minor != null && Number(record.quantity) > 0}
+                <p>{record.quantity} × {money(record.unit_amount_minor, String(record.currency))}</p>
+              {/if}
+            </details>
+          {/if}
         </article>
       {/if}
       <article>

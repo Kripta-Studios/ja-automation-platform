@@ -57,6 +57,7 @@ export type ProjectRecords = {
   kind: ProjectRecordKind;
   filter: ProjectRecordFilter;
   person: string;
+  hourCategory?: string;
   page: number;
   pageSize: number;
   week: { weekStart: string; weekEnd: string } | null;
@@ -117,6 +118,7 @@ export function projectRecords(
     person: string | null;
     page: number;
     weekDate?: string | null;
+    hourCategory?: string | null;
   }>,
 ): ProjectRecords | null {
   const role = context.principal.role;
@@ -171,6 +173,7 @@ export function projectRecords(
     (billingHours || !hourBillingFilters.some(filter => filter === selectedFilter) ? selectedFilter : null) ??
     (counts[kind].submitted > 0 ? 'submitted' : 'approved');
   const person = input.person && /^[A-Za-z0-9:_.-]{1,200}$/u.test(input.person) ? input.person : '';
+  const hourCategory = kind === 'hours' && input.hourCategory ? input.hourCategory : '';
   const where = [
     `${source.alias}.project_id=?${dateCondition(source.date)}`,
     `${source.alias}.approval_state<>'void'`,
@@ -180,12 +183,14 @@ export function projectRecords(
         ? source.settled
         : billingHours ? `(${projectHourBillingStateSql(sqlite)})=?` : `(${source.state})=?`,
     ...(person ? [`${source.alias}.worker_id=?`] : []),
+    ...(hourCategory ? ['t.category=?'] : []),
   ].join(' AND ');
   const args = [
     projectId,
     ...dates,
     ...(filter === 'outside' || filter === 'settled' ? [] : [filter]),
     ...(person ? [person] : []),
+    ...(hourCategory ? [hourCategory] : []),
   ];
   const total = Number(
     (
@@ -253,6 +258,7 @@ export function projectRecords(
     kind,
     filter,
     person,
+    ...(hourCategory ? {hourCategory} : {}),
     page,
     pageSize: PROJECT_RECORDS_PAGE,
     week,

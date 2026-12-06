@@ -594,6 +594,12 @@
     ...(isWorker ? [] : [{ id: 'settings' as const, label: h('tabSettings') }]),
   ] satisfies Array<{ id: TabId; label: string }>);
   const hub = $derived(data.hub as ProjectHubData);
+  function hourSourcesHref(range: string, person = '', pageNum = 1) {
+    const params = new URLSearchParams({tab:'hours',lang:locale,hourDetail:range});
+    if (person) params.set('hourPerson',person);
+    if (pageNum>1) params.set('hourPage',String(pageNum));
+    return base+'/app/projects/'+encodeURIComponent(String(project.id))+'?'+params+'#hour-sources';
+  }
   const hubSentBack = $derived(hub.hours.people.some((row) => (row.sentBackMinutes ?? 0) > 0));
   const rawTabParam = $derived(page.url.searchParams.get('tab') ?? '');
   const settingsGroup = $derived(
@@ -2078,6 +2084,27 @@
             <h2 id="hub-hours-title">{h('tabHours')}</h2>
             <a class="primary-button" href={hoursOverviewHref()}>{h('openHoursOverview')}</a>
           </div>
+          <p>
+            <a href={hourSourcesHref('project_month')}>{h('thisMonth')}: {hours(hub.hours.monthMinutes)}</a>
+            {' · '}<a href={hourSourcesHref('project_all')}>{h('total')}: {hours(hub.hours.totalMinutes)}</a>
+          </p>
+          {#if data.hourSources}
+            {@const source=data.hourSources}
+            <section id="hour-sources" class="project-surface" aria-labelledby="hour-sources-heading">
+              <h3 id="hour-sources-heading">{t('Time entries')} · {hours(source.minutes)}</h3>
+              <p>{source.from ? source.from + ' → ' + source.to : t('All time')} · {source.state ? status(source.state) : source.excludesDrafts ? t('Submitted, sent back, approved or locked') : t('Draft, submitted, sent back, approved or locked')} · {source.count} {t('records')}</p>
+              <ul>
+                {#each source.rows as row}
+                  <li><a href={base+'/app/time/'+encodeURIComponent(row.id)+'?lang='+locale}>{row.date} · {row.person} · {controlled('timeCategory',row.category)} · {status(row.state)} · {hours(row.minutes)}</a></li>
+                {/each}
+              </ul>
+              {#if source.pages>1}
+                <p>{#if source.page>1}<a href={hourSourcesHref(source.range,source.person,source.page-1)}>{t('Previous')}</a>{/if}
+                  {source.page} / {source.pages}
+                  {#if source.page<source.pages}<a href={hourSourcesHref(source.range,source.person,source.page+1)}>{t('Next')}</a>{/if}</p>
+              {/if}
+            </section>
+          {/if}
           {#if data.records}
             <ProjectRecordsTab
               records={data.records}
@@ -2128,19 +2155,19 @@
                       <th scope="row"
                         ><a href={hoursOverviewHref(row.workerId)}>{row.name}</a></th
                       >
-                      <td data-label={h('thisMonth')}>{hours(row.monthMinutes)}</td>
-                      <td data-label={h('total')}>{hours(row.totalMinutes)}</td>
+                      <td data-label={h('thisMonth')}><a href={hourSourcesHref('project_month',row.workerId)}>{hours(row.monthMinutes)}</a></td>
+                      <td data-label={h('total')}><a href={hourSourcesHref('project_all',row.workerId)}>{hours(row.totalMinutes)}</a></td>
                       <td data-label={h('waiting')} class:hub-warn={row.waitingMinutes > 0}
-                        >{row.waitingMinutes ? hours(row.waitingMinutes) : '—'}</td
+                        >{#if row.waitingMinutes}<a href={hourSourcesHref('project_waiting',row.workerId)}>{hours(row.waitingMinutes)}</a>{:else}—{/if}</td
                       >
                       {#if hubSentBack}
                         <!-- #44: sent-back hours are the worker's to fix, not "Waiting". -->
                         <td data-label={h('sentBack')} data-hub-sent-back
-                          >{row.sentBackMinutes ? hours(row.sentBackMinutes) : '—'}</td
+                          >{#if row.sentBackMinutes}<a href={hourSourcesHref('project_sent_back',row.workerId)}>{hours(row.sentBackMinutes)}</a>{:else}—{/if}</td
                         >
                       {/if}
                       <td data-label={h('drafts')}
-                        >{row.draftMinutes ? hours(row.draftMinutes) : '—'}</td
+                        >{#if row.draftMinutes}<a href={hourSourcesHref('project_draft',row.workerId)}>{hours(row.draftMinutes)}</a>{:else}—{/if}</td
                       >
                     </tr>
                   {/each}
@@ -2148,18 +2175,18 @@
                 <tfoot>
                   <tr>
                     <th scope="row">{h('total')}</th>
-                    <td data-label={h('thisMonth')}>{hours(hub.hours.monthMinutes)}</td>
-                    <td data-label={h('total')}>{hours(hub.hours.totalMinutes)}</td>
+                    <td data-label={h('thisMonth')}><a href={hourSourcesHref('project_month')}>{hours(hub.hours.monthMinutes)}</a></td>
+                    <td data-label={h('total')}><a href={hourSourcesHref('project_all')}>{hours(hub.hours.totalMinutes)}</a></td>
                     <td data-label={h('waiting')}
-                      >{hours(hub.hours.people.reduce((sum, row) => sum + row.waitingMinutes, 0))}</td
+                      ><a href={hourSourcesHref('project_waiting')}>{hours(hub.hours.people.reduce((sum, row) => sum + row.waitingMinutes, 0))}</a></td
                     >
                     {#if hubSentBack}
                       <td data-label={h('sentBack')}
-                        >{hours(hub.hours.people.reduce((sum, row) => sum + row.sentBackMinutes, 0))}</td
+                        ><a href={hourSourcesHref('project_sent_back')}>{hours(hub.hours.people.reduce((sum, row) => sum + row.sentBackMinutes, 0))}</a></td
                       >
                     {/if}
                     <td data-label={h('drafts')}
-                      >{hours(hub.hours.people.reduce((sum, row) => sum + row.draftMinutes, 0))}</td
+                      ><a href={hourSourcesHref('project_draft')}>{hours(hub.hours.people.reduce((sum, row) => sum + row.draftMinutes, 0))}</a></td
                     >
                   </tr>
                 </tfoot>

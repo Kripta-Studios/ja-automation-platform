@@ -10,6 +10,8 @@ type Triple = readonly [en: string, es: string, pt: string];
 const copy = {
   reviewWeek: ['Project week containing', 'Semana del proyecto que incluye', 'Semana do projeto que inclui'],
   showWeek: ['Show week', 'Ver semana', 'Ver semana'],
+  clearCategory: ['All hour types','Todos los tipos de horas','Todos os tipos de horas'],
+  matchedEntries: ['{count} entries','{count} registros','{count} registos'],
   allDates: ['All dates', 'Todas las fechas', 'Todas as datas'],
   sendRecord: ['Send for approval', 'Enviar para aprobación', 'Enviar para aprovação'],
   sendReturned: ['Resubmit for approval', 'Volver a enviar para aprobación', 'Reenviar para aprovação'],

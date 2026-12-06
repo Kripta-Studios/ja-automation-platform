@@ -1,3 +1,4 @@
+import { clientLiveTime as liveTime } from '$lib/server/project-hour-sources';
 import { error, fail, redirect } from '@sveltejs/kit';
 import {
   AccessDeniedError,
@@ -27,13 +28,6 @@ import type { Actions, PageServerLoad } from './$types';
  */
 type Row = Record<string, unknown>;
 
-const liveTime = `t.approval_state NOT IN ('rejected','void')
-  AND NOT EXISTS (
-    SELECT 1 FROM record_correction_link rcl
-      JOIN time_entry correction ON correction.id=rcl.correction_id
-     WHERE rcl.record_type='time_entry'
-       AND ((rcl.original_id=t.id AND correction.approval_state='approved')
-         OR (rcl.correction_id=t.id AND correction.approval_state<>'approved')))`;
 
 const unpaidStates = new Set(['draft', 'approved', 'void', 'credited', 'cancelled', 'superseded', 'paid']);
 

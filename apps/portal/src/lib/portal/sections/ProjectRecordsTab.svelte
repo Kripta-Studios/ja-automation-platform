@@ -62,6 +62,7 @@
     counts: Record<'hours' | 'expenses', Record<string, number>>;
     rows: Row[];
     totals: Array<{ key: string; value: number }>;
+    hourCategory?: string;
     canOwner: boolean;
   };
 
@@ -114,6 +115,7 @@
   function href(changes: Record<string, string | null>): string {
     const url = new URL($page.url);
     url.searchParams.set('tab', kind);
+    if ('state' in changes) url.searchParams.delete('hourCategory');
     for (const [key, value] of Object.entries(changes))
       if (value === null || value === '') url.searchParams.delete(key);
       else url.searchParams.set(key, value);
@@ -178,7 +180,7 @@
   });
 
   const billingHours = $derived(kind === 'hours' && ['hours_invoiced', 'hours_not_invoiced'].includes(records.filter));
-  const hourInvoiceScope = $derived([String($page.params.id), records.filter, records.person, records.week?.weekStart ?? ''].join('/'));
+  const hourInvoiceScope = $derived([String($page.params.id), records.filter, records.person, records.hourCategory ?? '', records.week?.weekStart ?? ''].join('/'));
   let pickedHourScope = $state('');
   let hourPicks = $state<Record<string, Row>>({});
   const pickedHours = $derived(pickedHourScope === hourInvoiceScope ? Object.values(hourPicks) : []);
@@ -307,6 +309,9 @@
     </nav>
 
     {#if visible}
+      {#if kind === 'hours' && records.hourCategory}
+        <p id="project-filtered-hours">{categoryLabel(records.hourCategory)} · {rc('matchedEntries',{count:records.total})} · {rc(stateLabels[records.filter] ?? 'stApproved')} · {records.week ? records.week.weekStart+' → '+records.week.weekEnd : rc('allDates')} · <a href={href({hourCategory:null})}>{rc('clearCategory')}</a></p>
+      {/if}
       {#if kind === 'hours'}<TimeOverviewBulk part="banner" {locale} {selection} />{/if}
       {#if savedNotice}
         <p class={canUndo ? 'prt-saved' : 'visually-hidden'} role="status" data-project-record-saved>
@@ -319,7 +324,7 @@
           {#each records.totals as total, index (total.key)}
             {#if index}<span aria-hidden="true">{' '}· </span>{/if}
             {#if kind === 'hours'}
-              <span>{categoryLabel(total.key)} {clockHoursFromMinutes(total.value)} h</span>
+              <a href={href({hourCategory:total.key}) + '#project-filtered-hours'}>{categoryLabel(total.key)} {clockHoursFromMinutes(total.value)} h</a>
             {:else}
               <span>{money(total.value, total.key)}</span>
             {/if}

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { OwnerRecordManagement, OwnerTimeControls } from '@ja/database';
+import { projectHourSources } from '../../apps/portal/src/lib/server/project-hour-sources';
 import { projectRecords } from '../../apps/portal/src/lib/server/project-records';
 import {
   closeB5LifecycleSecurityFixture,
@@ -68,6 +69,18 @@ describe('Project Hours tab by state (R2 section 10)', () => {
     expect(first.total).toBe(24);
     expect(first.rows).toHaveLength(24);
     expect(first.rows[0]!.date >= first.rows[1]!.date).toBe(true);
+    const source=(range:string,page=1)=>projectHourSources(f.sqlite,f.project.id,'UTC',new URLSearchParams({hourDetail:range,hourPage:String(page)}))!;
+    const all=source('client_all');
+    expect(all.minutes).toBe(29*60);
+    expect(all.count).toBe(29);
+    expect(all.rows).toHaveLength(25);
+    expect([...all.rows,...source('client_all',2).rows].reduce((sum,r)=>sum+r.minutes,0)).toBe(all.minutes);
+    expect(source('project_all').minutes).toBe(all.minutes);
+    expect(source('project_draft').rows.map(r=>r.id).sort()).toEqual(drafts.map(r=>r.id).sort());
+    expect(source('client_waiting').rows.every(r=>r.state==='submitted')).toBe(true);
+    const category=projectRecords(context,f.project.id,{kind:'hours',filter:'submitted',person:'',hourCategory:'regular',page:1})!;
+    expect(category.totals).toEqual([{key:'regular',value:category.total*60}]);
+    expect(projectRecords(context,f.project.id,{kind:'hours',filter:'submitted',person:'',hourCategory:'travel',page:1})!.total).toBe(0);
     const outside = projectRecords(context, f.project.id, {
       kind: 'hours',
       filter: 'outside',

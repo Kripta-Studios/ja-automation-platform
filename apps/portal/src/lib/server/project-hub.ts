@@ -1,3 +1,4 @@
+import { hubLiveTime as liveTime } from '$lib/server/project-hour-sources';
 /**
  * Project hub figures (owner round 2026-11-16): compact per-person summaries,
  * pending approvals and invoice rows for one project.
@@ -30,15 +31,6 @@ import {
 type Context = ReturnType<typeof openPortalRepository>;
 
 /** Excludes superseded originals and unapproved corrections, like projectOverview. */
-const liveTime = `approval_state NOT IN ('rejected','void')
-  AND NOT EXISTS (
-    SELECT 1 FROM record_correction_link rcl
-      JOIN time_entry correction ON correction.id=rcl.correction_id
-     WHERE rcl.record_type='time_entry'
-       AND ((rcl.original_id=t.id AND correction.approval_state='approved')
-         OR (rcl.correction_id=t.id AND correction.approval_state<>'approved'
-           -- Since migration 83 a sent correction rejects its original: keep the correction.
-           AND NOT EXISTS (SELECT 1 FROM time_entry superseded WHERE superseded.id=rcl.original_id AND superseded.approval_state IN ('rejected','void')))))`;
 
 export type HubPersonHours = {
   workerId: string;

@@ -1,0 +1,41 @@
+{
+  "owner": {
+    "actions": 13577,
+    "actualClicked": 1448,
+    "pointerClick": 632,
+    "domDisclosureOnly": 816,
+    "linkClickConfirmed": 199,
+    "fieldFocusVerified": 163,
+    "explicitEquivalent": 0,
+    "routeTemplateSampled": 1188,
+    "http": {
+      "200": 142
+    }
+  },
+  "worker": {
+    "actions": 867,
+    "actualClicked": 194,
+    "pointerClick": 192,
+    "domDisclosureOnly": 2,
+    "linkClickConfirmed": 70,
+    "fieldFocusVerified": 53,
+    "explicitEquivalent": 58,
+    "routeTemplateSampled": 70,
+    "http": {
+      "200": 15
+    }
+  },
+  "chief": {
+    "actions": 1191,
+    "actualClicked": 301,
+    "pointerClick": 296,
+    "domDisclosureOnly": 5,
+    "linkClickConfirmed": 98,
+    "fieldFocusVerified": 99,
+    "explicitEquivalent": 43,
+    "routeTemplateSampled": 171,
+    "http": {
+      "200": 18
+    }
+  }
+}

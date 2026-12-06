@@ -1,0 +1,43 @@
+{
+  "utc": "2026-12-06T13:34:22.155Z",
+  "release": "1dc77ea80d29f671ebd1d739e1c68d7ff3d77040b440556d83a87a8f0578bc16",
+  "image": "sha256:0241beed455ad4175950118369fb40b5a79513986781614ad5fd04838682ff66",
+  "environment": "production host; isolated synthetic database and document directory; loopback origin",
+  "checks": [
+    {
+      "role": "owner",
+      "identityVerified": true,
+      "actions": [
+        {
+          "control": "Expenses this month",
+          "reached": "same project, tab=expenses",
+          "heading": "Expenses"
+        },
+        {
+          "control": "Open invoices",
+          "reached": "same project, tab=invoices",
+          "heading": "Invoices · 0"
+        }
+      ],
+      "advertisedDestinationConfirmed": true
+    },
+    {
+      "role": "worker",
+      "identityVerified": true,
+      "actions": [
+        {
+          "control": "Quick date filters → Today",
+          "expectedFragment": "#report-panel-daily",
+          "landedFragment": "",
+          "expectedView": "daily",
+          "landedView": null,
+          "dailyPanelVisible": true,
+          "sameDateParameters": false
+        }
+      ],
+      "advertisedDestinationConfirmed": false,
+      "note": "The Daily panel was visible; the observed address did not retain the advertised date parameters, view, or fragment in this run."
+    }
+  ],
+  "finishedObservingAllChecks": true
+}

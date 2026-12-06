@@ -2,6 +2,18 @@
 
 The registry follows the owner, worker and delegated crew chief through the English desktop portal. A row is one DOM element, label and screen-state combination. An amount printed inside a button can have a row for its text and another for the button. The denominator therefore measures element observations, not the number of unique business operations.
 
+## Release 1dc77ea8 on 6 December 2026
+
+Chromium signed in through the ordinary login form as a synthetic owner, delegated crew chief and ordinary worker. The production host ran a separate copy of the active portal image, `sha256:0241beed455ad4175950118369fb40b5a79513986781614ad5fd04838682ff66`, with synthetic accounts, projects, receipts, time entries and invoices. The role and identity were checked after login. The fixture used its own database, document directory and internal Docker network.
+
+[Filterable workbook](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/role-elements.xlsx) · [Full compressed CSV](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/elements.csv.gz) · [Totals by role](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/totals.json) · [Interactions by method](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/interactions.json) · [Representative click sequences](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/representative-clicks.json)
+
+The `interactionEvidence` column distinguishes a browser pointer click, a native DOM disclosure activation, and a visible occurrence whose destination was exercised elsewhere. Source screens loaded the full application. Link probes preserved the source disclosure by opening the advertised address in a separate tab and comparing its path, supplied query parameters and fragment. The destination-only tab could read the server-rendered heading. Focusing a field confirms focus only.
+
+Ordinary same-tab clicks independently verified the project overview’s **Expenses this month** and **Open invoices** tiles. Both opened the requested tab and its heading in the same project. On the worker Reports screen, **Quick date filters → Today** exposed the daily panel but lost the advertised date parameters, view and fragment. [Contextual readbacks](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/contextual-clicks.json)
+
+The workbook deduplicates checkpoints from the same fixture by role, normalized URL, UI state, selector, kind and label. It retains the observed result with the strongest evidence for each occurrence. The audit covers the English desktop interface and screens discoverable from the seeded records. The template scope and review categories list unrepresented states, write operations, disabled actions and controls awaiting direct verification. Saving, sending, deleting, payout and external download actions require separate targeted tests.
+
 ## Deployed image on 6 December 2026
 
 The production VPS hosted a separate synthetic tenant using the exact portal image that was running when the audit started, sha256:0725c4e5ff694631496d249b5eac4a72d8800f974323ed17c196f6bfc1c17fb4. The registry records 32,990 element observations and 1,093 actual pointer clicks. The browser reached 164 application URLs with HTTP 200. One collector-generated URL returned HTTP 404 when an SVG link attribute was incorrectly treated as text. The Routes sheet identifies this separately; the affected chart targets remain unverified in this run.
@@ -67,3 +79,5 @@ python scripts/export-role-element-inventory.py RUN_FOLDER OUTPUT_FOLDER "Deploy
 ```
 
 [Browser test](../tests/e2e/role-element-inventory.spec.ts) · [Element extraction](../tests/e2e/support/role-element-inventory.ts) · [Export implementation](../scripts/export-role-element-inventory.py)
+
+To collect the expanded audit, run the browser test with `JA_RUN_ELEMENT_INVENTORY=1`. The default probes distinct labeled, concrete destinations in each role. Set `JA_ELEMENT_DISCOVERY_PASS=1` for a route-discovery pass that activates visible native disclosures in the browser DOM. Set `JA_ELEMENT_ROUTE_PASS=1` for a pointer pass that exercises representatives of each route and fragment while keeping every visible occurrence. Retain the output from each run and combine checkpoints from the same synthetic tenant using `--supplement RUN_FOLDER`.

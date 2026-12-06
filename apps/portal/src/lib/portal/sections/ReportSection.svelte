@@ -1048,19 +1048,19 @@
       return;
     }
 
-    const currentIndex = tabs.findIndex((tab) => tab.id === current);
+    const currentIndex = visibleTabs.findIndex((tab) => tab.id === current);
     let nextIndex = currentIndex;
     if (event.key === 'Home') nextIndex = 0;
-    if (event.key === 'End') nextIndex = tabs.length - 1;
+    if (event.key === 'End') nextIndex = visibleTabs.length - 1;
     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      nextIndex = (currentIndex + 1) % tabs.length;
+      nextIndex = (currentIndex + 1) % visibleTabs.length;
     }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+      nextIndex = (currentIndex - 1 + visibleTabs.length) % visibleTabs.length;
     }
 
     event.preventDefault();
-    const nextTab = tabs[nextIndex]?.id;
+    const nextTab = visibleTabs[nextIndex]?.id;
     if (!nextTab) return;
     setTab(nextTab);
     document.getElementById(`report-tab-${nextTab}`)?.focus();

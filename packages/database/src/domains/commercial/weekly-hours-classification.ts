@@ -17,11 +17,29 @@ export type WeeklyClassificationSlice = Readonly<{
     worker_id: string;
     work_date: string;
     category: string;
+    activity_summary: string;
     approval_state: string;
   }>;
   category: 'regular' | 'overtime' | 'double_time';
   minutes: number;
 }>;
+
+export type WeeklyEntry = {
+  id: string;
+  workDate: string;
+  category: string;
+  summary: string;
+  approvalState: string;
+  totalMinutes: number;
+};
+
+export type WeeklyCommercialEntry = WeeklyEntry & {
+  regularMinutes: number;
+  overtimeMinutes: number;
+  doubleTimeMinutes: number;
+  travelMinutes: number;
+  standbyMinutes: number;
+};
 
 /** Full (commercial) weekly classification: Owner, Finance, PM, Auditor. Minutes only. */
 export type WeeklyHoursClassification = {
@@ -46,6 +64,7 @@ export type WeeklyHoursClassification = {
   standbyMinutes: number;
   unapprovedEntryIds: string[];
   unapprovedMinutes: number;
+  entries: WeeklyCommercialEntry[];
 };
 
 /**
@@ -63,6 +82,7 @@ export type WeeklyHoursNeutral = {
   travelMinutes: number;
   standbyMinutes: number;
   unapprovedEntries: number;
+  entries: WeeklyEntry[];
 };
 
 export type WeeklyHoursMarker = WeeklyHoursClassification | WeeklyHoursNeutral;
@@ -76,7 +96,10 @@ export function classifyWeeklySlices(
   rules: WeeklyOvertimeRules | null,
   workerIds?: ReadonlySet<string>,
 ): WeeklyHoursClassification[] {
-  const byWorker = new Map<string, WeeklyHoursClassification & { seen: Set<string> }>();
+  const byWorker = new Map<
+    string,
+    WeeklyHoursClassification & { byEntry: Map<string, WeeklyCommercialEntry> }
+  >();
   for (const slice of slices) {
     const { row } = slice;
     if (row.work_date < week.weekStart || row.work_date > week.weekEnd) continue;
@@ -102,23 +125,47 @@ export function classifyWeeklySlices(
         standbyMinutes: 0,
         unapprovedEntryIds: [],
         unapprovedMinutes: 0,
-        seen: new Set(),
+        entries: [],
+        byEntry: new Map(),
       };
       byWorker.set(row.worker_id, item);
     }
-    item.totalMinutes += slice.minutes;
-    if (row.category === 'travel') item.travelMinutes += slice.minutes;
-    else if (row.category === 'standby') item.standbyMinutes += slice.minutes;
-    else if (slice.category === 'double_time') item.doubleTimeMinutes += slice.minutes;
-    else if (slice.category === 'overtime') item.overtimeMinutes += slice.minutes;
-    else item.regularMinutes += slice.minutes;
-    if (!APPROVED.has(row.approval_state)) {
-      item.unapprovedMinutes += slice.minutes;
-      if (!item.seen.has(row.id)) item.unapprovedEntryIds.push(row.id);
+    let entry = item.byEntry.get(row.id);
+    if (!entry) {
+      entry = {
+        id: row.id,
+        workDate: row.work_date,
+        category: row.category,
+        summary: row.activity_summary,
+        approvalState: row.approval_state,
+        totalMinutes: 0,
+        regularMinutes: 0,
+        overtimeMinutes: 0,
+        doubleTimeMinutes: 0,
+        travelMinutes: 0,
+        standbyMinutes: 0,
+      };
+      item.entries.push(entry);
+      item.byEntry.set(row.id, entry);
+      if (!APPROVED.has(row.approval_state)) item.unapprovedEntryIds.push(row.id);
     }
-    item.seen.add(row.id);
+    const bucket =
+      row.category === 'travel'
+        ? 'travelMinutes'
+        : row.category === 'standby'
+          ? 'standbyMinutes'
+          : slice.category === 'double_time'
+            ? 'doubleTimeMinutes'
+            : slice.category === 'overtime'
+              ? 'overtimeMinutes'
+              : 'regularMinutes';
+    item.totalMinutes += slice.minutes;
+    entry.totalMinutes += slice.minutes;
+    item[bucket] += slice.minutes;
+    entry[bucket] += slice.minutes;
+    if (!APPROVED.has(row.approval_state)) item.unapprovedMinutes += slice.minutes;
   }
-  return [...byWorker.values()].map(({ seen: _seen, ...item }) => ({
+  return [...byWorker.values()].map(({ byEntry: _byEntry, ...item }) => ({
     ...item,
     countedMinutes: item.regularMinutes + item.overtimeMinutes,
   }));
@@ -136,5 +183,15 @@ export function neutralWeeklyHours(item: WeeklyHoursClassification): WeeklyHours
     travelMinutes: item.travelMinutes,
     standbyMinutes: item.standbyMinutes,
     unapprovedEntries: item.unapprovedEntryIds.length,
+    entries: item.entries.map(
+      ({ id, workDate, category, summary, approvalState, totalMinutes }) => ({
+        id,
+        workDate,
+        category: category === 'travel' || category === 'standby' ? category : 'work',
+        summary,
+        approvalState,
+        totalMinutes,
+      }),
+    ),
   };
 }

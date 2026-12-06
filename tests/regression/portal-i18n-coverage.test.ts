@@ -24,6 +24,7 @@ import {
   type ControlledValueDomain,
 } from '../../apps/portal/src/lib/i18n/controlled-values';
 import { extrasText } from '../../apps/portal/src/lib/portal/assignment-extras-copy';
+import { weekSourceLabel } from '../../apps/portal/src/lib/portal/sections/project-week-sources';
 import { termsText } from '../../apps/portal/src/lib/portal/client-worker-terms-copy';
 import { historicalOvertimeText } from '../../apps/portal/src/lib/portal/historical-overtime-copy';
 import { hoursTaxCopyKeys, hoursTaxText } from '../../apps/portal/src/lib/portal/hours-tax-copy';
@@ -79,6 +80,7 @@ const featureTranslators: Readonly<Record<string, FeatureTranslator>> = {
   termsText,
   timeWeekText,
   weeklyHoursText,
+  weekSourceLabel,
   workflowText,
   workerMessagesText,
 };

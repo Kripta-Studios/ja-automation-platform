@@ -1,5 +1,7 @@
 <script lang="ts">
   import { backOfficeText } from './back-office-copy';
+  import { moneyText } from './money-copy';
+  import { suggestedTimeAssignmentDate, type TimeAssignmentSpan } from './time-assignment-date';
   import { base } from '$app/paths';
   import { goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/stores';
@@ -31,6 +33,9 @@
    * reopen as draft or delete. Every action asks for a reason and is audited server-side.
    */
   type Status = {
+    projectOptions?: Array<{ id: string; name: string; workers: Array<{
+      id: string; name: string; assignments: TimeAssignmentSpan[];
+    }> }>;
     workerOptions?: Array<{ id: string; name: string }>;
     externalInvoice: {
       reason: string;
@@ -81,6 +86,7 @@
     role: string;
     locale: PortalLocale;
     record: {
+      project_id?: string;
       worker_id?: string;
       work_date: string;
       category: string;
@@ -117,7 +123,7 @@
         : translateControlledValue(locale, 'timeCategory', category);
 
   type FormKey = 'mark_external' | 'revert_external' | 'edit' | 'manage';
-  type Field = 'reason' | 'hours' | 'times';
+  type Field = 'reason' | 'hours' | 'times' | 'workerId';
   const formKey = (operation: string): FormKey =>
     operation === 'reopen' || operation === 'delete'
       ? 'manage'
@@ -175,6 +181,24 @@
   // Owner edit (initial values from the entry; the form is re-created after each save)
   let editDate = $state('');
   let editWorker = $state('');
+  let editProject = $state('');
+  const projectChoice = $derived(status.projectOptions?.find((project) => project.id === editProject));
+  const projectWorkers = $derived(new Map(projectChoice?.workers.map((person) => [person.id, person])));
+  const people = $derived(editProject === record.project_id ? status.workerOptions ?? [] : projectChoice?.workers ?? []);
+  const selectedMember = $derived(projectWorkers.get(editWorker));
+  const suggestedDate = $derived(suggestedTimeAssignmentDate(selectedMember?.assignments ?? [], editDate));
+
+  function optionDates(personId: string): string {
+    const spans = projectWorkers.get(personId)?.assignments ?? [];
+    return spans.map(({ from, through }) => through ? `${from} – ${through}` : c('assignmentFrom', { from })).join(', ');
+  }
+
+  function changeProject(projectId: string) {
+    editProject = projectId;
+    const options = projectId === record.project_id ? status.workerOptions
+      : status.projectOptions?.find((project) => project.id === projectId)?.workers;
+    if (!options?.some((person) => person.id === editWorker)) editWorker = '';
+  }
   let editCategory = $state('regular');
   let editHours = $state('');
   let editUseTimes = $state(false);
@@ -190,6 +214,7 @@
     void version;
     editDate = record.work_date;
     editWorker = record.worker_id ?? '';
+    editProject = record.project_id ?? '';
     editCategory = record.category;
     editHours = clockHoursFromMinutes(record.minutes);
     editUseTimes = Boolean(record.start_time && record.end_time);
@@ -390,6 +415,10 @@
     saveEdit('edit');
   }
   function saveEdit(operation: 'edit' | 'edit_and_approve') {
+    if (isOwner && editProject && !editWorker) {
+      fail('edit', c('chooseWorker'), 'workerId');
+      return;
+    }
     if (editMinutes === null) {
       done = null;
       fail('edit', c('hoursInvalid'), editUseTimes ? 'times' : 'hours');
@@ -399,6 +428,7 @@
       operation,
       {
         workDate: editDate,
+        ...(isOwner && editProject && editProject !== record.project_id ? { projectId: editProject } : {}),
         ...(isOwner && editWorker && editWorker !== record.worker_id ? { workerId: editWorker } : {}),
         category: editCategory,
         minutes: editMinutes,
@@ -694,12 +724,23 @@
                 data-owner-time-edit
               >
                 <div class="otc-grid">
+                  {#if isOwner && status.projectOptions?.length && record.project_id}
+                    <label>{c('project')}
+                      <select name="projectId" value={editProject} onchange={(event) => changeProject(event.currentTarget.value)}>
+                        {#each status.projectOptions as project (project.id)}
+                          <option value={project.id}>{project.name}</option>
+                        {/each}
+                      </select>
+                    </label>
+                  {/if}
                   {#if isOwner && status.workerOptions?.length && record.worker_id}
                     <label>
                       <span>{c('worker')}</span>
-                      <select name="workerId" bind:value={editWorker}>
-                        {#each status.workerOptions as person (person.id)}
-                          <option value={person.id}>{person.name}</option>
+                      <select name="workerId" bind:value={editWorker} aria-invalid={bad('edit','workerId') || undefined}>
+                        {#if !editWorker}<option value="" disabled>{c('chooseWorker')}</option>{/if}
+                        {#each people as person (person.id)}
+                          {@const dates = optionDates(person.id)}
+                          <option value={person.id}>{person.name}{dates ? ' · ' + dates : ''}</option>
                         {/each}
                       </select>
                     </label>
@@ -708,6 +749,14 @@
                     <span>{c('date')}</span>
                     <input name="workDate" type="date" required bind:value={editDate} />
                   </label>
+                  {#if isOwner && suggestedDate && selectedMember && projectChoice}
+                    <div class="otc-help" data-owner-time-assignment-dates>
+                      <p>{c('assignmentAvailableDates', { person: selectedMember.name, project: projectChoice.name, dates: optionDates(selectedMember.id) })}</p>
+                      <button type="button" class="secondary-button" onclick={() => { if (suggestedDate) editDate = suggestedDate; }}>
+                        {moneyText(locale, 'useRateDate', { date: suggestedDate })}
+                      </button>
+                    </div>
+                  {/if}
                   <label>
                     <span>{c('category')}</span>
                     <select name="category" bind:value={editCategory}>

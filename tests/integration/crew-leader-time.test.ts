@@ -63,6 +63,33 @@ function batch(projectId: string, workerIds: string[], requestId: string) {
 }
 
 describe('owner-granted project crew time', () => {
+  it('uses the normal time capture command for a single delegated worker, preserving the recorder and live scope', () => {
+    const {fixture, crew, chief, first, second, owner} = setup();
+    const projectId = fixture.project.id;
+    const monday = new Date(workDate + 'T12:00:00Z');
+    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay()+6)%7);
+    const weekStart = monday.toISOString().slice(0,10);
+    const cell = {projectId,category:'regular',workDate,minutes:120};
+    const save = (workerId: string, cells: Array<typeof cell & {id?:string;version?:number}>, submitDay?:string) =>
+      fixture.repository.saveTimeWeek(chief,{workerId,weekStart,cells,submitDay});
+    expect(fixture.repository.saveTimeWeek(chief, {
+      workerId:first, weekStart, cells:[{...cell,detail:{startTime:'08:00',endTime:'10:00',breakMinutes:0,note:'Installation'}}],
+    }).created).toBe(1);
+    expect(save(second,[cell]).created).toBe(1);
+    const original = crew.entries(chief,projectId,workDate,workDate).find(row=>row.workerId===first)!;
+    expect(original.recordedBy).toBe(chief.userId);
+    expect(crew.entryDetail(chief,original.id).startTime).toBe('08:00');
+    expect(save(first,[{...cell,id:original.id,version:original.version,minutes:150}],workDate)).toMatchObject({updated:1,submitted:1});
+    expect(crew.entryDetail(chief,original.id)).toMatchObject({minutes:150,approvalState:'submitted',startTime:null,endTime:null});
+    const other = crew.entries(chief,projectId,workDate,workDate).find(row=>row.workerId===second)!;
+    expect(other.approvalState).toBe('draft');
+    expect(()=>save(first,[{...cell,id:other.id,version:other.version,minutes:30}])).toThrow();
+    expect(()=>fixture.repository.saveTimeWeek(fixture.outsider,{workerId:second,weekStart,cells:[cell]})).toThrow();
+    const grant = crew.grants(owner,projectId).find(row=>row.workerUserId===second)!;
+    crew.revoke(owner,grant.id);
+    expect(()=>save(second,[{...cell,id:other.id,version:other.version,minutes:30}])).toThrow();
+  });
+
   it('activates a chief on the project date even before UTC midnight', () => {
     const { fixture, crew, chief, first } = setup('2026-09-24');
     fixture.sqlite

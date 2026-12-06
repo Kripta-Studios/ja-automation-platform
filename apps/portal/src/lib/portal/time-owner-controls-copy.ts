@@ -21,6 +21,14 @@ const copy = {
   rateSettlementLocked: ['This work is already in a settlement. Review the worker’s settlement before changing pay.', 'Este trabajo ya figura en una liquidación. Revisa la liquidación antes de cambiar el pago.', 'Este trabalho já consta em um acerto. Confira o acerto antes de alterar o pagamento.'],
   retryRates: ['Reload hourly rates', 'Volver a cargar las tarifas', 'Recarregar as tarifas'],
   worker: ['Worker', 'Trabajador', 'Trabalhador'],
+  project: ['Project', 'Proyecto', 'Projeto'],
+  chooseWorker: ['Select a person', 'Selecciona una persona', 'Selecione uma pessoa'],
+  assignmentFrom: ['from {from}', 'desde {from}', 'desde {from}'],
+  assignmentAvailableDates: [
+    '{person} is assigned to {project} on these dates: {dates}.',
+    'Fechas de asignación de {person} a {project}: {dates}.',
+    'Datas de atribuição de {person} ao projeto {project}: {dates}.',
+  ],
   entryRates: ['Hourly rates for this entry', 'Tarifas por hora de este registro', 'Tarifas por hora deste registro'],
   entryRatesHelp: ['These rates apply to this entry and its overtime. Clear a custom rate to use the configured rate.', 'Estas tarifas se aplican solo a este registro, incluidas sus horas extra. Borra una tarifa personalizada para volver a usar las tarifas configuradas.', 'Estas tarifas valem só para este registro e suas horas extras. Apague a tarifa personalizada para usar a configurada.'],
   clientRate: ['What we charge the client per hour', 'Cuánto cobramos al cliente por hora', 'Quanto cobramos do cliente por hora'],
@@ -221,6 +229,8 @@ export const timeOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
     'Elige una persona activa asignada a este proyecto.',
     'Escolha uma pessoa ativa alocada a este projeto.',
   ],
+  'Choose an active project.': ['Choose an active project.', 'Elige un proyecto activo.', 'Escolha um projeto ativo.'],
+  'Choose a person assigned to the destination project on this date.': ['Choose a person assigned to the destination project on this date.', 'Elige una persona asignada al proyecto de destino en esta fecha.', 'Escolha uma pessoa atribuída ao projeto de destino nessa data.'],
   'Hours linked to a recorder grant or receipt cannot be reassigned.': [
     'Hours linked to a recorder grant or receipt cannot be reassigned.',
     'Estas horas están vinculadas a un permiso de registro o a un recibo y no se pueden reasignar.',
@@ -230,6 +240,16 @@ export const timeOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
     'Unlink the receipt before deleting these hours.',
     'Desvincula el recibo antes de eliminar estas horas.',
     'Desvincule o recibo antes de excluir estas horas.',
+  ],
+  'Remove the link in the daily or technical report before moving or deleting these hours.': [
+    'Remove the link in the daily or technical report before moving or deleting these hours.',
+    'Quita el vínculo en el parte diario o técnico antes de mover o eliminar estas horas.',
+    'Remova o vínculo no relatório diário ou técnico antes de mover ou excluir essas horas.',
+  ],
+  'Undo the external invoice mark before moving these hours.': [
+    'Undo the external invoice mark before moving these hours.',
+    'Deshaz la marca de facturación externa antes de mover estas horas.',
+    'Desfaça a marca de faturamento externo antes de mover essas horas.',
   ],
   'These hours have an immutable recorder grant. Reopen the record to remove it from billing.': [
     'These hours have an immutable recorder grant. Reopen the record to remove it from billing.',

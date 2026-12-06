@@ -5,6 +5,25 @@ import {
   closeFinanceEngineFixture,
 } from '../fixtures/finance-engine-fixture.ts';
 
+it('allows pricing an approved entry awaiting finance review without approving its billing', () => {
+  const f = createFinanceEngineFixture();
+  try {
+    f.setup({});
+    const id = f.time('2026-11-09', 60);
+    f.sqlite.prepare("UPDATE time_entry SET billability_state='pending',finance_approved_by=NULL,finance_approved_at=NULL WHERE id=?").run(id);
+    const original = f.v3.timeEntryHourlyRates(f.owner, id);
+    expect(original.client.editable).toBe(true);
+    const saved = f.v3.setTimeEntryHourlyRates(f.owner, id, { expectedVersion: original.version, clientRateMinor: '7100' });
+    expect(saved.client.overrideMinor).toBe('7100');
+    expect(f.sqlite.prepare('SELECT billability_state,finance_approved_at,invoice_id FROM time_entry WHERE id=?').get(id))
+      .toEqual({ billability_state: 'pending', finance_approved_at: null, invoice_id: null });
+    f.sqlite.prepare("UPDATE time_entry SET billability_state='non_billable' WHERE id=?").run(id);
+    expect(f.v3.timeEntryHourlyRates(f.owner, id).client).toMatchObject({ editable: false, block: 'not_billable' });
+  } finally {
+    closeFinanceEngineFixture(f);
+  }
+});
+
 it('prices a single approved time entry consistently before and after issue', () => {
   const f = createFinanceEngineFixture();
   try {

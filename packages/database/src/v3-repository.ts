@@ -2677,7 +2677,7 @@ export class V3Repository {
           : null;
     const clientBlock =
       common ??
-      (row.billability_state !== 'billable' || this.externallyInvoiced(row)
+      (!['billable', 'pending'].includes(row.billability_state) || this.externallyInvoiced(row)
         ? 'not_billable'
         : !client
           ? 'missing_rule'

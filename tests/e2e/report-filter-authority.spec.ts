@@ -139,3 +139,28 @@ test('report filters authoritatively control sign-off and generated records', as
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
   ).toBe(true);
 });
+
+test('report keyboard navigation stays within the signed-in role tabs', async ({ page }) => {
+  for (const role of ['worker', 'owner'] as const) {
+    await signIn(page, role);
+    await page.goto(portal('/reports?view=daily'));
+    const daily = page.locator('#report-tab-daily');
+    const technical = page.locator('#report-tab-technical');
+    const signoff = page.locator('#report-tab-signoff');
+    const last = role === 'worker' ? technical : signoff;
+    await expect(signoff).toHaveCount(role === 'worker' ? 0 : 1);
+    await daily.focus();
+    await daily.press('End');
+    await expect(last).toBeFocused();
+    await expect(last).toHaveAttribute('aria-selected', 'true');
+    const panel = role === 'worker' ? '#report-panel-technical' : '#report-panel-signoff';
+    await expect(page.locator(panel)).toBeVisible();
+    await last.press('ArrowRight');
+    await expect(daily).toBeFocused();
+    await daily.press('ArrowLeft');
+    await expect(last).toBeFocused();
+    await last.press('Home');
+    await expect(daily).toBeFocused();
+    await page.context().clearCookies();
+  }
+});

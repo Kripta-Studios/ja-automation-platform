@@ -216,6 +216,51 @@ describe('Invoiced outside the system', () => {
 });
 
 describe('Owner edit, reopen and delete of approved hours', () => {
+  it('moves approved hours only to an assigned project and recalculates its billable and pay basis', () => {
+    const { f, controls, approvedTime, row, audits } = setup();
+    const day = '2026-11-07';
+    const id = approvedTime(day, 90);
+    const destination = f.repository.createProject(f.owner, {
+      clientId: f.client.id, name: 'Destination', costCenterCode: 'MOVE-DEST',
+      timezone: 'Asia/Tokyo', currency: 'USD', billingModel: 'tm', startDate: '2026-01-01',
+    });
+    const input = {
+      timeEntryId: id, projectId: destination.id, version: row(id).version, reason: '',
+      workDate: day, category: 'regular', minutes: 120, startTime: null,
+      endTime: null, breakMinutes: null, summary: 'On site at destination',
+    };
+    expect(controls.status(f.finance, id).projectOptions).toBeUndefined();
+    expect(() => controls.editApprovedTime(f.finance, input)).toThrow(AccessDeniedError);
+    expect(() => controls.editApprovedTime(f.owner, input)).toThrow(/destination project/);
+    f.repository.assignWorker(f.owner, { projectId: destination.id, workerId: f.worker.userId, startsOn: day });
+    expect(() => controls.editApprovedTime(f.owner, { ...input, workDate: '2026-11-06' })).toThrow(/destination project/);
+    expect(controls.status(f.owner, id).projectOptions?.find((p) => p.id === destination.id)?.workers)
+      .toContainEqual(expect.objectContaining({ id: f.worker.userId, assignments: [{from: day, through: null}] }));
+    f.sqlite.prepare("INSERT INTO report_time_link(report_type,report_id,time_entry_id) VALUES('daily',?,?)")
+      .run('linked-field-report', id);
+    expect(() => controls.editApprovedTime(f.owner, input)).toThrow(/daily or technical report/);
+    expect(() => controls.editApprovedTime(f.owner, { ...input, projectId: f.project.id, workDate: '2026-11-08' })).toThrow(/daily or technical report/);
+    f.sqlite.prepare('DELETE FROM report_time_link WHERE report_id=? AND time_entry_id=?').run('linked-field-report', id);
+    controls.markInvoicedExternally(f.owner, { timeEntryId: id, version: input.version, reference: 'external', reason: '' });
+    expect(() => controls.editApprovedTime(f.owner, { ...input, version: row(id).version })).toThrow(/external invoice mark/);
+    expect(row(id).billability_state).toBe('non_billable');
+    expect(f.sqlite.prepare('SELECT project_id FROM time_entry WHERE id=?').get(id)?.project_id).toBe(f.project.id);
+    controls.revertInvoicedExternally(f.owner, { timeEntryId: id, version: row(id).version, reason: '' });
+    input.version = row(id).version;
+    f.sqlite.prepare(`UPDATE time_entry SET client_hourly_override_minor=3000,client_hourly_override_currency='EUR',
+      worker_hourly_override_minor=1200,worker_hourly_override_currency='EUR' WHERE id=?`).run(id);
+    const saved = controls.editApprovedTime(f.owner, input);
+    expect(saved.changedFields).toContain('project_id');
+    expect(f.sqlite.prepare('SELECT * FROM time_entry WHERE id=?').get(id)).toMatchObject({
+      project_id: destination.id, project_timezone: 'Asia/Tokyo', worker_id: f.worker.userId,
+      minutes: 120, activity_summary: input.summary, approval_state: 'approved', billability_state: 'pending',
+      finance_approved_at: null, finance_approved_by: null, client_hourly_override_minor: null,
+      worker_hourly_override_minor: null, version: input.version + 1,
+    });
+    expect(audits(id, 'time.owner_edit')).toHaveLength(1);
+    expect(() => controls.editApprovedTime(f.owner, input)).toThrow(ConflictError);
+  });
+
   it('moves approved Ready hours between assigned workers and removes the surviving record when deleted', () => {
     const { f, controls, approvedTime, row, audits } = setup();
     const day = '2026-11-07';

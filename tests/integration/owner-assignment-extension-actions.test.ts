@@ -117,6 +117,55 @@ const expectExtensionProblem = (response: unknown, projectId: string) =>
     },
   });
 
+it('loads the scoped capture picker and rechecks the same grant on the normal time form POST', async () => {
+  const value = fixture();
+  const chief = stepUpB5Principal(value.sqlite, value.worker, 'capture-chief');
+  const person = stepUpB5Principal(value.sqlite, value.outsider, 'capture-person');
+  value.repository.assignWorker(value.owner, {
+    projectId: value.project.id, workerId: person.userId, startsOn: '2026-01-01',
+  });
+  const {CrewLeaderRepository} = await import('@ja/database');
+  const crew = new CrewLeaderRepository(value.sqlite);
+  const grant = crew.grant(value.owner, {
+    projectId:value.project.id,chiefUserId:chief.userId,workerUserId:person.userId,startsOn:'2026-01-01',
+  });
+  const {sectionLoad} = await import('../../apps/portal/src/routes/app/[section]/section-load');
+  const load = async (principal: Principal) => {
+    value.signIn(principal);
+    return await sectionLoad({
+      locals: {user:{id:principal.userId,name:'Recorder',role:principal.role},session:{id:principal.sessionId}},
+      params:{section:'time'},url:new URL('http://localhost/app/time?day='+DAY+'&project='+value.project.id+'&worker='+person.userId),
+    } as never);
+  };
+  expect(await load(value.owner)).toMatchObject({
+    timeCanDelegate: true,
+    timeWorkers: expect.arrayContaining([expect.objectContaining({id: chief.userId}), expect.objectContaining({id:person.userId})]),
+  });
+  expect(await load(chief)).toMatchObject({timeCanDelegate:true,timeWorkerId:person.userId,
+    timeWorkers:[{id:chief.userId},{id:person.userId}]});
+  expect(await load(person)).toMatchObject({timeCanDelegate:false,timeWorkerId:person.userId,timeWorkers:[]});
+  value.signIn(chief);
+  const submit = (personId:string) => timeActions.saveTimeWeek(post('saveTimeWeek','time',{
+    ...weekForm(value.project.id,''),workerId:personId,
+  }));
+  await submit(person.userId);
+  const [saved] = crew.entries(chief,value.project.id,DAY,DAY);
+  expect(saved).toMatchObject({workerId:person.userId,minutes:480,recordedBy:chief.userId});
+  await timeActions.saveTimeWeek(post('saveTimeWeek', 'time', {
+    ...weekForm(value.project.id,''), workerId:person.userId,
+    expected:JSON.stringify([{id:saved!.id, version:saved!.version}]),
+    cells:JSON.stringify([{id:saved!.id,version:saved!.version,projectId:value.project.id,category:'regular',workDate:DAY,hours:'6'}]),
+  }));
+  expect(crew.entryDetail(chief,saved!.id).minutes).toBe(360);
+  expect(await submit(value.owner.userId)).toMatchObject({status:403});
+  value.signIn(person);
+  expect(await submit(chief.userId)).toMatchObject({status:403});
+  value.signIn(chief);
+  crew.revoke(value.owner,grant.id);
+  expect(await submit(person.userId)).toMatchObject({status:403});
+  expect(await load(chief)).toMatchObject({timeCanDelegate:false,timeWorkerId:chief.userId});
+});
+
 describe('item 24: owner "Extend the assignment to this day and save"', () => {
   it('Expenses: explains the problem, then the one-step resend saves and extends', async () => {
     const value = fixture();

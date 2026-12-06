@@ -126,6 +126,7 @@ export type CrewWeekCellInput = Readonly<{
   minutes: number | null;
   id?: string;
   version?: number;
+  detail?: Readonly<{ startTime: string | null; endTime: string | null; breakMinutes: number | null; note: string }>;
 }>;
 export type CrewWeekSaveInput = Readonly<{
   projectId: string;
@@ -134,6 +135,7 @@ export type CrewWeekSaveInput = Readonly<{
   /** Drafts (id + version) the chief saw on screen; required to send the week. */
   expected?: readonly Readonly<{ id: string; version: number }>[];
   submit?: boolean;
+  submitOnly?: { workerId: string; day?: string };
   correctionReason?: string;
 }>;
 export type CrewWeekSaveResult = {
@@ -955,9 +957,9 @@ export class CrewLeaderRepository {
       category: string;
       minutes: number;
       summary: string;
-      startTime?: string;
-      endTime?: string;
-      breakMinutes?: number;
+      startTime?: string | null;
+      endTime?: string | null;
+      breakMinutes?: number | null;
     },
   ): { id: string; version: number } {
     return this.transaction(() => {
@@ -992,8 +994,8 @@ export class CrewLeaderRepository {
           category: input.category,
           minutes: input.minutes,
           summary: optionalNote(input.summary),
-          ...(input.startTime ? { startTime: input.startTime } : {}),
-          ...(input.endTime ? { endTime: input.endTime } : {}),
+          ...(input.startTime !== undefined ? { startTime: input.startTime } : {}),
+          ...(input.endTime !== undefined ? { endTime: input.endTime } : {}),
           ...(input.breakMinutes !== undefined ? { breakMinutes: input.breakMinutes } : {}),
         },
       });
@@ -1202,7 +1204,7 @@ export class CrewLeaderRepository {
    * `days` lists the dates the person can be recorded on (live delegation and
    * assignments for members; the chief's own assignment for himself).
    */
-  weekView(principal: Principal, projectId: string, weekStart: string): CrewWeekView {
+  weekPeople(principal: Principal, projectId: string, weekStart: string): CrewWeekPerson[] {
     this.assertChief(principal);
     assertWeekStart(weekStart);
     const weekEnd = shiftDate(weekStart, 6);
@@ -1238,6 +1240,11 @@ export class CrewLeaderRepository {
       });
       if (days.length) people.push({ id: person.id, name: person.name, own: false, days });
     }
+    return people;
+  }
+  weekView(principal: Principal, projectId: string, weekStart: string): CrewWeekView {
+    const people = this.weekPeople(principal, projectId, weekStart);
+    const weekEnd = shiftDate(weekStart, 6);
     const memberIds = new Set(people.filter((person) => !person.own).map((person) => person.id));
     const memberEntries: CrewWeekEntry[] = this.entries(principal, projectId, weekStart, weekEnd)
       .filter(
@@ -1447,6 +1454,8 @@ export class CrewLeaderRepository {
             (!Number.isInteger(cell.minutes) || cell.minutes < 0 || cell.minutes > 1440)
           )
             throw new ValidationError('Minutes must be an integer from 0 to 1440');
+          const interval = cell.detail?.startTime && cell.detail.endTime
+            ? { startTime:cell.detail.startTime, endTime:cell.detail.endTime, breakMinutes:cell.detail.breakMinutes ?? 0 } : undefined;
           if (!cell.id) {
             if (!cell.minutes) return;
             const entry = {
@@ -1454,7 +1463,8 @@ export class CrewLeaderRepository {
               workDate: cell.workDate,
               category: cell.category,
               minutes: cell.minutes,
-              summary: '',
+              summary: cell.detail?.note ?? '',
+              ...interval,
             };
             const created = own
               ? this.time.createTimeEntry(principal, entry)
@@ -1509,7 +1519,7 @@ export class CrewLeaderRepository {
           if (current.version !== cell.version)
             throw new ConflictError('Crew week changed. Reload it before saving.');
           const minutes = cell.minutes ?? 0;
-          if (minutes === Number(current.minutes)) return;
+          if (minutes === Number(current.minutes) && !cell.detail) return;
           const draft =
             current.approvalState === 'draft' &&
             !current.submittedAt &&
@@ -1538,7 +1548,8 @@ export class CrewLeaderRepository {
                     workDate: current.workDate,
                     category: current.category,
                     minutes,
-                    summary: current.summary ?? '',
+                    summary: cell.detail?.note ?? current.summary ?? '',
+                    ...(input.submitOnly ? interval ?? {startTime:null,endTime:null,breakMinutes:null} : {}),
                   });
               versions.set(current.id, updated.version);
               result.updated += 1;
@@ -1562,7 +1573,8 @@ export class CrewLeaderRepository {
                   workDate: current.workDate,
                   category: current.category,
                   minutes,
-                  summary: current.summary ?? '',
+                  summary: cell.detail?.note ?? current.summary ?? '',
+                  ...(input.submitOnly ? interval ?? {startTime:null,endTime:null,breakMinutes:null} : {}),
                 });
             versions.set(
               'correctionId' in correction ? String(correction.correctionId) : correction.id,
@@ -1576,8 +1588,9 @@ export class CrewLeaderRepository {
       }
       if (!input.submit) return result;
       const view = this.weekView(principal, input.projectId, input.weekStart);
-      const drafts = view.entries.filter((entry) => entry.sendable);
-      if (drafts.length === 0)
+      const drafts = view.entries.filter((entry) => entry.sendable &&
+        (!input.submitOnly || (entry.workerId === input.submitOnly.workerId && (!input.submitOnly.day || entry.workDate === input.submitOnly.day))));
+      if (drafts.length === 0 && !input.submitOnly)
         throw new ValidationError('There are no draft hours to send this week');
       // Same stale-page rule as Log time: every draft sent is one the chief saw
       // (or one this call just wrote), at that version.

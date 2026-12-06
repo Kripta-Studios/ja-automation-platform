@@ -346,6 +346,27 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
         const delegating =
           ['owner_admin', 'project_manager'].includes(context.principal.role) ||
           Boolean(context.principal.backOffice);
+        // "One day" mode selects a day; the sheet loads that day's ISO week.
+        const requestedDay = url.searchParams.get('day');
+        const timeDay = requestedDay && isRealIsoDate(requestedDay) ? requestedDay : '';
+        const weekStart = mondayOf(timeDay || url.searchParams.get('week'));
+        const weekEnd = context.repository.listOwnTimeWeek(context.principal, weekStart).weekEnd;
+        const crew = context.principal.role === 'worker' && !delegating
+          ? new CrewLeaderRepository(context.sqlite) : null;
+        const today = new Date().toISOString().slice(0, 10);
+        const captureDay = url.searchParams.get('mode') === 'week' ? '' : timeDay || (today >= weekStart && today <= weekEnd ? today : weekStart);
+        const crewAssignments: Array<{project_id:string;worker_id:string;starts_on:string;ends_on:string;name:string}> = [];
+        for (const project of crew?.projects(context.principal) ?? []) {
+          if (!timeScope.projectIds.has(project.id) || (selectedProject && project.id !== selectedProject)) continue;
+          for (const person of crew!.weekPeople(context.principal, project.id, weekStart)) {
+            if (person.own) continue;
+            for (const day of person.days) {
+              if (captureDay && day !== captureDay) continue;
+              crewAssignments.push({project_id:project.id,worker_id:person.id,starts_on:day,ends_on:day,name:person.name});
+            }
+          }
+        }
+        const crewPeople = new Map(crewAssignments.map(row => [row.worker_id, {id:row.worker_id,name:row.name}]));
         const assignedWorkerIds = new Set(allAssignments.map((row) => String(row.worker_id)));
         // Picker: the viewer first ("Myself"), then everyone else once, by name.
         // D3/D5 (round 2): a supplier coordinator never logs billable hours, and supplier
@@ -383,22 +404,28 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
                 ...[...others.values()].sort((a, b) => a.name.localeCompare(b.name)),
               ];
             })()
-          : [];
+          : crewPeople.size ? [{id:context.principal.userId,name:locals.user.name ?? locals.user.email}, ...crewPeople.values()] : [];
         const requestedWorker = url.searchParams.get('worker')?.trim() ?? '';
-        const timeWorkerId = !delegating
+        const timeWorkerId = !delegating && !crewPeople.size
           ? context.principal.userId
           : timeWorkers.some((worker) => worker.id === requestedWorker)
             ? requestedWorker
             : context.principal.userId;
-        const timeAssignments = allAssignments.filter(
+        const delegatedCrewWorker = crewPeople.has(timeWorkerId) && timeWorkerId !== context.principal.userId;
+        const timeAssignments = (delegatedCrewWorker ? crewAssignments : allAssignments).filter(
           (assignment) => String(assignment.worker_id) === timeWorkerId,
         );
-        // "One day" mode selects a day; the sheet loads that day's ISO week.
-        const requestedDay = url.searchParams.get('day');
-        const timeDay = requestedDay && isRealIsoDate(requestedDay) ? requestedDay : '';
-        const weekStart = mondayOf(timeDay || url.searchParams.get('week'));
-        const weekEnd = context.repository.listOwnTimeWeek(context.principal, weekStart).weekEnd;
-        const ownWeekRows = context.repository.listTimeForScope(context.principal, {
+        const crewRows: PortalRow[] = delegatedCrewWorker ? [...new Set(timeAssignments.map(row => String(row.project_id)))].flatMap(projectId =>
+          crew!.entries(context.principal, projectId, weekStart, weekEnd)
+            .filter(row => row.workerId === timeWorkerId && !row.replaced)
+            .map(row => {
+              const detail = crew!.entryDetail(context.principal,row.id);
+              return {id:row.id,worker_id:row.workerId,project_id:projectId,work_date:row.workDate,category:row.category,
+                minutes:row.minutes,version:row.version,approval_state:row.approvalState,activity_summary:row.summary,
+                start_time:detail.startTime,end_time:detail.endTime,break_minutes:detail.breakMinutes,
+                review_reason:detail.reviewReason ?? null,editable:row.editable};
+            })) : [];
+        const ownWeekRows = delegatedCrewWorker ? crewRows : context.repository.listTimeForScope(context.principal, {
           from: weekStart,
           to: weekEnd,
         });
@@ -564,7 +591,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
               }));
           }
         }
-        const weekSheets = listSignedWeekSheets(context.sqlite, {
+        const weekSheets = delegatedCrewWorker ? [] : listSignedWeekSheets(context.sqlite, {
           projectIds: timeProjectIds,
           workerId: timeWorkerId,
           weekStart,
@@ -581,17 +608,17 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
         // Reviewer outcomes (T07): sent-back entries in any week (landing banner with
         // links) and rejected entries of this week (read-only, with the note).
         const timeReturns =
-          timeView === 'capture'
+          !delegatedCrewWorker && timeView === 'capture'
             ? openReturnedTime(context.sqlite, timeWorkerId, timeProjectIds)
             : [];
         const weekRejected =
-          timeView === 'capture'
+          !delegatedCrewWorker && timeView === 'capture'
             ? rejectedTimeInRange(context.sqlite, timeWorkerId, timeProjectIds, weekStart, weekEnd)
             : [];
         // B2 (2026-11-30): "Copy last week" in the week grid. Hours only (per project,
         // type and weekday), same scope and filters as this week's entries.
         const lastWeekHours =
-          timeView === 'capture' &&
+          !delegatedCrewWorker && timeView === 'capture' &&
           url.searchParams.get('mode') === 'week' &&
           context.principal.role !== 'auditor_read_only'
             ? (() => {
@@ -638,6 +665,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           projects: timeProjects,
           timeAssignments,
           timeWorkers,
+          timeCanDelegate: delegating || crewPeople.size > 0,
           timeWorkerId,
           timeDay,
           timeView,
@@ -652,7 +680,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           weekSheets,
           // Items 17/27: hours of the project weeks overlapping this sheet (role projection).
           weeklyHours:
-            timeView === 'capture'
+            !delegatedCrewWorker && timeView === 'capture'
               ? sheetWeeklyHours(context, {
                   from: weekStart,
                   to: weekEnd,

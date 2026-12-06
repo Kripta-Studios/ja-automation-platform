@@ -151,6 +151,7 @@ export type PortalData = {
     matched: number;
   };
   timeAssignments?: PortalRow[];
+  timeCanDelegate?: boolean;
   timeWorkers?: Array<{ id: string; name: string }>;
   timeWorkerId?: string;
   weekEntries?: PortalRow[];

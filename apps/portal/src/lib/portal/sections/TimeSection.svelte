@@ -72,7 +72,7 @@
   const weekStart = $derived(String(data.weekStart ?? weekStartForDate(today) ?? today));
   const days = $derived(weekDates(weekStart));
   const workerId = $derived(String(data.timeWorkerId ?? data.user.id));
-  const delegating = $derived(['owner_admin', 'project_manager'].includes(String(data.user.role)));
+  const delegating = $derived(Boolean(data.timeCanDelegate));
   const workers = $derived(data.timeWorkers ?? []);
   // Owner decision 2026-11-30: the PM also sends the hours he logs for someone else.
   const canSubmit = $derived(!isAuditor);
@@ -1070,10 +1070,6 @@
   const fixingNow = $derived(
     mode === 'day' ? Boolean(dayCell?.changed && dayCell.kind === 'fix') : fixingCells.length > 0,
   );
-  let pickerOpen = $state(false);
-  const showPicker = $derived(
-    delegating && (pickerOpen || workerId !== data.user.id || dayProjects.length + rows.length === 0),
-  );
   const cellTitle = (cell: Cell): string =>
     cell.kind === 'unassigned'
       ? t('noAssignment')
@@ -1265,27 +1261,17 @@
 
   {#if delegating}
     <div class="worker-line">
-      {#if showPicker}
-        <label class="worker-pick">
-          <span>{t('loggingFor')}</span>
-          {#if workers.length}
-            <select value={workerId} onchange={pickWorker} data-testid="time-worker-select">
-              {#if !workers.some((worker) => worker.id === data.user.id)}
-                <option value={data.user.id}>{t('myself')}</option>
-              {/if}
-              {#each workers as worker (worker.id)}
-                <option value={worker.id}>{worker.id === data.user.id ? t('myself') : personName(worker.name) || worker.id}</option>
-              {/each}
-            </select>
-          {:else}
-            <span class="muted">{t('noWorkers')}</span>
+      <label class="worker-pick">
+        <span>{t('loggingFor')}</span>
+        <select value={workerId} onchange={pickWorker} data-testid="time-worker-select">
+          {#if !workers.some((worker) => worker.id === data.user.id)}
+            <option value={data.user.id}>{t('myself')}</option>
           {/if}
-        </label>
-      {:else}
-        <button type="button" class="link small" onclick={() => (pickerOpen = true)} data-testid="time-log-for-other"
-          >{t('logForSomeoneElse')}</button
-        >
-      {/if}
+          {#each workers as worker (worker.id)}
+            <option value={worker.id}>{worker.id === data.user.id ? t('myself') : personName(worker.name) || worker.id}</option>
+          {/each}
+        </select>
+      </label>
     </div>
   {/if}
 
@@ -1928,6 +1914,8 @@
         markers={data.weeklyHours ?? []}
         projectLabel={(projectId) =>
           String(projects.find((project) => String(project.id) === projectId)?.name ?? '')}
+        workerLabel={workerName}
+        role={data.user.role}
         testId="time-weekly-hours"
       />
     {/if}
@@ -2326,9 +2314,6 @@
     margin: 0;
     font-size: 0.9rem;
     color: var(--ja-steel, #5b6573);
-  }
-  button.link.small {
-    font-size: 0.9rem;
   }
   .time-week {
     display: grid;

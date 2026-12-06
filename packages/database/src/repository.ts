@@ -2945,6 +2945,39 @@ export class PortalRepository {
     if (input.cells.length > 300) throw new ValidationError('Too many timesheet cells');
     const weekEnd = shiftIsoDate(input.weekStart, 6);
     const workerId = input.workerId || principal.userId;
+    if (principal.role === 'worker' && workerId !== principal.userId) {
+      return this.transaction(() => {
+        const crew = new CrewLeaderRepository(this.sqlite);
+        const projects = new Set(input.cells.map(cell => cell.projectId));
+        for (const cell of input.cells) {
+          crew.authorizeDelegatedOperationalEntry(principal, workerId, cell.projectId, cell.workDate);
+        }
+        for (const expected of input.expected ?? []) {
+          const entry = crew.entryDetail(principal, expected.id);
+          if (entry.workerId !== workerId || entry.workDate < input.weekStart || entry.workDate > weekEnd)
+            throw new AccessDeniedError('Active project crew delegation required');
+          if (!input.submitDay || entry.workDate === input.submitDay) projects.add(entry.projectId);
+        }
+        if (!projects.size) throw new AccessDeniedError('Active project crew delegation required');
+        const result = {created:0,updated:0,removed:0,corrected:0,submitted:0};
+        for (const projectId of projects) {
+          const saved = crew.saveWeek(principal, {
+            projectId, weekStart:input.weekStart, expected:input.expected,
+            cells:input.cells.filter(cell=>cell.projectId===projectId).map(cell=>({...cell,workerId})),
+            submit:!!(input.submit || input.submitDay), submitOnly:{workerId,day:input.submitDay},
+            correctionReason:input.correctionReason,
+          });
+          result.created += saved.created;
+          result.updated += saved.updated;
+          result.removed += saved.removed;
+          result.corrected += saved.corrected;
+          result.submitted += saved.submitted;
+        }
+        if ((input.submit || input.submitDay) && !result.submitted)
+          throw new ValidationError('There are no draft hours to send this week');
+        return result;
+      });
+    }
     const reason = input.correctionReason?.trim().slice(0, 2000) ?? '';
     const withCell = <T>(
       cell: Readonly<{ projectId: string; workDate: string; category: string }>,
@@ -7887,10 +7920,22 @@ export class PortalRepository {
       weeks.set(key, entry);
     }
     const commercial = principal.role !== 'worker';
-    const output: WeeklyHoursMarker[] = [];
-    for (const week of [...weeks.values()].sort(
+    // The marker covers the entire project week even for a shorter date filter. Workers and
+    // project managers may have access to only part of that week under dated assignments.
+    const orderedWeeks = [...weeks.values()].sort(
       (a, b) => a.weekStart.localeCompare(b.weekStart) || a.projectId.localeCompare(b.projectId),
-    )) {
+    );
+    if (!orderedWeeks.length) return [];
+    const scopeDates = principal.role === 'worker' || principal.role === 'project_manager' ||
+      isSupplierCoordinator(this.sqlite, principal.userId);
+    const allowedEntries = scopeDates
+      ? new Set(this.listTimeForScope(principal, {
+          projectId: filters.projectId,
+          from: orderedWeeks[0]!.weekStart,
+          to: orderedWeeks[orderedWeeks.length - 1]!.weekEnd,
+        }).map(row => String(row.id))) : null;
+    const output: WeeklyHoursMarker[] = [];
+    for (const week of orderedWeeks) {
       const policyOn = this.billingTimePolicyCache(week.projectId);
       let rules: EffectiveBillingTimePolicy | null = null;
       for (let offset = 0; offset < 7 && !rules; offset += 1)
@@ -7899,7 +7944,8 @@ export class PortalRepository {
       const slices = this.billingTimeSlices(week.projectId, week.weekStart, week.weekEnd, undefined, {
         includeNotBilled: true,
       });
-      for (const item of classifyWeeklySlices(slices, week, rules, week.workers))
+      const visibleSlices = allowedEntries ? slices.filter(slice => allowedEntries.has(slice.row.id)) : slices;
+      for (const item of classifyWeeklySlices(visibleSlices, week, rules, week.workers))
         output.push(commercial ? item : neutralWeeklyHours(item));
     }
     return output;

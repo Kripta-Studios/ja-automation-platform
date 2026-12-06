@@ -19,3 +19,18 @@ The register opens each invoice in its own currency. The line breakdown uses the
 | Auditor's line and balance view | Displays the commercial amounts and omits the pricing editor and operational source links | Auditor browser scenario covers Spanish and Portuguese labels |
 
 The browser scenarios are in [combined-invoice-detail.spec.ts](../tests/e2e/combined-invoice-detail.spec.ts). The checklist covers invoice register and detail controls. Sending an email, collecting or reversing a payment, issuing a credit, recalculating a frozen cost and saving a financial revision were outside this walkthrough.
+
+## Direct amount targets
+
+| Original observation | Amount action | Evidence |
+| --- | --- | --- |
+| Project, Invoices tab, Total | Opens that exact document at its expanded invoice calculation | Finance project-tab browser scenario |
+| Project, Invoices tab, Outstanding | A nonzero balance opens that document's balance when the role can read the ledger | Destination and role conditions reviewed |
+| Milestone, expense and worker tables, unit price and line amount | An individually editable line opens its pricing editor. A read-only line opens its saved pricing breakdown | Renderer tests exercise all three templates, including their read-only and editable output |
+| Worker grouping, displayed rate and total | Opens only the invoice lines that contributed to that worker/rate group | Renderer test groups two records and excludes a third at a different rate |
+| Invoice table monetary footer | Opens the contributing records in that table and sums their saved subtotals | Renderer tests cover milestone, expenses and labor |
+| Mixed invoice, Labor subtotal and Expenses subtotal | Opens the members of the selected section and their subtotal | Browser compares the expense section's row IDs and formatted total to the disclosure |
+| Document, total and tax summary | Opens the invoice amount breakdown with the selected figure identified | Browser exercises the grand total. Other summary figures share its action |
+| Customer PDF | Portal interactions are opt-in. The customer output uses the document renderer's default mode | Renderer verifies absence of portal action attributes and the historical document hash tests pass |
+
+The invoice-number and register-total links recorded above already addressed the register observation. The project invoice list and the rendered document have separate controls.

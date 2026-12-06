@@ -41,6 +41,27 @@ describe('expense invoice document', () => {
     expect(invoiceLineEditPricing(line)).toMatchObject({ quantity: '10', unit: 'daily', unitPriceMinor: '10000' });
   });
 
+  it.each(['fixed-milestone','expenses-detailed','labor-detailed'])('maps %s prices and table totals to their contributing document lines', template => {
+    const kind = template === 'fixed-milestone' ? 'milestone' : template === 'expenses-detailed' ? 'expense' : 'time';
+    const rows = ['first','second'].map(id => ({id, source_type:kind, line_key:id, source_id:id, description:id,
+      quantity_numerator:1, quantity_denominator:1, unit_price_minor:2400, subtotal_minor:2400}));
+    const document = snapshot({template, lines:rows});
+    const html = renderInvoiceDocument(document,{inspectAmounts:true}).bodyHtml;
+    expect(html).toContain('data-invoice-inspect="[&quot;first&quot;]" role="button"');
+    expect(html).toContain('data-invoice-inspect="[&quot;first&quot;,&quot;second&quot;]"');
+    expect(html).toContain('data-invoice-inspect="[]"');
+    expect(renderInvoiceDocument(document).bodyHtml).not.toContain('data-invoice-inspect');
+    expect(renderInvoiceDocument(document,{editable:true,inspectAmounts:true}).bodyHtml).toContain('data-invoice-edit="line"');
+  });
+
+  it('opens the exact member lines of a grouped worker price, excluding a different rate', () => {
+    const lines = [1000,1000,2000].map((rate, index) => ({id:String(index),line_key:String(index),worker_id:'worker',
+      source_type:'time',work_date:'2026-09-10',description:'Worker · Regular',quantity_numerator:1,quantity_denominator:1,
+      unit_price_minor:rate, subtotal_minor:rate}));
+    const html = renderInvoiceDocument(snapshot({template:'labor-detailed',lineGrouping:'worker',lines}),{inspectAmounts:true,editable:true}).bodyHtml;
+    expect(html).toContain('data-invoice-inspect="[&quot;0&quot;,&quot;1&quot;]" role="button"');
+  });
+
   it('uses the displayed quantity of a legacy receipt and the corrected price after an explicit edit', () => {
     const receipt = { source_type: 'expense', quantity_numerator: 1, quantity_denominator: 1,
       subtotal_minor: 600, unit_price_minor: 600, snapshot_json: JSON.stringify({ billedExpenseUnits: 3 }) };

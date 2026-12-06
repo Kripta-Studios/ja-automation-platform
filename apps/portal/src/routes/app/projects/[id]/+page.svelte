@@ -2452,11 +2452,9 @@
                           >{status(invoice.state)}</span
                         ></td
                       >
-                      <td data-label={h('total')}>{money(invoice.totalMinor, invoice.currency)}</td>
+                      <td data-label={h('total')}><a href={`${base}/app/billing/invoices/${encodeURIComponent(invoice.id)}?lang=${locale}#invoice-calculation`}>{money(invoice.totalMinor, invoice.currency)}</a></td>
                       <td data-label={h('outstanding')}
-                        >{invoice.outstandingMinor === '0'
-                          ? '—'
-                          : money(invoice.outstandingMinor, invoice.currency)}{invoice.dueAt &&
+                        >{#if invoice.outstandingMinor === '0'}—{:else if isOwner || isFinance || isAuditor}<a href={`${base}/app/billing/invoices/${encodeURIComponent(invoice.id)}?lang=${locale}#invoice-balance`}>{money(invoice.outstandingMinor, invoice.currency)}</a>{:else}{money(invoice.outstandingMinor, invoice.currency)}{/if}{invoice.dueAt &&
                         invoice.outstandingMinor !== '0'
                           ? ` · ${h('due')} ${formatProjectDate(String(invoice.dueAt).slice(0, 10))}`
                           : ''}</td

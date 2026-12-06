@@ -121,6 +121,13 @@ test('mixed invoice displays separate labor and expenses on phone, tablet and de
   const subtotals = renderedInvoice.locator('.invoice-section-subtotal');
   await expect(subtotals.first()).toContainText('Labor subtotal');
   await expect(subtotals.last()).toContainText('Expenses subtotal');
+  const expenseIds = await tables.last().locator('tbody tr[data-invoice-line-id]').evaluateAll(rows => rows.map(row => row.getAttribute('data-invoice-line-id')));
+  await subtotals.last().getByRole('button').click();
+  await expect(breakdown.locator('[data-inspected-amount]')).toBeFocused();
+  expect(await breakdown.locator('[data-invoice-calculation-line]').evaluateAll(rows => rows.map(row => row.getAttribute('data-invoice-calculation-line')))).toEqual(expenseIds);
+  await expect(breakdown.locator('[data-invoice-component-sum]')).toContainText(await subtotals.last().getByRole('button').innerText());
+  await page.locator('#invoice-line-items .grand-total button').click();
+  await expect(breakdown.locator('[data-invoice-calculation-totals]')).toBeVisible();
   const width = await page.evaluate(() => ({
     viewport: innerWidth,
     document: document.documentElement.scrollWidth,
@@ -134,8 +141,11 @@ test('invoice register opens the saved amount, cost calculation and outstanding 
   await page.goto(portal('/billing?view=invoices&lang=en'));
   const db = new DatabaseSync(readE2EFixturePointer().databasePath);
   let number: string;
+  let project: string;
   try {
-    number = String(db.prepare("SELECT invoice_number FROM invoice WHERE state='issued' LIMIT 1").get()!.invoice_number);
+    const issued = db.prepare("SELECT invoice_number,project_id FROM invoice WHERE state='issued' LIMIT 1").get()!;
+    number = String(issued.invoice_number);
+    project = String(issued.project_id);
   } finally { db.close(); }
   const register = page.locator('.billing-section__invoice-register');
   const search = page.getByRole('searchbox', { name: 'Search invoices' });
@@ -156,6 +166,10 @@ test('invoice register opens the saved amount, cost calculation and outstanding 
   const cost = register.locator('[data-invoice-cost] button').first();
   await cost.click();
   await expect(page.locator('[data-invoice-profit-panel]')).toBeVisible();
+  await page.goto(portal(`/projects/${project}?tab=invoices&lang=en`));
+  const projectRow = page.getByRole('row').filter({has:page.getByRole('link',{name:number,exact:true})});
+  await projectRow.locator('a[href$="#invoice-calculation"]').click();
+  await expect(page.locator('[data-invoice-calculation-totals]')).toBeVisible();
 });
 
 test('auditor can inspect invoice amounts without pricing edit or operational-source controls', async ({page}, testInfo) => {

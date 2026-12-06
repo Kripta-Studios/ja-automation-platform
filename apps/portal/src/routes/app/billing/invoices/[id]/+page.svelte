@@ -496,6 +496,7 @@
   } as InvoiceTemplateSnapshot);
   const documentPreview = $derived(
     renderInvoiceDocument(documentSnapshot, {
+      inspectAmounts: true,
       editable: canEditDraft || canCorrectIssued,
       numberingInteractive: hasDraftPreview,
       logoUrl: `${base}/app/logo.png`,
@@ -852,9 +853,32 @@
       },
     };
   }
+  let calculationPanel = $state<HTMLDetailsElement>();
+  let selectedCalculation = $state<{ invoiceId: string; label: string; ids: string[] } | null>(null);
+  const inspectedAmount = $derived(selectedCalculation?.invoiceId === invoiceId ? selectedCalculation : null);
+  const documentLines = $derived(editableLines.length ? editableLines : (documentSnapshot.lines ?? []));
+  const calculationLines = $derived(inspectedAmount?.ids.length
+    ? documentLines.filter(line => inspectedAmount?.ids.includes(String(line.id))) : documentLines);
+
+  async function inspectDocumentAmount(control: HTMLElement) {
+    const ids = JSON.parse(control.dataset.invoiceInspect ?? '[]') as string[];
+    selectedCalculation = { invoiceId, ids, label: control.getAttribute('aria-label') ?? control.querySelector('td')?.textContent?.trim() ?? '' };
+    if (!calculationPanel) return;
+    calculationPanel.open = true;
+    await tick();
+    const heading = calculationPanel.querySelector<HTMLElement>('[data-inspected-amount]');
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: 'center' });
+  }
   function previewClick(event: MouseEvent | KeyboardEvent): void {
     if (event instanceof KeyboardEvent && !['Enter', ' '].includes(event.key)) return;
     if (!(event.target instanceof Element)) return;
+    const calculated = event.target.closest<HTMLElement>('[data-invoice-inspect]');
+    if (calculated) {
+      event.preventDefault();
+      void inspectDocumentAmount(calculated);
+      return;
+    }
     const field = event.target.closest<HTMLElement>('[data-invoice-edit]');
     if (!field) {
       const source = event.target.closest<HTMLElement>('[data-invoice-source-id][role="link"]');
@@ -2554,13 +2578,19 @@
       </p>
     </details>
   {/if}
-  <details class="no-print invoice-issued-correction" id="invoice-calculation" data-invoice-edit-lines open={$page.url.hash === '#invoice-calculation'}>
+  <details class="no-print invoice-issued-correction" id="invoice-calculation" bind:this={calculationPanel} data-invoice-edit-lines open={$page.url.hash === '#invoice-calculation'}>
     <summary>{ia('invoiceCalculation')} · {invoiceTotalText}</summary>
+    {#if inspectedAmount}
+      <p tabindex="-1" data-inspected-amount>{inspectedAmount.label}</p>
+      {#if inspectedAmount.ids.length}
+        <button type="button" class="secondary-button" onclick={() => selectedCalculation = null}>{ia('allInvoiceLines')}</button>
+      {/if}
+    {/if}
     <ul class="invoice-calculation-lines">
-      {#each editableLines as line (line.id)}
+      {#each calculationLines as line, index (line.id ?? index)}
         {@const pricing = invoiceLineEditPricing(line)}
         <li data-invoice-calculation-line={String(line.id)}>
-          {#if canEditDraft || canCorrectIssued}
+          {#if (canEditDraft || canCorrectIssued) && editableLines.length && line.id}
             <button type="button" class="secondary-button"
               data-invoice-line-edit={String(line.id)} data-invoice-line-id={String(line.id)}
               data-invoice-line-key={String(line.line_key ?? '')}
@@ -2581,12 +2611,18 @@
         </li>
       {/each}
     </ul>
+    {#if inspectedAmount?.ids.length}
+      <dl class="invoice-calculation" data-invoice-component-sum>
+        <dt>{q('subtotal')}</dt><dd>{paymentFormat(calculationLines.reduce((sum,line) => sum + BigInt(invoiceLineEditPricing(line).subtotalMinor), 0n), String(invoice.currency))}</dd>
+      </dl>
+    {:else}
     <dl class="invoice-calculation" data-invoice-calculation-totals>
       <dt>{q('subtotal')}</dt><dd>{paymentFormat(invoice.subtotal_minor, String(invoice.currency))}</dd>
       {#if Number(invoice.discount_minor)}<dt>{ia('discountAmount')}</dt><dd>− {paymentFormat(invoice.discount_minor, String(invoice.currency))}</dd>{/if}
       <dt>{q('tax')}</dt><dd>{paymentFormat(invoice.tax_minor, String(invoice.currency))}</dd>
       <dt>{q('total')}</dt><dd>{invoiceTotalText}</dd>
     </dl>
+    {/if}
   </details>
   {#if correctionNotice}
     <div class="no-print invoice-correction-email" role="status" data-invoice-correction-saved>
@@ -2790,6 +2826,15 @@
 </main>
 
 <style>
+  @media screen {
+    .invoice-document-shell :global(.invoice-calculation-target) { cursor: pointer; }
+    .invoice-document-shell :global(button.invoice-calculation-target) { background: transparent; border: 0; padding: 2px; color: inherit; font: inherit; text-decoration: underline; }
+    .invoice-document-shell :global(tr.invoice-calculation-target td.amount) { text-decoration: underline; }
+    .invoice-document-shell :global(.invoice-calculation-target:focus-visible) { outline: 2px solid currentColor; }
+  }
+  @media print {
+    .invoice-document-shell :global(button.invoice-calculation-target) { background: transparent; border: 0; padding: 0; color: inherit; font: inherit; }
+  }
   .invoice-calculation { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem 1rem; max-width: 34rem; }
   .invoice-calculation dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
   .invoice-calculation-lines { padding-inline-start: 1.4rem; }

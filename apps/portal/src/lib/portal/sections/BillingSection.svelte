@@ -1047,7 +1047,7 @@
   let recordComposer = $state<InvoiceComposerHandle | null>(null);
   let recordComposerModeLocked = $state(false);
   let recordComposerHasUnresolvedOperation = $state(false);
-  let recordComposerSaved = $state(false);
+  let recordComposerSafeToLeave = $state(false);
   let invoiceWizardStep = $state(1);
   let wizardRuleId = $state('');
   let wizardPeriodStart = $state('');
@@ -2980,12 +2980,12 @@
   function updateRecordComposerState(state: {
     canSwitchMode: boolean;
     hasUnresolvedOperation: boolean;
-    savedInvoice: boolean;
+    safeToLeave: boolean;
     scope: InvoiceComposerScope;
   }): void {
     recordComposerModeLocked = !state.canSwitchMode;
     recordComposerHasUnresolvedOperation = state.hasUnresolvedOperation;
-    recordComposerSaved = state.savedInvoice;
+    recordComposerSafeToLeave = state.safeToLeave;
     if (
       !state.hasUnresolvedOperation ||
       !state.scope.billingRuleId ||
@@ -3301,7 +3301,7 @@
   }
 
   function startInvoiceWizard(departureConfirmed = false, scope?: AdvancedScope, hourRefs: typeof projectHourSelection = [], ready: ReadyComposerSelection | null = null): void {
-    recordComposerSaved = false;
+    recordComposerSafeToLeave = false;
     readySelection = ready;
     invalidReadySelection = false;
     projectHourSelection = hourRefs;
@@ -3791,7 +3791,7 @@
           )}
       closeLabel={translate('Close')}
       size="wide"
-      protectChanges={!streamEditorRuleId && !(invoiceCreationMode === 'records' && recordComposerSaved)}
+      protectChanges={!streamEditorRuleId && !(invoiceCreationMode === 'records' && recordComposerSafeToLeave)}
       onclose={() => {
         if (streamEditorRuleId) void leaveBillingStreamEditor(true);
         else invoiceWizardOpen = false;

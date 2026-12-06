@@ -33,7 +33,7 @@
   type InvoiceComposerState = {
     canSwitchMode: boolean;
     hasUnresolvedOperation: boolean;
-    savedInvoice: boolean;
+    safeToLeave: boolean;
     scope: InvoiceComposerScope;
   };
   type Reason = { code: string; sourceId?: string };
@@ -1040,7 +1040,7 @@
     onStateChange({
       canSwitchMode: canSwitchMode(),
       hasUnresolvedOperation: Boolean(uncertainCreate || frozenCreate),
-      savedInvoice: Boolean(invoice && invoice.state !== 'loading'),
+      safeToLeave: Boolean((invoice && invoice.state !== 'loading') || (readySelection && !selected.length && feedback?.code === 'INVOICE_COMPOSER_SELECTION_INVALID')),
       scope: getScope(),
     });
   });

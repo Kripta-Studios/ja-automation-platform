@@ -201,10 +201,10 @@
     return submitted?.success === false && submitted.actionName === action;
   }
   async function editDetailField(name: string) {
-    if (!canEditProjectDetails || commercialOnlyEdit) return;
+    if (!canEditProjectDetails || (commercialOnlyEdit && !['clientDailyMinimumHours','poCapMinor'].includes(name))) return;
     editOpen = true;
     await tick();
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(`#assistant-project-edit [name="${name}"]`)?.focus());
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`#assistant-project-edit [data-budget-field="${name}"], #assistant-project-edit [name="${name}"]:not([type="hidden"])`)?.focus());
   }
   let editOpen = $state(initiallyFailed('updateProject'));
   let invoiceOpen = $state(initiallyFailed('createInvoiceDraft'));
@@ -854,6 +854,12 @@
         document.querySelector<HTMLElement>(`[data-hub-group="${settingsGroup}"]`) ??
         document.querySelector<HTMLElement>('[data-hub-group="details"]');
       if (target instanceof HTMLDetailsElement) target.open = true;
+      const field = page.url.searchParams.get('billingPerson');
+      const rateInput = field && settingsGroup === 'billing' ? document.getElementById(`person-terms-${field}-customerHourlyRate`) : null;
+      if (rateInput instanceof HTMLInputElement) {
+        rateInput.focus();
+        return;
+      }
       target?.scrollIntoView({ block: 'start' });
     });
   });
@@ -1959,7 +1965,9 @@
             <ul class="hub-attention-list">
               {#each attention as item (item.id)}
                 <li class="hub-attention-item" data-tone={item.tone} data-hub-attention-item={item.id}>
-                  <span>{item.text}</span>
+                  {#if item.href && (item.id === 'approvals' || item.id === 'unbilled')}
+                    <a href={item.href} data-attention-value={item.id}>{item.text}</a>
+                  {:else}<span>{item.text}</span>{/if}
                   {#if item.action && item.href}
                     <a
                       class={item.primary ? 'primary-button' : 'secondary-button'}
@@ -3046,7 +3054,7 @@
               canEdit={canWriteFinance}
               canEditProject={canEditProjectDetails}
               canAddIssuerCurrency={isOwner}
-              onEditProject={() => (editOpen = true)}
+              onEditProject={(field) => field ? void editDetailField(field) : (editOpen = true)}
               form={visibleForm}
               {t}
               {locale}
@@ -3104,18 +3112,21 @@
               <div>
                 <dt>{t('Reference hours / day')}</dt>
                 <dd>
-                  {!project.expected_minutes_per_day
-                    ? pc('noExpectation')
-                    : hours(project.expected_minutes_per_day)}
+                  {#if canEditProjectDetails && !commercialOnlyEdit}
+                    <button class="project-fact-edit" type="button" disabled={!mounted} data-commercial-fact="expectedHoursPerDay" onclick={() => editDetailField('expectedHoursPerDay')}>{project.expected_minutes_per_day ? hours(project.expected_minutes_per_day) : pc('noExpectation')}</button>
+                  {:else}
+                    <details><summary>{project.expected_minutes_per_day ? hours(project.expected_minutes_per_day) : pc('noExpectation')}</summary><p>{pc('expectedHint')}</p></details>
+                  {/if}
                 </dd>
               </div>
               <div>
                 <dt>{t('Client minimum')}</dt>
                 <dd>
-                  {project.client_daily_minimum_minutes === null ||
-                  project.client_daily_minimum_minutes === undefined
-                    ? t('Not configured')
-                    : hours(project.client_daily_minimum_minutes)}
+                  {#if canEditProjectDetails}
+                    <button class="project-fact-edit" type="button" disabled={!mounted} data-commercial-fact="clientDailyMinimumHours" onclick={() => editDetailField('clientDailyMinimumHours')}>{project.client_daily_minimum_minutes == null ? t('Not configured') : hours(project.client_daily_minimum_minutes)}</button>
+                  {:else}
+                    <details><summary>{project.client_daily_minimum_minutes == null ? t('Not configured') : hours(project.client_daily_minimum_minutes)}</summary><p>{t('Expected hours are planning context. The client daily minimum is a separate commercial top-up applied once per worker, project and day; it never changes actual recorded hours or worker compensation.')}</p></details>
+                  {/if}
                 </dd>
               </div>
               <div>

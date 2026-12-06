@@ -25,3 +25,13 @@ In **Approvals → Expenses**, the desktop owner pressed Enter on a submitted EU
 The same owner overview workflow passed at 360 px, including editing and deleting the eligible receipt. On desktop, a worker opened their own draft from the amount, changed and saved its description, then opened an approved receipt and saw its detail without owner controls. All four scheduled Chromium checks passed. The worker and approval-queue checks ran on desktop only. Eleven overview unit tests passed, including a mixed-currency, mixed-status intersection.
 
 No authenticated production session, translated interface, screen reader, crew-chief or auditor account was exercised in this check. The download link carried the selected currency. File contents and review-queue reimbursement and client-charge links were not exercised.
+
+## Expense CRUD and issued-charge review
+
+The December 6 deployed inventory contains 1,997 observations across 14 expense, expense approval and project-expense URLs. These include repeated navigation, labels and controls appearing in multiple states. It recorded 133 successful observations, 16 gaps and 1,848 unverified observations. Its baseline applies to the deployment captured in that file.
+
+The 16 flagged observations cover the receipt's reported and converted amounts, project client and worker-only expense totals, per-person rows across currencies and dates, and a time subtotal shown in two approval views. The local browser journeys below have a narrower scope. Counts from the inventory are not browser pass counts.
+
+For a never-submitted personal draft, open **Expenses → Add & submit**, press its amount, then **Delete draft**. The first prompt focuses **Keep it**. **Yes, delete** permanently removes the draft. A crew-recorded receipt instead links to its detail, which presents withdrawal options based on the record and your permissions.
+
+On an approved receipt, **Owner controls** shows who paid the vendor. **Reimburse [person]** controls the worker entitlement. **Charge the client** controls billing eligibility. On an issued receipt, open the invoice under the charge corrections section. The original amount expands to show source lines, net and tax. Current issued charge shows applied receipt adjustments. Payments opens recorded and reversed cash and links to the payment ledger. Outstanding shows all invoice lines, net payments and applied credits.

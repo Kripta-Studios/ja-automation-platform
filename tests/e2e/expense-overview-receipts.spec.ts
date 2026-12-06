@@ -7,7 +7,11 @@ import {
 import { portal, signIn } from './auth.js';
 import { seedInvoiceProject } from './support/invoice-browser-project.js';
 
-function seedReceipts(info: TestInfo, index = info.project.name === 'desktop' ? 32 : 33) {
+function seedReceipts(
+  info: TestInfo,
+  index = info.project.name === 'desktop' ? 32 : 33,
+  amounts: readonly [bigint, bigint, bigint] = [6300n, 700n, 7000n],
+) {
   const { db, repo, v3, owner, workers, finance, project, rule } = seedInvoiceProject(
     info,
     'EXPVIEW',
@@ -58,9 +62,9 @@ function seedReceipts(info: TestInfo, index = info.project.name === 'desktop' ? 
   }
   try {
     const sent = [
-      add('Overview transport', 'ground_transport', 'EUR', 6300n, true),
-      add('Overview parking', 'parking', 'EUR', 700n, true),
-      add('Overview equipment', 'tools', 'EUR', 7000n, true),
+      add('Overview transport', 'ground_transport', 'EUR', amounts[0], true),
+      add('Overview parking', 'parking', 'EUR', amounts[1], true),
+      add('Overview equipment', 'tools', 'EUR', amounts[2], true),
     ];
     const issuer = db.sqlite
       .prepare('select legal_entity_id from billing_rule where id=?')
@@ -87,7 +91,7 @@ function seedReceipts(info: TestInfo, index = info.project.name === 'desktop' ? 
         attention: preview.attention,
         groups: preview.groups,
       }),
-    ).toBe('14000');
+    ).toBe(amounts.reduce((sum, value) => sum + value, 0n).toString());
     const issued = quickInvoiceIssue(context, {
       ...scope,
       expectedTotalMinor: preview.totalMinor,
@@ -352,7 +356,9 @@ test('owner corrects a linked receipt and prepares its credit while preserving t
     const original = db.sqlite
       .prepare('select total_minor,state from invoice where id=?')
       .get(invoiceId);
-    expect(String(original?.total_minor)).toBe('14000');
+    expect(String(original?.total_minor)).toBe(
+      amounts.reduce((sum, value) => sum + value, 0n).toString(),
+    );
     expect(original?.state).toBe('partially_paid');
     await draft.click();
     await expect(page).toHaveURL(/billing\/invoices\//);
@@ -420,6 +426,220 @@ test('owner opens a submitted receipt from its approval amount without deciding 
       db.sqlite.prepare('select approval_state from expense where id=?').get(item.id)
         ?.approval_state,
     ).toBe('submitted');
+  } finally {
+    db.sqlite.close();
+  }
+});
+
+test('worker creates, recalculates and permanently deletes the draft after checking its saved values', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'desktop');
+  const { db, project, day } = seedInvoiceProject(info, 'EXPCRUD', 73);
+  try {
+    await signIn(page, 'worker');
+    const captureUrl = portal('/expenses?lang=en');
+    await page.goto(
+      portal(
+        '/expenses?' +
+          new URLSearchParams({
+            action: 'record-expense',
+            project: project.id,
+            date: day,
+            lang: 'en',
+          }),
+      ),
+    );
+    const form = page.locator('[data-expense-entry-surface]');
+    await form.locator('[name=description]').fill('Three synthetic tickets');
+    await form.locator('[name=amount]').fill('12.50');
+    await form.locator('[name=quantity]').fill('3');
+    await expect(form.locator('[data-expense-quantity-total]')).toContainText('37.50');
+    await form.locator('[data-expense-save-draft]').click();
+    await expect(form).toBeHidden();
+    const lookup = () =>
+      db.sqlite
+        .prepare(
+          'SELECT id, quantity, unit_amount_minor, amount_minor FROM expense WHERE project_id=? AND description=?',
+        )
+        .get(project.id, 'Three synthetic tickets');
+    expect(lookup()).toMatchObject({ quantity: 3, unit_amount_minor: 1250, amount_minor: 3750 });
+    const id = String(lookup()!.id);
+    const open = async () => {
+      await page.goto(captureUrl);
+      await page.locator('[data-expense-row-amount="' + id + '"]').click();
+      await expect(form).toBeVisible();
+    };
+    await open();
+    await expect(form.locator('[name=quantity]')).toHaveValue('3');
+    await form.locator('[name=quantity]').fill('2');
+    await form.locator('[name=amount]').fill('14.00');
+    await expect(form.locator('[data-expense-quantity-total]')).toContainText('28.00');
+    await form.locator('[data-expense-save-draft]').click();
+    await expect(form).toBeHidden();
+    expect(lookup()).toMatchObject({ quantity: 2, unit_amount_minor: 1400, amount_minor: 2800 });
+    await open();
+    await expect(form.locator('[name=quantity]')).toHaveValue('2');
+    await expect(form.locator('[name=amount]')).toHaveValue(/^14(?:\.00)?$/);
+    const remove = page.getByTestId('expense-delete-draft');
+    await remove.press('Enter');
+    const keep = page.getByRole('button', { name: 'Keep it' });
+    await expect(keep).toBeFocused();
+    await keep.press('Enter');
+    await expect(remove).toBeFocused();
+    expect(lookup()).toBeTruthy();
+    await remove.press('Enter');
+    await page.getByTestId('expense-delete-yes').click();
+    await expect(form).toBeHidden();
+    await page.reload();
+    await expect(page.locator('[data-expense-row-amount="' + id + '"]')).toHaveCount(0);
+    expect(lookup()).toBeUndefined();
+  } finally {
+    db.sqlite.close();
+  }
+});
+
+test('owner receipt decisions persist independently through Finance Ready, draft and issued invoice', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'desktop');
+  const { db, project, eur } = seedReceipts(info, 74);
+  const sourceUrl = portal('/expenses/' + eur + '?lang=en');
+  const readyUrl = portal('/finance/ready?project=' + project.id + '&lang=en');
+  try {
+    await signIn(page, 'owner');
+    await page.goto(sourceUrl);
+    const decisions = page.locator('[data-owner-expense-controls] [data-expense-decisions]');
+    await expect(decisions).toContainText('Paid by');
+    const refund = decisions.locator('[data-worker-decision]');
+    const charge = decisions.locator('[data-client-decision]');
+    const save = decisions.locator('[data-save-expense-decisions]');
+    const expense = () =>
+      db.sqlite
+        .prepare('select reimbursement_override, client_treatment from expense where id=?')
+        .get(eur);
+    await refund.selectOption('no');
+    await charge.selectOption('yes');
+    await save.click();
+    await expect
+      .poll(expense)
+      .toMatchObject({ reimbursement_override: 0, client_treatment: 'reimbursable' });
+    await page.reload();
+    await expect(refund).toHaveValue('no');
+    await expect(charge).toHaveValue('yes');
+    await page.goto(readyUrl);
+    const group = page
+      .locator('[data-ready-project="' + project.id + '"]')
+      .filter({ has: page.locator('[data-ready-source="' + eur + '"]') });
+    const receipt = group.locator('[data-ready-source="' + eur + '"]');
+    await expect(receipt).toContainText('150.00');
+    if (!(await receipt.getByRole('checkbox').isVisible()))
+      await group.locator('summary').first().click();
+    await group.locator('[data-ready-select-all]').uncheck();
+    await receipt.getByRole('checkbox').check();
+    await group.locator('[data-ready-create-invoice]').click();
+    const composer = page.locator('[data-invoice-composer]');
+    await composer.locator('[data-ready-preview]').click();
+    await expect(composer.locator('[data-ready-subtotal]')).toContainText('150.00');
+    await composer.locator('[data-ready-create]').click();
+    await composer.locator('[data-ready-draft]').click();
+    await expect(page).toHaveURL(/\/billing\/invoices\/[^/?]+/);
+    const invoice = new URL(page.url()).pathname.split('/').pop()!;
+    const bill = () =>
+      db.sqlite.prepare('select state,total_minor from invoice where id=?').get(invoice);
+    await expect.poll(bill).toMatchObject({ state: 'draft', total_minor: 15000 });
+    await page.locator('[data-invoice-issue-open]').click();
+    await page.locator('[data-invoice-issue-confirm]').click();
+    await expect.poll(bill).toMatchObject({ state: 'issued', total_minor: 15000 });
+    await page.goto(sourceUrl);
+    await expect(charge).toBeDisabled();
+    await page.goto(readyUrl);
+    await expect(page.locator('[data-ready-source="' + eur + '"]')).toHaveCount(0);
+    expect(expense()).toMatchObject({
+      reimbursement_override: 0,
+      client_treatment: 'reimbursable',
+    });
+    expect(
+      db.sqlite
+        .prepare(
+          "select count(*) n from invoice_source where source_type='expense' and source_id=?",
+        )
+        .get(eur)?.n,
+    ).toBe(1);
+  } finally {
+    db.sqlite.close();
+  }
+});
+
+test('owner reconciles an issued 700 receipt within a 1050 invoice and changes its included tax', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'desktop');
+  const { db, sent, invoiceId } = seedReceipts(info, 76, [17500n, 17500n, 70000n]);
+  try {
+    await signIn(page, 'owner');
+    await page.goto(portal('/expenses/' + sent[2] + '?lang=en#owner-expense-edit'));
+    const section = page.locator('[data-expense-adjustments]');
+    if (!(await section.evaluate((el) => (el as HTMLDetailsElement).open)))
+      await section.locator('summary').first().click();
+    const charge = section.locator('[data-expense-client-correction="' + invoiceId + '"]');
+    const original = charge.locator('[data-original-client-charge]');
+    await expect(original).toHaveText('€700.00');
+    await original.press('Enter');
+    await expect(original.locator('..')).toContainText('€700.00 + €0.00 = €700.00');
+    await charge.locator('[data-current-client-charge]').press('Enter');
+    await expect(charge.locator('[data-current-client-charge]').locator('..')).toContainText(
+      'Original receipt charge',
+    );
+    await charge.locator('[data-invoice-collected]').press('Enter');
+    await expect(charge.getByRole('link', { name: 'Open payment history' })).toHaveAttribute(
+      'href',
+      /#invoice-payment-history$/,
+    );
+    const outstanding = charge.locator('[data-invoice-outstanding]');
+    await expect(outstanding).toHaveText('€1,050.00');
+    await outstanding.press('Enter');
+    await expect(outstanding.locator('..').getByRole('link')).toHaveCount(3);
+    const tax = charge.locator('[data-correct-client-tax]');
+    await tax.fill('701.00');
+    await expect(charge.locator('[data-create-expense-adjustment]')).toBeDisabled();
+    await tax.fill('35.00');
+    await expect(charge.locator('[data-corrected-charge-calculation]')).toContainText(
+      '€665.00 + €35.00 = €700.00',
+    );
+    await charge.locator('[data-create-expense-adjustment]').click();
+    const adjustment = charge.locator('[data-expense-adjustment-draft]').first();
+    await expect(adjustment).toBeVisible();
+    await adjustment.click();
+    await expect(page).toHaveURL(/\/billing\/invoices\/[^/?]+/);
+    const id = new URL(page.url()).pathname.split('/').pop()!;
+    const read = (id: string) =>
+      db.sqlite
+        .prepare('select subtotal_minor,tax_minor,total_minor,state from invoice where id=?')
+        .get(id);
+    expect(read(id)).toMatchObject({
+      subtotal_minor: -3500,
+      tax_minor: 3500,
+      total_minor: 0,
+      state: 'draft',
+    });
+    await page.locator('[data-invoice-issue-open]').click();
+    await page.locator('[data-invoice-issue-confirm]').click();
+    await expect
+      .poll(() => read(id))
+      .toMatchObject({ state: 'issued', total_minor: 0, tax_minor: 3500 });
+    await page.goto(portal('/expenses/' + sent[2] + '?lang=en#owner-expense-edit'));
+    if (!(await section.evaluate((el) => (el as HTMLDetailsElement).open)))
+      await section.locator('summary').first().click();
+    await expect(charge.locator('[data-current-client-charge]')).toHaveText('€700.00');
+    await expect(charge.locator('[data-correct-client-tax]')).toHaveValue('35.00');
+    await expect(charge.locator('[data-invoice-outstanding]')).toHaveText('€1,050.00');
+    expect(read(invoiceId)).toMatchObject({
+      subtotal_minor: 105000,
+      tax_minor: 0,
+      total_minor: 105000,
+      state: 'sent',
+    });
   } finally {
     db.sqlite.close();
   }

@@ -5,9 +5,8 @@
   /*
    * Simplified expense screen (owner request 2026-11-16: "simple as possible").
    * One "Add expense" form, one list grouped by week, one "Submit for approval"
-   * action per week. Commercial treatment (who pays, reimbursement, client
-   * recovery) comes from project/assignment policy on the server; only
-   * owner/finance may override the payer in the collapsed Advanced area.
+   * action per week. Owner and Finance can specify payer and worker reimbursement
+   * on one receipt. Client treatment is decided during financial classification.
    */
   import { page } from '$app/stores';
   import { base } from '$app/paths';
@@ -17,7 +16,7 @@
   import { tick, untrack } from 'svelte';
   import type { SubmitFunction } from '@sveltejs/kit';
   import { useAssistantSurfaceRequest } from '../assistant/surface-request.svelte';
-  import { dirtyFormGuard } from '../dirty-form-guard';
+  import { dirtyFormGuard, hasUnsavedFormChanges } from '../dirty-form-guard';
   import { normalizePortalLocale, type PortalLocale } from '../../portal-i18n';
   import { localToday } from '../ui/time-entry-clock';
   import { createOperationalSubmit, operationalFieldValidation } from '../ui/operational-submit';
@@ -370,6 +369,8 @@
   let mode = $state<Mode | null>(null);
   let entryKind = $state<'receipt' | 'allowance'>('receipt');
   let allowanceOpened = $state(false);
+  let allowanceSaved = $state(false);
+  let receiptForm: HTMLFormElement | undefined = $state();
   const allowAllowanceEntry = $derived(role === 'owner_admin' || role === 'finance_admin');
   const allowanceProjects = $derived(projects.map(row => ({
     id: text(row, 'id'), name: text(row, 'name'), number: text(row, 'project_number'),
@@ -623,6 +624,7 @@
     const defaults = captureDefaults(params);
     entryKind = 'receipt';
     allowanceOpened = false;
+    allowanceSaved = false;
     fDate = defaults.date;
     fProject = defaults.project;
     const requestedWorker = params.get('worker') ?? '';
@@ -1716,7 +1718,7 @@
   open={mode !== null}
   title={mode === 'edit' ? c('editTitle') : c('add')}
   closeLabel={c('cancel')}
-  protectChanges
+  protectChanges={entryKind !== 'allowance' || !allowanceSaved || mode !== 'create' || hasUnsavedFormChanges(receiptForm)}
   class="expense-entry-sheet"
   onclose={closeForm}
 >
@@ -1730,7 +1732,7 @@
       </div>
       {#if allowanceOpened}
         <div hidden={entryKind !== 'allowance'}>
-          <InvoiceAllowanceEntry projects={allowanceProjects} projectId={fProject} {locale} />
+          <InvoiceAllowanceEntry projects={allowanceProjects} projectId={fProject} {locale} onSavedStateChange={(saved) => allowanceSaved = saved} />
         </div>
       {/if}
     {/if}
@@ -1740,6 +1742,7 @@
       action={mode === 'edit' ? '?/updateExpense' : '?/createExpense'}
       enctype="multipart/form-data"
       class="xp-form"
+      bind:this={receiptForm}
       data-expense-entry-surface
       data-assistant-target="expense-create"
       aria-busy={saving}

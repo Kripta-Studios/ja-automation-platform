@@ -1561,7 +1561,7 @@
             class="primary-button"
             data-ready-preview
             onclick={() => command('preview')}
-            disabled={busy ||
+            disabled={rateSaving || busy ||
               formBusy ||
               !selectionCurrent ||
               selectedSources.length === 0 ||

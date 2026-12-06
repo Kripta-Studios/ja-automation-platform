@@ -47,13 +47,14 @@ test('Add expense preserves the receipt form and previews distinct per diem days
     const receipt = sheet.locator('[data-expense-entry-surface]');
     await expect(async () => {
       if (!(await receipt.isVisible())) await page.locator('[data-expense-primary-cta]').click();
-      await expect(receipt).toBeVisible({timeout:1500});
-    }).toPass({timeout:30_000});
+      await expect(receipt).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 30_000 });
     await receipt.locator('[data-expense-amount]').fill('8.75');
     await sheet.locator('[data-expense-entry-allowance]').click();
     await expect(receipt).toBeHidden();
     await sheet.locator('[data-expense-entry-receipt]').click();
     await expect(receipt.locator('[data-expense-amount]')).toHaveValue('8.75');
+    await receipt.locator('[data-expense-amount]').fill('');
     await sheet.locator('[data-expense-entry-allowance]').click();
     const allowance = sheet.locator('[data-allowance-entry]');
     await allowance.locator('[data-allowance-project]').selectOption(project.id);
@@ -78,10 +79,15 @@ test('Add expense preserves the receipt form and previews distinct per diem days
     expect(dest.searchParams.get('project')).toBe(project.id);
     expect(dest.searchParams.get('periodStart')).toBe(day);
     expect(dest.searchParams.get('periodEnd')).toBe(travelDay);
-    page.on('dialog', dialog => dialog.accept());
+    const prompts: string[] = [];
+    page.on('dialog', async (dialog) => {
+      prompts.push(dialog.message());
+      await dialog.accept();
+    });
     await invoice.click();
     await expect(page).toHaveURL(dest.href);
     await expect(page.locator('[data-quick-invoice]')).toBeVisible();
+    expect(prompts).toEqual([]);
   } finally {
     db.sqlite.close();
   }

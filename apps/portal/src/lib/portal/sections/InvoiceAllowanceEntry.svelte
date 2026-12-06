@@ -32,10 +32,12 @@
     projects,
     projectId = '',
     locale,
+    onSavedStateChange,
   }: {
     projects: readonly { id: string; name: string; number?: string }[];
     projectId?: string;
     locale: PortalLocale;
+    onSavedStateChange?: (saved: boolean) => void;
   } = $props();
   const copy = (key: InvoiceExtraDaysCopyKey, params: Record<string, string | number> = {}) =>
     invoiceExtraDaysText(locale, key, params);
@@ -82,6 +84,7 @@
     ]),
   );
   const result = $derived(preview?.key === previewKey ? preview.value : null);
+  $effect(() => onSavedStateChange?.(Boolean(savedKey && savedKey === previewKey)));
   const valid = $derived(
     Boolean(
       project && person && effectiveFrom && periodStart && periodEnd && periodEnd >= periodStart,

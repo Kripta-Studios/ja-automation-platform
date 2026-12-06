@@ -34,9 +34,10 @@
   let page = $state(0);
   const money = (amount: bigint | string, currency: string) =>
     paymentMoney(String(amount), currency, documentLanguage(locale));
-  const cell = (label: string, value: string | number) => ({
+  const cell = (label: string, value: string | number, href?: string) => ({
     label: translate(label),
     value: String(value),
+    href,
   });
   const tableRows = $derived.by((): TableCardRow[] => {
     if (view === 'customers')
@@ -48,10 +49,10 @@
           cell('Client', `${row.clientNumber} · ${row.clientName}`),
           cell('Currency', row.currency),
           cell('Open documents', row.openDocuments),
-          cell('Gross receivables', money(row.outstanding, row.currency)),
-          cell('Credit balances', money(row.credits, row.currency)),
-          cell('Net outstanding', money(row.netOutstanding, row.currency)),
-          cell('Overdue', money(row.overdue, row.currency)),
+          cell('Gross receivables', money(row.outstanding, row.currency), row.clientId ? customerHref(row.clientId, row.currency, "outstanding") : undefined),
+          cell('Credit balances', money(row.credits, row.currency), row.clientId ? customerHref(row.clientId, row.currency, "credits") : undefined),
+          cell('Net outstanding', money(row.netOutstanding, row.currency), row.clientId ? customerHref(row.clientId, row.currency, "netOutstanding") : undefined),
+          cell('Overdue', money(row.overdue, row.currency), row.clientId ? customerHref(row.clientId, row.currency, "overdue") : undefined),
           cell('Oldest overdue (days)', row.oldestDaysOverdue),
         ],
       }));
@@ -96,10 +97,14 @@
     void view;
     page = 0;
   });
-  function customerHref(client: string, currency: string): string {
+  function customerHref(client: string, currency: string, metric?: string): string {
     const params = new URLSearchParams(exportUrl?.split('?')[1] ?? '');
     params.set('client', client);
     params.set('currency', currency);
+    if (metric) {
+      params.set('metric', metric);
+      return `${base}/app/ledger?${params}#aging-sources-${encodeURIComponent(currency)}`;
+    }
     return `${base}/app/ledger?${params}#collections-ledger-register`;
   }
 </script>
@@ -161,7 +166,7 @@
         >
         <tbody
           >{#each cardRows as row}<tr
-              >{#each row.cells as item}<td>{item.value}</td>{/each}{#if view !== 'forecast'}<td
+              >{#each row.cells as item}<td>{#if item.href}<a href={item.href}>{item.value}</a>{:else}{item.value}{/if}</td>{/each}{#if view !== 'forecast'}<td
                   >{#if row.href}<a href={row.href}>{row.linkLabel}</a>{/if}</td
                 >{/if}</tr
             >{/each}</tbody

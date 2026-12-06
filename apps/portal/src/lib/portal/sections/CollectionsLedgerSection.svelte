@@ -593,6 +593,12 @@
   ] as const;
   type AgingMetric = (typeof agingMetrics)[number]['key'];
   let agingDetail = $state<{ currency: string; metric: AgingMetric } | null>(null);
+  $effect(() => {
+    const query = $page.url.searchParams;
+    const metric = agingMetrics.find((entry) => entry.key === query.get('metric'));
+    const currency = query.get('currency');
+    agingDetail = metric && currency ? { metric: metric.key, currency } : null;
+  });
   const agingContributions = $derived.by(() => {
     if (!agingDetail) return [];
     const {currency, metric} = agingDetail;
@@ -667,22 +673,27 @@
           { label: translate('PO / reference'), value: value(row, 'poNumber') || '—' },
           {
             label: translate('Invoiced'),
+            href: invoiceHref(row) + '#invoice-line-items',
             value: moneyValue(row, 'invoicedMinor', 'invoiced_minor', 'totalMinor', 'total_minor'),
           },
           {
             label: translate('Gross'),
+            href: invoiceHref(row) + '#invoice-payment-history',
             value: moneyValue(row, 'grossPaymentsMinor', 'gross_payments_minor'),
           },
           {
             label: translate('Reversals'),
+            href: invoiceHref(row) + '#invoice-payment-history',
             value: moneyValue(row, 'paymentReversalsMinor', 'payment_reversals_minor'),
           },
           {
             label: translate('Net collected'),
+            href: invoiceHref(row) + '#invoice-payment-history',
             value: moneyValue(row, 'netCollectedMinor', 'collectedMinor', 'net_collected_minor'),
           },
           {
             label: translate('Outstanding'),
+            href: invoiceHref(row) + '#invoice-balance',
             value: moneyValue(row, 'outstandingMinor', 'outstanding_minor'),
           },
           ...(showCost
@@ -1222,7 +1233,7 @@
     />
   {/if}
 
-  <SectionCard title={translate('Receivable aging')} collapsible>
+  <SectionCard title={translate('Receivable aging')} collapsible expanded={$page.url.searchParams.has('metric')}>
     <p class="collections-ledger__basis">
       {translate('Current balances as of')}
       {asOf} ({translate('UTC time')}).
@@ -1458,16 +1469,18 @@
                   >
                 {/if}
               </td>
-              <td>{moneyValue(row, 'totalMinor', 'total_minor')}</td>
-              <td>{moneyValue(row, 'grossPaymentsMinor', 'gross_payments_minor')}</td>
-              <td>{moneyValue(row, 'paymentReversalsMinor', 'payment_reversals_minor')}</td>
-              <td
-                >{moneyValue(row, 'netCollectedMinor', 'collectedMinor', 'net_collected_minor')}</td
-              >
-              <td>{moneyValue(row, 'outstandingMinor', 'outstanding_minor')}</td>
+              <td><a href={invoiceHref(row) + '#invoice-line-items'}>{moneyValue(row, 'totalMinor', 'total_minor')}</a></td>
+              <td><a href={invoiceHref(row) + '#invoice-payment-history'}>{moneyValue(row, 'grossPaymentsMinor', 'gross_payments_minor')}</a></td>
+              <td><a href={invoiceHref(row) + '#invoice-payment-history'}>{moneyValue(row, 'paymentReversalsMinor', 'payment_reversals_minor')}</a></td>
+              <td><a href={invoiceHref(row) + '#invoice-payment-history'}>{moneyValue(row, 'netCollectedMinor', 'collectedMinor', 'net_collected_minor')}</a></td>
+              <td><a href={invoiceHref(row) + '#invoice-balance'}>{moneyValue(row, 'outstandingMinor', 'outstanding_minor')}</a></td>
               {#if showCost}
               <td data-ledger-cost>
-                {directCostValue(row)}
+                {#if invoiceCalculationQuery(row)}
+                  <button type="button" class="collections-ledger__profit-link"
+                    aria-expanded={calculationOpen === value(row, 'invoiceId')}
+                    onclick={() => calculationOpen = calculationOpen === value(row, 'invoiceId') ? '' : value(row, 'invoiceId')}>{directCostValue(row)}</button>
+                {:else}{directCostValue(row)}{/if}
                 {#if oldCostRule(row)}<small class="collections-ledger__tag" title={moneyText(locale, 'costOldHelp')}
                     >{moneyText(locale, 'costOld')}</small
                   >{/if}

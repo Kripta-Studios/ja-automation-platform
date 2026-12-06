@@ -1,3 +1,7 @@
+import { receiptCorrectionRegister } from './domains/accounting-pack/receipt-correction-register.ts';
+import { currentExpenseSql } from './domains/expenses/current-expense.ts';
+import { settledExpenseCorrection, settledEntitlementSql, settledEntitlementProjectMinor, workerEntitlementForEdit } from './domains/expenses/settled-expense-correction.ts';
+import { dailyMinimumHolders, dailyMinimumLineId } from './domains/billing/daily-minimum-holders.ts';
 import { storedAuditReason } from './core/optional-audit-reason.ts';
 import { datedPolicyTable } from './domains/commercial/policy-dates.ts';
 import { CORRECTABLE_PROJECT_DOCUMENT_SQL } from './domains/documents/project-document-corrections.ts';
@@ -3893,7 +3897,7 @@ export class V3Repository {
     const expenses = this.sqlite
       .prepare(
         `SELECT e.id,e.spent_on spentOn,e.vendor,e.category,
-              ${ownReimbursementAmountSql(this.sqlite, 'e')} reimbursementAmountMinor,
+              COALESCE(${settledEntitlementSql()},${ownReimbursementAmountSql(this.sqlite, 'e')}) reimbursementAmountMinor,
               ${awaitingReimbursementClassificationSql(this.sqlite, 'e')} awaitingClassification,
               e.currency,e.approval_state approvalState,
               COALESCE(e.reimbursement_state,'pending') reimbursementState,
@@ -3923,8 +3927,27 @@ export class V3Repository {
           )
         ORDER BY e.spent_on DESC,e.created_at DESC,e.id`,
       )
-      .all(workerId, periodStart, periodEnd);
-    return { activities, expenses };
+      .all(workerId, periodStart, periodEnd) as Array<{
+        id: string;
+        spentOn: string;
+        vendor: string | null;
+        category: string;
+        currency: string;
+        approvalState: string;
+        reimbursementAmountMinor: string;
+        awaitingClassification: number;
+        reimbursementState: string;
+        expectedReimbursementOn: string | null;
+        reimbursedAt: string | null;
+        projectNumber: string;
+      }>;
+    return {
+      activities,
+      expenses: expenses.map((row) => ({
+        ...row,
+        settlementCorrection: settledExpenseCorrection(this.sqlite, row.id),
+      })),
+    };
   }
 
   private compensationSettlementsForWorker(
@@ -4434,35 +4457,39 @@ export class V3Repository {
          ORDER BY e.spent_on DESC,e.id`,
       )
       .all(...(projectId ? [projectId] : [])) as Array<Record<string, DbValue>>;
-    return rows.map((row) => ({
-      id: row.id,
-      projectId: row.project_id,
-      workerId: row.worker_id,
-      workerName: row.worker_name,
-      // Not payable yet: the reimbursable amount is fixed by the finance classification.
-      needsClassification:
-        row.receipt_reimbursement === 1 && row.commercial_classification_state !== 'classified',
-      spentOn: row.spent_on,
-      vendor: row.vendor,
-      category: row.category,
-      // Worker reimbursement settles the source receipt currency, even when
-      // customer billing has a separate project-currency conversion.
-      currency: row.currency,
-      amountMinor: String(row.amount_minor),
-      reimbursementAmountMinor: String(
-        row.receipt_reimbursement === 1
-          ? row.commercial_classification_state === 'classified'
-            ? row.reimbursement_amount_minor
-            : row.amount_minor
-          : row.amount_minor,
-      ),
-      reimbursementState: row.reimbursement_state,
-      reimbursementReference: row.reimbursement_reference,
-      expectedReimbursementDate: row.expected_reimbursement_on,
-      reimbursedAt: row.reimbursed_at,
-      projectNumber: row.project_number,
-      projectName: row.project_name,
-    }));
+    return rows.map((row) => {
+      const correction = settledExpenseCorrection(this.sqlite, String(row.id));
+      return {
+        settlementCorrection: correction,
+        id: row.id,
+        projectId: row.project_id,
+        workerId: row.worker_id,
+        workerName: row.worker_name,
+        // Not payable yet: the reimbursable amount is fixed by the finance classification.
+        needsClassification:
+          row.receipt_reimbursement === 1 && row.commercial_classification_state !== 'classified',
+        spentOn: row.spent_on,
+        vendor: row.vendor,
+        category: row.category,
+        // Worker reimbursement settles the source receipt currency, even when
+        // customer billing has a separate project-currency conversion.
+        currency: row.currency,
+        amountMinor: String(row.amount_minor),
+        reimbursementAmountMinor: correction?.entitlementMinor ?? String(
+          row.receipt_reimbursement === 1
+            ? row.commercial_classification_state === 'classified'
+              ? row.reimbursement_amount_minor
+              : row.amount_minor
+            : row.amount_minor,
+        ),
+        reimbursementState: row.reimbursement_state,
+        reimbursementReference: row.reimbursement_reference,
+        expectedReimbursementDate: row.expected_reimbursement_on,
+        reimbursedAt: row.reimbursed_at,
+        projectNumber: row.project_number,
+        projectName: row.project_name,
+      };
+    });
   }
 
   workerPay(principal: Principal, periodStart: string, periodEnd: string) {
@@ -4978,7 +5005,7 @@ export class V3Repository {
         `SELECT e.approval_state,e.currency,
                 -- Until finance classifies an expense, the worker's own receipt amount is the
                 -- estimate (T13): a sent expense must never show as nothing to reimburse.
-                ${ownReimbursementAmountSql(this.sqlite, 'e')} amount
+                COALESCE(${settledEntitlementSql()},${ownReimbursementAmountSql(this.sqlite, 'e')}) amount
          FROM expense e
          WHERE e.worker_id=? AND e.spent_on BETWEEN ? AND ? AND e.who_paid='worker'
            -- D4: an external technician's expense carried by his supplier is not owed by J&A.
@@ -5623,21 +5650,22 @@ export class V3Repository {
           0,
         );
         billableMinutes += sourceBillableMinutes;
-        const firstPriced = pricedClientSlices.find((slice) => slice.rateMinor !== null);
-        if (
-          firstPriced?.rateMinor !== null &&
-          firstPriced?.rateMinor !== undefined &&
-          clientBillingUnit(firstPriced.rate?.rate_basis) === 'hourly'
-        ) {
-          const workerDayKey = `${row.worker_id}:${row.work_date}`;
-          const daily = dailyBillable.get(workerDayKey) ?? {
+        const hourly = pricedClientSlices.filter(
+          (slice) => slice.rateMinor !== null && clientBillingUnit(slice.rate?.rate_basis) === 'hourly',
+        );
+        if (hourly.length && approved) {
+          const key = row.worker_id + ':' + row.work_date;
+          const day = dailyBillable.get(key) ?? {
             workerId: row.worker_id,
             workDate: row.work_date,
             minutes: 0,
-            rate: firstPriced.rateMinor,
+            rate: 0n,
           };
-          daily.minutes += sourceBillableMinutes;
-          dailyBillable.set(workerDayKey, daily);
+          for (const slice of hourly) {
+            day.minutes += slice.minutes;
+            if (slice.rateMinor! > day.rate) day.rate = slice.rateMinor!;
+          }
+          dailyBillable.set(key, day);
         }
       }
       if (!allBillableSlicesPriced) {
@@ -5724,6 +5752,8 @@ export class V3Repository {
     }
     let dailyMinimumTopUp = 0n;
     if (project.client_daily_minimum_minutes !== null) {
+      const heldMinimums = dailyMinimumHolders(this.sqlite, projectId);
+      const countedMinimums = new Set<string>();
       for (const daily of dailyBillable.values()) {
         const billable = billableMinutesForDailyMinimum(
           daily.minutes,
@@ -5731,51 +5761,109 @@ export class V3Repository {
         );
         const topUp = billable - daily.minutes;
         if (topUp > 0) {
-          const topUpMinor = hourlyRateForMinutes(
-            money(project.currency, daily.rate),
-            topUp,
-          ).minorUnits;
+          const dailyRate = money(project.currency, daily.rate);
+          const topUpMinor =
+            hourlyRateForMinutes(dailyRate, billable).minorUnits -
+            hourlyRateForMinutes(dailyRate, daily.minutes).minorUnits;
           dailyMinimumTopUp += topUpMinor;
-          const allSourceTimeRows = approvedBillableDays.get(daily.workerId + ':' + daily.workDate) ?? [];
+          const allSourceTimeRows =
+            approvedBillableDays.get(daily.workerId + ':' + daily.workDate) ?? [];
+          const sourceVersion =
+            createHash('sha256')
+              .update(
+                JSON.stringify([
+                  project.client_daily_minimum_minutes,
+                  daily.minutes,
+                  daily.rate.toString(),
+                  allSourceTimeRows
+                    .map((row) => [row.id, row.version])
+                    .sort(([a], [b]) => String(a).localeCompare(String(b))),
+                ]),
+              )
+              .digest()
+              .readUIntBE(0, 6) + 1;
           dailyMinimumAdjustments.push({
+            sourceVersion,
             workerId: daily.workerId,
             workDate: daily.workDate,
+            workerName: allSourceTimeRows[0]?.worker_name,
             sourceTimeIds: allSourceTimeRows.map((row) => row.id),
             adjustmentMinutes: topUp,
             rateMinor: daily.rate.toString(),
             revenueMinor: topUpMinor.toString(),
             sourceType: 'derived_daily_minimum',
           });
-          const sourceTimeIds = allSourceTimeRows
-            .filter(
-              (row) =>
-                row.invoice_id === null &&
-                (row.billing_status == null || row.billing_status === 'unlocked'),
-            )
-            .map((row) => row.id);
-          if (sourceTimeIds.length > 0 && sourceTimeIds.length === allSourceTimeRows.length)
+          const sourceTimeIds = allSourceTimeRows.map((row) => row.id);
+          const lineId = dailyMinimumLineId(projectId, daily.workerId, daily.workDate);
+          countedMinimums.add(lineId);
+          const holder = heldMinimums.get(lineId);
+          if (sourceTimeIds.length && (!holder || ['draft', 'approved'].includes(holder.state)))
             approvedUnbilledSources.push({
               sourceType: 'minimum_top_up',
               sourceId: `daily-minimum:${projectId}:${daily.workerId}:${daily.workDate}`,
-              sourceVersion: 1,
-              amountMinor: topUpMinor.toString(),
+              sourceVersion,
+              amountMinor: holder?.amountMinor ?? topUpMinor.toString(),
               workerId: daily.workerId,
               workDate: daily.workDate,
               sourceTimeIds,
-              ...(includeReadyDetails ? {
-                worker: allSourceTimeRows[0]?.worker_name,
-                rates: [{ category: 'minimum_top_up', minutes: topUp, rateMinor: daily.rate.toString(), rateBasis: 'hourly' }],
-              } : {}),
+              ...(includeReadyDetails
+                ? {
+                    worker: allSourceTimeRows[0]?.worker_name,
+                    rates: [
+                      {
+                        category: 'minimum_top_up',
+                        minutes: topUp,
+                        rateMinor: daily.rate.toString(),
+                        rateBasis: 'hourly',
+                      },
+                    ],
+                  }
+                : {}),
             });
           billableMinutes += topUp;
         }
+      }
+      // The service day may now have enough hours to need no top-up. A previously reviewed
+      // draft still carries its own amount until Finance refreshes or removes it.
+      for (const [lineId, holder] of heldMinimums) {
+        if (
+          countedMinimums.has(lineId) ||
+          !['draft', 'approved'].includes(holder.state) ||
+          !holder.workerId ||
+          !holder.workDate ||
+          holder.workDate < start ||
+          holder.workDate > end
+        )
+          continue;
+        approvedUnbilledSources.push({
+          sourceType: 'minimum_top_up',
+          sourceId: 'daily-minimum:' + projectId + ':' + holder.workerId + ':' + holder.workDate,
+          sourceVersion: holder.version,
+          amountMinor: holder.amountMinor,
+          workerId: holder.workerId,
+          workDate: holder.workDate,
+          sourceTimeIds: [],
+          ...(includeReadyDetails
+            ? {
+                worker: holder.worker,
+                rates: [
+                  {
+                    category: 'minimum_top_up',
+                    minutes: holder.minutes,
+                    rateMinor: holder.rateMinor,
+                    rateBasis: 'hourly',
+                  },
+                ],
+              }
+            : {}),
+        });
       }
       laborRevenue += dailyMinimumTopUp;
     }
     const expenses = this.sqlite
       .prepare(
         `SELECT e.id,e.spent_on,e.worker_id,e.vendor,e.description,e.category,e.currency,
-                ${includeReadyDetails ? 'e.quantity, CAST(e.unit_amount_minor AS TEXT) unit_amount_minor,' : ''}
+                e.quantity, ${includeReadyDetails ? 'CAST(e.unit_amount_minor AS TEXT) unit_amount_minor,' : ''}
                 CAST(e.amount_minor AS TEXT) amount_minor,
                 CAST(e.project_currency_amount_minor AS TEXT) project_currency_amount_minor,
                 CAST(e.reimbursement_amount_minor AS TEXT) reimbursement_amount_minor,
@@ -5784,7 +5872,7 @@ export class V3Repository {
                 CAST(e.billing_amount_minor AS TEXT) billing_amount_minor,
                 e.approval_state,e.finance_approved_at,e.invoice_id,e.version,e.reimbursement_state,
                 e.commercial_classification_state,u.name worker_name
-         FROM expense e JOIN user u ON u.id=e.worker_id
+         FROM ${currentExpenseSql(this.sqlite)} e JOIN user u ON u.id=e.worker_id
          WHERE e.project_id=? AND e.spent_on BETWEEN ? AND ?
            AND e.approval_state NOT IN ('rejected','void')
            AND NOT EXISTS (
@@ -5840,17 +5928,20 @@ export class V3Repository {
         ...expense,
         project_currency: project.currency,
       });
-      const receiptRefund = expense.who_paid === 'worker' && expense.receipt_reimbursement === 1;
-      const incurredCost = receiptRefund
+      const settlementCorrection = expense.reimbursement_state === 'reimbursed' || expense.reimbursement_state === 'paid'
+        ? workerEntitlementForEdit(this.sqlite,expense.id) : settledExpenseCorrection(this.sqlite,expense.id);
+      const entitlementMinor = settlementCorrection?.entitlementMinor ?? expense.reimbursement_amount_minor;
+      const receiptRefund = expense.who_paid === 'worker' && (settlementCorrection !== null || expense.receipt_reimbursement === 1);
+      const incurredCost = settlementCorrection ? settledEntitlementProjectMinor(this.sqlite,expense.id,settlementCorrection,project.currency) : receiptRefund
         ? projectRefundMinor(
-            expense.reimbursement_amount_minor, expense.amount_minor, expense.currency, project.currency, verifiedReceipt,
+            entitlementMinor, expense.amount_minor, expense.currency, project.currency, verifiedReceipt,
           )
         : verifiedReceipt;
-      const zeroRefund = receiptRefund && expense.reimbursement_amount_minor === '0';
+      const zeroRefund = receiptRefund && entitlementMinor === '0';
       const costProjectionMissing = !isDirect && !zeroRefund && (
         incurredCost === null ||
-        (expense.currency !== project.currency && verifiedReceipt === null) ||
-        (isClassified && expense.currency === project.currency && expense.project_currency_amount_minor === null)
+        (!settlementCorrection && expense.currency !== project.currency && verifiedReceipt === null) ||
+        (!settlementCorrection && isClassified && expense.currency === project.currency && expense.project_currency_amount_minor === null)
       );
       const billingProjectionMissing = isBillable && expense.billing_amount_minor === null &&
         (expense.currency !== project.currency || isClassified);
@@ -5891,6 +5982,7 @@ export class V3Repository {
         if (isPendingApproval(expense.approval_state)) unapprovedExpenseWip += revenue;
         expenseEconomics.push({
           id: expense.id,
+          quantity: expense.quantity,
           description: expense.description,
           invoiceId: expense.invoice_id,
           workerId: expense.worker_id,
@@ -5900,7 +5992,9 @@ export class V3Repository {
           recordedCurrency: expense.currency,
           recordedAmountMinor: expense.amount_minor,
           classificationState: expense.commercial_classification_state,
-          reimbursementAmountMinor: expense.reimbursement_amount_minor,
+          reimbursementAmountMinor: entitlementMinor,
+          correctedSettlementMinor: settlementCorrection?.entitlementMinor ?? null,
+          reimbursementCurrency: settlementCorrection?.currency ?? expense.currency,
           reimbursedAmountMinor:
             expense.reimbursement_state === 'reimbursed'
               ? expense.reimbursement_amount_minor
@@ -5956,6 +6050,7 @@ export class V3Repository {
       else otherDirectCost += directCost;
       expenseEconomics.push({
         id: expense.id,
+        quantity: expense.quantity,
         description: expense.description,
         invoiceId: expense.invoice_id,
         workerId: expense.worker_id,
@@ -5965,7 +6060,9 @@ export class V3Repository {
         recordedCurrency: expense.currency,
         recordedAmountMinor: expense.amount_minor,
         classificationState: expense.commercial_classification_state,
-        reimbursementAmountMinor: expense.reimbursement_amount_minor,
+        reimbursementAmountMinor: entitlementMinor,
+          correctedSettlementMinor: settlementCorrection?.entitlementMinor ?? null,
+          reimbursementCurrency: settlementCorrection?.currency ?? expense.currency,
         reimbursedAmountMinor:
           expense.reimbursement_state === 'reimbursed' ? expense.reimbursement_amount_minor : null,
         reimbursementState: expense.reimbursement_state,
@@ -5982,7 +6079,7 @@ export class V3Repository {
     }
     const milestoneRows = this.sqlite
       .prepare(
-        `SELECT id,name,CAST(amount_minor AS TEXT) amount_minor,currency,approval_state,invoice_id,due_on
+        `SELECT id,name,version,CAST(amount_minor AS TEXT) amount_minor,currency,approval_state,invoice_id,due_on
          FROM project_milestone
          WHERE project_id=? AND approval_state IN ('approved','final')
            AND (? IS NULL OR due_on IS NULL OR due_on BETWEEN ? AND ?)`,
@@ -5994,6 +6091,7 @@ export class V3Repository {
       approval_state: string;
       invoice_id: string | null;
       due_on: string | null;
+      version: number;
       name: string;
     }>;
     const milestoneRevenue = milestoneRows
@@ -6004,7 +6102,7 @@ export class V3Repository {
       approvedUnbilledSources.push({
         sourceType: 'milestone',
         sourceId: milestone.id,
-        sourceVersion: 1,
+        sourceVersion: milestone.version,
         amountMinor: String(milestone.amount_minor),
         dueOn: milestone.due_on,
         ...(includeReadyDetails ? { description: milestone.name } : {}),
@@ -8054,7 +8152,8 @@ export class V3Repository {
           BigInt(expense.reimbursement_amount_minor ?? '0') <= 0n)
       )
         throw new V3ValidationError('Configured worker reimbursement is required');
-      const expenseAmount = BigInt(
+      const corrected = settledExpenseCorrection(this.sqlite, expense.id);
+      const expenseAmount = corrected ? BigInt(expense.reimbursement_state === 'reimbursed' ? corrected.paidMinor : corrected.entitlementMinor) : BigInt(
         expense.receipt_reimbursement === 1
           ? expense.reimbursement_amount_minor!
           : expense.amount_minor,
@@ -8063,7 +8162,7 @@ export class V3Repository {
       if (amount <= 0n || amount > expenseAmount)
         throw new V3ValidationError('Reimbursement amount is outside the expense balance');
       if (expense.reimbursement_state === 'reimbursed') {
-        const recordedAmount = BigInt(
+        const recordedAmount = corrected ? BigInt(corrected.paidMinor) : BigInt(
           expense.receipt_reimbursement === 1
             ? (expense.reimbursement_amount_minor ?? expense.amount_minor)
             : expense.amount_minor,
@@ -8506,7 +8605,7 @@ export class V3Repository {
       );
       const rows = this.sqlite
         .prepare(
-          "SELECT id,currency,CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,CAST(billing_amount_minor AS TEXT) billing_amount_minor,approval_state,finance_approved_at,commercial_classification_state,receipt_required,receipt_document_id FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ? AND invoice_id IS NULL AND approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND rcl.original_id=expense.id AND correction.approval_state IN ('draft','submitted','needs_changes')) AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem') OR (commercial_classification_state='unclassified' AND approval_state IN ('submitted','approved')))",
+          `SELECT id,currency,CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,CAST(billing_amount_minor AS TEXT) billing_amount_minor,approval_state,finance_approved_at,commercial_classification_state,receipt_required,receipt_document_id FROM ${currentExpenseSql(this.sqlite)} AS expense WHERE project_id=? AND spent_on BETWEEN ? AND ? AND invoice_id IS NULL AND approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND rcl.original_id=expense.id AND correction.approval_state IN ('draft','submitted','needs_changes')) AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem') OR (commercial_classification_state='unclassified' AND approval_state IN ('submitted','approved')))`,
         )
         .all(rule.project_id, periodStart, periodEnd) as Array<{
         id: string;
@@ -9149,7 +9248,7 @@ export class V3Repository {
                   CAST(e.project_currency_amount_minor AS TEXT) project_currency_amount_minor,
                   e.who_paid,e.client_treatment,e.billing_treatment,
                   e.approval_state,e.receipt_document_id,e.billing_state,u.name worker_name
-           FROM expense e JOIN user u ON u.id=e.worker_id
+           FROM ${currentExpenseSql(this.sqlite)} e JOIN user u ON u.id=e.worker_id
            WHERE e.project_id=? AND e.spent_on BETWEEN ? AND ?
              AND NOT EXISTS (
                SELECT 1
@@ -10271,6 +10370,11 @@ export class V3Repository {
         `SELECT MAX(changed_at) changed_at FROM (
            SELECT MAX(updated_at) changed_at FROM time_entry WHERE work_date BETWEEN ? AND ?
            UNION ALL SELECT MAX(updated_at) FROM expense WHERE spent_on BETWEEN ? AND ?
+           UNION ALL SELECT MAX(a.occurred_at) FROM audit_event a JOIN expense e ON e.id=a.entity_id
+             WHERE a.entity_type='expense' AND a.action='expense.owner_edit'
+               AND json_extract(a.details_json,'$.kind') IN ('linked_receipt_revision','settled_reimbursement_entitlement')
+               AND (e.spent_on BETWEEN ? AND ? OR json_extract(a.before_json,'$.spent_on') BETWEEN ? AND ?
+                 OR json_extract(a.after_json,'$.spent_on') BETWEEN ? AND ?)
            UNION ALL SELECT MAX(updated_at) FROM invoice
              WHERE (period_start IS NULL OR period_start<=?) AND (period_end IS NULL OR period_end>=?)
            UNION ALL SELECT MAX(created_at) FROM payment WHERE substr(received_at,1,10)<=?
@@ -10300,6 +10404,9 @@ export class V3Repository {
         periodEnd,
         periodStart,
         periodEnd,
+        periodStart,periodEnd,
+        periodStart,periodEnd,
+        periodStart,periodEnd,
         periodEnd,
         periodStart,
         periodEnd,
@@ -10578,7 +10685,7 @@ export class V3Repository {
                 CAST(e.billing_amount_minor AS TEXT) billing_amount_minor,
                 e.reimbursement_state,e.commercial_classification_state,e.receipt_document_id,e.billing_state,e.version,
                 e.invoice_id,p.project_number,p.currency project_currency,u.name worker_name
-         FROM expense e JOIN project p ON p.id=e.project_id JOIN user u ON u.id=e.worker_id
+         FROM ${currentExpenseSql(this.sqlite)} e JOIN project p ON p.id=e.project_id JOIN user u ON u.id=e.worker_id
          WHERE e.spent_on BETWEEN ? AND ? AND e.approval_state IN ('approved','locked')
            AND NOT EXISTS (
              SELECT 1
@@ -10655,6 +10762,7 @@ export class V3Repository {
           cost.amountMinor,
         );
       }
+      const receiptCorrections=receiptCorrectionRegister(this.sqlite,periodStart,periodEnd);
       const expenses = expenseRows.map((expense) => {
         // T14: a confirmed conversion (Money › Currency conversions) is the verified amount.
         const verifiedProjectMinor = verifiedExpenseProjectAmountMinor(this.sqlite, expense);
@@ -10676,9 +10784,12 @@ export class V3Repository {
             },
           );
         const netProjectMinor = BigInt(verifiedProjectMinor ?? expense.amount_minor);
-        const refundCost = projectRefundMinor(expense.reimbursement_amount_minor, expense.amount_minor,
+        const corrected = expense.reimbursement_state === 'reimbursed' || expense.reimbursement_state === 'paid'
+          ? workerEntitlementForEdit(this.sqlite,expense.id) : settledExpenseCorrection(this.sqlite,expense.id);
+        const entitlement = corrected?.entitlementMinor ?? expense.reimbursement_amount_minor;
+        const refundCost = corrected ? settledEntitlementProjectMinor(this.sqlite,expense.id,corrected,expense.project_currency) : projectRefundMinor(entitlement, expense.amount_minor,
           expense.currency, expense.project_currency, verifiedProjectMinor);
-        const managedRefund = expense.who_paid === 'worker' && expense.receipt_reimbursement === 1;
+        const managedRefund = expense.who_paid === 'worker' && (corrected !== null || expense.receipt_reimbursement === 1);
         if (managedRefund && refundCost === null)
           throw new V3ConflictError(
             `Expense ${expense.id} needs an exact project-currency reimbursement projection`,
@@ -10715,11 +10826,10 @@ export class V3Repository {
           directCostMinor:
             engineCost && engineCost.amountMinor !== null ? engineCost.amountMinor.toString() : null,
           costModel: ACCOUNTING_PACK_COST_MODEL,
-          reimbursementAmountMinor: expense.reimbursement_amount_minor,
-          reimbursedAmountMinor:
-            expense.reimbursement_state === 'reimbursed'
-              ? expense.reimbursement_amount_minor
-              : null,
+          reimbursementAmountMinor: entitlement,
+          reimbursementCurrency: corrected?.currency ?? expense.currency,
+          reimbursedAmountMinor: corrected?.paidMinor ?? (['reimbursed','paid'].includes(expense.reimbursement_state) ? expense.reimbursement_amount_minor : null),
+          ...(corrected ? {reimbursementPayableMinor:corrected.payableMinor,reimbursementRecoverableMinor:corrected.recoverableMinor} : {}),
           commercialClassificationState: expense.commercial_classification_state,
           billingAmountMinor:
             expense.billing_amount_minor === null ? null : String(expense.billing_amount_minor),
@@ -10942,7 +11052,8 @@ export class V3Repository {
           );
         const legalEntityId = projectLegalEntityAt(row.project_id, row.spent_on);
         const key = `${row.worker_id}:${row.project_id}:${legalEntityId ?? 'unassigned'}`;
-        const amount = row.receipt_reimbursement === 1
+        const settled=workerEntitlementForEdit(this.sqlite,row.id);
+        const amount = settled ? settledEntitlementProjectMinor(this.sqlite,row.id,settled,row.project_currency) : row.receipt_reimbursement === 1
           ? projectRefundMinor(row.reimbursement_amount_minor, row.amount_minor, row.currency,
               row.project_currency, verifiedProjectMinor)
           : verifiedProjectMinor;
@@ -11968,6 +12079,7 @@ export class V3Repository {
         workerCosts,
         workerCostSegments,
         expenseRegister: expenses,
+        ...(receiptCorrections.length ? { receiptCorrections } : {}),
         ledger,
         sourceItems,
         commercialSourceManifest,

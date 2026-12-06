@@ -20,7 +20,7 @@
  * Exact bigint math in minor units.
  */
 import type { DatabaseSync } from 'node:sqlite';
-import { verifiedExpenseProjectAmountMinor } from '@ja/database';
+import { verifiedExpenseProjectAmountMinor, currentExpenseSql } from '@ja/database';
 
 export type ExpenseTotalMoney = { currency: string; amountMinor: string };
 export type ProjectExpenseTotals = {
@@ -107,6 +107,7 @@ export function summarizeExpenseTotals(
 
 type ExpenseRow = {
   id: string;
+  spent_on: string;
   currency: string;
   amount_minor: string;
   project_currency_amount_minor: string | null;
@@ -127,10 +128,10 @@ export function projectExpenseTotals(
   const currency = String(project?.currency ?? '');
   const rows = sqlite
     .prepare(
-      `SELECT e.id,e.currency,CAST(e.amount_minor AS TEXT) amount_minor,
+      `SELECT e.id,e.spent_on,e.currency,CAST(e.amount_minor AS TEXT) amount_minor,
               CAST(e.project_currency_amount_minor AS TEXT) project_currency_amount_minor,
               p.currency project_currency,e.client_treatment,e.billing_treatment,e.who_paid
-         FROM expense e JOIN project p ON p.id=e.project_id
+         FROM ${currentExpenseSql(sqlite)} e JOIN project p ON p.id=e.project_id
         WHERE e.project_id=? AND e.approval_state NOT IN ('draft','rejected','void')
           AND NOT EXISTS (
             SELECT 1 FROM record_correction_link rcl

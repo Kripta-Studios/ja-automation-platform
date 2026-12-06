@@ -1825,7 +1825,7 @@
                     : status(entry.approvalState)}</small
                 >
               </div>
-              <a class="secondary-link" href={`/j-aautomation/app/crew/time/${entry.id}`}
+              <a class="secondary-link" href={`/j-aautomation/app/crew/time/${entry.id}?lang=${locale}`}
                 >{entry.editable
                   ? t('Edit draft')
                   : entry.approvalState === 'needs_changes'

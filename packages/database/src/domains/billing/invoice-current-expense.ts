@@ -1,3 +1,4 @@
+import { currentExpenseSql } from '../expenses/current-expense.ts';
 import type { DatabaseSync } from 'node:sqlite';
 
 /** A correction of an approved receipt takes its place once the correction is approved. */
@@ -12,7 +13,7 @@ export function currentInvoiceExpenseSql(alias: 'e' | 'r' | 'expense'): string {
 
 export function currentInvoiceExpenseIds(sqlite: DatabaseSync, projectId: string, ids: readonly string[]): Set<string> {
   if (!ids.length) return new Set();
-  return new Set(sqlite.prepare(`SELECT e.id FROM expense e WHERE e.project_id=?
+  return new Set(sqlite.prepare(`SELECT e.id FROM ${currentExpenseSql(sqlite)} e WHERE e.project_id=?
     AND e.id IN (SELECT value FROM json_each(?)) AND ${currentInvoiceExpenseSql('e')}`)
     .all(projectId,JSON.stringify(ids)).map((row) => String(row.id)));
 }

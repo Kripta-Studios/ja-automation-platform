@@ -1,3 +1,4 @@
+import { currentExpenseSql } from '../expenses/current-expense.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { AssignmentExtrasResolver } from '../commercial/assignment-extras.ts';
 import { extraItemKey, extraItemLabel } from '../commercial/extra-items.ts';
@@ -228,7 +229,7 @@ export function planInvoiceNights(
       .prepare(
         `SELECT e.id,e.worker_id,e.spent_on,e.quantity,CAST(e.billing_amount_minor AS TEXT) billed,
                 i.id item_id,i.kind,i.name
-           FROM expense e JOIN assignment_extra_item i ON i.id=e.assignment_extra_item_id
+           FROM ${currentExpenseSql(sqlite)} e JOIN assignment_extra_item i ON i.id=e.assignment_extra_item_id
           WHERE e.id IN (${chunk.map(() => '?').join(',')}) AND e.quantity IS NOT NULL AND e.quantity>0
             AND i.counted='quantity'`,
       )

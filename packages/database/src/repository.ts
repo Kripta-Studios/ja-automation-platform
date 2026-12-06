@@ -1,3 +1,7 @@
+import { currentExpenseSql } from './domains/expenses/current-expense.ts';
+import { settledExpenseCorrection, type SettledExpenseCorrection } from './domains/expenses/settled-expense-correction.ts';
+import { dailyMinimumHolders, dailyMinimumLineId } from './domains/billing/daily-minimum-holders.ts';
+import { selectableDailyMinimums } from './domains/billing/selectable-daily-minimums.ts';
 import { storedAuditReason } from './core/optional-audit-reason.ts';
 import { resolveRepeatCharges, type RepeatCharge } from './domains/billing/invoice-repeat-charges.ts';
 import { invoiceHoursTax, taxableInvoiceHours } from './domains/billing/invoice-hours-tax.ts';
@@ -307,8 +311,10 @@ import {
 } from './domains/billing/time-readiness-records.ts';
 import {
   InvoiceCompositionService,
+  invoiceMilestoneScope,
   invoiceSourceSelected,
   readInvoiceCompositionSelection,
+  compositionSelectionForRebuild,
   type InvoiceCompositionInput,
   type InvoiceCompositionScope,
   type InvoiceCompositionSourceRef,
@@ -8444,7 +8450,7 @@ export class PortalRepository {
           `SELECT id,version,spent_on,amount_minor,currency,project_currency_amount_minor,
                   billing_amount_minor,billing_treatment,commercial_classification_state,
                   approval_state,finance_approved_at,billing_state
-             FROM expense WHERE project_id=? AND ${expenseScope.where}
+             FROM ${currentExpenseSql(this.sqlite)} AS expense WHERE project_id=? AND ${expenseScope.where}
                AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified')
                AND invoice_id IS NULL AND billing_state IN ('unlocked','locked')
                AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem')
@@ -8937,7 +8943,7 @@ export class PortalRepository {
                   CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,
                   CAST(billing_amount_minor AS TEXT) billing_amount_minor,
                   commercial_classification_state
-             FROM expense
+             FROM ${currentExpenseSql(this.sqlite)} AS expense
             WHERE project_id=? AND ${expenseScope.where}
               AND approval_state NOT IN ('rejected','void')
               AND billing_state IN ('unlocked','locked')
@@ -8977,7 +8983,7 @@ export class PortalRepository {
       );
       const pending = this.sqlite
         .prepare(
-          `SELECT id FROM expense WHERE project_id=? AND ${expenseScope.where} AND invoice_id IS NULL AND approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem') OR ${UNCLASSIFIED_REVIEWED_EXPENSE_SQL}) AND (approval_state!='approved' OR finance_approved_at IS NULL) AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL}`,
+          `SELECT id FROM ${currentExpenseSql(this.sqlite)} AS expense WHERE project_id=? AND ${expenseScope.where} AND invoice_id IS NULL AND approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem') OR ${UNCLASSIFIED_REVIEWED_EXPENSE_SQL}) AND (approval_state!='approved' OR finance_approved_at IS NULL) AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL}`,
         )
         .all(rule.project_id, ...expenseScope.args) as Array<{ id: string }>;
       reasons.push(
@@ -8987,7 +8993,7 @@ export class PortalRepository {
       );
       const missingProjections = this.sqlite
         .prepare(
-          `SELECT id,currency FROM expense
+          `SELECT id,currency FROM ${currentExpenseSql(this.sqlite)} AS expense
             WHERE project_id=? AND ${expenseScope.where} AND invoice_id IS NULL
               AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified')
               AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem')
@@ -9055,16 +9061,20 @@ export class PortalRepository {
       excludedSourceCount += Math.max(0, candidates.length - eligibleExpenses.length);
     }
     if (rule.stream_type === 'milestone') {
+      const milestoneScope = invoiceMilestoneScope(
+        periodStart, periodEnd, selection?.filter((ref) => ref.type === 'milestone').map((ref) => ref.id),
+      );
       const milestones = this.sqlite
         .prepare(
-          "SELECT id FROM project_milestone WHERE project_id=? AND approval_state='approved' AND invoice_id IS NULL AND (due_on IS NULL OR due_on BETWEEN ? AND ?)",
+          `SELECT id FROM project_milestone WHERE project_id=? AND approval_state IN ('approved','final') AND invoice_id IS NULL AND ${milestoneScope.where}`,
         )
-        .all(rule.project_id, periodStart, periodEnd) as Array<{ id: string }>;
-      includedSourceCount = milestones.filter(
+        .all(rule.project_id, ...milestoneScope.args) as Array<{ id: string }>;
+      const selectedMilestones = milestones.filter(milestone => invoiceSourceSelected(selection, 'milestone', milestone.id));
+      includedSourceCount = selectedMilestones.filter(
         (milestone) => !otherDraftReservations.has(`milestone:${milestone.id}`),
       ).length;
       reasons.push(
-        ...milestones
+        ...selectedMilestones
           .filter((milestone) => otherDraftReservations.has(`milestone:${milestone.id}`))
           .map((milestone) => ({ code: 'source_already_reserved', sourceId: milestone.id })),
       );
@@ -9128,6 +9138,76 @@ export class PortalRepository {
     } as const;
   }
 
+  private invoiceMinimumDays(
+    principal: Principal | null,
+    projectId: string,
+    billingRuleId: string,
+    periodStart: string,
+    periodEnd: string,
+    selection: readonly InvoiceCompositionSourceRef[] | undefined,
+    pricedDays: ReadonlyMap<
+      string,
+      { workerId: string; workDate: string; minutes: number; rate: bigint; sourceIds?: Set<string> }
+    >,
+  ) {
+    if (!selection) {
+      // When another invoice already charged some hours of this day, its frozen minutes also
+      // count toward the contractual threshold. Only the residual can be billed.
+      const prior = this.sqlite
+        .prepare(
+          `SELECT t.worker_id AS workerId,t.work_date AS workDate,
+            SUM(COALESCE(json_extract(l.snapshot_json,'$.commercialBilledMinutes'),l.quantity_numerator)) AS minutes,
+            MAX(l.unit_price_minor) AS rate
+           FROM time_entry t JOIN invoice i ON i.id=t.invoice_id
+           JOIN invoice_line l ON l.invoice_id=i.id AND l.source_type='time' AND l.source_id=t.id
+          WHERE t.project_id=? AND t.work_date BETWEEN ? AND ? AND l.quantity_denominator=60
+            AND i.state NOT IN ('draft','void','cancelled','superseded')
+          GROUP BY t.worker_id,t.work_date`,
+        )
+        .all(projectId, periodStart, periodEnd) as {
+        workerId: string;
+        workDate: string;
+        minutes: number;
+        rate: number;
+      }[];
+      const history = new Map(prior.map((row) => [row.workerId + ':' + row.workDate, row]));
+      return [...pricedDays.values()].map((day) => {
+        const old = history.get(day.workerId + ':' + day.workDate);
+        return {
+          ...day,
+          sourceIds: day.sourceIds ?? new Set<string>(),
+          minutes: day.minutes + (old?.minutes ?? 0),
+          rate: old && BigInt(old.rate) > day.rate ? BigInt(old.rate) : day.rate,
+        };
+      });
+    }
+    const ids = selection.filter((ref) => ref.type === 'minimum_top_up').map((ref) => ref.id);
+    if (!ids.length || !principal) return [];
+    const selectedHours = new Set(
+      selection.filter((ref) => ref.type === 'time').map((ref) => ref.id),
+    );
+    return selectableDailyMinimums(
+      this.sqlite,
+      principal,
+      { projectId, billingRuleId, periodStart, periodEnd },
+      ids,
+    )
+      .filter((source) => ids.includes(source.id))
+      .map((source) => {
+        const day = pricedDays.get(source.workerId + ':' + source.date);
+        const entireDay =
+          day &&
+          day.minutes === source.workedMinutes &&
+          source.selectedDependencies.every((id) => selectedHours.has(id));
+        return {
+          workerId: source.workerId,
+          workDate: source.date,
+          minutes: source.workedMinutes,
+          rate: entireDay ? day.rate : BigInt(source.rateMinor),
+          sourceIds: new Set(source.selectedDependencies),
+        };
+      });
+  }
   /** Read-only mirror of the draft's positive-subtotal gate. Keep money in minor units. */
   private hasPositiveDraftAmount(
     rule: {
@@ -9229,7 +9309,11 @@ export class PortalRepository {
         .prepare('SELECT client_daily_minimum_minutes FROM project WHERE id=?')
         .get(rule.project_id) as { client_daily_minimum_minutes: number | null } | undefined;
       if (minimum?.client_daily_minimum_minutes) {
-        for (const day of daily.values()) {
+        const days = this.invoiceMinimumDays(principal,rule.project_id,billingRuleId,periodStart,periodEnd,selection,daily);
+        const holders = dailyMinimumHolders(this.sqlite,rule.project_id);
+        for (const day of days) {
+          const holder=holders.get(dailyMinimumLineId(rule.project_id,day.workerId,day.workDate));
+          if (holder && holder.id !== existingInvoiceId) continue;
           if (
             this.invoiceOverrideScope?.value.people.some(
               (person) => person.workerId === day.workerId && person.billedMinutes !== null,
@@ -9257,7 +9341,7 @@ export class PortalRepository {
       const expenseScope = invoiceExpenseScope(periodStart, periodEnd, selection);
       const expenses = this.sqlite
         .prepare(
-          `SELECT id,CAST(amount_minor AS TEXT) amount_minor,CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,CAST(billing_amount_minor AS TEXT) billing_amount_minor FROM expense WHERE project_id=? AND ${expenseScope.where} AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem') AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
+          `SELECT id,CAST(amount_minor AS TEXT) amount_minor,CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,CAST(billing_amount_minor AS TEXT) billing_amount_minor FROM ${currentExpenseSql(this.sqlite)} AS expense WHERE project_id=? AND ${expenseScope.where} AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem') AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
         )
         .all(rule.project_id, ...expenseScope.args) as Array<{
         id: string;
@@ -9282,7 +9366,7 @@ export class PortalRepository {
         );
         const reduced = nights.reduce.get(expense.id);
         const quantity = reduced
-          ? (this.sqlite.prepare('SELECT quantity FROM expense WHERE id=?').get(expense.id) as { quantity: number })
+          ? (this.sqlite.prepare(`SELECT quantity FROM ${currentExpenseSql(this.sqlite)} WHERE id=?`).get(expense.id) as { quantity: number })
               .quantity
           : 0;
         lines.push({
@@ -9298,15 +9382,18 @@ export class PortalRepository {
           amount: line.amountMinor,
         });
     } else if (rule.stream_type === 'milestone') {
+      const milestoneScope = invoiceMilestoneScope(
+        periodStart, periodEnd, selection?.filter((ref) => ref.type === 'milestone').map((ref) => ref.id),
+      );
       const milestones = this.sqlite
         .prepare(
-          "SELECT id,CAST(amount_minor AS TEXT) amount_minor FROM project_milestone WHERE project_id=? AND approval_state='approved' AND invoice_id IS NULL AND (due_on IS NULL OR due_on BETWEEN ? AND ?) ORDER BY due_on,id",
+          `SELECT id,CAST(amount_minor AS TEXT) amount_minor FROM project_milestone WHERE project_id=? AND approval_state IN ('approved','final') AND invoice_id IS NULL AND ${milestoneScope.where} ORDER BY due_on,id`,
         )
-        .all(rule.project_id, periodStart, periodEnd) as Array<{
+        .all(rule.project_id, ...milestoneScope.args) as Array<{
         id: string;
         amount_minor: string;
       }>;
-      for (const milestone of milestones)
+      for (const milestone of milestones.filter(row => invoiceSourceSelected(selection, 'milestone', row.id)))
         lines.push({
           sourceType: 'milestone',
           sourceId: milestone.id,
@@ -9595,7 +9682,7 @@ export class PortalRepository {
         )
           throw new ConflictError('Reserved source cannot be approved');
         const state = String(row.approval_state);
-        const skip = (reason: string) => skipped.push({ type: ref.type, id: ref.id, reason });
+        const skip = (reason: string) => skipped.push({ type: time ? 'time' : 'expense', id: ref.id, reason });
         // Finance approves only what the worker sent. The Owner has absolute powers on every
         // user (owner decision 2026-11-25, superseding 2026-11-19): any draft or returned entry
         // is submitted on the person's behalf and approved in one audited step.
@@ -11041,7 +11128,10 @@ export class PortalRepository {
           .prepare('SELECT client_daily_minimum_minutes FROM project WHERE id=?')
           .get(rule.project_id) as { client_daily_minimum_minutes: number | null } | undefined;
         if (minimum?.client_daily_minimum_minutes) {
-          for (const day of daily.values()) {
+          const days = this.invoiceMinimumDays(principal,rule.project_id,billingRuleId,periodStart,periodEnd,selection,daily);
+          const holders = dailyMinimumHolders(this.sqlite,rule.project_id);
+          for (const day of days) {
+            if (holders.has(dailyMinimumLineId(rule.project_id,day.workerId,day.workDate))) continue;
             // Billed hours set for this invoice are final: no daily-minimum top-up on top.
             if (
               overrides?.people.some(
@@ -11116,7 +11206,7 @@ export class PortalRepository {
         const expenseScope = invoiceExpenseScope(periodStart, periodEnd, selection);
         const rows = this.sqlite
           .prepare(
-            `SELECT id,spent_on,vendor,category,description,currency,amount_minor,project_currency_amount_minor,billing_amount_minor,billing_treatment,commercial_classification_state,version,quantity,unit_amount_minor,assignment_extra_item_id FROM expense WHERE project_id=? AND ${expenseScope.where} AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem')) AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
+            `SELECT id,spent_on,vendor,category,description,currency,amount_minor,project_currency_amount_minor,billing_amount_minor,billing_treatment,commercial_classification_state,version,quantity,unit_amount_minor,assignment_extra_item_id FROM ${currentExpenseSql(this.sqlite)} AS expense WHERE project_id=? AND ${expenseScope.where} AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem')) AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
           )
           .all(rule.project_id, ...expenseScope.args) as Array<{
           id: string;
@@ -11235,11 +11325,14 @@ export class PortalRepository {
           );
         }
       } else if (rule.stream_type === 'milestone') {
+        const milestoneScope = invoiceMilestoneScope(
+          periodStart, periodEnd, selection?.filter((ref) => ref.type === 'milestone').map((ref) => ref.id),
+        );
         const milestones = this.sqlite
           .prepare(
-            "SELECT id,name,description,amount_minor,currency,due_on,version FROM project_milestone WHERE project_id=? AND approval_state='approved' AND invoice_id IS NULL AND (due_on IS NULL OR due_on BETWEEN ? AND ?) ORDER BY due_on,id",
+            `SELECT id,name,description,amount_minor,currency,due_on,version FROM project_milestone WHERE project_id=? AND approval_state IN ('approved','final') AND invoice_id IS NULL AND ${milestoneScope.where} ORDER BY due_on,id`,
           )
-          .all(rule.project_id, periodStart, periodEnd) as Array<{
+          .all(rule.project_id, ...milestoneScope.args) as Array<{
           id: string;
           name: string;
           description: string | null;
@@ -11249,6 +11342,7 @@ export class PortalRepository {
           version: number;
         }>;
         for (const milestone of milestones) {
+          if (!invoiceSourceSelected(selection, 'milestone', milestone.id)) continue;
           if (milestone.currency !== rule.currency)
             throw new ValidationError('Milestone currency does not match the billing stream');
           const amount = money(rule.currency, BigInt(milestone.amount_minor));
@@ -11622,16 +11716,7 @@ export class PortalRepository {
         principal,
         undefined,
         { invoiceId, version: expectedVersion, reason: auditReason },
-        readInvoiceCompositionSelection(this.sqlite, invoiceId)?.map((source) => ({
-          ...source,
-          version: Number(
-            this.sqlite
-              .prepare(
-                `SELECT version FROM ${source.type === 'time' ? 'time_entry' : 'expense'} WHERE id=?`,
-              )
-              .get(source.id)?.version ?? source.version,
-          ),
-        })),
+        compositionSelectionForRebuild(this.sqlite, invoiceId, principal),
           );
         } finally {
           this.invoiceOverrideScope = previousScope;
@@ -14035,7 +14120,7 @@ export class PortalRepository {
         if (source.source_type === 'milestone') {
           const changed = this.sqlite
             .prepare(
-              "UPDATE project_milestone SET invoice_id=?,updated_at=? WHERE id=? AND invoice_id IS NULL AND approval_state='approved'",
+              "UPDATE project_milestone SET invoice_id=?,updated_at=? WHERE id=? AND invoice_id IS NULL AND approval_state IN ('approved','final')",
             )
             .run(invoiceId, issuedAt, source.source_id);
           if (changed.changes !== 1)
@@ -14331,7 +14416,7 @@ export class PortalRepository {
       } else if (source.source_type === 'expense') {
         const row = this.sqlite
           .prepare(
-            `SELECT version,approval_state,finance_approved_at,commercial_classification_state,client_treatment,billing_treatment,currency,project_currency_amount_minor,billing_amount_minor,invoice_id FROM expense WHERE id=? AND ${currentInvoiceExpenseSql('expense')}`,
+            `SELECT version,approval_state,finance_approved_at,commercial_classification_state,client_treatment,billing_treatment,currency,project_currency_amount_minor,billing_amount_minor,invoice_id FROM ${currentExpenseSql(this.sqlite)} AS expense WHERE id=? AND ${currentInvoiceExpenseSql('expense')}`,
           )
           .get(source.source_id) as
           | {
@@ -14381,7 +14466,7 @@ export class PortalRepository {
         if (
           !row ||
           row.version !== source.source_version ||
-          row.approval_state !== 'approved' ||
+          !['approved','final'].includes(row.approval_state) ||
           row.invoice_id
         )
           throw new ConflictError(`Milestone source ${source.source_id} changed`);
@@ -14772,7 +14857,7 @@ export class PortalRepository {
       .get(...projectFilter, ...projectFilter) as { count: number };
     const expenses = this.sqlite
       .prepare(
-        `SELECT e.currency,CAST(sum(e.amount_minor) AS TEXT) minor FROM expense e JOIN project p ON p.id=e.project_id${where}${where ? ' AND' : ' WHERE'} p.status<>'archived' AND e.approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=e.id AND correction.approval_state='approved') OR (rcl.correction_id=e.id AND correction.approval_state<>'approved'))) GROUP BY e.currency ORDER BY e.currency`,
+        `SELECT e.currency,CAST(sum(e.amount_minor) AS TEXT) minor FROM ${currentExpenseSql(this.sqlite)} e JOIN project p ON p.id=e.project_id${where}${where ? ' AND' : ' WHERE'} p.status<>'archived' AND e.approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=e.id AND correction.approval_state='approved') OR (rcl.correction_id=e.id AND correction.approval_state<>'approved'))) GROUP BY e.currency ORDER BY e.currency`,
       )
       .all(...projectFilter) as Array<{ currency: string; minor: string }>;
     const invoices = this.sqlite
@@ -17016,8 +17101,8 @@ export class PortalRepository {
     const rows = this.sqlite
       .prepare(
         `SELECT ${columns},p.project_number
-         FROM expense e JOIN project p ON p.id=e.project_id
-         WHERE e.worker_id=? ORDER BY e.spent_on DESC,e.created_at DESC LIMIT 100`,
+         FROM ${currentExpenseSql(this.sqlite)} e JOIN project p ON p.id=e.project_id
+         WHERE e.source_receipt_removed=0 AND e.worker_id=? ORDER BY e.spent_on DESC,e.created_at DESC LIMIT 100`,
       )
       .all(principal.userId);
     if (this.canSeeFinanceFields(principal)) return rows;
@@ -17039,7 +17124,7 @@ export class PortalRepository {
 
   listExpensesForScope(principal: Principal) {
     this.assertReadable(principal);
-    const clauses = ['1=1'];
+    const clauses = ["e.source_receipt_removed=0"];
     const values: Array<string> = [];
     let withClause = '';
     if (principal.role === 'worker') {
@@ -17105,7 +17190,7 @@ export class PortalRepository {
                 (SELECT rec.recorded_by_user_id FROM crew_expense_recorder rec
                   WHERE rec.expense_id=e.id LIMIT 1) crew_recorded_by_user_id,
                 p.project_number,p.name project_name,u.name worker_name,c.display_name client_name
-         FROM expense e JOIN project p ON p.id=e.project_id JOIN user u ON u.id=e.worker_id JOIN client c ON c.id=p.client_id
+         FROM ${currentExpenseSql(this.sqlite)} e JOIN project p ON p.id=e.project_id JOIN user u ON u.id=e.worker_id JOIN client c ON c.id=p.client_id
          WHERE ${clauses.join(' AND ')}
          ORDER BY e.spent_on DESC,e.created_at DESC`,
       )
@@ -17135,10 +17220,10 @@ export class PortalRepository {
                 WHERE r.expense_id=e.id LIMIT 1) linked_pair_time_state,
               1 crew_recorded,rec.recorded_by_user_id crew_recorded_by_user_id,
               p.project_number,p.name project_name,u.name worker_name,c.display_name client_name
-       FROM crew_expense_recorder rec JOIN expense e ON e.id=rec.expense_id
+       FROM crew_expense_recorder rec JOIN ${currentExpenseSql(this.sqlite)} e ON e.id=rec.expense_id
        JOIN project p ON p.id=e.project_id JOIN user u ON u.id=e.worker_id
        JOIN client c ON c.id=p.client_id
-       WHERE rec.recorded_by_user_id=? AND e.worker_id<>?
+       WHERE e.source_receipt_removed=0 AND rec.recorded_by_user_id=? AND e.worker_id<>?
        ORDER BY e.spent_on DESC,e.created_at DESC`,
       )
       .all(principal.userId, principal.userId) as Array<Record<string, unknown>>;
@@ -17276,6 +17361,7 @@ export class PortalRepository {
     description: string;
     category: string;
     reimbursementAmountMinor: string;
+    settlementCorrection?: SettledExpenseCorrection;
     currency: string;
     approvalState: string;
     reimbursementState: string;
@@ -17352,29 +17438,33 @@ export class PortalRepository {
       reimbursed_at: string | null;
       classification_state: string | null;
     }>;
-    return rows.map((row) => ({
-      id: row.id,
-      projectNumber: row.project_number,
-      spentOn: row.spent_on,
-      vendor: row.vendor ?? '',
-      description: row.description,
-      category: row.category,
-      // Keep SQLite's exact minor-unit text all the way to the export layer.
-      // Worker reimbursement is an obligation in the expense/source currency.
-      // Project-currency projection belongs to project economics and must not
-      // silently redenominate what the worker is owed. Aggregate callers reject
-      // mixed currencies instead of adding unlike minor units.
-      reimbursementAmountMinor: String(
-        row.receipt_reimbursement === 1 && row.classification_state === 'classified'
-          ? (row.reimbursement_amount_minor ?? row.amount_minor)
-          : row.amount_minor,
-      ),
-      currency: row.source_currency,
-      approvalState: row.approval_state,
-      reimbursementState: row.reimbursement_state ?? 'pending',
-      expectedReimbursementOn: row.expected_reimbursement_on,
-      reimbursedAt: row.reimbursed_at,
-    }));
+    return rows.map((row) => {
+      const correction = settledExpenseCorrection(this.sqlite, row.id);
+      return {
+        ...(correction ? {settlementCorrection:correction} : {}),
+        id: row.id,
+        projectNumber: row.project_number,
+        spentOn: row.spent_on,
+        vendor: row.vendor ?? '',
+        description: row.description,
+        category: row.category,
+        // Keep SQLite's exact minor-unit text all the way to the export layer.
+        // Worker reimbursement is an obligation in the expense/source currency.
+        // Project-currency projection belongs to project economics and must not
+        // silently redenominate what the worker is owed. Aggregate callers reject
+        // mixed currencies instead of adding unlike minor units.
+        reimbursementAmountMinor: correction?.entitlementMinor ?? String(
+          row.receipt_reimbursement === 1 && row.classification_state === 'classified'
+            ? (row.reimbursement_amount_minor ?? row.amount_minor)
+            : row.amount_minor,
+        ),
+        currency: row.source_currency,
+        approvalState: row.approval_state,
+        reimbursementState: row.reimbursement_state ?? 'pending',
+        expectedReimbursementOn: row.expected_reimbursement_on,
+        reimbursedAt: row.reimbursed_at,
+      };
+    });
   }
 
   /**
@@ -17461,7 +17551,7 @@ export class PortalRepository {
       .prepare(
         `SELECT ${expenseColumns},p.project_number,p.name project_name,
                 p.site_name,${principal.role === 'project_manager' ? '' : 'p.currency project_currency,'}u.name worker_name,u.email worker_email
-         FROM expense e JOIN project p ON p.id=e.project_id JOIN user u ON u.id=e.worker_id
+         FROM ${currentExpenseSql(this.sqlite)} e JOIN project p ON p.id=e.project_id JOIN user u ON u.id=e.worker_id
          WHERE e.id=?`,
       )
       .get(id) as Record<string, unknown> | undefined;

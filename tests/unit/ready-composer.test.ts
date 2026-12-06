@@ -4,6 +4,7 @@ import {
   readyComposerKeys,
 } from '../../apps/portal/src/lib/portal/ready-composer';
 import { encodeReadySelection } from '../../apps/portal/src/lib/portal/ready-selection';
+import { readyInvoiceHref, readyRuleGroups } from '../../apps/portal/src/lib/portal/ready-detail';
 
 const url = new URL(
   'https://app.test/app/billing?mode=selected-sources&project=p&billingRuleId=combined&currency=EUR&periodStart=2026-09-01&periodEnd=2026-09-02',
@@ -13,6 +14,23 @@ const refs = [
   { type: 'expense', id: 'hotel', version: 1, amountMinor: '2000' },
 ] as const;
 const hash = encodeReadySelection(refs);
+
+it('retains individual daily minima and undated milestones across the Ready invoice handoff', () => {
+  const rows = [
+    { type: 'milestone', id: 'm', version: 3, amount: '190000', day: '', eligibleRuleIds: ['fixed'], undatedRuleStarts: { fixed: '2026-03-01' } },
+    { type: 'minimum_top_up', id: 'daily-minimum:p:w:2026-09-10', version: 1, amount: '5000', day: '2026-09-10', eligibleRuleIds: ['labor'] },
+    { type: 'time', id: 't', version: 2, amount: '5000', day: '2026-09-10', eligibleRuleIds: ['labor','combined'] },
+  ];
+  expect(readyInvoiceHref('', 'en', 'p', 'EUR', rows)).toBe('');
+  const groups = readyRuleGroups(rows);
+  expect(groups.map(group => group.map(row => row.id))).toEqual([[rows[1]!.id,'t'],['m']]);
+  for (const row of rows.slice(0, 2)) {
+    const target = new URL(readyInvoiceHref('', 'en', 'p', 'EUR', [row]), 'https://app.test');
+    const selected = readReadyComposerSelection(target, target.hash);
+    expect(selected?.sources).toEqual([{type:row.type,id:row.id,version:row.version,amountMinor:row.amount}]);
+    expect(selected?.periodStart).toBe(row.day || '2026-03-01');
+  }
+});
 const selection = readReadyComposerSelection(url, hash)!;
 const rows = refs.map((ref) => ({
   ...ref,

@@ -24,6 +24,8 @@ import { datedPolicyTable } from '../commercial/policy-dates.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { canManageBilling, type Principal } from '@ja/domain';
 import { convertExact, hourlyRateForMinutes, isCurrency, money, type Currency } from '@ja/money';
+import { correctedExpenseIds } from '../expenses/current-expense.ts';
+import { dailyMinimumHolders, dailyMinimumLineId } from '../billing/daily-minimum-holders.ts';
 import { workerExtraCharges, type ExtraCharge } from '../commercial/assignment-extras.ts';
 import { EXTRA_ITEM_KINDS, extraItemLabel } from '../commercial/extra-items.ts';
 import { withCommercialRuleSnapshot } from '../commercial/assignment-commercial-terms.ts';
@@ -97,6 +99,7 @@ type InvoiceRow = {
   period_end: string;
   subtotal: string;
   credit_note: number;
+  has_period_lines: number;
 };
 
 type LineRow = {
@@ -321,15 +324,27 @@ export class FinanceEngine {
     // ---- Live invoices of the project overlapping the period -------------------------------
     const invoiceRows = this.sqlite
       .prepare(
-        `SELECT i.id,i.state,i.invoice_number,i.issued_at,i.period_start,i.period_end,
+        `WITH period AS (SELECT ? AS first_day, ? AS last_day)
+         SELECT i.id,i.state,i.invoice_number,i.issued_at,i.period_start,i.period_end,
+                CASE WHEN i.period_end>=period.first_day AND i.period_start<=period.last_day THEN 1
+                     WHEN EXISTS (SELECT 1 FROM invoice_line l
+                       LEFT JOIN expense e ON l.source_type='expense' AND e.id=l.source_id
+                       WHERE l.invoice_id=i.id AND (
+                         COALESCE(e.spent_on,json_extract(l.snapshot_json,'$.work_date'),
+                           json_extract(l.snapshot_json,'$.workDate'),json_extract(l.snapshot_json,'$.due_on'))
+                           BETWEEN period.first_day AND period.last_day
+                         OR EXISTS (SELECT 1 FROM json_each(l.snapshot_json,'$.extraUnits') u
+                           WHERE (CASE WHEN length(u.value)=7 THEN u.value||'-01' ELSE u.value END)
+                                 BETWEEN period.first_day AND period.last_day))) THEN 1
+                     ELSE 0 END AS has_period_lines,
                 CAST(COALESCE((SELECT r.subtotal_minor FROM invoice_revision r WHERE r.invoice_id=i.id
                   ORDER BY r.revision_number DESC LIMIT 1),i.subtotal_minor) AS TEXT) subtotal,
                 EXISTS(SELECT 1 FROM invoice_adjustment ia WHERE ia.adjustment_invoice_id=i.id
                   AND ia.adjustment_type='credit') credit_note
-           FROM invoice i
+           FROM invoice i CROSS JOIN period
           WHERE i.project_id=? AND i.state NOT IN (${DEAD_INVOICE_STATES.map(() => '?').join(',')})`,
       )
-      .all(projectId, ...DEAD_INVOICE_STATES) as InvoiceRow[];
+      .all(from, to, projectId, ...DEAD_INVOICE_STATES) as InvoiceRow[];
     const invoices: ProjectEconomics['invoices'] = new Map();
     for (const row of invoiceRows)
       invoices.set(row.id, {
@@ -374,7 +389,7 @@ export class FinanceEngine {
     }
 
     const overlapping = invoiceRows.filter(
-      (invoice) => invoice.credit_note !== 1 && invoice.period_end >= from && invoice.period_start <= to,
+      (invoice) => invoice.credit_note !== 1 && invoice.has_period_lines === 1,
     );
     const expenseDates = new Map<string, ExpenseFacts>();
     const expenseInfo = (id: string): ExpenseFacts => {
@@ -495,7 +510,7 @@ export class FinanceEngine {
             });
           }
         } else {
-          const date = iso(snapshot.workDate ?? fallbackDate);
+          const date = iso(snapshot.workDate ?? (row.source_type === 'milestone' ? snapshot.due_on ?? invoice.period_end : fallbackDate));
           if (!inPeriod(date)) continue;
           const kind: EconomicLineKind =
             row.source_type === 'milestone'
@@ -507,7 +522,7 @@ export class FinanceEngine {
             ...common,
             workerId: snapshot.workerId ? String(snapshot.workerId) : null,
             date,
-            source: { kind: row.source_type === 'milestone' ? 'milestone' : 'adjustment', id: row.source_id, version: 1 },
+            source: { kind: row.source_type === 'milestone' ? 'milestone' : 'adjustment', id: row.source_id, version: Number(snapshot.version ?? 1) },
             kind,
             name: row.description,
             quantity: '1',
@@ -639,16 +654,13 @@ export class FinanceEngine {
       for (const charge of labor.extras) this.pushExtraUnits(push, charge, 'income', currency, inPeriod, null, 'not_invoiced');
     }
     if (project.billing_model !== 'internal' && principal) {
+      const heldMinimums = dailyMinimumHolders(this.sqlite,projectId);
       for (const source of (finance.approvedUnbilledSources ?? []) as Array<Record<string, unknown>>) {
         const type = String(source.sourceType);
         if (type !== 'expense' && type !== 'minimum_top_up' && type !== 'milestone') continue;
         if (fixedOrInternal && type === 'minimum_top_up') continue;
         if (heldByDraft.has(`${type}:${String(source.sourceId)}`)) continue;
-        if (
-          type === 'minimum_top_up' &&
-          Array.isArray(source.sourceTimeIds) &&
-          (source.sourceTimeIds as unknown[]).some((id) => draftTime.has(String(id)))
-        )
+        if (type === 'minimum_top_up' && heldMinimums.has(dailyMinimumLineId(projectId,String(source.workerId),String(source.workDate))))
           continue;
         const amount = String(source.amountMinor ?? '0');
         const date = iso(source.spentOn ?? source.workDate ?? source.dueOn ?? to);
@@ -684,6 +696,7 @@ export class FinanceEngine {
 
     // ---- Cost of issued invoices: frozen rows --------------------------------------------
     const r4Schema = hasR4CostSnapshotSchema(this.sqlite);
+    const revisedExpenses = correctedExpenseIds(this.sqlite, projectId);
     const frozenR4 = new Set<string>();
     if (r4Schema)
       for (const [invoiceId, info] of invoices) {
@@ -696,7 +709,7 @@ export class FinanceEngine {
           const date = iso(terms.date ?? row.effective_at);
           if (!inPeriod(date)) continue;
           const unconverted = terms.unconverted === true;
-          push({
+          const snapshot: Parameters<typeof push>[0] = {
             invoiceId,
             workerId: row.worker_id,
             workerName: typeof terms.workerName === 'string' ? terms.workerName : undefined,
@@ -725,7 +738,14 @@ export class FinanceEngine {
             basis: (terms.basis as EconomicLineBasis) ?? 'invoiced',
             termSource: 'invoice',
             flags: [],
-          });
+          };
+          push(snapshot);
+          if (snapshot.source.kind === 'expense' && revisedExpenses.has(snapshot.source.id)) {
+            const reverse = (amount: string) => (-BigInt(amount)).toString();
+            push({ ...snapshot, name: 'Receipt cost correction', amountMinor: reverse(snapshot.amountMinor),
+              unitMinor: snapshot.unitMinor === null ? null : reverse(snapshot.unitMinor),
+              convertedMinor: snapshot.convertedMinor === null ? null : reverse(snapshot.convertedMinor) });
+          }
         }
       }
 
@@ -934,11 +954,37 @@ export class FinanceEngine {
       if (!inPeriod(date)) continue;
       const invoiceId = expense.invoiceId ? String(expense.invoiceId) : null;
       const onIssued = costIssued(invoiceId);
-      if (onIssued && invoiceId && frozenR4.has(invoiceId)) continue;
+
       const kind: EconomicLineKind = paidBy === 'worker' ? 'expense_refund' : 'company_expense';
       const workerId = expense.workerId ? String(expense.workerId) : null;
       const basis: EconomicLineBasis = onIssued || pricedExpense.has(id) ? 'invoiced' : 'not_invoiced';
-      if (onIssued && invoiceId) {
+      // A settled reimbursement correction changes current cost without rewriting the issued snapshot.
+      if (!revisedExpenses.has(id) && onIssued && invoiceId && expense.correctedSettlementMinor != null) {
+        const original = frozenR4.has(invoiceId)
+          ? lines.filter(line => line.invoiceId === invoiceId && line.kind === 'expense_refund' &&
+                line.source.kind === 'expense' && line.source.id === id)
+          : [];
+        const old = frozenR4.has(invoiceId) ? null : this.oldSnapshotAmount(invoiceId, 'expense', id);
+        if (frozenR4.has(invoiceId) || old !== null) {
+          const receiptCurrency = String(expense.reimbursementCurrency ?? expense.recordedCurrency);
+          // A legacy snapshot stores only a project currency amount. Reverse it in its recorded
+          // currency, then value the current entitlement independently in the receipt currency.
+          const corrected = BigInt(String(expense.correctedSettlementMinor));
+          const comparable = original.every(line => line.currency === receiptCurrency);
+          const parts = comparable && (old === null || currency === receiptCurrency)
+            ? [{ amount: corrected - original.reduce((sum,line) => sum + BigInt(line.amountMinor), old ?? 0n), unit: receiptCurrency }]
+            : [...original.map(line => ({amount:-BigInt(line.amountMinor),unit:line.currency})),
+                ...(old === null ? [] : [{amount:-old,unit:currency}]), {amount:corrected,unit:receiptCurrency}];
+          for (const part of parts) {
+            if (part.amount === 0n) continue;
+            push({ invoiceId: null, workerId, date, source:{kind:'expense',id,version:1}, side:'cost', kind:'expense_refund',
+              name:'Worker reimbursement correction', quantity:'1', unit:'unit',unitMinor:null, amountMinor:part.amount.toString(),
+              currency:part.unit, ...convertCost(this.rates,part.amount,part.unit,currency,date), basis,termSource:null,flags:[] });
+          }
+        }
+      }
+      if (!revisedExpenses.has(id) && onIssued && invoiceId && frozenR4.has(invoiceId)) continue;
+      if (!revisedExpenses.has(id) && onIssued && invoiceId) {
         const old = this.oldSnapshotAmount(invoiceId, 'expense', id);
         if (old !== null) {
           if (old !== 0n)
@@ -1003,7 +1049,7 @@ export class FinanceEngine {
         kind,
         ...extraOfExpense(facts),
         name: String(expense.description ?? ''),
-        ...quantityOf(BigInt(line.amountMinor), facts.quantity),
+        ...quantityOf(BigInt(line.amountMinor), revisedExpenses.has(id) ? Number(expense.quantity ?? 1) : facts.quantity),
         ...line,
         ...confirmedFx,
         basis,
@@ -1371,7 +1417,7 @@ export function expenseCostLine(
   EconomicLine,
   'amountMinor' | 'currency' | 'convertedMinor' | 'rate' | 'rateDate' | 'rateSource' | 'state' | 'flags'
 > | null {
-  const recordedCurrency = String(expense.recordedCurrency ?? projectCurrency);
+  const recordedCurrency = String((expense.paidBy === 'worker' ? expense.reimbursementCurrency : null) ?? expense.recordedCurrency ?? projectCurrency);
   const recorded = BigInt(String(expense.recordedAmountMinor ?? '0'));
   const reimbursement =
     expense.reimbursementAmountMinor === null || expense.reimbursementAmountMinor === undefined

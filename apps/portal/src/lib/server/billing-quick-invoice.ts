@@ -48,7 +48,7 @@ import { clientBillingIssues } from '../portal/client-billing-issues';
 
 import { combinedInvoiceProfit, quickInvoiceProfit, type QuickInvoiceProfit } from './invoice-profit';
 import { createHash } from 'node:crypto';
-import { currentInvoiceExpenseIds, currentInvoiceExpenseSql, canonicalJson, resolveRepeatCharges, recordAuditEvent, type RepeatCharge } from '@ja/database';
+import { currentExpenseSql, currentInvoiceExpenseIds, currentInvoiceExpenseSql, canonicalJson, resolveRepeatCharges, recordAuditEvent, type RepeatCharge } from '@ja/database';
 type Context = ReturnType<typeof openPortalRepository>;
 type Row = Record<string, unknown>;
 
@@ -885,6 +885,7 @@ function eligibleSelection(
   scope: { projectId: string; billingRuleId: string; periodStart: string; periodEnd: string },
   leaveOut: ((source: InvoiceCompositionSource) => boolean) | null = null,
   includedExpenseIds: readonly string[] = [],
+  overrides?: QuickInvoiceInput['overrides'],
 ): InvoiceCompositionSourceRef[] {
   const included = new Set(includedExpenseIds);
   const inventory = context.repository.invoiceCompositionSources(context.principal, {
@@ -915,7 +916,12 @@ function eligibleSelection(
   }
   eligible = new Set(eligible);
   return candidates
-    .filter((source) => eligible.has(`${source.type}:${source.id}`))
+    .filter((source) => eligible.has(`${source.type}:${source.id}`) &&
+      (source.type !== 'minimum_top_up' || (
+        source.selectedDependencies.some(id => eligible.has('time:' + id)) &&
+        !overrides?.people?.some(person => person.workerId === source.workerId && person.billedMinutes != null &&
+          person.category !== 'per_diem' && person.category !== 'allowance')
+      )))
     .map((source) => ({ type: source.type, id: source.id, version: source.version }));
 }
 
@@ -1189,7 +1195,7 @@ function leftOutSource(input: QuickInvoiceInput) {
   const excluded = new Set(input.excludedExpenseIds ?? []);
   if (!hours.size && !expenses.size && !excluded.size) return null;
   return (source: InvoiceCompositionSource) =>
-    (source.type === 'time' && hours.has(source.workerId)) ||
+    ((source.type === 'time' || source.type === 'minimum_top_up') && hours.has(source.workerId)) ||
     (source.type === 'expense' && (expenses.has(source.workerId) || excluded.has(source.id)));
 }
 
@@ -1329,7 +1335,7 @@ function nearbyApprovedExpenseDates(
 ): Array<{ workDate: string }> {
   return context.sqlite
     .prepare(
-      `SELECT DISTINCT spent_on workDate FROM expense e
+      `SELECT DISTINCT spent_on workDate FROM ${currentExpenseSql(context.sqlite)} e
         WHERE project_id=? AND (spent_on<? OR spent_on>?)
           AND (approval_state IN ('submitted','approved','locked')
             OR (approval_state IN ('draft','needs_changes') AND worker_id=?)) AND invoice_id IS NULL
@@ -1359,7 +1365,7 @@ function openStreamCounts(
          (SELECT COUNT(*) FROM time_entry WHERE project_id=? AND work_date BETWEEN ? AND ?
             AND approval_state IN ('submitted','approved') AND invoice_id IS NULL
             AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL} AND ${live('time', 'time_entry')}) time,
-         (SELECT COUNT(*) FROM expense e WHERE project_id=? AND spent_on BETWEEN ? AND ?
+         (SELECT COUNT(*) FROM ${currentExpenseSql(context.sqlite)} e WHERE project_id=? AND spent_on BETWEEN ? AND ?
             AND approval_state IN ('submitted','approved') AND invoice_id IS NULL
             AND ${OPEN_CUSTOMER_EXPENSE_SQL} AND ${live('expense', 'e')}) expense`,
     )
@@ -1665,6 +1671,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
       },
       leaveOut,
       includedExpenseIds,
+      input.overrides,
     );
     mode = 'selection';
     if (!selection.length && !openExtras && !repeatCount)
@@ -1693,6 +1700,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
       },
       leaveOut,
       includedExpenseIds,
+      input.overrides,
     );
     mode = 'selection';
     if (!selection.length && !openExtras && !repeatCount)
@@ -2237,7 +2245,7 @@ function buildAttention(
   const picked = new Set(input.includedExpenseIds ?? []);
   if (projectExpenses.length) {
     const detail = context.sqlite.prepare(
-      'SELECT client_treatment,billing_treatment,markup_bps,category FROM expense WHERE id=?',
+      `SELECT client_treatment,billing_treatment,markup_bps,category FROM ${currentExpenseSql(context.sqlite)} WHERE id=?`,
     );
     const policies = new AssignmentExpensePolicyRepository(context.sqlite);
     const frozenReceipts = new Map<string,ReturnType<typeof repeatableInvoiceLines>>();
@@ -2458,7 +2466,7 @@ export function expenseStreamGap(context: Context, projectId: string): ExpenseSt
   const rows = sqlite
     .prepare(
       `SELECT e.currency,CAST(SUM(e.amount_minor) AS TEXT) total,COUNT(*) n,MIN(e.spent_on) first
-         FROM expense e
+         FROM ${currentExpenseSql(sqlite)} e
         WHERE e.project_id=? AND e.approval_state IN ('submitted','approved') AND e.invoice_id IS NULL
           AND e.spent_on>=?
           AND ${OPEN_CUSTOMER_EXPENSE_SQL}
@@ -2735,7 +2743,7 @@ function splitByPurchaseOrder(
       billingRuleId: stream.id,
       periodStart: preview.periodStart,
       periodEnd: preview.periodEnd,
-    });
+    }, leftOutSource(input), input.includedExpenseIds, input.overrides);
   const byId = new Map(inventory.map((source) => [`${source.type}:${source.id}`, source]));
   const billed = new Set(base.lines.map((line) => `${line.sourceType}:${line.sourceId}`));
   const groups = new Map<string, { poKey: string | null; refs: InvoiceCompositionSourceRef[]; people: Map<string, { workerId: string; name: string; minutes: number }> }>();
@@ -2878,7 +2886,7 @@ function expensePlan(context: Context, input: QuickInvoiceInput): ExpensePlan {
       streams: arrangement.streams,
       openCount: openStreamCounts(context, input.projectId, input.periodStart, input.periodEnd).expense,
       hasProjectExpenses: Boolean(context.sqlite.prepare(
-        `SELECT 1 FROM expense WHERE project_id=? AND approval_state IN ('submitted','approved') AND invoice_id IS NULL AND ${currentInvoiceExpenseSql('expense')} LIMIT 1`,
+        `SELECT 1 FROM ${currentExpenseSql(context.sqlite)} AS expense WHERE project_id=? AND approval_state IN ('submitted','approved') AND invoice_id IS NULL AND ${currentInvoiceExpenseSql('expense')} LIMIT 1`,
       ).get(input.projectId)),
       changesSetting: convert !== null,
       changeFrom: convert ? startFor(convert) : null,

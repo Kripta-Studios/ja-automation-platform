@@ -1,7 +1,7 @@
 export const READY_SELECTION_LIMIT = 1000;
 
 export type ReadySourceRef = {
-  type: 'time' | 'expense';
+  type: 'time' | 'expense' | 'milestone' | 'minimum_top_up';
   id: string;
   version: number;
   amountMinor: string;
@@ -23,7 +23,7 @@ export function parseReadySelection(hash: string): ReadySourceRef[] | null {
     for (const ref of refs) {
       if (
         !ref ||
-        (ref.type !== 'time' && ref.type !== 'expense') ||
+        !['time', 'expense', 'milestone', 'minimum_top_up'].includes(ref.type) ||
         typeof ref.id !== 'string' ||
         !ref.id.trim() ||
         ref.id.length > 200 ||

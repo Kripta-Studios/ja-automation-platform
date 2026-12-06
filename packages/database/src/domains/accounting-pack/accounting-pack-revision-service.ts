@@ -1,3 +1,5 @@
+import { receiptCorrectionRegister } from './receipt-correction-register.ts';
+import { currentExpenseSql } from '../expenses/current-expense.ts';
 import { projectRefundMinor, receiptReimbursementSql } from '../expenses/own-reimbursement.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { overtimeRate, type OvertimeMethod } from '@ja/billing-engine';
@@ -802,6 +804,7 @@ type CanonicalReconciliation = Readonly<{
 }>;
 
 type SourceAuthorityCheck = Readonly<{
+  receiptCorrections?:ReturnType<typeof receiptCorrectionRegister>;
   fxLines?: readonly AccountingPackCostFxLine[];
   mismatchCount: number;
   reasons: readonly string[];
@@ -1888,7 +1891,7 @@ function validateAuthoritativeSourceItems(
       .prepare(
         `SELECT e.id,e.project_id,e.spent_on,e.approval_state,e.who_paid,
                 COALESCE(e.billing_treatment,e.client_treatment) treatment,p.currency project_currency
-           FROM expense e JOIN project p ON p.id=e.project_id
+           FROM ${currentExpenseSql(sqlite)} e JOIN project p ON p.id=e.project_id
           WHERE e.spent_on BETWEEN ? AND ?
             AND e.approval_state IN ('approved','locked','final')
             AND NOT EXISTS (
@@ -2083,7 +2086,7 @@ function validateAuthoritativeSourceItems(
           `SELECT e.version,e.project_id,p.currency project_currency,
                   CAST(e.project_currency_amount_minor AS TEXT) project_currency_amount_minor,
                   CAST(e.amount_minor AS TEXT) amount_minor,e.currency,e.spent_on,e.approval_state
-             FROM expense e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
+             FROM ${currentExpenseSql(sqlite)} e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
           sourceId,
         );
         const approvalState = rowValue<string>(row, 'approval_state');
@@ -2707,7 +2710,7 @@ function validateAuthoritativeSourceItems(
                     CAST(e.reimbursement_amount_minor AS TEXT) reimbursement_amount_minor,
                     COALESCE(e.billing_treatment,e.client_treatment) treatment,
                     e.approval_state,p.currency project_currency
-               FROM expense e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
+               FROM ${currentExpenseSql(sqlite)} e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
             expenseId,
           );
           const approvalState = rowValue<string>(row, 'approval_state');
@@ -3011,7 +3014,10 @@ function validateAuthoritativeSourceItems(
     outstandingMinor += invoiceOutstanding;
   }
   const directCostMinor = workerCostMinor + expenseCostMinor;
+  const receiptCorrections=receiptCorrectionRegister(sqlite,periodStart,periodEnd).filter(row=>
+    row.projectCurrency===currency && projectLegalEntityMatches(row.projectId,row.scopeDate,'receipt_correction',false));
   return {
+    ...(receiptCorrections.length ? {receiptCorrections} : {}),
     ...(engineCosts ? { fxLines: engineCosts.fxLines.filter((line) =>
       line.converted_currency === currency && line.legal_entity_id === scope.legacyLegalEntityId) } : {}),
     mismatchCount: reasons.length,
@@ -3399,7 +3405,7 @@ function assertSnapshotDetailsAuthoritative(
           `SELECT CAST(amount_minor AS TEXT) amount_minor,
                   CAST(tax_amount_minor AS TEXT) tax_amount_minor,currency,
                   CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,
-                  spent_on FROM expense WHERE id=?`,
+                  spent_on FROM ${currentExpenseSql(sqlite)} WHERE id=?`,
         )
         .get(id) as DbRow | undefined,
       'expenseRegister',
@@ -3899,8 +3905,11 @@ function normalizeSnapshot(
     ledger,
     totals,
     totals_by_currency: (totalsByCurrency.length ? totalsByCurrency : [totals]).map((row) =>
-      sourceAuthority.fxLines ? { ...asObject(row), cost_fx_schema: ACCOUNTING_PACK_COST_FX_SCHEMA,
-        cost_fx_lines: sourceAuthority.fxLines } : row),
+      sourceAuthority.fxLines || sourceAuthority.receiptCorrections ? {
+        ...asObject(row),
+        ...(sourceAuthority.fxLines ? {cost_fx_schema: ACCOUNTING_PACK_COST_FX_SCHEMA,cost_fx_lines: sourceAuthority.fxLines} : {}),
+        ...(sourceAuthority.receiptCorrections ? {receipt_corrections:sourceAuthority.receiptCorrections} : {}),
+      } : row),
     source_reconciliation: sourceProjection,
     exact_reconciliation: exactProjection,
   };

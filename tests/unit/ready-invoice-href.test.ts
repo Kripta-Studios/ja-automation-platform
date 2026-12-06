@@ -34,11 +34,19 @@ describe('Ready to invoice handoff', () => {
     ]);
   });
 
+  it.each(['milestone', 'minimum_top_up'])('passes the reviewed %s as its own invoice source', type => {
+    const row = { ...first, type };
+    const url = new URL(readyInvoiceHref('', 'en', 'project-1', 'EUR', [row]), 'https://localhost');
+    expect(parseReadySelection(url.hash)).toEqual([
+      { type, id: row.id, version: row.version, amountMinor: row.amount },
+    ]);
+  });
+
   it('stays on the breakdown for empty, unsupported, or incompatible selections', () => {
     for (const rows of [
       [],
       [first, { ...third, eligibleRuleIds: ['other'] }],
-      [{ ...first, type: 'milestone' }],
+      [{ ...first, type: 'unknown_source' }],
       [{ ...first, version: null }],
     ]) {
       expect(readyInvoiceHref('', 'en', 'project-1', 'EUR', rows)).toBe('');

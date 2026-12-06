@@ -25,7 +25,7 @@ const scopeSchema = z
   .strict();
 const refSchema = z
   .object({
-    type: z.enum(['time', 'expense']),
+    type: z.enum(['time', 'expense','milestone','minimum_top_up']),
     id: z.string().min(1).max(200),
     version: z.number().int().positive(),
   })
@@ -47,7 +47,7 @@ const commandSchema = z.discriminatedUnion('operation', [
     .object({
       operation: z.literal('approveSources'),
       projectId: z.string().min(1).max(200),
-      sources: z.array(refSchema).min(1).max(1000),
+      sources: z.array(refSchema.extend({type:z.enum(['time','expense'])})).min(1).max(1000),
     })
     .strict(),
   z
@@ -220,6 +220,7 @@ export const GET: RequestHandler = ({ locals, url }) => {
     const inventory = context.repository.invoiceCompositionSources(context.principal, {
       ...input,
       includeAllProjectTime: input.inventory === 'project',
+      includeAllProjectMilestones: input.inventory === 'project',
       includeAllProjectExpenses: input.inventory === 'project',
     });
     const rule = context.repository

@@ -1128,6 +1128,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             vendor: row.vendor,
             description: row.description,
             category: row.category,
+            settlementCorrection: row.settlementCorrection,
             reimbursementAmountMinor: row.reimbursementAmountMinor,
             currency: row.currency,
             approvalState: row.approvalState,
@@ -1148,7 +1149,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           payExpenses,
           // Own refunds only: settlements carry no amount for this person (item 3).
           payOutstanding: workerPayOutstanding(settlements, payExpenses).map(
-            ({ currency, reimbursementMinor }) => ({ currency, reimbursementMinor }),
+            ({ currency, reimbursementMinor, recoverableMinor }) => ({ currency, reimbursementMinor, recoverableMinor }),
           ),
           // Review 2026-11-29 item 29: Paid / Scheduled per pay period, no amounts.
           payPeriods: ownPayPeriodStatus(settlements),

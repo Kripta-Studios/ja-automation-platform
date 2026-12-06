@@ -1542,3 +1542,6 @@ export * from './domains/finance/finance-cost-recalc.ts';
 export { canonicalJson } from './core/canonical-json.ts';
 export { currentInvoiceExpenseSql, currentInvoiceExpenseIds } from './domains/billing/invoice-current-expense.ts';
 export { repeatableInvoiceLines, resolveRepeatCharges, type RepeatCharge } from './domains/billing/invoice-repeat-charges.ts';
+export { currentExpenseSql, correctedExpenseIds } from './domains/expenses/current-expense.ts';
+
+export { listReceiptClientCorrections, stageReceiptClientCorrection, saveReceiptWithClientCorrections, type ReceiptClientCorrection, type ReceiptClientCorrectionInput } from './domains/expenses/receipt-client-correction.ts';

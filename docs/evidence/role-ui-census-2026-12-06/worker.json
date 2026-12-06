@@ -1,0 +1,347 @@
+{
+  "target": "isolated deployed image",
+  "role": "worker",
+  "identityVerified": true,
+  "delegation": "ordinary worker",
+  "routes": [
+    {
+      "route": "/",
+      "status": 200,
+      "landed": "/",
+      "openedDisclosures": 2,
+      "links": [
+        "/",
+        "/expenses",
+        "/notifications",
+        "/pay",
+        "/profile",
+        "/projects/:id",
+        "/reports",
+        "/time"
+      ],
+      "controls": {
+        "a": 15,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 4,
+        "select": 1,
+        "summary": 1
+      },
+      "withoutInlineName": 0
+    },
+    {
+      "route": "/time",
+      "status": 200,
+      "landed": "/time",
+      "openedDisclosures": 1,
+      "links": [
+        "/",
+        "/expenses",
+        "/notifications",
+        "/pay",
+        "/profile",
+        "/reports",
+        "/time"
+      ],
+      "controls": {
+        "a": 13,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 5,
+        "select": 1,
+        "input:radio": 7,
+        "input:text": 1,
+        "button (disabled)": 2
+      },
+      "withoutInlineName": 0
+    },
+    {
+      "route": "/expenses",
+      "status": 200,
+      "landed": "/expenses",
+      "openedDisclosures": 1,
+      "links": [
+        "/",
+        "/expenses",
+        "/notifications",
+        "/pay",
+        "/profile",
+        "/reports",
+        "/time"
+      ],
+      "controls": {
+        "a": 9,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 6,
+        "select": 1
+      },
+      "withoutInlineName": 0
+    },
+    {
+      "route": "/reports",
+      "status": 200,
+      "landed": "/reports",
+      "openedDisclosures": 3,
+      "links": [
+        "/",
+        "/expenses",
+        "/notifications",
+        "/pay",
+        "/profile",
+        "/reports",
+        "/reports/:id",
+        "/time"
+      ],
+      "controls": {
+        "a": 12,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 11,
+        "select": 4,
+        "summary": 2,
+        "input:search": 1,
+        "input:date": 2
+      },
+      "withoutInlineName": 0
+    },
+    {
+      "route": "/pay",
+      "status": 200,
+      "landed": "/pay",
+      "openedDisclosures": 0,
+      "links": [
+        "/",
+        "/expenses",
+        "/notifications",
+        "/pay",
+        "/profile",
+        "/reports",
+        "/time"
+      ],
+      "controls": {
+        "a": 12,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 6,
+        "select": 1,
+        "input:date": 2
+      },
+      "withoutInlineName": 0
+    },
+    {
+      "route": "/profile",
+      "status": 200,
+      "landed": "/profile",
+      "openedDisclosures": 2,
+      "links": [
+        "/",
+        "/expenses",
+        "/notifications",
+        "/pay",
+        "/profile",
+        "/reports",
+        "/time"
+      ],
+      "controls": {
+        "a": 9,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 54,
+        "select": 3,
+        "summary": 2,
+        "input:number": 1,
+        "input:password": 3,
+        "input:checkbox": 1,
+        "button (disabled)": 1,
+        "input:text": 1
+      },
+      "withoutInlineName": 0
+    },
+    {
+      "route": "/help",
+      "status": 200,
+      "landed": "/help",
+      "openedDisclosures": 1,
+      "links": [
+        "/",
+        "/documents",
+        "/expenses",
+        "/help",
+        "/notifications",
+        "/pay",
+        "/profile",
+        "/reports",
+        "/time"
+      ],
+      "controls": {
+        "a": 24,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 3,
+        "select": 1
+      },
+      "withoutInlineName": 0
+    },
+    {
+      "route": "/notifications",
+      "status": 200,
+      "landed": "/notifications",
+      "openedDisclosures": 1,
+      "links": [
+        "/",
+        "/expenses",
+        "/notifications",
+        "/pay",
+        "/profile",
+        "/reports",
+        "/time"
+      ],
+      "controls": {
+        "a": 11,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 4,
+        "select": 1
+      },
+      "withoutInlineName": 0
+    },
+    {
+      "route": "/projects/:id",
+      "status": 200,
+      "landed": "/projects/:id",
+      "openedDisclosures": 1,
+      "links": [
+        "/",
+        "/expenses",
+        "/notifications",
+        "/pay",
+        "/planning",
+        "/profile",
+        "/projects",
+        "/projects/:id",
+        "/reports",
+        "/time"
+      ],
+      "controls": {
+        "a": 15,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 53,
+        "select": 1,
+        "a add expense": 1
+      },
+      "withoutInlineName": 0
+    },
+    {
+      "route": "/reports/:id",
+      "status": 200,
+      "landed": "/reports/:id",
+      "openedDisclosures": 6,
+      "links": [
+        "/",
+        "/expenses",
+        "/notifications",
+        "/pay",
+        "/profile",
+        "/projects/:id",
+        "/reports",
+        "/reports/:id",
+        "/time"
+      ],
+      "controls": {
+        "a": 14,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 8,
+        "select": 2,
+        "summary": 5
+      },
+      "withoutInlineName": 0
+    },
+    {
+      "route": "/documents",
+      "status": 200,
+      "landed": "/documents",
+      "openedDisclosures": 2,
+      "links": [
+        "/",
+        "/documents",
+        "/expenses",
+        "/notifications",
+        "/pay",
+        "/profile",
+        "/reports",
+        "/time"
+      ],
+      "controls": {
+        "a": 9,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 5,
+        "select": 4,
+        "summary": 1,
+        "input:text": 1,
+        "textarea": 1,
+        "input:file": 1,
+        "input:search": 1,
+        "button search": 1
+      },
+      "withoutInlineName": 0
+    },
+    {
+      "route": "/projects",
+      "status": 200,
+      "landed": "/projects",
+      "openedDisclosures": 3,
+      "links": [
+        "/",
+        "/expenses",
+        "/notifications",
+        "/pay",
+        "/profile",
+        "/projects",
+        "/projects/:id",
+        "/reports",
+        "/time"
+      ],
+      "controls": {
+        "a": 11,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 49,
+        "select": 3,
+        "summary": 3,
+        "input:search": 1
+      },
+      "withoutInlineName": 0
+    },
+    {
+      "route": "/planning",
+      "status": 200,
+      "landed": "/planning",
+      "openedDisclosures": 1,
+      "links": [
+        "/",
+        "/expenses",
+        "/notifications",
+        "/pay",
+        "/planning",
+        "/profile",
+        "/reports",
+        "/time"
+      ],
+      "controls": {
+        "a": 16,
+        "summary more": 1,
+        "a profile": 1,
+        "button": 49,
+        "select": 2,
+        "input:search": 1,
+        "button filter": 1
+      },
+      "withoutInlineName": 0
+    }
+  ],
+  "completed": true
+}

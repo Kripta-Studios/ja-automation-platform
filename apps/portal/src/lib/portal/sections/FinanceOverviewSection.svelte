@@ -3964,6 +3964,7 @@
                 'reimbursementState',
                 'reimbursement_state',
               )}
+              {@const correction = reimbursement.settlementCorrection as { currency:string; paidMinor:string; entitlementMinor:string; payableMinor:string; recoverableMinor:string } | null | undefined}
               {@const reimbursementAmountToRecord = retainedFinanceValue(
                 'recordReimbursement',
                 String(reimbursement.id),
@@ -4052,6 +4053,13 @@
                     </label>
                     <button type="submit">{translate('Mark reimbursed')}</button>
                   </form>
+                {:else if correction}
+                  <div>
+                    <p>{translate('Reimbursement entitlement')}: <strong>{displayMoney(correction.entitlementMinor, correction.currency)}</strong></p>
+                    <p>{translate('Paid')}: <strong>{displayMoney(correction.paidMinor, correction.currency)}</strong></p>
+                    {#if correction.payableMinor !== '0'}<p>{translate('Approved reimbursements awaiting payment')}: <strong>{displayMoney(correction.payableMinor, correction.currency)}</strong></p>{/if}
+                    {#if correction.recoverableMinor !== '0'}<p>{translate('Reimbursement overpayment')}: <strong>{displayMoney(correction.recoverableMinor, correction.currency)}</strong></p>{/if}
+                  </div>
                 {:else}
                   <strong
                     >{displayMoney(

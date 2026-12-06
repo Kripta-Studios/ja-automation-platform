@@ -1,3 +1,5 @@
+import { currentExpenseSql } from '../expenses/current-expense.ts';
+import { selectableDailyMinimums } from './selectable-daily-minimums.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-external-mark.ts';
 import { currentInvoiceExpenseSql } from './invoice-current-expense.ts';
 import { datedPolicyTable } from '../commercial/policy-dates.ts';
@@ -17,7 +19,7 @@ import { resolveClientLaborRule } from '../commercial/assignment-commercial-term
 import { notBilledTimeSql } from '../commercial/bill-to-client.ts';
 
 export type InvoiceCompositionSourceRef = Readonly<{
-  type: 'time' | 'expense';
+  type: 'time' | 'expense' | 'milestone' | 'minimum_top_up';
   id: string;
   version: number;
 }>;
@@ -25,6 +27,7 @@ export type InvoiceCompositionScope = Readonly<{
   projectId: string;
   includeAllProjectExpenses?: boolean;
   includeAllProjectTime?: boolean;
+  includeAllProjectMilestones?: boolean;
   billingRuleId: string;
   periodStart: string;
   periodEnd: string;
@@ -130,12 +133,31 @@ type SourceRow = Record<string, unknown> & {
   invoice_id: string | null;
 };
 
+export function invoiceMilestoneScope(
+  start: string, end: string, ids?: readonly string[], all = false,
+) {
+  if (all) return { where: '1', args: [] };
+  if (ids) return { where: 'id IN (SELECT value FROM json_each(?))', args: [JSON.stringify(ids)] };
+  return { where: '(due_on IS NULL OR due_on BETWEEN ? AND ?)', args: [start, end] };
+}
 export function invoiceSourceSelected(
   selection: readonly InvoiceCompositionSourceRef[] | undefined,
-  type: 'time' | 'expense',
+  type: InvoiceCompositionSourceRef['type'],
   id: string,
 ): boolean {
   return !selection || selection.some((source) => source.type === type && source.id === id);
+}
+
+export function currentCompositionSourceVersion(
+  sqlite: DatabaseSync,
+  source: InvoiceCompositionSourceRef,
+): InvoiceCompositionSourceRef {
+  if (source.type === 'minimum_top_up') return source;
+  const table = { time: 'time_entry', expense: currentExpenseSql(sqlite), milestone: 'project_milestone' }[
+    source.type
+  ];
+  const row = sqlite.prepare(`SELECT version FROM ${table} WHERE id=?`).get(source.id);
+  return { ...source, version: Number(row?.version ?? source.version) };
 }
 
 export function readInvoiceCompositionSelection(
@@ -145,6 +167,48 @@ export function readInvoiceCompositionSelection(
   const row = sqlite.prepare('SELECT source_selection_json FROM invoice WHERE id=?').get(invoiceId);
   if (typeof row?.source_selection_json !== 'string') return undefined;
   return JSON.parse(row.source_selection_json) as InvoiceCompositionSourceRef[];
+}
+
+/** Preserve daily minimums that older selected invoices generated implicitly when explicitly rebuilding a draft. */
+export function compositionSelectionForRebuild(
+  sqlite: DatabaseSync,
+  invoiceId: string,
+  principal: Principal,
+): InvoiceCompositionSourceRef[] | undefined {
+  const saved = readInvoiceCompositionSelection(sqlite, invoiceId);
+  if (!saved) return undefined;
+  const refs = saved.map((source) => currentCompositionSourceVersion(sqlite, source));
+  const ids = new Set(refs.filter((ref) => ref.type === 'minimum_top_up').map((ref) => ref.id));
+  const lines = sqlite
+    .prepare(
+      "SELECT DISTINCT source_id FROM invoice_line WHERE invoice_id=? AND source_type='billing_adjustment' AND source_id LIKE '%:daily-minimum'",
+    )
+    .all(invoiceId);
+  for (const line of lines) {
+    const id = 'daily-minimum:' + String(line.source_id).slice(0, -':daily-minimum'.length);
+    if (!ids.has(id)) refs.push({ type: 'minimum_top_up', id, version: 1 });
+  }
+  const minimumIds = refs.filter((ref) => ref.type === 'minimum_top_up').map((ref) => ref.id);
+  if (!minimumIds.length) return refs;
+  const scope = sqlite
+    .prepare(
+      'SELECT project_id AS projectId,billing_rule_id AS billingRuleId,period_start AS periodStart,period_end AS periodEnd FROM invoice WHERE id=?',
+    )
+    .get(invoiceId) as {
+    projectId: string;
+    billingRuleId: string;
+    periodStart: string;
+    periodEnd: string;
+  };
+  const current = new Map(
+    selectableDailyMinimums(sqlite, principal, scope, minimumIds).map((row) => [
+      row.id,
+      row.version,
+    ]),
+  );
+  return refs.map((ref) =>
+    ref.type === 'minimum_top_up' ? { ...ref, version: current.get(ref.id) ?? ref.version } : ref,
+  );
 }
 
 /** Source identity, grouping, atomic approval and retry semantics live together.
@@ -170,7 +234,7 @@ export class InvoiceCompositionService {
     const refs = value.map((source) => {
       if (
         !source ||
-        !['time', 'expense'].includes(source.type) ||
+        !['time', 'expense', 'milestone', 'minimum_top_up'].includes(source.type) ||
         typeof source.id !== 'string' ||
         !source.id.trim() ||
         source.id.length > 200 ||
@@ -199,8 +263,10 @@ export class InvoiceCompositionService {
       FROM billing_rule br JOIN project p ON p.id=br.project_id WHERE br.id=? AND br.project_id=? AND br.enabled=1`,
       )
       .get(input.billingRuleId, input.projectId);
-    if (!rule || !['labor', 'expense'].includes(String(rule.stream_type)))
-      throw new ValidationError('Active project labor or expense billing stream required');
+    if (!rule || !['labor', 'expense', 'milestone'].includes(String(rule.stream_type)))
+      throw new ValidationError(
+        'Active project labor, expense or milestone billing stream required',
+      );
     return rule;
   }
 
@@ -212,11 +278,12 @@ export class InvoiceCompositionService {
     pickedIds?: readonly string[],
   ): SourceRow[] {
     const time = type === 'time';
-    const table = time ? 'time_entry' : 'expense';
+    const table = time ? 'time_entry' : currentExpenseSql(this.sqlite);
     const date = time ? 'work_date' : 'spent_on';
     const periodFilter = start ? `AND r.${date} BETWEEN ? AND ?` : '';
     const pickedFilter = pickedIds?.length ? 'OR r.id IN (SELECT value FROM json_each(?))' : '';
-    const where = start && pickedFilter ? `AND (r.${date} BETWEEN ? AND ? ${pickedFilter})` : periodFilter;
+    const where =
+      start && pickedFilter ? `AND (r.${date} BETWEEN ? AND ? ${pickedFilter})` : periodFilter;
     const params = start ? [projectId, start, end!] : [projectId];
     if (start && pickedFilter) params.push(JSON.stringify(pickedIds));
     return this.sqlite
@@ -233,8 +300,11 @@ export class InvoiceCompositionService {
   }
 
   private reservation(
-    type: 'time' | 'expense',
-    row: SourceRow,
+    type: 'time' | 'expense' | 'milestone',
+    row: Pick<SourceRow, 'project_id' | 'id' | 'invoice_id'> & {
+      billing_state?: unknown;
+      billing_status?: unknown;
+    },
   ): { billingState: string; containingInvoice: InvoiceCompositionSource['containingInvoice'] } {
     const reservation = this.sqlite
       .prepare(
@@ -301,7 +371,7 @@ export class InvoiceCompositionService {
       : null;
   }
 
-  private group(row: SourceRow, type: 'time' | 'expense', rule: Record<string, unknown>): string {
+  private group(row: SourceRow, type: 'time' | 'expense'): string {
     if (type === 'expense') return `expense:${row.id}`;
     const resolved = resolveClientLaborRule(this.sqlite, {
       projectId: row.project_id,
@@ -312,8 +382,7 @@ export class InvoiceCompositionService {
     });
     const unit = clientBillingUnit(resolved.selected?.rule.rate_basis);
     if (unit === 'weekly') return `weekly:${row.worker_id}:${weeklyPeriod(row.date).start}`;
-    if (unit === 'daily' || Number(rule.client_daily_minimum_minutes) > 0)
-      return `daily:${row.worker_id}:${row.date}`;
+    if (unit === 'daily') return `daily:${row.worker_id}:${row.date}`;
     return `time:${row.id}`;
   }
 
@@ -405,7 +474,7 @@ export class InvoiceCompositionService {
       blockers.push({ code: 'pending_expense_approval', sourceId: row.id });
     if (type === 'time' && !this.groupCandidate(row))
       blockers.push({ code: 'source_not_billable', sourceId: row.id });
-    const groupKey = this.group(row, type, rule);
+    const groupKey = this.group(row, type);
     const dependencies =
       type === 'time' && !groupKey.startsWith('time:')
         ? allTime
@@ -427,7 +496,9 @@ export class InvoiceCompositionService {
       workerName: row.worker_name,
       date: row.date,
       summary: row.summary,
-      ...(type === 'time' ? {category: String(row.category), invoicedOutside: Boolean(row.invoiced_outside)} : {}),
+      ...(type === 'time'
+        ? { category: String(row.category), invoicedOutside: Boolean(row.invoiced_outside) }
+        : {}),
       currency:
         type === 'expense' &&
         (row.billing_amount_minor !== null || row.project_currency_amount_minor !== null)
@@ -450,7 +521,9 @@ export class InvoiceCompositionService {
             decisions: expenseDecisionFacts(row),
             billingTreatment: String(row.billing_treatment ?? ''),
             clientPaid: row.who_paid === 'client',
-            ...(row.billing_amount_minor == null ? {} : { clientChargeMinor: String(row.billing_amount_minor) }),
+            ...(row.billing_amount_minor == null
+              ? {}
+              : { clientChargeMinor: String(row.billing_amount_minor) }),
             amountMinor: String(
               row.billing_amount_minor ?? row.project_currency_amount_minor ?? row.amount_minor,
             ),
@@ -461,9 +534,67 @@ export class InvoiceCompositionService {
     };
   }
 
-  sources(principal: Principal, input: InvoiceCompositionScope, pickedExpenses?: readonly string[], pickedTime?: readonly string[]) {
+  sources(
+    principal: Principal,
+    input: InvoiceCompositionScope,
+    pickedExpenses?: readonly string[],
+    pickedTime?: readonly string[],
+    pickedMinimums?: readonly string[],
+    pickedMilestones?: readonly string[],
+  ) {
     this.adapter.authorize(principal);
     const rule = this.scope(input);
+    if (rule.stream_type === 'milestone') {
+      const scope = invoiceMilestoneScope(
+        input.periodStart, input.periodEnd, pickedMilestones, input.includeAllProjectMilestones,
+      );
+      const milestones = this.sqlite
+        .prepare(
+          `SELECT id,project_id,invoice_id,name,version,due_on,CAST(amount_minor AS TEXT) amount,currency
+         FROM project_milestone WHERE project_id=? AND currency=? AND approval_state IN ('approved','final')
+           AND ${scope.where} ORDER BY due_on,id`,
+        )
+        .all(input.projectId, String(rule.currency), ...scope.args) as Array<{
+        id: string;
+        project_id: string;
+        invoice_id: string | null;
+        name: string;
+        version: number;
+        due_on: string | null;
+        amount: string;
+        currency: string;
+      }>;
+      const sources: InvoiceCompositionSource[] = milestones.map((row) => {
+        const reservation = this.reservation('milestone', { ...row, billing_state: 'unlocked' });
+        return {
+          type: 'milestone',
+          id: row.id,
+          version: row.version,
+          workerId: '',
+          workerName: '',
+          date: row.due_on ?? '',
+          summary: row.name,
+          amountMinor: row.amount,
+          currency: row.currency,
+          approvalState: 'approved',
+          financeAccepted: true,
+          ...reservation,
+          groupKey: 'milestone:' + row.id,
+          selectedDependencies: [],
+          blockers:
+            reservation.containingInvoice || row.invoice_id
+              ? [{ code: 'source_already_reserved', sourceId: row.id }]
+              : [],
+        };
+      });
+      return {
+        mode: 'milestone' as const,
+        sources,
+        groups: sources.map((row) => ({ key: row.groupKey, sourceIds: [row.id] })),
+        reasons: [],
+        currency: String(rule.currency),
+      };
+    }
     const allTime = this.rows(input.projectId, 'time');
     const types: Array<'time' | 'expense'> =
       rule.stream_type === 'expense'
@@ -473,9 +604,13 @@ export class InvoiceCompositionService {
           : ['time'];
     const rows = types.flatMap((type) =>
       this.rows(
-        input.projectId, type,
-        (type === 'expense' ? input.includeAllProjectExpenses : input.includeAllProjectTime) ? undefined : input.periodStart,
-        input.periodEnd, type === 'expense' ? pickedExpenses : pickedTime,
+        input.projectId,
+        type,
+        (type === 'expense' ? input.includeAllProjectExpenses : input.includeAllProjectTime)
+          ? undefined
+          : input.periodStart,
+        input.periodEnd,
+        type === 'expense' ? pickedExpenses : pickedTime,
       ).map((row) => ({
         type,
         row,
@@ -498,6 +633,8 @@ export class InvoiceCompositionService {
     const sources = rows.map(({ type, row }) =>
       this.source(type, row, rule, allTime, readinessByType.get(type)!.reasons),
     );
+    if (rule.stream_type === 'labor' && rule.client_daily_minimum_minutes != null)
+      sources.push(...selectableDailyMinimums(this.sqlite, principal, input, pickedMinimums));
     const keys = new Set(sources.map((source) => source.groupKey));
     return {
       mode: (rule.stream_type === 'expense'
@@ -521,9 +658,13 @@ export class InvoiceCompositionService {
 
   private validate(principal: Principal, input: InvoiceCompositionInput, allowEmpty = false) {
     const refs = this.refs(input.sources, allowEmpty);
-    const inventory = this.sources(principal, input,
+    const inventory = this.sources(
+      principal,
+      input,
       refs.filter((ref) => ref.type === 'expense').map((ref) => ref.id),
       refs.filter((ref) => ref.type === 'time').map((ref) => ref.id),
+      refs.filter((ref) => ref.type === 'minimum_top_up').map((ref) => ref.id),
+      refs.filter((ref) => ref.type === 'milestone').map((ref) => ref.id),
     );
     const selected = refs.map((ref) => {
       const source = inventory.sources.find((row) => row.type === ref.type && row.id === ref.id);
@@ -538,8 +679,9 @@ export class InvoiceCompositionService {
     const rule = this.scope(input);
     const reasons: ReadinessReason[] = [];
     if (
-      rule.billing_model === 'hybrid' ||
-      (rule.billing_model === 'all_in' && rule.fixed_price_minor !== null)
+      rule.stream_type !== 'milestone' &&
+      (rule.billing_model === 'hybrid' ||
+        (rule.billing_model === 'all_in' && rule.fixed_price_minor !== null))
     )
       reasons.push({ code: 'selection_requires_whole_period_billing' });
     for (const source of selected) {
@@ -551,17 +693,6 @@ export class InvoiceCompositionService {
         )
       )
         reasons.push({ code: 'complete_client_billing_group_required', sourceId: source.id });
-      if (
-        source.type === 'time' &&
-        source.groupKey.startsWith('daily:') &&
-        this.sqlite
-          .prepare(
-            `SELECT 1 FROM invoice_line line JOIN invoice ON invoice.id=line.invoice_id
-        WHERE line.source_type='billing_adjustment' AND line.source_id=? AND invoice.state NOT IN ('void','cancelled','superseded') LIMIT 1`,
-          )
-          .get(`${input.projectId}:${source.workerId}:${source.date}:daily-minimum`)
-      )
-        reasons.push({ code: 'client_daily_minimum_already_billed', sourceId: source.id });
     }
     return { refs, sources: selected, reasons };
   }
@@ -575,21 +706,35 @@ export class InvoiceCompositionService {
   dependencies(input: InvoiceCompositionInput): readonly Record<string, unknown>[] {
     const rule = this.scope(input);
     const allTime = this.rows(input.projectId, 'time');
+    const minimums = new Set(
+      input.sources.filter((ref) => ref.type === 'minimum_top_up').map((ref) => ref.id),
+    );
     const grouped = allTime
       .filter((row) => invoiceSourceSelected(input.sources, 'time', row.id))
-      .map((row) => ({ row, group: this.group(row, 'time', rule) }))
+      .map((row) => {
+        const group = this.group(row, 'time');
+        // Keep the historical pricing dependencies of selected hourly drafts on daily-minimum projects.
+        return {
+          row,
+          group:
+            group.startsWith('time:') && Number(rule.client_daily_minimum_minutes) > 0
+              ? `daily:${row.worker_id}:${row.date}`
+              : group,
+        };
+      })
       .filter(({ group }) => !group.startsWith('time:'));
     return allTime
       .filter(
         (row) =>
           this.groupCandidate(row) &&
-          grouped.some(
-            (chosen) =>
-              row.worker_id === chosen.row.worker_id &&
-              (chosen.group.startsWith('weekly:')
-                ? weeklyPeriod(row.date).start === weeklyPeriod(chosen.row.date).start
-                : row.date === chosen.row.date),
-          ),
+          (minimums.has(`daily-minimum:${input.projectId}:${row.worker_id}:${row.date}`) ||
+            grouped.some(
+              (chosen) =>
+                row.worker_id === chosen.row.worker_id &&
+                (chosen.group.startsWith('weekly:')
+                  ? weeklyPeriod(row.date).start === weeklyPeriod(chosen.row.date).start
+                  : row.date === chosen.row.date),
+            )),
       )
       .map((row) => ({
         kind: 'client_billing_group_dependency',
@@ -610,12 +755,16 @@ export class InvoiceCompositionService {
   ) {
     this.adapter.authorize(principal);
     const refs = this.refs(input.sources);
+    if (refs.some((ref) => ref.type !== 'time' && ref.type !== 'expense'))
+      throw new ValidationError('Only hours and expenses use operational approval');
     return runImmediateTransaction(this.sqlite, 'InvoiceComposition', () => {
       // Validate the entire batch before the first lifecycle mutation.
       for (const ref of refs) {
-        const table = ref.type === 'time' ? 'time_entry' : 'expense';
+        const table = ref.type === 'time' ? 'time_entry' : currentExpenseSql(this.sqlite) + ' AS expense';
         const row = this.sqlite
-          .prepare(`SELECT project_id,version FROM ${table} WHERE id=? ${ref.type === 'expense' ? `AND ${currentInvoiceExpenseSql('expense')}` : ''}`)
+          .prepare(
+            `SELECT project_id,version FROM ${table} WHERE id=? ${ref.type === 'expense' ? `AND ${currentInvoiceExpenseSql('expense')}` : ''}`,
+          )
           .get(ref.id);
         if (!row || row.project_id !== input.projectId)
           throw new ValidationError('Selected source is outside this project');
@@ -634,7 +783,7 @@ export class InvoiceCompositionService {
       }
       for (const ref of refs) this.adapter.approve(principal, ref);
       return refs.map((ref) => {
-        const table = ref.type === 'time' ? 'time_entry' : 'expense';
+        const table = ref.type === 'time' ? 'time_entry' : currentExpenseSql(this.sqlite) + ' AS expense';
         const row = this.sqlite
           .prepare(`SELECT version,approval_state,finance_approved_at FROM ${table} WHERE id=?`)
           .get(ref.id)!;
@@ -652,8 +801,20 @@ export class InvoiceCompositionService {
     const included = this.sqlite
       .prepare('SELECT source_type,source_id FROM invoice_source WHERE invoice_id=?')
       .all(invoiceId);
-    const missing = refs.filter(
-      (ref) => !included.some((row) => row.source_type === ref.type && row.source_id === ref.id),
+    const minimumLines = this.sqlite
+      .prepare(
+        "SELECT source_id FROM invoice_line WHERE invoice_id=? AND source_type='billing_adjustment' AND source_id LIKE '%:daily-minimum'",
+      )
+      .all(invoiceId);
+    const minimumIds = new Set(
+      minimumLines.map(
+        (row) => 'daily-minimum:' + String(row.source_id).slice(0, -':daily-minimum'.length),
+      ),
+    );
+    const missing = refs.filter((ref) =>
+      ref.type === 'minimum_top_up'
+        ? !minimumIds.has(ref.id)
+        : !included.some((row) => row.source_type === ref.type && row.source_id === ref.id),
     );
     if (missing.length)
       throw new ReadinessError(
@@ -666,28 +827,46 @@ export class InvoiceCompositionService {
     const expected = input.expectedReady;
     if (!expected) return;
     const invalid = () => new ReadinessError([{ code: 'selected_source_not_eligible' }]);
-    const key = (source: {type: string; id: string}) => source.type + ':' + source.id;
+    const key = (source: { type: string; id: string }) => source.type + ':' + source.id;
     const refs = new Map(input.sources.map((ref) => [key(ref), ref]));
     if (!refs.size || expected.sources.length !== refs.size) throw invalid();
     const amounts = new Map<string, bigint>();
     for (const source of expected.sources) {
       const id = key(source);
-      if (refs.get(id)?.version !== source.version || amounts.has(id) || !/^-?\d{1,20}$/u.test(source.amountMinor)) throw invalid();
+      if (
+        refs.get(id)?.version !== source.version ||
+        amounts.has(id) ||
+        !/^-?\d{1,20}$/u.test(source.amountMinor)
+      )
+        throw invalid();
       amounts.set(id, BigInt(source.amountMinor));
     }
-    const invoice = this.sqlite.prepare(
-      'SELECT currency,CAST(subtotal_minor AS TEXT) subtotal FROM invoice WHERE id=?',
-    ).get(invoiceId);
+    const invoice = this.sqlite
+      .prepare('SELECT currency,CAST(subtotal_minor AS TEXT) subtotal FROM invoice WHERE id=?')
+      .get(invoiceId);
     const total = [...amounts.values()].reduce((sum, minor) => sum + minor, 0n);
-    if (invoice?.currency !== expected.currency || invoice.subtotal !== total.toString()) throw invalid();
-    const sources = this.sqlite.prepare('SELECT source_type,source_id FROM invoice_source WHERE invoice_id=?').all(invoiceId);
-    if (sources.length !== refs.size || sources.some(source => !refs.has(source.source_type + ':' + source.source_id))) throw invalid();
-    const lines = this.sqlite.prepare(
-      'SELECT source_type,source_id,CAST(subtotal_minor AS TEXT) amount FROM invoice_line WHERE invoice_id=?',
-    ).all(invoiceId);
+    if (invoice?.currency !== expected.currency || invoice.subtotal !== total.toString())
+      throw invalid();
+    const sources = this.sqlite
+      .prepare('SELECT source_type,source_id FROM invoice_source WHERE invoice_id=?')
+      .all(invoiceId);
+    if (
+      sources.length !== input.sources.filter((ref) => ref.type !== 'minimum_top_up').length ||
+      sources.some((source) => !refs.has(source.source_type + ':' + source.source_id))
+    )
+      throw invalid();
+    const lines = this.sqlite
+      .prepare(
+        'SELECT source_type,source_id,CAST(subtotal_minor AS TEXT) amount FROM invoice_line WHERE invoice_id=?',
+      )
+      .all(invoiceId);
     const actual = new Map<string, bigint>();
     for (const line of lines) {
-      const id = line.source_type + ':' + line.source_id;
+      const sourceId = String(line.source_id);
+      const id =
+        line.source_type === 'billing_adjustment' && sourceId.endsWith(':daily-minimum')
+          ? 'minimum_top_up:daily-minimum:' + sourceId.slice(0, -':daily-minimum'.length)
+          : line.source_type + ':' + line.source_id;
       if (!amounts.has(id)) throw invalid();
       actual.set(id, (actual.get(id) ?? 0n) + BigInt(String(line.amount)));
     }
@@ -778,17 +957,7 @@ export class InvoiceCompositionService {
           .get(invoiceId, invoiceId)
       )
         throw new ConflictError('Draft has finalized evidence and cannot be refreshed');
-      const selected = readInvoiceCompositionSelection(this.sqlite, invoiceId)!;
-      const sources = selected.map((source) => ({
-        ...source,
-        version: Number(
-          this.sqlite
-            .prepare(
-              `SELECT version FROM ${source.type === 'time' ? 'time_entry' : 'expense'} WHERE id=?`,
-            )
-            .get(source.id)?.version ?? source.version,
-        ),
-      }));
+      const sources = compositionSelectionForRebuild(this.sqlite, invoiceId, principal)!;
       const input: InvoiceCompositionInput = {
         projectId: String(invoice.project_id),
         billingRuleId: String(invoice.billing_rule_id),
@@ -828,11 +997,16 @@ export class InvoiceCompositionService {
       periodStart: input.periodStart,
       periodEnd: input.periodEnd,
       sources: refs,
-      ...(input.expectedReady ? {
-        expectedReady: { currency: input.expectedReady.currency, sources: [...input.expectedReady.sources]
-          .sort((a,b) => a.type.localeCompare(b.type) || a.id.localeCompare(b.id))
-          .map(({ type, id, version, amountMinor }) => ({ type, id, version, amountMinor })) },
-      } : {}),
+      ...(input.expectedReady
+        ? {
+            expectedReady: {
+              currency: input.expectedReady.currency,
+              sources: [...input.expectedReady.sources]
+                .sort((a, b) => a.type.localeCompare(b.type) || a.id.localeCompare(b.id))
+                .map(({ type, id, version, amountMinor }) => ({ type, id, version, amountMinor })),
+            },
+          }
+        : {}),
     });
     const hash = createHash('sha256').update(payload).digest('hex');
     return runImmediateTransaction(this.sqlite, 'InvoiceComposition', () => {

@@ -1188,6 +1188,8 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     'Reembolsos estimados pendientes de aprobación:',
     'Reembolsos estimados aguardando aprovação:',
   ],
+  'Reimbursement entitlement': ['Reembolso que corresponde', 'Reembolso devido'],
+  'Reimbursement overpayment': ['Exceso de reembolso', 'Reembolso em excesso'],
   'Payment still outstanding': ['Pago todavía pendiente', 'Pagamento ainda pendente'],
   'Reviewed compensation and approved expenses that have not been paid yet.': [
     'Compensación revisada y gastos aprobados que todavía no se han pagado.',

@@ -17,6 +17,8 @@
   import { expenseCopy } from '$lib/portal/sections/expense-copy';
   import { backOfficeText } from '$lib/portal/back-office-copy';
   import ExternalIncomeFields from '$lib/portal/ExternalIncomeFields.svelte';
+  import type { ReceiptClientCorrection } from '@ja/database';
+  import ExpenseClientChargeCorrection from './ExpenseClientChargeCorrection.svelte';
   import ExternalIncomePanel from '$lib/portal/ExternalIncomePanel.svelte';
   import { externalIncomeServerText, externalIncomeText } from '$lib/portal/external-income-copy';
 
@@ -36,7 +38,15 @@
     invoice: { id: string; number: string; state: string } | null;
     fix: { action: string; href: string | null } | null;
   } | null;
+  type Receipt = {
+    spent_on: string; category: string; vendor: string; description: string; currency: string;
+    amount_minor: number; quantity?: number | null; unit_amount_minor?: number | null;
+  };
   type Status = {
+    financialCorrection?: boolean;
+    workerEntitlement?: {currency:string;paidMinor:string;entitlementMinor:string;payableMinor:string;recoverableMinor:string} | null;
+    clientChargeCorrections?: readonly ReceiptClientCorrection[];
+    sourceCorrection?: {revisionCount: number; removed: boolean; original: Receipt} | null;
     decisions?: ExpenseDecisionFacts;
     version: number;
     approvalState: string;
@@ -62,7 +72,7 @@
     canEditExternalIncome?: boolean;
     projectCurrency?: string;
     deleteVoids: boolean;
-    returnableReimbursement?: { amountMinor: string; paidOn: string };
+    returnableReimbursement?: { amountMinor: string; paidOn: string; currency?:string };
     blocks: Record<
       'classify' | 'mark_external' | 'revert_external' | 'delete' | 'reopen' | 'edit' | 'edit_and_approve',
       Block
@@ -109,6 +119,7 @@
   const c = (key: ExpenseOwnerControlsCopyKey, params: Record<string, string | number> = {}) =>
     expenseOwnerControlsText(locale, key, params);
   const isOwner = $derived(role === 'owner_admin');
+  const correctSource = $derived(isOwner && status.financialCorrection === true);
   type Form = 'outside' | 'edit' | 'manage' | 'return';
   type Operation =
     | 'mark_external'
@@ -167,12 +178,43 @@
   let chargeTouched = $state(false);
   let editReason = $state('');
   let manageReason = $state('');
+  let newWorkerAmount = $state('');
+  let cancelWorkerEntitlement = $state(false);
+  let chargeAmounts = $state<Record<string,string>>({});
+  let cancelCharges = $state<Record<string,boolean>>({});
+  const changeableCharges = $derived((status.clientChargeCorrections ?? [])
+    .filter(charge => !charge.pendingAdjustmentId && !charge.blocked));
+  function relatedChanges(remove: boolean): Record<string,unknown> | null {
+    if (!correctSource) return {};
+    const changes: Array<{invoiceId:string;invoiceVersion:number;correctedChargeMinor:string}> = [];
+    for (const charge of changeableCharges) {
+      const value = remove ? (cancelCharges[charge.invoiceId] ? '0' : '') : chargeAmounts[charge.invoiceId]?.trim();
+      if (!value) continue;
+      const parsed = inputTextToMinor(value, charge.currency);
+      if (parsed === null) return null;
+      if (parsed.toString() !== charge.currentChargeMinor)
+        changes.push({invoiceId:charge.invoiceId,invoiceVersion:charge.invoiceVersion,correctedChargeMinor:parsed.toString()});
+    }
+    const result: Record<string,unknown> = changes.length ? {clientChargeCorrections:changes} : {};
+    const worker = status.workerEntitlement;
+    const value = remove ? (cancelWorkerEntitlement ? '0' : '') : newWorkerAmount.trim();
+    if (worker && value) {
+      const parsed = inputTextToMinor(value, worker.currency);
+      if (parsed === null) return null;
+      if (parsed.toString() !== worker.entitlementMinor) result.correctedReimbursementMinor = parsed.toString();
+    }
+    return result;
+  }
   let returnReason = $state('');
   let returnReference = $state('');
   let returnedOn = $state('');
 
   $effect.pre(() => {
     void status.version;
+    chargeAmounts = {};
+    cancelCharges = {};
+    newWorkerAmount = '';
+    cancelWorkerEntitlement = false;
     editDate = record.spent_on;
     editCategory = record.category;
     editVendor = record.vendor;
@@ -284,6 +326,11 @@
       editReason = '';
       manageReason = '';
       message = '';
+      if (correctSource && (operation === 'edit' || operation === 'delete')) {
+        if (onchanged) onchanged('receipt_correction');
+        else await invalidateAll();
+        return;
+      }
       if (onchanged) {
         onchanged(operation === 'delete' && body.result?.voided ? 'voided' : operation);
         return;
@@ -403,17 +450,22 @@
         ...(record.quantity != null ? { quantity: null, unitAmountMinor: null } : {}),
       };
     }
+    const related = relatedChanges(false);
+    if (!related) {
+      form = 'edit'; failed = true; message = c('amountInvalid'); return;
+    }
     void send(
       operation,
       {
+        ...related,
         spentOn: editDate,
         category: editCategory.trim(),
         vendor: editVendor.trim(),
         description: editDescription.trim(),
         ...amounts,
         currency: editCurrency,
-        ...(editReimburseWorker && (editReimburseWorker==='yes') !== status.decisions?.reimburseWorker ? {reimburseWorker:editReimburseWorker==='yes'} : {}),
-        ...(editCharge && (chargeTouched || editCharge !==
+        ...(!correctSource && editReimburseWorker && (editReimburseWorker==='yes') !== status.decisions?.reimburseWorker ? {reimburseWorker:editReimburseWorker==='yes'} : {}),
+        ...(!correctSource && editCharge && (chargeTouched || editCharge !==
         (record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable'))
           ? { clientTreatment: editCharge }
           : {}),
@@ -426,7 +478,7 @@
     if (
       operation === 'delete' &&
       !confirm(
-        c('deleteConfirmExpense', {
+        c(correctSource ? 'removeSourceConfirm' : 'deleteConfirmExpense', {
           amount: paymentMoney(
             record.amount_minor,
             record.currency,
@@ -437,7 +489,7 @@
       )
     )
       return;
-    void send(operation, {}, manageReason);
+    void send(operation, operation === 'delete' ? relatedChanges(true) ?? {} : {}, manageReason);
   }
 
   async function useFix() {
@@ -473,6 +525,54 @@
   const manageBlock = $derived(deleteBlock && reopenBlock ? deleteBlock : null);
 </script>
 
+{#snippet financialChanges(remove: boolean)}
+  {#if correctSource && (changeableCharges.length || status.workerEntitlement)}
+    <fieldset class="eoc-related">
+      <legend>{c('relatedChanges')}</legend>
+      {#if !remove}<p>{c('changeOnlyExplicit')}</p>{/if}
+      {#each changeableCharges as charge (charge.invoiceId)}
+        {@const number = charge.invoiceNumber || charge.invoiceId}
+        {#if remove}
+          <label class="eoc-check"><input type="checkbox" bind:checked={cancelCharges[charge.invoiceId]} data-remove-related-charge={charge.invoiceId} />
+            {c('alsoCredit',{number,amount:paymentMoney(charge.currentChargeMinor,charge.currency,locale)})}</label>
+        {:else}
+          <label>{number} · {c('newClientCharge',{currency:charge.currency})}
+            <input inputmode="decimal" placeholder={minorToInputText(charge.currentChargeMinor,charge.currency)}
+              bind:value={chargeAmounts[charge.invoiceId]} data-source-related-charge={charge.invoiceId} />
+          </label>
+        {/if}
+      {/each}
+      {#if changeableCharges.length}<p>{c('adjustmentHelp')}</p>{/if}
+      {#if status.workerEntitlement}
+        {@const w = status.workerEntitlement}
+        <p>{c('workerPaid')} · {paymentMoney(w.paidMinor,w.currency,locale)}</p>
+        <p>{c('currentWorker')} · {paymentMoney(w.entitlementMinor,w.currency,locale)}</p>
+        {#if remove}
+          <label class="eoc-check"><input type="checkbox" bind:checked={cancelWorkerEntitlement} data-remove-worker-entitlement />{c('alsoZeroWorker')}</label>
+        {:else}
+          <label>{c('correctedWorker',{currency:w.currency})}<input inputmode="decimal" bind:value={newWorkerAmount}
+            placeholder={minorToInputText(w.entitlementMinor,w.currency)} data-correct-worker-entitlement /></label>
+        {/if}
+        {@const target = remove ? (cancelWorkerEntitlement ? 0n : BigInt(w.entitlementMinor)) : newWorkerAmount.trim() ? inputTextToMinor(newWorkerAmount,w.currency) : BigInt(w.entitlementMinor)}
+        {#if target !== null}
+          {@const balance = target-BigInt(w.paidMinor)}
+          <output>{balance<0n ? c('workerRecover') : c('workerDue')} · {paymentMoney(balance<0n ? -balance : balance,w.currency,locale)}</output>
+        {/if}
+        <p>{c('cashHelp')}</p>
+      {/if}
+    </fieldset>
+  {/if}
+{/snippet}
+{#snippet receiptHistory(receipt: Receipt)}
+  <p>{receipt.spent_on} · {receipt.category}{#if receipt.vendor}{' · '}{receipt.vendor}{/if}</p>
+  {#if receipt.description}<p>{receipt.description}</p>{/if}
+  <p>
+    {#if receipt.quantity != null && receipt.unit_amount_minor != null}
+      {receipt.quantity} × {paymentMoney(receipt.unit_amount_minor, receipt.currency, locale)} =
+    {/if}
+    <strong>{paymentMoney(receipt.amount_minor, receipt.currency, locale)}</strong> {receipt.currency}
+  </p>
+{/snippet}
 {#snippet blockedAction(block: NonNullable<Block>)}
   <p class="eoc-help">{c('unavailable', { reason: blockText(block) })}</p>
   {#if block.fix?.href && block.fix.action !== 'edit_instead'}
@@ -545,6 +645,22 @@
   aria-labelledby="owner-expense-controls-title"
 >
   <h2 id="owner-expense-controls-title">{isOwner ? c('titleOwner') : c('titleFinance')}</h2>
+  {#if isOwner && status.sourceCorrection}
+    <details class="eoc-block" open={status.sourceCorrection.removed} data-expense-source-history>
+      <summary>{c('originalReceipt')}</summary>
+      {@render receiptHistory(status.sourceCorrection.original)}
+      <h4>{c('currentReceipt')}</h4>
+      {#if status.sourceCorrection.removed}<p>{c('removedReceipt')}</p>{:else}{@render receiptHistory(record)}{/if}
+    </details>
+  {/if}
+  {#if isOwner && status.clientChargeCorrections?.length}
+    <details class="eoc-block" open={startEditing} data-expense-adjustments>
+      <summary>{c('chargeCorrections')}</summary>
+      {#each status.clientChargeCorrections as charge (charge.invoiceId)}
+        <ExpenseClientChargeCorrection {id} version={status.version} {charge} {locale} />
+      {/each}
+    </details>
+  {/if}
   {#if status.decisions && (isOwner || role === 'finance_admin') && form !== 'edit' && ['approved','locked'].includes(status.approvalState)}
     <ExpenseDecisionEditor {id} version={status.version} {workerName} facts={status.decisions} {locale}
       locked={Boolean(status.blocks.classify || status.draftInvoice)} onSaved={async () => {
@@ -561,7 +677,7 @@
           {c('returnHelp', {
             amount: paymentMoney(
               status.returnableReimbursement.amountMinor,
-              status.currency,
+              status.returnableReimbursement.currency ?? status.currency,
               locale,
             ),
           })}
@@ -686,7 +802,7 @@
     </details>
   {/if}
 
-  {#if isOwner || status.backOffice}
+  {#if (isOwner || status.backOffice) && !status.sourceCorrection?.removed}
     <details id="owner-expense-edit" class="eoc-block" open={startEditing || waiting || form === 'edit'}>
       <summary>{waiting ? c('actEditApprove') : c('actEdit')}</summary>
       <div class="eoc-body">
@@ -695,7 +811,7 @@
             ? c('helpEditApprove')
             : proposes
               ? backOfficeText(locale, 'expenseProposalHelp')
-              : c('helpEdit')}
+              : correctSource ? c('sourceEffect') : c('helpEdit')}
         </p>
         {#if editBlock}
           {@render blockedAction(editBlock)}
@@ -796,7 +912,7 @@
                 bind:value={editDescription}
               ></textarea></label
             >
-            {#if record.client_treatment !== 'all_in' && !proposes}
+            {#if !correctSource && record.client_treatment !== 'all_in' && !proposes}
               <label
                 ><span>{c('chargeCustomer')}</span><select bind:value={editCharge} onchange={() => (chargeTouched = true)}>
                   {#if status.classificationState === 'unclassified'}<option value="">{c('keepDecision')}</option>{/if}
@@ -805,12 +921,13 @@
                 </select></label
               >
             {/if}
-            {#if isOwner && status.decisions && ['draft','submitted','needs_changes','approved'].includes(status.approvalState) && !proposes}
+            {#if !correctSource && isOwner && status.decisions && ['draft','submitted','needs_changes','approved'].includes(status.approvalState) && !proposes}
               <label><span>{workerName ? c('namedRefund',{name:workerName}) : c('refundWorker')}</span><select data-owner-worker-decision bind:value={editReimburseWorker} disabled={status.decisions.payer!=='worker' || status.decisions.settled}>
                 <option value="">{c('keepDecision')}</option>
                 <option value="yes">{c('decisionYes')}</option><option value="no">{c('decisionNo')}</option>
               </select></label>
             {/if}
+            {@render financialChanges(false)}
             <label
               ><span>{c('reason')}</span><input
                 maxlength="2000"
@@ -836,7 +953,7 @@
                   type="submit"
                   class={waiting ? 'secondary-button' : 'primary-button'}
                   disabled={busy !== null}
-                  data-owner-expense-edit-submit>{c('save')}</button
+                  data-owner-expense-edit-submit>{c(correctSource ? 'correctSource' : 'save')}</button
                 >
               {/if}
             </div>
@@ -845,15 +962,16 @@
       </div>
     </details>
   {/if}
-  {#if isOwner}
-    <details id="owner-expense-manage" class="eoc-block" open={startEditing || form === 'manage'}>
-      <summary>{c('manageTitle')}</summary>
+  {#if isOwner && !status.sourceCorrection?.removed}
+    <details id="owner-expense-manage" data-record-management class="eoc-block" open={startEditing || form === 'manage'}>
+      <summary>{c(correctSource ? 'removeSource' : 'manageTitle')}</summary>
       <div class="eoc-body">
-        <p class="eoc-help">{c('helpReopen')} {c('helpDelete')}</p>
+        <p class="eoc-help">{correctSource ? c('removeSourceHelp') : c('helpReopen') + ' ' + c('helpDelete')}</p>
         {#if manageBlock}
           {@render blockedAction(manageBlock)}
         {:else}
           <div class="eoc-form">
+            {@render financialChanges(true)}
             <label
               ><span>{c('reason')}</span><input
                 maxlength="2000"
@@ -880,7 +998,7 @@
                   class="secondary-button eoc-danger"
                   disabled={busy !== null}
                   onclick={() => manage('delete')}
-                  data-owner-expense-delete>{c('actDelete')}</button
+                  data-owner-expense-delete>{c(correctSource ? 'removeSource' : 'actDelete')}</button
                 >
               {/if}
             </div>

@@ -28,7 +28,10 @@ export type HomeProjectFinance = {
 
 const MAX_AGE_MS = 5 * 60 * 1000;
 const cache = new Map<string, { fingerprint: string; at: number; value: HomeProjectFinance }>();
-const fingerprints = new WeakMap<DatabaseSync, Map<string, string>>();
+const fingerprints = new WeakMap<
+  DatabaseSync,
+  { generation: string; values: Map<string, string> }
+>();
 
 const PER_PROJECT = [
   `SELECT project_id id,'t',count(*),total(version),max(updated_at),total(minutes),
@@ -40,6 +43,8 @@ const PER_PROJECT = [
           sum(invoice_id IS NOT NULL),group_concat(DISTINCT approval_state),
           sum(finance_approved_at IS NOT NULL),group_concat(DISTINCT billing_state)
      FROM expense GROUP BY project_id`,
+  `SELECT project_id id,'revision',count(*),max(rowid) FROM audit_event
+    WHERE entity_type='expense' AND action='expense.owner_edit' GROUP BY project_id`,
   `SELECT project_id id,'i',count(*),total(version),max(updated_at),group_concat(DISTINCT state)
      FROM invoice GROUP BY project_id`,
   `SELECT i.project_id id,'s',count(*),max(s.rowid),total(s.rowid)
@@ -62,7 +67,11 @@ const GLOBAL = [
 
 export function projectFingerprints(sqlite: DatabaseSync): Map<string, string> {
   const known = fingerprints.get(sqlite);
-  if (known) return known;
+  const generation =
+    String(sqlite.prepare('PRAGMA data_version').get()!.data_version) +
+    ':' +
+    String(sqlite.prepare('SELECT total_changes() AS changes').get()!.changes);
+  if (!sqlite.isTransaction && known?.generation === generation) return known.values;
   const parts = new Map<string, string[]>();
   for (const sql of PER_PROJECT)
     for (const row of sqlite.prepare(sql).all() as Array<Record<string, unknown>>) {
@@ -76,7 +85,7 @@ export function projectFingerprints(sqlite: DatabaseSync): Map<string, string> {
   );
   const result = new Map<string, string>();
   for (const [id, list] of parts) result.set(id, [...global, ...list].join('|'));
-  fingerprints.set(sqlite, result);
+  if (!sqlite.isTransaction) fingerprints.set(sqlite, { generation, values: result });
   return result;
 }
 
@@ -104,7 +113,11 @@ export function homeProjectFinance(context: PortalContext, projectId: string): H
     };
   };
   // Only finance-readable roles reach this path; anything else computes (and is checked) directly.
-  if (!['owner_admin', 'finance_admin'].includes(context.principal.role)) return compute();
+  if (
+    context.sqlite.isTransaction ||
+    !['owner_admin', 'finance_admin'].includes(context.principal.role)
+  )
+    return compute();
   const fingerprint = projectFingerprints(context.sqlite).get(projectId) ?? '';
   const key = `${databaseKey(context.sqlite)}\u0000${projectId}`;
   const hit = cache.get(key);

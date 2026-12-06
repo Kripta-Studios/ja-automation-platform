@@ -206,6 +206,10 @@ test('Finance Ready saves exactly the checked records across a skipped date', as
   await expect(composer.locator('#composer-source-' + first).getByRole('checkbox')).toBeChecked();
   await expect(composer.locator('#composer-source-' + last).getByRole('checkbox')).toBeChecked();
   await expect(composer.locator('#composer-source-' + middle + ' input:checked')).toHaveCount(0);
+  await composer.getByLabel('From', {exact:true}).fill('2026-12-03');
+  await composer.getByLabel('Through (included)', {exact:true}).fill('2026-12-09');
+  await composer.getByRole('button', {name:'Show records',exact:true}).click();
+  await expect(composer.locator('.composer-record input:checked')).toHaveCount(2);
   await composer.locator('[data-ready-preview]').click();
   await expect(composer.locator('[data-ready-subtotal]')).toContainText('€800.00');
   await composer.locator('[data-ready-create]').click();
@@ -216,12 +220,14 @@ test('Finance Ready saves exactly the checked records across a skipped date', as
   try {
     expect(
       db.sqlite
-        .prepare('SELECT project_id, state, total_minor FROM invoice WHERE id=?')
+        .prepare('SELECT project_id, state, total_minor, period_start, period_end FROM invoice WHERE id=?')
         .get(draftId),
     ).toMatchObject({
       project_id: fixture.project,
       state: 'draft',
       total_minor: 80000,
+      period_start: '2026-12-03',
+      period_end: '2026-12-09',
     });
     const included = db.sqlite
       .prepare("SELECT source_id FROM invoice_source WHERE invoice_id=? AND source_type='time'")
@@ -230,4 +236,68 @@ test('Finance Ready saves exactly the checked records across a skipped date', as
   } finally {
     db.sqlite.close();
   }
+});
+
+test('Finance Ready returns an owner to review after deleting a checked service record', async ({page},info) => {
+  test.skip(info.project.name !== 'desktop');
+  const fixture=seedReady(info,'READYSTALE',-18,false,[['2026-11-18',60]]);
+  await signIn(page,'owner');
+  await page.goto(portal('/finance/ready?'+new URLSearchParams({project:fixture.project,currency:'EUR',lang:'en'})));
+  const project=page.locator('[data-ready-project="'+fixture.project+'"]');
+  if (!(await project.locator('details').evaluate((element:HTMLDetailsElement)=>element.open))) await project.locator('summary').click();
+  await project.locator('[data-ready-create-invoice]').click();
+  const composer=page.locator('[data-invoice-composer]');
+  await composer.locator('[data-composer-delete-source="'+fixture.sources[0]+'"]').click();
+  const remove=page.locator('[data-project-record-edit-sheet=hours] [data-owner-time-delete]');
+  await expect(remove).toBeEnabled();
+  page.once('dialog',dialog=>dialog.accept());
+  await remove.click();
+  const review=composer.getByRole('link',{name:'Review the updated items in Finance Ready'});
+  await expect(review).toBeVisible();
+  await expect(review).toHaveAttribute('href',new RegExp(fixture.project));
+  await expect(composer.locator('.composer-record input:checked')).toHaveCount(0);
+  await review.click();
+  await expect(page).toHaveURL(/finance\/ready/);
+});
+
+test('Finance Ready saves a standalone daily minimum and an individually selected milestone', async ({page},info) => {
+  test.skip(info.project.name !== 'desktop');
+  const {db,repo,finance,project,workers,day,rule} = seedInvoiceProject(info,'READYSPEC',14);
+  try {
+    db.sqlite.prepare('UPDATE project SET client_daily_minimum_minutes=120 WHERE id=?').run(project.id);
+    const issuer = db.sqlite.prepare('SELECT legal_entity_id FROM billing_rule WHERE id=?').get(rule.id)!;
+    repo.createBillingRule(finance, {projectId:project.id,legalEntityId:String(issuer.legal_entity_id),streamType:'milestone',
+      cadenceType:'milestone',currency:'EUR',effectiveFrom:'2026-01-01'});
+    const milestone = randomUUID();
+    const insert = db.sqlite.prepare("INSERT INTO project_milestone(id,project_id,name,amount_minor,currency,due_on,approval_state,created_at,updated_at) VALUES(?,?,?,?,'EUR',?,'approved',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+    insert.run(milestone,project.id,'Chosen milestone',190000,day);
+    insert.run(randomUUID(),project.id,'Unselected milestone',70000,day);
+    await signIn(page,'owner');
+    const ready = portal('/finance/ready?project='+project.id+'&lang=en');
+    for (const [id,kind,amount] of [
+      ['daily-minimum:'+project.id+':'+workers[0].userId+':'+day,'minimum',5000],
+      [milestone,'milestone',190000],
+    ] as const) {
+      await page.goto(ready);
+      const group = page.locator('[data-ready-project="'+project.id+'"]');
+      const row = group.locator('[data-ready-source="'+id+'"]');
+      await expect(row.getByRole('checkbox')).toBeEnabled();
+      await group.locator('[data-ready-select-all]').uncheck();
+      await row.getByRole('checkbox').check();
+      await expect(group.locator('[data-ready-selected-total]')).toContainText((amount/100).toLocaleString('en-US',{minimumFractionDigits:2}));
+      await group.locator('[data-ready-create-invoice]').click();
+      const composer = page.locator('[data-invoice-composer]');
+      await expect(composer.locator('.composer-record input:checked')).toHaveCount(1);
+      await composer.locator('[data-ready-preview]').click();
+      await expect(composer.locator('[data-ready-subtotal]')).toContainText((amount/100).toLocaleString('en-US',{minimumFractionDigits:2}));
+      await composer.locator('[data-ready-create]').click();
+      await composer.locator('[data-ready-draft]').click();
+      await expect(page).toHaveURL(/\/billing\/invoices\/[^/?]+/);
+      const invoiceId = new URL(page.url()).pathname.split('/').pop()!;
+      expect(db.sqlite.prepare('SELECT total_minor FROM invoice WHERE id=?').get(invoiceId)?.total_minor).toBe(amount);
+      const sourceRows = db.sqlite.prepare('SELECT source_type,source_id FROM invoice_line WHERE invoice_id=?').all(invoiceId);
+      expect(sourceRows).toHaveLength(1);
+      expect(sourceRows[0]?.source_type).toBe(kind === 'minimum' ? 'billing_adjustment' : 'milestone');
+    }
+  } finally {db.sqlite.close();}
 });

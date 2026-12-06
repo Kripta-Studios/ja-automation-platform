@@ -6,6 +6,9 @@ import {
   BackOfficeChanges,
   ConflictError,
   OwnerExpenseBlockedError,
+  stageReceiptClientCorrection,
+  currentExpenseSql,
+  saveReceiptWithClientCorrections,
   ValidationError,
 } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
@@ -36,6 +39,9 @@ const reason = z.string().trim().max(2000).default('');
 const version = z.number().int().min(1);
 const releaseDraft = z.boolean().optional();
 const draftInvoiceId = id.optional();
+const clientChargeCorrections = z.array(z.object({
+  invoiceId:id,invoiceVersion:version,correctedChargeMinor:z.string().regex(/^(?:0|[1-9]\d{0,15})$/u),
+}).strict()).max(50).optional();
 const editFields = {
   version,
   reason,
@@ -50,6 +56,7 @@ const editFields = {
   unitAmountMinor: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   assignmentExtraItemId: id.nullable().optional(),
   clientTreatment: z.enum(['reimbursable', 'non_billable']).optional(),
+  correctedReimbursementMinor: z.string().regex(/^(?:0|[1-9]\d{0,15})$/u).optional(),
   reimburseWorker: z.boolean().optional(),
   /** Plan 06 §11: extend (or create) the assignment when the day is outside it. */
   ensureAssignment: z.boolean().optional(),
@@ -77,10 +84,12 @@ const bodySchema = z.discriminatedUnion('operation', [
       returnedOn: z.iso.date(),
     })
     .strict(),
+  z.object({operation:z.literal('correct_invoice_charge'),version,invoiceId:id,invoiceVersion:version,
+    correctedChargeMinor:z.string().regex(/^(?:0|[1-9]\d{0,15})$/u),reason}).strict(),
   z.object({ operation: z.literal('undo_delete'), version, reason }).strict(),
-  z.object({ operation: z.literal('delete'), version, reason, releaseDraft, draftInvoiceId }).strict(),
+  z.object({ operation: z.literal('delete'), version, reason, releaseDraft, draftInvoiceId, clientChargeCorrections, correctedReimbursementMinor:editFields.correctedReimbursementMinor }).strict(),
   z.object({ operation: z.literal('reopen'), version, reason, releaseDraft, draftInvoiceId }).strict(),
-  z.object({ operation: z.literal('edit'), ...editFields, releaseDraft, draftInvoiceId }).strict(),
+  z.object({ operation: z.literal('edit'), ...editFields, releaseDraft, draftInvoiceId, clientChargeCorrections }).strict(),
   z.object({ operation: z.literal('edit_and_approve'), ...editFields }).strict(),
 ]);
 
@@ -136,6 +145,8 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
       });
     else if (input.operation === 'undo_delete')
       result = controls.undoDelete(context.principal, { expenseId, ...input });
+    else if (input.operation === 'correct_invoice_charge')
+      result = stageReceiptClientCorrection(context.sqlite, context.repository, context.principal, {...input,expenseId});
     else if (input.operation === 'return_reimbursement')
       result = controls.recordReturnedReimbursement(context.principal, { expenseId, ...input });
     else if (input.operation === 'external_income')
@@ -152,7 +163,8 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         reason: input.reason,
       });
     else if (input.operation === 'edit' || input.operation === 'edit_and_approve') {
-      if (input.reimburseWorker !== undefined && (backOffice || input.operation !== 'edit' || context.principal.role !== 'owner_admin')) throw new AccessDeniedError('Owner required');
+      if (input.operation === 'edit' && input.clientChargeCorrections?.length && (backOffice || context.principal.role !== 'owner_admin')) throw new AccessDeniedError('Owner required');
+      if ((input.reimburseWorker !== undefined || input.correctedReimbursementMinor !== undefined) && (backOffice || input.operation !== 'edit' || context.principal.role !== 'owner_admin')) throw new AccessDeniedError('Owner required');
       const values = {
         expenseId,
         version: input.version,
@@ -167,6 +179,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         unitAmountMinor: input.unitAmountMinor,
         assignmentExtraItemId: input.assignmentExtraItemId,
         clientTreatment: input.clientTreatment,
+        correctedReimbursementMinor: input.correctedReimbursementMinor,
         reimburseWorker: input.reimburseWorker,
         ensureAssignment: input.ensureAssignment === true,
       };
@@ -177,19 +190,21 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
               { ...values, draftInvoiceId: input.draftInvoiceId, releaseDraft: input.releaseDraft === true },
             )
           : input.operation === 'edit'
-            ? controls.editExpense(context.principal, {
-                ...values,
-                draftInvoiceId: input.draftInvoiceId, releaseDraft: input.releaseDraft === true,
-              })
+            ? saveReceiptWithClientCorrections(context.sqlite,context.repository,context.principal,values,input.clientChargeCorrections??[],(changed)=>
+                controls.editExpense(context!.principal, {
+                  ...values,draftInvoiceId: input.draftInvoiceId, releaseDraft: input.releaseDraft === true,
+                },changed))
             : controls.editAndApprove(context.principal, values);
     } else
-      result = controls.manageExpense(context.principal, {
+      result = saveReceiptWithClientCorrections(context.sqlite,context.repository,context.principal,{expenseId,version:input.version,reason:input.reason},
+        input.operation==='delete' ? input.clientChargeCorrections??[] : [],()=>controls.manageExpense(context!.principal, {
         expenseId,
+        correctedReimbursementMinor:input.operation==='delete' ? input.correctedReimbursementMinor : undefined,
         version: input.version,
         operation: input.operation,
         reason: input.reason,
         draftInvoiceId: input.draftInvoiceId, releaseDraft: input.releaseDraft === true,
-      });
+      }));
     return json({ success: true, operation: input.operation, result }, { headers });
   } catch (caught) {
     const status =
@@ -255,7 +270,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
       .prepare(
         `SELECT e.id,e.spent_on,e.category,e.vendor,e.description,e.amount_minor,e.currency,
                 e.client_treatment,e.quantity,e.unit_amount_minor,u.name worker_name
-           FROM expense e LEFT JOIN user u ON u.id=e.worker_id WHERE e.id=?`,
+           FROM ${currentExpenseSql(context.sqlite)} e LEFT JOIN user u ON u.id=e.worker_id WHERE e.id=?`,
       )
       .get(expense.data) as Record<string, string | number | null> | undefined;
     if (!row) return failure(404, 'not_found', correlationId);

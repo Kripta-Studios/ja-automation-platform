@@ -47,7 +47,7 @@ export type CaseManifest = Readonly<{
   selectedSources: readonly InvoiceCompositionSourceRef[];
   remainder: readonly InvoiceCompositionSource[];
   dispositions: readonly Readonly<{
-    type: 'time' | 'expense';
+    type: InvoiceCompositionSourceRef['type'];
     id: string;
     disposition: 'included' | 'excluded' | 'blocking' | 'remainder';
     reasons: readonly string[];

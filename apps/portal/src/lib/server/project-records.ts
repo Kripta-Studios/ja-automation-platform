@@ -2,6 +2,7 @@ import { projectHourBillingStateSql, liveProjectHourInvoiceIdSql } from './proje
 import {
   EXTERNALLY_INVOICED_TIME_SQL,
   projectWeekFor,
+  currentExpenseSql,
   OwnerExpenseControls,
   OwnerTimeControls,
   type OwnerExpenseBatchOperation,
@@ -137,7 +138,7 @@ export function projectRecords(
       alias: 't',
     },
     expenses: {
-      table: 'expense e',
+      table: `${currentExpenseSql(sqlite)} e`,
       state: EXPENSE_STATE,
       outside: EXPENSE_OUTSIDE,
       settled: EXPENSE_SETTLED,
@@ -208,7 +209,7 @@ export function projectRecords(
       : `SELECT e.id,e.version,e.worker_id,u.name worker_name,e.spent_on date,e.category,NULL minutes,
            e.amount_minor,e.currency,NULL AS invoice_id,${EXPENSE_STATE} state,${EXPENSE_OUTSIDE} outside,
            ${EXPENSE_SETTLED} settled, (${companion}) linked
-           FROM expense e LEFT JOIN user u ON u.id=e.worker_id WHERE ${where}`;
+           FROM ${sources.expenses.table} LEFT JOIN user u ON u.id=e.worker_id WHERE ${where}`;
   const found = sqlite
     .prepare(`${base} ORDER BY 5 DESC,1 LIMIT ? OFFSET ?`)
     .all(...args, PROJECT_RECORDS_PAGE, (page - 1) * PROJECT_RECORDS_PAGE) as Array<{
@@ -244,7 +245,7 @@ export function projectRecords(
       : (
           sqlite
             .prepare(
-              `SELECT e.currency key,SUM(e.amount_minor) value FROM expense e WHERE ${where} GROUP BY e.currency ORDER BY e.currency`,
+              `SELECT e.currency key,SUM(e.amount_minor) value FROM ${sources.expenses.table} WHERE ${where} GROUP BY e.currency ORDER BY e.currency`,
             )
             .all(...args) as Array<{ key: string; value: number }>
         ).map((row) => ({ key: row.key, value: Number(row.value) }));

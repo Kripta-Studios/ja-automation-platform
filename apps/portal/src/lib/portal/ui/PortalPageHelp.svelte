@@ -32,6 +32,10 @@
   const sections: Record<string, string> = {
     today: 'navigation',
     time: 'time',
+    expenses: 'expenses',
+    finance: 'economics',
+    billing: 'billing',
+    manage: 'teamDirectory',
     crew: 'crew',
     reports: 'reports',
     approvals: 'approvals',
@@ -49,6 +53,15 @@
   };
   const candidates = $derived.by(() => {
     const defaults = [sections[section], 'navigation'];
+    if (section === 'finance') {
+      if (path === 'finance/ready') return ['invoiceFromProject', 'billing', ...defaults];
+      if (view === 'payments') return ['cash', ...defaults];
+      if (view === 'overview') return ['profit', ...defaults];
+    }
+    if (section === 'billing') {
+      if (path.startsWith('billing/invoices/')) return ['fixInvoice', ...defaults];
+      if (view === 'payments' || view === 'ledger') return ['cash', ...defaults];
+    }
     if (section === 'projects') {
       if (view === 'team') return ['teamDirectory', ...defaults];
       if (view === 'clients') return ['officesContacts', ...defaults];

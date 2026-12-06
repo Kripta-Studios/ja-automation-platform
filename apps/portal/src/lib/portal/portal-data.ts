@@ -272,6 +272,7 @@ export type PortalData = {
     /** Absent on My Pay: workers and PMs receive no settlement amount. */
     settlementMinor?: string;
     reimbursementMinor: string;
+    recoverableMinor?: string;
   }>;
   reimbursements?: PortalRow[];
   ledger?: Array<Record<string, unknown>>;

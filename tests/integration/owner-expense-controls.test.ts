@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { projectExpenseTotals } from '../../apps/portal/src/lib/server/project-expense-totals.ts';
 import { readCashMovements } from '../../apps/portal/src/lib/server/cash-calendar.ts';
+import { recordCurrencyConversion } from '../../packages/database/src/domains/fx/currency-conversion.ts';
+import { currentInvoiceExpenseIds } from '../../packages/database/src/domains/billing/invoice-current-expense.ts';
 import type { Principal } from '@ja/domain';
 import { AssignmentExpensePolicyRepository } from '../../packages/database/src/domains/expenses/assignment-expense-policy-repository.ts';
 import {
@@ -241,12 +244,71 @@ describe('Owner expense controls (R2, plan 06 section 3.2)', () => {
     expect(f.row(id)).toBeUndefined();
   });
 
+  it('revises and removes a paid source without changing the historical expense, payout or FX', () => {
+    const f=setup();
+    const id=f.classified();
+    f.v3.recordReimbursement(f.finance,{expenseId:id,reference:'BANK-ORIGINAL'});
+    const original=f.row(id)!;
+    const input=editOf(f,id,{vendor:'Corrected lodging',description:'Reconciled',amountMinor:3400,quantity:2,unitAmountMinor:1700,currency:'USD'});
+    const edit=f.controls.editExpense(f.owner,input);
+    expect(edit.version).toBe(Number(original.version)+1);
+    expect(f.row(id)).toEqual(original);
+    expect(projectExpenseTotals(f.sqlite,f.project.id).clientNoRate.amounts).toContainEqual({currency:'USD',amountMinor:'3400'});
+    expect(f.repository.expenseDetail(f.owner,id)).toMatchObject({currency:'USD',vendor:'Corrected lodging',amount_minor:3400,quantity:2,unit_amount_minor:1700,project_currency_amount_minor:null,reimbursement_amount_minor:12345});
+    expect(f.repository.listExpensesForScope(f.owner).find(r=>r.id===id)).toMatchObject({amount_minor:3400,version:edit.version});
+    expect(()=>f.controls.editExpense(f.owner,input)).toThrow();
+    expect(()=>f.controls.manageExpense(f.finance,{expenseId:id,version:edit.version,operation:'delete',reason:''})).toThrow(AccessDeniedError);
+    const removed=f.controls.manageExpense(f.owner,{expenseId:id,version:edit.version,operation:'delete',reason:'Duplicate'});
+    expect(removed.voided).toBe(true);
+    expect(currentInvoiceExpenseIds(f.sqlite, f.project.id, [id]).size).toBe(0);
+    expect(f.row(id)).toEqual(original);
+    expect(f.repository.listExpensesForScope(f.owner).some(r=>r.id===id)).toBe(false);
+    expect(projectExpenseTotals(f.sqlite,f.project.id).clientNoRate.count).toBe(0);
+    expect(f.repository.expenseDetail(f.owner,id)).toMatchObject({approval_state:'void',reimbursement_reference:'BANK-ORIGINAL'});
+    expect(f.controls.status(f.owner,id).sourceCorrection).toMatchObject({removed:true,revisionCount:2,original:{currency:'EUR',amount_minor:12345}});
+  });
+
+  it('invoices the corrected receipt and its confirmed FX while retaining the historical payout', () => {
+    const f = setup();
+    const id = f.classified();
+    if (!f.row(id)!.finance_approved_at) f.repository.financeApproveExpense(f.finance, id);
+    f.v3.recordReimbursement(f.finance, { expenseId: id, reference: 'BANK-ORIGINAL' });
+    const legalEntityId = String(f.sqlite.prepare("SELECT id FROM legal_entity WHERE code='OEC'").get()!.id);
+    f.repository.createInvoiceNumberPolicy(f.owner, { legalEntityId, prefix: 'OEC', digits: 6,
+      effectiveFrom: '2026-01-01', accountantApprovedAt: '2026-01-01T00:00:00.000Z' });
+    const rule = f.repository.createBillingRule(f.finance, { projectId: f.project.id, legalEntityId,
+      streamType: 'expense', cadenceType: 'custom', currency: 'EUR', effectiveFrom: '2026-01-01' });
+    const scope = { projectId: f.project.id, billingRuleId: rule.id, periodStart: '2026-08-01', periodEnd: '2026-08-31' };
+    const source = () => f.repository.invoiceCompositionSources(f.finance, scope).sources.find(row => row.id === id);
+    const original = source()!;
+    const edit = f.controls.editExpense(f.owner, editOf(f, id, { amountMinor: 5000, currency: 'USD' }));
+    expect(source()).toMatchObject({ version: edit.version, originalAmountMinor: '5000', originalCurrency: 'USD' });
+    expect(source()?.clientChargeMinor).toBeUndefined();
+    const draft = (version: number, requestKey: string) => f.repository.createSelectedInvoiceDraft(f.finance,
+      { ...scope, sources: [{ type: 'expense', id, version }], requestKey });
+    expect(() => draft(original.version, 'original-version')).toThrow();
+    expect(() => draft(edit.version, 'without-corrected-fx')).toThrow();
+    recordCurrencyConversion(f.sqlite, f.finance, { sourceKind: 'expense', sourceId: id, targetCurrency: 'EUR',
+      rate: '0.8', rateSource: 'manual', idempotencyKey: 'corrected-paid-receipt-fx', expectedCurrentId: null });
+    expect(source()).toMatchObject({ version: edit.version + 1, clientChargeMinor: '4000' });
+    expect(() => draft(edit.version, 'before-fx')).toThrow();
+    expect(source()!.blockers).toEqual([]);
+    const invoice = draft(edit.version + 1, 'corrected-fx');
+    f.repository.approveInvoiceDraft(f.finance, invoice.id);
+    f.repository.issueInvoice(f.finance, invoice.id);
+    expect(f.sqlite.prepare("SELECT subtotal_minor FROM invoice_line WHERE invoice_id=? AND source_type='expense'").get(invoice.id))
+      .toMatchObject({ subtotal_minor: 4000 });
+    expect(f.row(id)).toMatchObject({ currency: 'EUR', amount_minor: 12345, reimbursement_amount_minor: 12345,
+      reimbursement_reference: 'BANK-ORIGINAL' });
+  });
+
   it('records a full bank return, permits correction and preserves both historical cash movements', () => {
     const f = setup();
     const id = f.classified();
     f.v3.recordReimbursement(f.finance, { expenseId: id, reference: 'BANK-PAID' });
     const status = f.controls.status(f.owner, id);
-    expect(status.blocks.edit?.code).toBe('reimbursed');
+    expect(status.blocks.edit).toBeNull();
+    expect(status.financialCorrection).toBe(true);
     expect(status.returnableReimbursement?.amountMinor).toBe('12345');
     const input = {
       expenseId: id,

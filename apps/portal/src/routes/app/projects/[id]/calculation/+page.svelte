@@ -432,19 +432,19 @@
       ),
     ];
   });
-  function money(minor: unknown): string {
+  function money(minor: unknown, currency = String(project.currency)): string {
     const raw = String(minor ?? '').trim();
     if (!/^-?\d+$/u.test(raw)) return t('Unknown');
     const value = BigInt(raw);
     const negative = value < 0n;
     const absolute = negative ? -value : value;
-    const digits = minorDigitsFor(String(project.currency));
+    const digits = minorDigitsFor(currency);
     const scale = 10n ** BigInt(digits);
     const whole = absolute / scale;
     const fraction = (absolute % scale).toString().padStart(digits, '0');
     const regional = locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-US';
     const separator = locale === 'en' ? '.' : ',';
-    return `${negative ? '-' : ''}${project.currency} ${whole.toLocaleString(regional)}${digits ? `${separator}${fraction}` : ''}`;
+    return `${negative ? '-' : ''}${currency} ${whole.toLocaleString(regional)}${digits ? `${separator}${fraction}` : ''}`;
   }
 
   // T63 (round 2): hours read as H:MM like everywhere else (121:30 h, not 121.5 h).
@@ -985,7 +985,7 @@
                           >
                           <span
                             >{t('Worker reimbursement')}
-                            {money(row.reimbursementAmountMinor)} · {sourceText(
+                            {money(row.reimbursementAmountMinor, String(row.reimbursementCurrency || project.currency))} · {sourceText(
                               row,
                               'reimbursementState',
                             )}</span
@@ -1046,7 +1046,7 @@
     {/if}
 
     {#if explanation.dailyMinimumAdjustments.length}
-      <section class="section-card" data-daily-minimum-adjustments>
+      <section class="section-card" id="daily-minimum-adjustments" data-daily-minimum-adjustments>
         <h2>{t('Daily minimum adjustments')}</h2>
         <p>
           {t(

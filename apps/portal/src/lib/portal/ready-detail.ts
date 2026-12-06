@@ -21,7 +21,12 @@ export const readyDetailCopy = {
     select: 'Select',
     manageMilestone: 'Manage milestone',
     manageMinimum: 'Review daily minimum',
-    selectSourcesOnly: 'Select hours and expenses for this invoice.',
+    editMinimum: 'Edit project minimum hours',
+    selectSourcesOnly: 'Items without a matching active billing rule cannot be selected.',
+    undated: 'No due date',
+    minimumHelp: 'The client daily minimum adds the shortfall for this worker and day. Worked hours are a separate selection.',
+    milestoneHelp: 'This is the approved amount for this milestone. Select it to invoice this milestone individually.',
+    separateInvoices: 'These items use different billing rules. Create one invoice for each group.',
     incompatible: 'Choose items covered by one billing rule.',
     selectionLimit: 'Maximum items per invoice',
     hourly: 'per hour',
@@ -51,7 +56,12 @@ export const readyDetailCopy = {
     select: 'Seleccionar',
     manageMilestone: 'Gestionar hito',
     manageMinimum: 'Revisar mínimo diario',
-    selectSourcesOnly: 'Selecciona horas y gastos para esta factura.',
+    editMinimum: 'Editar horas mínimas del proyecto',
+    selectSourcesOnly: 'Las partidas sin una regla de facturación activa compatible no se pueden seleccionar.',
+    undated: 'Sin vencimiento',
+    minimumHelp: 'El mínimo diario del cliente añade la diferencia para esta persona y día. Las horas trabajadas se seleccionan por separado.',
+    milestoneHelp: 'Este es el importe aprobado del hito. Selecciónalo para facturarlo individualmente.',
+    separateInvoices: 'Estas partidas utilizan reglas de facturación diferentes. Crea una factura por grupo.',
     incompatible: 'Selecciona partidas cubiertas por una misma regla de facturación.',
     selectionLimit: 'Máximo de partidas por factura',
     hourly: 'por hora',
@@ -81,7 +91,12 @@ export const readyDetailCopy = {
     select: 'Selecionar',
     manageMilestone: 'Gerir marco',
     manageMinimum: 'Rever mínimo diário',
-    selectSourcesOnly: 'Selecione horas e despesas para esta fatura.',
+    editMinimum: 'Editar horas mínimas do projeto',
+    selectSourcesOnly: 'Os itens sem uma regra de faturação ativa compatível não podem ser selecionados.',
+    undated: 'Sem vencimento',
+    minimumHelp: 'O mínimo diário do cliente acrescenta a diferença para esta pessoa e dia. As horas trabalhadas são selecionadas separadamente.',
+    milestoneHelp: 'Este é o valor aprovado do marco. Selecione-o para faturar esse marco individualmente.',
+    separateInvoices: 'Estes itens usam regras de faturação diferentes. Crie uma fatura para cada grupo.',
     incompatible: 'Selecione itens abrangidos pela mesma regra de faturação.',
     selectionLimit: 'Máximo de itens por fatura',
     hourly: 'por hora',
@@ -102,6 +117,21 @@ export function readyDetailHref(base: string, locale: string, scope: Record<stri
   return `${base}/app/finance/ready?${params}`;
 }
 
+export function readyRuleGroups<T extends { eligibleRuleIds: string[] }>(rows: readonly T[]): T[][] {
+  const groups: T[][] = [];
+  let remaining = [...rows];
+  while (remaining.length) {
+    const coverage = new Map<string, number>();
+    for (const row of remaining)
+      for (const id of row.eligibleRuleIds) coverage.set(id, (coverage.get(id) ?? 0) + 1);
+    const rule = [...coverage].sort((a,b) => b[1] - a[1])[0]?.[0];
+    if (!rule) break;
+    groups.push(remaining.filter(row => row.eligibleRuleIds.includes(rule)));
+    remaining = remaining.filter(row => !row.eligibleRuleIds.includes(rule));
+  }
+  return groups;
+}
+
 export function readyInvoiceHref(
   base: string,
   locale: string,
@@ -114,6 +144,7 @@ export function readyInvoiceHref(
     version: number | null;
     amount: string;
     eligibleRuleIds: string[];
+    undatedRuleStarts?: Record<string, string>;
   }[],
 ): string {
   if (rows.length > READY_SELECTION_LIMIT) return '';
@@ -123,7 +154,7 @@ export function readyInvoiceHref(
   );
   if (!billingRuleId) return '';
   const sources = rows.flatMap<ReadySourceRef>((row) =>
-    (row.type === 'time' || row.type === 'expense') &&
+    (row.type === 'time' || row.type === 'expense' || row.type === 'milestone' || row.type === 'minimum_top_up') &&
     row.version !== null &&
     Number.isSafeInteger(row.version) &&
     row.version > 0
@@ -142,6 +173,9 @@ export function readyInvoiceHref(
     .map((row) => row.day)
     .filter(Boolean)
     .sort();
+  if (!dates.length && first?.undatedRuleStarts?.[billingRuleId])
+    dates.push(first.undatedRuleStarts[billingRuleId]!);
+  if (!dates.length) return '';
   if (dates.length) {
     params.set('periodStart', dates[0]!);
     params.set('periodEnd', dates[dates.length - 1]!);

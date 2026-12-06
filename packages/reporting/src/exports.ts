@@ -863,6 +863,7 @@ export function accountingPackXlsx(
     collections: readonly Row[];
     workerCosts: readonly Row[];
     expenseRegister: readonly Row[];
+    receiptCorrections?: readonly Row[];
     invoicedOutsideSystem?: AccountingPackInvoicedOutside;
     costFxLines?: readonly Row[];
   }>,
@@ -1101,6 +1102,7 @@ export function accountingPackXlsx(
     ...(snapshot.invoicedOutsideSystem
       ? [invoicedOutsideSheet(invoicedOutsidePackRows(snapshot.invoicedOutsideSystem))]
       : []),
+    ...(snapshot.receiptCorrections?.length ? [{name:'Receipt corrections',rows:snapshot.receiptCorrections}] : []),
     ...(snapshot.costFxLines ? [{ name: 'Cost exchange rates', rows: snapshot.costFxLines,
       columns: ['line_id', 'project_id', 'legal_entity_id', 'source_kind', 'source_id', 'worker_id', 'date',
         'kind', 'basis', 'cost_basis', ...costFxColumns, 'line_state'],
@@ -3210,6 +3212,7 @@ export type AccountingPackSourceSnapshot = Readonly<{
   collections: readonly Record<string, unknown>[];
   workerCosts: readonly Record<string, unknown>[];
   expenseRegister: readonly Record<string, unknown>[];
+  receiptCorrections?: readonly Record<string,unknown>[];
   totals: Record<string, unknown>;
   totalsByCurrency?: readonly Record<string, unknown>[];
   costFxLines?: readonly Row[];
@@ -3288,6 +3291,7 @@ function normalizeAccountingPackSnapshot(snapshot: AccountingPackSourceSnapshot)
     collections: exportRows(snapshot.collections),
     workerCosts: exportRows(snapshot.workerCosts),
     expenseRegister: exportRows(snapshot.expenseRegister),
+    receiptCorrections: snapshot.receiptCorrections?.length ? exportRows(snapshot.receiptCorrections) : undefined,
     totals: Object.fromEntries(
       Object.entries(snapshot.totals).map(([key, value]) => [key, exportCell(value)]),
     ),

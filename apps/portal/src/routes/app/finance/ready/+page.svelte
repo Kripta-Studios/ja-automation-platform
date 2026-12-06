@@ -246,7 +246,7 @@
   </article>
 {/snippet}
 
-<section class="ready-detail">
+<main class="ready-detail">
   <h1>{copy.title}</h1>
   <p>{copy.help}</p>
   {#if data.kind === 'project'}
@@ -267,7 +267,7 @@
       {/each}
     {:else}<p>{copy.empty}</p>{/each}
   {/if}
-</section>
+</main>
 
 {#if editing && data.canManageSources}
   <ProjectRecordEditSheet

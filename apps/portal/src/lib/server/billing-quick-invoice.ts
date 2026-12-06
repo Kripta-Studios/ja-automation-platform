@@ -2245,7 +2245,7 @@ function buildAttention(
   const picked = new Set(input.includedExpenseIds ?? []);
   if (projectExpenses.length) {
     const detail = context.sqlite.prepare(
-      'SELECT client_treatment,billing_treatment,markup_bps,category FROM expense WHERE id=?',
+      `SELECT client_treatment,billing_treatment,markup_bps,category FROM ${currentExpenseSql(context.sqlite)} WHERE id=?`,
     );
     const policies = new AssignmentExpensePolicyRepository(context.sqlite);
     const frozenReceipts = new Map<string,ReturnType<typeof repeatableInvoiceLines>>();

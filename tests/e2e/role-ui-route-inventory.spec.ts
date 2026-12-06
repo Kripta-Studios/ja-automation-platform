@@ -19,7 +19,10 @@ import { liveSessionPrincipal } from './support/live-session.js';
 test('role inventory opens every projected menu destination and records its visible controls', async ({
   browser,
 }, info) => {
-  test.skip(info.project.name !== 'desktop');
+  test.skip(
+    info.project.name !== 'desktop' || process.env.JA_RUN_ROLE_UI_CENSUS !== '1',
+    'Run the census by itself on a dedicated fixture',
+  );
   test.setTimeout(600_000);
   const db = createDatabase(readE2EFixturePointer().databasePath);
   const repository = new PortalRepository(db.sqlite);

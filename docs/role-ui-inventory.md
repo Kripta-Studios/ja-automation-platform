@@ -131,6 +131,29 @@ Paths below are relative to the portal. The section router serves Time, Reports,
 
 ## Reproduction and production evidence
 
-Run **pnpm exec playwright test tests/e2e/role-ui-route-inventory.spec.ts --project=desktop** in the fixture environment. Playwright attaches the synthetic per-page control list. The public website and its contact or inquiry submissions are outside the authenticated portal.
+Set **JA_RUN_ROLE_UI_CENSUS=1** and run **pnpm exec playwright test tests/e2e/role-ui-route-inventory.spec.ts --project=desktop** on a dedicated fixture. The opt-in isolates its changes to worker delegation and back-office grants from other browser tests. Playwright attaches the synthetic per-page control list. The public website and its contact or inquiry submissions are outside the authenticated portal.
 
 The manual **Production read-only role UI census** workflow targets one designated role on main using the protected production-qa environment. It verifies the authenticated account and, for the chief, an active delegation before inventorying linked page templates and visible controls. One example of each record template and supported view is sampled. Reports contain route templates, fixed action words and aggregate counts. No production authenticated result is asserted here without a successful workflow artifact. [Workflow](../.github/workflows/production-role-ui-census.yml) · [Inspection script](../scripts/production-role-ui-census.mjs)
+
+## Isolated deployment verification on the production host
+
+On 6 December 2026 three separate Chromium sessions signed in through the normal employee form on the VPS. Each used the exact deployed portal image, with an isolated synthetic SQLite database and document directory. SSH forwarded the browser to the test container on an internal network. Loopback authentication used the development origin setting. This verifies the deployed image and the three synthetic identities. The public domain, its authentication policy and operational database require separate canonical evidence.
+
+| Identity verified after form submission | Sampled linked routes, all HTTP 200 | Opened native disclosures | Deidentified evidence                                                                |
+| --------------------------------------- | ----------------------------------: | ------------------------: | ------------------------------------------------------------------------------------ |
+| Owner                                   |                                  50 |                       236 | [Owner route and control counts](evidence/role-ui-census-2026-12-06/owner.json)      |
+| Worker without delegation               |                                  13 |                        24 | [Worker route and control counts](evidence/role-ui-census-2026-12-06/worker.json)    |
+| Worker with active crew delegation      |                                  14 |                        27 | [Crew chief route and control counts](evidence/role-ui-census-2026-12-06/chief.json) |
+
+After sign-in the browser visited visible links and opened native disclosures. The census blocked writes and notification-detail views that mark a notification read. On the deployed image, the owner’s Ready to invoice page returned 200 and displayed controls but lacked a main landmark. The working branch adds that landmark.
+
+### Temporary resource register
+
+| Resource                             | Scope and cleanup verification                                                                                                                                                                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Portal image                         | Read the running portal image ID, sha256:0725c4e5ff694631496d249b5eac4a72d8800f974323ed17c196f6bfc1c17fb4. No replacement or restart of the operational portal.                                                                                                                |
+| QA container                         | Created and removed ja-census-a56f. Verified that no container bearing its dedicated audit label remained.                                                                                                                                                                     |
+| Internal Docker network              | Created and removed ja-census-a56f-net. Verified that no network bearing its dedicated label remained. The container had no production mounts or mail credentials.                                                                                                             |
+| Test database and documents          | Copied a disposable synthetic fixture containing the test users, project, assignments and crew grant to /tmp/ja-census-a56f. Removed the container before deleting its file tree and explicitly checked that the directory no longer existed. Removed the local transfer copy. |
+| Browser sessions, tunnel and scripts | Closing each isolated browser released its session locally. Removing the synthetic database removed server-side test sessions. Verified the temporary setup and cleanup scripts were absent and the local SSH forwarding socket closed.                                        |
+| Operational portal                   | The operational sign-in page returned HTTP 200 after cleanup. No QA accounts or transactions were added to its database. Its operational audit records were preserved.                                                                                                         |

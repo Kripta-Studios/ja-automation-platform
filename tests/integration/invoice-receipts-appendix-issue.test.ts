@@ -199,6 +199,57 @@ const image = (color: string, format: 'jpeg' | 'png') =>
     .then((buffer) => new Uint8Array(buffer));
 
 describe('issued expenses invoice with the receipts appendix', () => {
+  it('prints the chosen September dates with the selected August receipt on the issued customer document', () => {
+    const { f, finance, expense } = setup();
+    const issuer = f.sqlite
+      .prepare(
+        "SELECT legal_entity_id FROM billing_rule WHERE project_id=? AND stream_type='labor'",
+      )
+      .get(f.project.id)!;
+    const rule = f.repository.createBillingRule(finance, {
+      projectId: f.project.id,
+      legalEntityId: String(issuer.legal_entity_id),
+      streamType: 'expense',
+      cadenceType: 'monthly',
+      currency: 'EUR',
+      effectiveFrom: '2026-08-01',
+    });
+    const receipt = expense('2026-08-03', 192000n, 'ground_transport', null);
+    const other = expense('2026-08-04', 120000n, 'hotel', null);
+    const projectId = f.project.id;
+    const scope = {
+      projectId,
+      billingRuleId: rule.id,
+      periodStart: '2026-09-10',
+      periodEnd: '2026-09-11',
+    };
+    const source = f.repository
+      .invoiceCompositionSources(finance, { ...scope, includeAllProjectExpenses: true })
+      .sources.find((row) => row.id === receipt)!;
+    const draft = f.repository.createSelectedInvoiceDraft(finance, {
+      ...scope,
+      sources: [source],
+      requestKey: 'customer-document-independent-service-date',
+    });
+    f.repository.approveInvoiceDraft(finance, draft.id);
+    f.repository.issueInvoice(finance, draft.id, 'en');
+    const issued = f.sqlite
+      .prepare('SELECT state,snapshot_json FROM invoice WHERE id=?')
+      .get(draft.id)!;
+    expect(issued.state).toBe('issued');
+    const snapshot = JSON.parse(String(issued.snapshot_json)) as InvoiceTemplateSnapshot;
+    const document = renderInvoiceDocument(snapshot).bodyHtml;
+    expect(
+      document.match(/<p[^>]*data-invoice-document-title="expenses"[^>]*>[^<]*<\/p>/u)?.[0],
+    ).toContain('2026-09-10 – 2026-09-11');
+    const row = document.match(
+      new RegExp('<tr[^>]*data-invoice-source-id="' + receipt + '"[^>]*>([\\s\\S]*?)</tr>', 'u'),
+    )?.[1];
+    expect(row).toContain('2026-08-03');
+    expect(document).not.toContain('data-invoice-source-id="' + other + '"');
+    expect(snapshot.calculation).toMatchObject({ currency: 'EUR', subtotalMinor: '192000' });
+  });
+
   it('keeps issued receipt corrections atomic with a selected client adjustment', () => {
     const { f, owner, finance, time, expense, context, settings } = setup();
     settings.setProjectMode(owner, { projectId: f.project.id, mode: 'separate' });

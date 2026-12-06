@@ -345,6 +345,9 @@ const copy = {
   serviceThrough: ['Filter records through service date', 'Filtrar registros hasta la fecha de servicio', 'Filtrar registros até a data de serviço'],
   serviceDateOrder: ['The service end date must be on or after the service start date.', 'La fecha final del filtro debe ser igual o posterior a la inicial.', 'A data final do filtro deve ser igual ou posterior à inicial.'],
   printedPeriod: ['Period printed on the invoice', 'Período que aparece en la factura', 'Período que aparece na fatura'],
+  printedDateOrder: ['The printed end date must be on or after the start date.', 'La fecha final impresa debe ser igual o posterior a la inicial.', 'A data final impressa deve ser igual ou posterior à inicial.'],
+  reviewReady: ['Review the updated items in Finance Ready', 'Revisar las partidas actualizadas en Listo para facturar', 'Rever os itens atualizados em Pronto para faturar'],
+  correctHoursInvoice: ['Correct the invoiced hours', 'Corregir las horas facturadas', 'Corrigir as horas faturadas'],
   deleteHour: ['Delete time entry', 'Eliminar registro de horas', 'Excluir registro de horas'],
   deleteReceipt: ['Delete expense', 'Eliminar gasto', 'Excluir despesa'],
   allProjectPeriodHelp: [

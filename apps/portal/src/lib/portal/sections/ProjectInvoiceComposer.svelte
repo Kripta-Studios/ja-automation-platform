@@ -532,6 +532,7 @@
   }
   async function loadRecords(preserve = false, timeRefs: typeof initialTimeRefs = []): Promise<boolean> {
     if (!rule || busy || uncertainCreate) return false;
+    if (!start || !end || start > end) return false;
     const requestIdentity = loadIdentity();
     const requestScope = currentScope;
     const requestInput = scopeInput();
@@ -1163,6 +1164,7 @@
           >{text('end')}<input
             type="date"
             bind:value={end}
+            min={start || undefined}
             onchange={() => {
               preview = null;
               preserveSelectionOnReload = true;
@@ -1171,6 +1173,7 @@
             disabled={busy || formBusy || !!invoice || uncertainCreate}
           /></label
         >
+        {#if start && end && start > end}<p role="alert">{text('printedDateOrder')}</p>{/if}
         <label>
           <input type="checkbox" data-composer-project-inventory checked={allProjectRecords}
             disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
@@ -1228,6 +1231,9 @@
             {#if feedback.correlationId}<small>{text('reference')}: {feedback.correlationId}</small
               >{/if}
           </div>{/if}
+        {#if readySelection && ['INVOICE_COMPOSER_SELECTION_INVALID','BILLING_RECORD_CHANGED'].includes(feedback.code ?? '')}
+          <a class="secondary-button" href={readyDetailHref(base, locale, { project: readySelection.projectId, currency:readySelection.currency })}>{text('reviewReady')}</a>
+        {/if}
         {#if feedback.reasons}<ul>
             {#each groupedReasons(feedback.reasons) as group (group.reason.code)}<li>
                 {groupLabel(group)}
@@ -1436,17 +1442,20 @@
                     else await loadRecords(true);
                   }} />
               {/if}
-              {#if source.type === 'expense' && role === 'owner_admin' && !source.containingInvoice && !reserved(source)}
+              {#if source.type === 'expense' && role === 'owner_admin'}
                 <button type="button" class="text-button" disabled={busy || formBusy || !!invoice || !!uncertainCreate}
                   data-composer-edit-source={source.id} onclick={() => {sourceEditorAction = 'edit'; sourceEditor = source;}}>
                   {projectRecordsText(locale,'editReceiptSource')}
                 </button>
               {/if}
-              {#if (source.type === 'time' || source.type === 'expense') && role === 'owner_admin' && !source.containingInvoice && !reserved(source) && !readySelection}
+              {#if role === 'owner_admin' && (source.type === 'expense' || (source.type === 'time' && !source.containingInvoice && !reserved(source)))}
                 <button type="button" class="text-button" disabled={busy || formBusy || rateSaving || !!invoice || !!uncertainCreate}
                   data-composer-delete-source={source.id} onclick={() => {sourceEditorAction = 'delete'; sourceEditor = source;}}>
                   {text(source.type === 'time' ? 'deleteHour' : 'deleteReceipt')}
                 </button>
+              {/if}
+              {#if source.type === 'time' && source.containingInvoice && ['issued','sent','partially_paid','paid','overdue'].includes(source.containingInvoice.state) && ['owner_admin','finance_admin'].includes(role)}
+                <a class="text-button" href={containingInvoiceHref(source.containingInvoice.id) + '&editSourceType=time&editSourceId=' + encodeURIComponent(source.id)}>{text('correctHoursInvoice')}</a>
               {/if}
               {#if source.type === 'time' && source.selectedDependencies.length > 1}<small>{text('group')}</small>{/if}
               {#if source.type === 'time' && source.selectedDependencies.some((id) => !inventory!.sources.some((row) => row.type === 'time' && row.id === id))}<p

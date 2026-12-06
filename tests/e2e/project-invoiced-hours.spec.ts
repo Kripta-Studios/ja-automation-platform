@@ -542,5 +542,20 @@ test('custom printed period and service-date filters remain independent on a mon
     const invoice=new URL(page.url()).pathname.split('/').pop()!;
     expect(db.sqlite.prepare('SELECT period_start,period_end,total_minor FROM invoice WHERE id=?').get(invoice)).toEqual({period_start:'2026-12-03',period_end:'2026-12-09',total_minor:6500});
     expect(db.sqlite.prepare("SELECT source_id FROM invoice_source WHERE invoice_id=? AND source_type IN ('time','expense')").all(invoice).map(row=>row.source_id).sort()).toEqual([workId,expense.id].sort());
+    repo.approveInvoiceDraft(finance,invoice);
+    repo.issueInvoice(finance,invoice,'en');
+    const originalInvoice=db.sqlite.prepare('SELECT state,invoice_number,total_minor FROM invoice WHERE id=?').get(invoice);
+    await page.goto(portal('/billing?'+new URLSearchParams({newInvoice:'1',project:project.id,billingRuleId:rule.id,periodStart:day,periodEnd:travelDay,lang:'en'})));
+    await page.getByRole('button',{name:'Pick individual hours and expenses'}).click();
+    await expect(receipt.getByRole('checkbox')).toBeDisabled();
+    await receipt.locator('[data-composer-edit-source]').click();
+    await expect(page.locator('[data-project-record-edit-sheet=expenses] [data-owner-expense-edit]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await receipt.locator('[data-composer-delete-source]').click();
+    await expect(page.locator('[data-project-record-edit-sheet=expenses] [data-owner-expense-delete]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    const issuedWork=composer.locator('[id="composer-source-'+workId+'"]');
+    await expect(issuedWork.getByRole('link',{name:'Correct the invoiced hours'})).toHaveAttribute('href',new RegExp(invoice+'.*editSourceType=time&editSourceId='+workId));
+    expect(db.sqlite.prepare('SELECT state,invoice_number,total_minor FROM invoice WHERE id=?').get(invoice)).toEqual(originalInvoice);
   }finally{db.sqlite.close();}
 });

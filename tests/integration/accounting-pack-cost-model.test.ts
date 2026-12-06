@@ -189,6 +189,7 @@ describe('Accounting Pack cost model (R4b)', () => {
     const next=f.v3.createAccountingPack(f.finance,...PERIOD) as unknown as typeof result;
     expect(next.id).not.toBe(result.id);
     expect(next.snapshot.expenseRegister.some(row=>row.expenseId===id)).toBe(false);
+    expect(next.snapshot.receiptCorrections).toContainEqual(expect.objectContaining({expenseId:id,currentState:'void',originalMinor:'2500',currentMinor:'3000',paidMinor:'2500',recoverableMinor:'300'}));
     expect(next.reconciliation.canonicalRevision.status).toBe('current');
     expect(readStored()).toBe(originalPack);
   });

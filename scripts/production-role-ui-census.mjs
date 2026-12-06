@@ -327,7 +327,7 @@ try {
   }
   addLinks(links);
   for (const entry of destinations.values()) {
-    stage = 'workspace read-only navigation';
+    stage = 'workspace read-only navigation ' + entry.key;
     const response = await page.goto(entry.url, { waitUntil: 'domcontentloaded' });
     const status = response?.status() ?? 0;
     const final = target(page.url());
@@ -341,7 +341,7 @@ try {
     };
     report.routes.push(row);
     if (!final || status !== 200) continue;
-    await page.locator('main').waitFor({ state: 'attached' });
+    row.hasMainLandmark = (await page.getByRole('main').count()) > 0;
     // Setting native details.open reveals the same panel without clicking a
     // potentially mixed-purpose trigger. Never submit forms or press edit/save.
     row.openedDisclosures = await page.locator('details:not([open])').evaluateAll((nodes) => {

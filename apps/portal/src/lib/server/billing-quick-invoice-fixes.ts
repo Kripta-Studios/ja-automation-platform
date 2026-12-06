@@ -261,7 +261,7 @@ function setExpenseTreatmentLocked(
   if (input.receiptOnly) {
     if (input.treatment !== 'reimbursable' || input.markupBps !== 0)
       throw new ValidationError('The invoice picker can only select an expense to charge');
-    const version = Number(context.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(input.source.id)?.version);
+    const version = Number(context.sqlite.prepare(`SELECT version FROM ${currentExpenseSql(context.sqlite)} WHERE id=?`).get(input.source.id)?.version);
     return ownerExpenseControls(context).applyBatch(context.principal, {
       operation: 'classify',
       classification: { chargeClient: true, ...(input.reimburseWorker !== undefined ? { reimburseWorker: input.reimburseWorker } : {}) },
@@ -314,7 +314,7 @@ function setExpenseTreatmentLocked(
   const reviewedCurrent = Number(row.version) === input.source.version;
   const expectedVersion = reviewedCurrent
     ? Number(
-        (context.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(input.source.id) as { version: number })
+        (context.sqlite.prepare(`SELECT version FROM ${currentExpenseSql(context.sqlite)} WHERE id=?`).get(input.source.id) as { version: number })
           .version,
       )
     : input.source.version;
@@ -347,7 +347,7 @@ export function expensePolicyWindow(context: Context, expenseId: string) {
     .prepare(
       `SELECT e.project_id,e.worker_id,e.spent_on,e.category,
               CASE e.who_paid WHEN 'company' THEN 'company_direct' ELSE e.who_paid END payer,
-              pm.id member_id,pm.starts_on,pm.ends_on FROM expense e
+              pm.id member_id,pm.starts_on,pm.ends_on FROM ${currentExpenseSql(context.sqlite)} e
          JOIN project_member pm ON pm.project_id=e.project_id AND pm.user_id=e.worker_id AND pm.status='active'
            AND pm.starts_on<=e.spent_on AND (pm.ends_on IS NULL OR pm.ends_on>=e.spent_on)
         WHERE e.id=? LIMIT 1`,
@@ -374,12 +374,12 @@ export function expensePolicyWindow(context: Context, expenseId: string) {
   const one = (sql: string, ...args: Array<string | null>) =>
     (context.sqlite.prepare(sql).get(...args) as { d: string | null } | undefined)?.d ?? null;
   const lockedBefore = one(
-    `SELECT MAX(e.spent_on) d FROM expense e WHERE ${sameKind} AND e.spent_on<? AND ${locked}`,
+    `SELECT MAX(e.spent_on) d FROM ${currentExpenseSql(context.sqlite)} e WHERE ${sameKind} AND e.spent_on<? AND ${locked}`,
     ...kindArgs,
     expense.spent_on,
   );
   const lockedAfter = one(
-    `SELECT MIN(e.spent_on) d FROM expense e WHERE ${sameKind} AND e.spent_on>? AND ${locked}`,
+    `SELECT MIN(e.spent_on) d FROM ${currentExpenseSql(context.sqlite)} e WHERE ${sameKind} AND e.spent_on>? AND ${locked}`,
     ...kindArgs,
     expense.spent_on,
   );
@@ -405,7 +405,7 @@ export function expensePolicyWindow(context: Context, expenseId: string) {
     .at(-1)!;
   const effectiveFrom =
     one(
-      `SELECT MIN(e.spent_on) d FROM expense e WHERE ${sameKind} AND e.spent_on>=? AND e.spent_on<=? AND NOT ${locked}`,
+      `SELECT MIN(e.spent_on) d FROM ${currentExpenseSql(context.sqlite)} e WHERE ${sameKind} AND e.spent_on>=? AND e.spent_on<=? AND NOT ${locked}`,
       ...kindArgs,
       floor,
       expense.spent_on,
@@ -502,7 +502,7 @@ export function quickInvoiceSetupBilling(
            SELECT MIN(work_date) d FROM time_entry t WHERE t.project_id=? AND t.invoice_id IS NULL
              AND t.approval_state IN ('draft','submitted','needs_changes','approved','locked')
            UNION ALL
-           SELECT MIN(spent_on) d FROM expense e WHERE e.project_id=? AND e.invoice_id IS NULL
+           SELECT MIN(spent_on) d FROM ${currentExpenseSql(context.sqlite)} e WHERE e.project_id=? AND e.invoice_id IS NULL
              AND e.approval_state IN ('draft','submitted','needs_changes','approved'))`,
       )
       .get(input.projectId, input.projectId) as { d: string | null }

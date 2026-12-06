@@ -1,3 +1,4 @@
+import { receiptCorrectionRegister } from './domains/accounting-pack/receipt-correction-register.ts';
 import { currentExpenseSql } from './domains/expenses/current-expense.ts';
 import { settledExpenseCorrection, settledEntitlementSql, settledEntitlementProjectMinor, workerEntitlementForEdit } from './domains/expenses/settled-expense-correction.ts';
 import { dailyMinimumHolders, dailyMinimumLineId } from './domains/billing/daily-minimum-holders.ts';
@@ -8604,7 +8605,7 @@ export class V3Repository {
       );
       const rows = this.sqlite
         .prepare(
-          "SELECT id,currency,CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,CAST(billing_amount_minor AS TEXT) billing_amount_minor,approval_state,finance_approved_at,commercial_classification_state,receipt_required,receipt_document_id FROM expense WHERE project_id=? AND spent_on BETWEEN ? AND ? AND invoice_id IS NULL AND approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND rcl.original_id=expense.id AND correction.approval_state IN ('draft','submitted','needs_changes')) AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem') OR (commercial_classification_state='unclassified' AND approval_state IN ('submitted','approved')))",
+          `SELECT id,currency,CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,CAST(billing_amount_minor AS TEXT) billing_amount_minor,approval_state,finance_approved_at,commercial_classification_state,receipt_required,receipt_document_id FROM ${currentExpenseSql(this.sqlite)} AS expense WHERE project_id=? AND spent_on BETWEEN ? AND ? AND invoice_id IS NULL AND approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND rcl.original_id=expense.id AND correction.approval_state IN ('draft','submitted','needs_changes')) AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem') OR (commercial_classification_state='unclassified' AND approval_state IN ('submitted','approved')))`,
         )
         .all(rule.project_id, periodStart, periodEnd) as Array<{
         id: string;
@@ -10761,6 +10762,7 @@ export class V3Repository {
           cost.amountMinor,
         );
       }
+      const receiptCorrections=receiptCorrectionRegister(this.sqlite,periodStart,periodEnd);
       const expenses = expenseRows.map((expense) => {
         // T14: a confirmed conversion (Money › Currency conversions) is the verified amount.
         const verifiedProjectMinor = verifiedExpenseProjectAmountMinor(this.sqlite, expense);
@@ -12077,6 +12079,7 @@ export class V3Repository {
         workerCosts,
         workerCostSegments,
         expenseRegister: expenses,
+        ...(receiptCorrections.length ? { receiptCorrections } : {}),
         ledger,
         sourceItems,
         commercialSourceManifest,

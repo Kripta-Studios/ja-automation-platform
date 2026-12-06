@@ -74,7 +74,7 @@ export function currentExpenseSql(sqlite: DatabaseSync): string {
     })
     .concat(optional.map((column) => 'NULL AS ' + column))
     .join(',');
-  if (!hasRevisions) return '(SELECT ' + select + ' FROM expense base)';
+  if (!hasRevisions) return '(SELECT ' + select + ',0 AS source_receipt_removed FROM expense base)';
   const relation =
     '(SELECT ' +
     select +

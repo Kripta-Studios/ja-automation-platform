@@ -1,3 +1,4 @@
+import { receiptCorrectionRegister } from './receipt-correction-register.ts';
 import { currentExpenseSql } from '../expenses/current-expense.ts';
 import { projectRefundMinor, receiptReimbursementSql } from '../expenses/own-reimbursement.ts';
 import type { DatabaseSync } from 'node:sqlite';
@@ -803,6 +804,7 @@ type CanonicalReconciliation = Readonly<{
 }>;
 
 type SourceAuthorityCheck = Readonly<{
+  receiptCorrections?:ReturnType<typeof receiptCorrectionRegister>;
   fxLines?: readonly AccountingPackCostFxLine[];
   mismatchCount: number;
   reasons: readonly string[];
@@ -3012,7 +3014,10 @@ function validateAuthoritativeSourceItems(
     outstandingMinor += invoiceOutstanding;
   }
   const directCostMinor = workerCostMinor + expenseCostMinor;
+  const receiptCorrections=receiptCorrectionRegister(sqlite,periodStart,periodEnd).filter(row=>
+    row.projectCurrency===currency && projectLegalEntityMatches(row.projectId,row.scopeDate,'receipt_correction',false));
   return {
+    ...(receiptCorrections.length ? {receiptCorrections} : {}),
     ...(engineCosts ? { fxLines: engineCosts.fxLines.filter((line) =>
       line.converted_currency === currency && line.legal_entity_id === scope.legacyLegalEntityId) } : {}),
     mismatchCount: reasons.length,
@@ -3900,8 +3905,11 @@ function normalizeSnapshot(
     ledger,
     totals,
     totals_by_currency: (totalsByCurrency.length ? totalsByCurrency : [totals]).map((row) =>
-      sourceAuthority.fxLines ? { ...asObject(row), cost_fx_schema: ACCOUNTING_PACK_COST_FX_SCHEMA,
-        cost_fx_lines: sourceAuthority.fxLines } : row),
+      sourceAuthority.fxLines || sourceAuthority.receiptCorrections ? {
+        ...asObject(row),
+        ...(sourceAuthority.fxLines ? {cost_fx_schema: ACCOUNTING_PACK_COST_FX_SCHEMA,cost_fx_lines: sourceAuthority.fxLines} : {}),
+        ...(sourceAuthority.receiptCorrections ? {receipt_corrections:sourceAuthority.receiptCorrections} : {}),
+      } : row),
     source_reconciliation: sourceProjection,
     exact_reconciliation: exactProjection,
   };

@@ -2742,12 +2742,17 @@ export class V3Repository {
       expectedVersion: number;
       clientRateMinor?: string | null;
       workerRateMinor?: string | null;
+      expectedClientCurrency?: string;
+      expectedWorkerCurrency?: string;
     },
   ) {
     return this.transaction(() => {
       const before = this.timeEntryHourlyRates(principal, entryId);
       if (before.version !== input.expectedVersion)
         throw new V3ConflictError('Time entry changed. Reload the entry.');
+      if ((input.clientRateMinor !== undefined && input.expectedClientCurrency !== undefined && input.expectedClientCurrency !== before.client.currency) ||
+          (input.workerRateMinor !== undefined && input.expectedWorkerCurrency !== undefined && input.expectedWorkerCurrency !== before.worker.currency))
+        throw new V3ConflictError('Rate currency changed. Reload the entry.');
       if (input.clientRateMinor === undefined && input.workerRateMinor === undefined)
         throw new V3ValidationError('Choose a rate to edit.');
       const values = (value: string | null | undefined, side: typeof before.client) => {

@@ -127,6 +127,11 @@ test('Owner Home opens the full Ready amount, one project amount and the matchin
     await signIn(page,'owner');
     const home=portal('/?lang=en');
     await page.goto(home,{waitUntil:'domcontentloaded'});
+    const navigation = page.getByRole('navigation', { name: 'Primary navigation' });
+    await navigation.getByRole('link', { name: 'Expenses', exact: true }).click();
+    await expect(page).toHaveURL(/\/expenses(?:[?#]|$)/);
+    await expect(navigation.getByRole('link', { name: 'Expenses', exact: true })).toHaveAttribute('aria-current', 'page');
+    await navigation.getByRole('link', { name: 'Home', exact: true }).click();
     const headline=page.locator('[data-home-source=ready]');
     const value=await headline.locator('strong').innerText();
     await headline.click();
@@ -147,6 +152,17 @@ test('Owner Home opens the full Ready amount, one project amount and the matchin
       await expect(page.locator('[data-ready-source="'+a.source+'"]')).toBeVisible();
       await expect(page.locator('[data-ready-source="'+b.source+'"]')).toHaveCount(0);
     }
+    await page.goto(home,{waitUntil:'domcontentloaded'});
+    const readyDraft = page.locator('[data-home-ready-draft="' + a.project + '"]');
+    await expect(readyDraft).toContainText('already in a draft');
+    await readyDraft.click();
+    await expect(page).toHaveURL(/billing\?.*stage=drafts/);
+    expect(new URL(page.url()).searchParams.get('project')).toBe(a.project);
+    await page.goto(home,{waitUntil:'domcontentloaded'});
+    const missingPo = page.locator('[data-home-missing-po="' + a.project + '"]');
+    await missingPo.click();
+    await expect(page.locator('#project-po-reference')).toContainText('PO / reference');
+    await expect(page.locator('#project-po-reference button')).toBeVisible();
     await page.goto(home,{waitUntil:'domcontentloaded'});
     const held=page.locator('[data-home-glance-draft="'+a.project+'"]');
     await held.locator('summary').click();

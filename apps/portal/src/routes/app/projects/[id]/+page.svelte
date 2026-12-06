@@ -2861,7 +2861,7 @@
                 <dt>{t('Cost center')}</dt>
                 <dd>{@render editableProjectFact("costCenterCode", t("Cost center"), display(project.cost_center_code, t('Not configured')))}</dd>
               </div>
-              <div>
+              <div id="project-po-reference">
                 <dt>{t('PO / reference')}</dt>
                 <dd>{@render editableProjectFact("poNumber", t("PO / reference"), display(project.po_number, t('Not configured')))}</dd>
               </div>

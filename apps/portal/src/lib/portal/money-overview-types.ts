@@ -96,13 +96,14 @@ export type RatePersonRow = {
   payRuleId: string | null;
   costRateMinor: string | null;
   costRuleId: string | null;
+  costCurrency?: string | null;
   issues: string[];
   /** Set when the person joins later: the rates shown apply from that day (T62). */
   startsOn?: string | null;
   /** Hourly cost (or pay) is above the hourly client rate: we lose money on each hour (T62). */
   negativeMargin?: boolean;
   /** No cost rule applies today; the latest dated one, for context (T62). */
-  lastCost?: { rateMinor: string; effectiveTo: string | null } | null;
+  lastCost?: { rateMinor: string; effectiveTo: string | null; currency?: string | null } | null;
 };
 
 export type RateRuleRow = {

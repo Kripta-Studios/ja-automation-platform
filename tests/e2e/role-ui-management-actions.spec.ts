@@ -109,3 +109,25 @@ test('Client figures reconcile to contributing projects and invoices', async ({p
     await expect(projects.getByRole('heading')).toContainText('Projects');
   } finally {a.db.sqlite.close();b.db.sqlite.close();}
 });
+
+test('Owner changes the internal cost directly from a project assignment rate row', async ({page},info) => {
+  test.setTimeout(180_000);
+  const a=seedInvoiceProject(info,'COSTROW',-23);
+  try {
+    await signIn(page,'owner');
+    await page.goto(portal('/finance?'+new URLSearchParams({view:'commercial',project:a.project.id,lang:'en'})));
+    const assignment=page.locator('[data-rate-person]').first();
+    await assignment.locator('[data-rate-edit-cost]').click();
+    const form=page.locator('form[data-rate-form^="cost:"]:visible');
+    const workerId=await form.locator('[name=workerId]').inputValue();
+    const prior=await form.locator('[name=amount]').inputValue();
+    expect(Number(prior)).toBeGreaterThan(0);
+    await form.locator('[name=amount]').fill('39.75');
+    const date=await form.locator('[name=effectiveFrom]').inputValue();
+    const saved=page.waitForResponse(response=>response.request().method()==='POST' && response.url().includes('saveWorkerCost'));
+    await form.locator('[type=submit]').click();
+    expect((await saved).ok()).toBe(true);
+    await expect(assignment).toContainText('39.75');
+    expect(a.db.sqlite.prepare('SELECT hourly_rate_minor FROM internal_cost_rule WHERE project_id=? AND worker_id=? AND effective_from=? ORDER BY rowid DESC LIMIT 1').get(a.project.id,workerId,date)?.hourly_rate_minor).toBe(3975);
+  } finally {a.db.sqlite.close();}
+});

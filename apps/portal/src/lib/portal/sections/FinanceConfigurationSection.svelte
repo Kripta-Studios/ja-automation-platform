@@ -3609,7 +3609,7 @@
               · {financeRecoveryText('Effective from', 'Vigente desde', 'Vigente desde')}
               {savedClientRateAction.values?.effectiveFrom}
               <a
-                href={`${$page.url.pathname}?project=${encodeURIComponent(String(data.selectedProjectId))}&task=${encodeURIComponent('Client labor rates')}&lang=${locale}`}
+                href={`${$page.url.pathname}?view=commercial&advanced=1&project=${encodeURIComponent(String(data.selectedProjectId))}&task=${encodeURIComponent('Client labor rates')}&lang=${locale}`}
                 >{translate('Client labor rates')}</a
               >
             </p>

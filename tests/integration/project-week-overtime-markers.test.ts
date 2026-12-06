@@ -162,8 +162,46 @@ describe('weekly hours classification', () => {
       unapprovedEntryIds: [],
     });
 
+    if (week?.kind !== 'commercial') throw new Error('Expected commercial projection');
+    expect(week.entries).toHaveLength(7);
+    expect(week.entries.find((entry) => entry.id === ids.work[4])).toMatchObject({
+      workDate: '2026-08-05',
+      summary: 'Work 2026-08-05',
+      totalMinutes: 540,
+      regularMinutes: 240,
+      overtimeMinutes: 300,
+    });
+    expect(week.entries.find((entry) => entry.id === ids.travel)).toMatchObject({
+      category: 'travel',
+      totalMinutes: 240,
+      regularMinutes: 0,
+      overtimeMinutes: 0,
+      travelMinutes: 240,
+      doubleTimeMinutes: 0,
+    });
+    expect(week.entries.find((entry) => entry.id === ids.friday)).toMatchObject({
+      totalMinutes: 300,
+      regularMinutes: 0,
+      overtimeMinutes: 0,
+      doubleTimeMinutes: 300,
+    });
+    for (const bucket of [
+      'totalMinutes',
+      'regularMinutes',
+      'overtimeMinutes',
+      'doubleTimeMinutes',
+      'travelMinutes',
+      'standbyMinutes',
+    ] as const)
+      expect(week.entries.reduce((sum, entry) => sum + entry[bucket], 0)).toEqual(week[bucket]);
+
     // Parity with the invoice: the dry run prices exactly the same minutes per category.
-    const result = f.repository.invoiceDraftDryRun(f.finance, f.rule.id, '2026-08-01', '2026-08-07');
+    const result = f.repository.invoiceDraftDryRun(
+      f.finance,
+      f.rule.id,
+      '2026-08-01',
+      '2026-08-07',
+    );
     if (!result.ok) throw new Error(JSON.stringify(result.reasons));
     const invoiced: Record<string, number> = {};
     for (const line of result.lines.filter((candidate) => candidate.sourceType === 'time')) {
@@ -230,11 +268,44 @@ describe('weekly hours classification', () => {
     ]);
   });
 
+  it('keeps the complete double-time record when no minutes count toward the threshold', () => {
+    const f = setup();
+    f.khs();
+    const id = f.time('2026-08-07', 720);
+    expect(
+      f.repository.listWeeklyHours(f.owner, { from: '2026-08-07', to: '2026-08-07' }),
+    ).toMatchObject([
+      {
+        totalMinutes: 720,
+        countedMinutes: 0,
+        doubleTimeMinutes: 720,
+        regularMinutes: 0,
+        overtimeMinutes: 0,
+        entries: [{ id, totalMinutes: 720, doubleTimeMinutes: 720 }],
+      },
+    ]);
+  });
+
+  it('includes other authorized days of a partial week while withholding days outside the assignment', () => {
+    const f = setup();
+    f.khs();
+    const ids = khsWeek(f);
+    f.sqlite
+      .prepare('UPDATE project_member SET starts_on=? WHERE project_id=? AND user_id=?')
+      .run('2026-08-05', f.project.id, f.worker.userId);
+    const [week] = f.repository.listWeeklyHours(f.worker, { from: '2026-08-05', to: '2026-08-05' });
+    expect(week?.entries.map((entry) => entry.id)).toEqual([ids.work[4], ids.travel, ids.friday]);
+    expect(week?.totalMinutes).toBe(18 * 60);
+  });
+
   it('lists entries that still wait for approval and keeps them in the weekly count', () => {
     const f = setup();
     f.khs();
     const ids = khsWeek(f, false);
-    const [week] = f.repository.listWeeklyHours(f.finance, { from: '2026-08-01', to: '2026-08-07' });
+    const [week] = f.repository.listWeeklyHours(f.finance, {
+      from: '2026-08-01',
+      to: '2026-08-07',
+    });
     expect(week).toMatchObject({
       kind: 'commercial',
       doubleTimeMinutes: 5 * 60,
@@ -253,7 +324,11 @@ describe('weekly hours classification', () => {
       startsOn: '2026-01-01',
     });
     const other = f.repository.principalFor(f.outsider.userId);
-    const outsider = stepUpB5Principal(f.sqlite, { ...f.outsider, projectIds: other.projectIds }, 'week-markers-2');
+    const outsider = stepUpB5Principal(
+      f.sqlite,
+      { ...f.outsider, projectIds: other.projectIds },
+      'week-markers-2',
+    );
     f.time('2026-08-03', 6 * 60, 'regular', { approve: false, principal: outsider });
 
     const owner = f.repository.listWeeklyHours(f.owner, { from: '2026-08-01', to: '2026-08-07' });
@@ -262,7 +337,7 @@ describe('weekly hours classification', () => {
     );
 
     const mine = f.repository.listWeeklyHours(f.worker, { from: '2026-08-01', to: '2026-08-07' });
-    expect(mine).toEqual([
+    expect(mine).toMatchObject([
       {
         kind: 'neutral',
         projectId: f.project.id,
@@ -275,8 +350,26 @@ describe('weekly hours classification', () => {
         unapprovedEntries: 0,
       },
     ]);
+    expect(mine[0]?.entries).toHaveLength(7);
+    for (const entry of mine[0]!.entries)
+      expect(Object.keys(entry).sort()).toEqual([
+        'approvalState',
+        'category',
+        'id',
+        'summary',
+        'totalMinutes',
+        'workDate',
+      ]);
     const serialized = JSON.stringify(mine);
-    for (const word of ['regular', 'overtime', 'double', 'Threshold', 'limit', 'counted', outsider.userId])
+    for (const word of [
+      'regular',
+      'overtime',
+      'double',
+      'Threshold',
+      'limit',
+      'counted',
+      outsider.userId,
+    ])
       expect(serialized).not.toContain(word);
     // Asking for another worker returns nothing for a worker.
     expect(

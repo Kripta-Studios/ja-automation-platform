@@ -7887,10 +7887,22 @@ export class PortalRepository {
       weeks.set(key, entry);
     }
     const commercial = principal.role !== 'worker';
-    const output: WeeklyHoursMarker[] = [];
-    for (const week of [...weeks.values()].sort(
+    // The marker covers the entire project week even for a shorter date filter. Workers and
+    // project managers may have access to only part of that week under dated assignments.
+    const orderedWeeks = [...weeks.values()].sort(
       (a, b) => a.weekStart.localeCompare(b.weekStart) || a.projectId.localeCompare(b.projectId),
-    )) {
+    );
+    if (!orderedWeeks.length) return [];
+    const scopeDates = principal.role === 'worker' || principal.role === 'project_manager' ||
+      isSupplierCoordinator(this.sqlite, principal.userId);
+    const allowedEntries = scopeDates
+      ? new Set(this.listTimeForScope(principal, {
+          projectId: filters.projectId,
+          from: orderedWeeks[0]!.weekStart,
+          to: orderedWeeks[orderedWeeks.length - 1]!.weekEnd,
+        }).map(row => String(row.id))) : null;
+    const output: WeeklyHoursMarker[] = [];
+    for (const week of orderedWeeks) {
       const policyOn = this.billingTimePolicyCache(week.projectId);
       let rules: EffectiveBillingTimePolicy | null = null;
       for (let offset = 0; offset < 7 && !rules; offset += 1)
@@ -7899,7 +7911,8 @@ export class PortalRepository {
       const slices = this.billingTimeSlices(week.projectId, week.weekStart, week.weekEnd, undefined, {
         includeNotBilled: true,
       });
-      for (const item of classifyWeeklySlices(slices, week, rules, week.workers))
+      const visibleSlices = allowedEntries ? slices.filter(slice => allowedEntries.has(slice.row.id)) : slices;
+      for (const item of classifyWeeklySlices(visibleSlices, week, rules, week.workers))
         output.push(commercial ? item : neutralWeeklyHours(item));
     }
     return output;

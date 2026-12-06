@@ -73,6 +73,16 @@ export function weeklyHoursText(
   );
 }
 
+export type WeeklyEntryData = Readonly<{
+  id: string; workDate: string; category: string; summary: string; approvalState: string;
+  totalMinutes: number;
+}>;
+
+export type WeeklyCommercialEntryData = WeeklyEntryData & Readonly<{
+  regularMinutes: number; overtimeMinutes: number; doubleTimeMinutes: number;
+  travelMinutes: number; standbyMinutes: number;
+}>;
+
 /** Commercial marker (Owner / Finance / PM / Auditor). Minutes only, no money. */
 export type WeeklyHoursCommercialMarker = Readonly<{
   kind: 'commercial';
@@ -90,6 +100,7 @@ export type WeeklyHoursCommercialMarker = Readonly<{
   travelMinutes: number;
   standbyMinutes: number;
   unapprovedEntryIds: readonly string[];
+  entries?: readonly WeeklyCommercialEntryData[];
 }>;
 
 /** Worker / crew marker: plain hours of the person's own week. */
@@ -103,6 +114,7 @@ export type WeeklyHoursNeutralMarker = Readonly<{
   travelMinutes: number;
   standbyMinutes: number;
   unapprovedEntries: number;
+  entries?: readonly WeeklyEntryData[];
 }>;
 
 export type WeeklyHoursMarkerData = WeeklyHoursCommercialMarker | WeeklyHoursNeutralMarker;

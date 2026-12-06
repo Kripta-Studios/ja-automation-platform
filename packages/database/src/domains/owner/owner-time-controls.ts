@@ -246,6 +246,7 @@ export type OwnerTimeControlStatus = Readonly<{
    * a proposal the owner approves (switch on); otherwise it is saved at once (switch off).
    */
   workerOptions?: Array<{ id: string; name: string }>;
+  projectOptions?: Array<{ id: string; name: string; workers: Array<{ id: string; name: string }> }>;
   backOffice?: boolean;
   backOfficeProposes?: boolean;
 }>;
@@ -272,6 +273,7 @@ export type OwnerTimeBillingFact = Readonly<{
 
 export type OwnerTimeEditInput = Readonly<{
   timeEntryId: string;
+  projectId?: string;
   workerId?: string;
   version: number;
   reason: string;
@@ -1245,6 +1247,30 @@ export class OwnerTimeControls {
     return people;
   }
 
+  private editProjectOptions(row: TimeRow): NonNullable<OwnerTimeControlStatus['projectOptions']> {
+    const rows = this.sqlite.prepare(
+      `SELECT DISTINCT p.id, p.name, u.id AS workerId, u.name AS workerName
+        FROM project p LEFT JOIN project_member pm ON pm.project_id=p.id
+          AND (pm.status='active' OR pm.ends_on IS NOT NULL)
+        LEFT JOIN user u ON u.id=pm.user_id AND u.status='active'
+          AND u.role IN ('worker','owner_admin','finance_admin','project_manager')
+          AND NOT EXISTS (SELECT 1 FROM supplier_user_profile sp
+                          WHERE sp.user_id=u.id AND sp.profile<>'external_technician')
+        WHERE p.id=? OR (p.status IN ('active','planned','paused') AND u.id IS NOT NULL)
+        ORDER BY p.name COLLATE NOCASE,p.id,u.name COLLATE NOCASE,u.id`,
+    ).all(row.project_id) as Array<{id:string; name:string; workerId:string|null; workerName:string|null}>;
+    const projects = new Map<string, NonNullable<OwnerTimeControlStatus['projectOptions']>[number]>();
+    for (const item of rows) {
+      let project = projects.get(item.id);
+      if (!project) {
+        project = { id: item.id, name: item.name, workers: [] };
+        projects.set(item.id, project);
+      }
+      if (item.workerId && item.workerName) project.workers.push({ id: item.workerId, name: item.workerName });
+    }
+    return [...projects.values()];
+  }
+
   status(principal: Principal, timeEntryId: string): OwnerTimeControlStatus {
     this.assertOwnerOrFinance(principal);
     const row = this.row(timeEntryId);
@@ -1287,7 +1313,7 @@ export class OwnerTimeControls {
       .prepare('SELECT currency FROM project WHERE id=?')
       .get(row.project_id) as { currency: string } | undefined;
     return {
-      ...(isOwner ? { workerOptions: this.editWorkerOptions(row) } : {}),
+      ...(isOwner ? { workerOptions: this.editWorkerOptions(row), projectOptions: this.editProjectOptions(row) } : {}),
       externalInvoice,
       externalIncome:
         externalInvoice && incomeAvailable
@@ -1771,6 +1797,7 @@ export class OwnerTimeControls {
     facts: EntryFacts,
     values: {
       workerId?: string;
+      projectId?: string;
       workDate: string;
       category: string;
       minutes: number;
@@ -1789,10 +1816,19 @@ export class OwnerTimeControls {
     auditExtra: Record<string, unknown> = {},
   ): { id: string; version: number; changedFields: string[] } {
     const workerId = values.workerId ?? row.worker_id;
-    const reassigned = workerId !== row.worker_id;
+    const projectId = values.projectId ?? row.project_id;
+    const projectChanged = projectId !== row.project_id;
+    const reassigned = workerId !== row.worker_id || projectChanged;
+    if (projectChanged) {
+      this.records.assertOwner(principal);
+      if (!this.sqlite.prepare("SELECT 1 FROM project WHERE id=? AND status IN ('active','planned','paused')").get(projectId))
+        throw new ValidationError('Choose an active project.');
+      if (!this.projectWorkers(projectId, values.workDate).some((person) => person.id === workerId))
+        throw new ValidationError('Choose a person assigned to the destination project on this date.');
+    }
     if (reassigned) {
       this.records.assertOwner(principal);
-      if (!this.projectWorkers(row.project_id).some((person) => person.id === workerId))
+      if (!this.projectWorkers(projectId).some((person) => person.id === workerId))
         throw new ValidationError('Choose an active person assigned to this project.');
       if (facts.correctionHistory) throw this.blockedError(block('correction_history', 'These hours belong to a correction history.'), row, facts, principal);
       // Recorder grants and linked receipts identify the original beneficiary.
@@ -1800,7 +1836,7 @@ export class OwnerTimeControls {
         throw new ValidationError('Hours linked to a recorder grant or receipt cannot be reassigned.');
       }
     }
-    const target = reassigned ? { ...row, worker_id: workerId } : row;
+    const target = reassigned ? { ...row, worker_id: workerId, project_id: projectId } : row;
     if (reassigned || values.workDate !== row.work_date) {
       const dateBlocked = this.newDateBlockInfo(target, values.workDate);
       if (dateBlocked) throw this.blockedError(dateBlocked, row, facts, principal);
@@ -1819,7 +1855,7 @@ export class OwnerTimeControls {
     if (
       isStrictIsoCalendarDate(values.workDate) &&
       (reassigned || values.workDate !== row.work_date || assignment.check === true) &&
-      !(reassigned && this.projectWorkers(row.project_id, values.workDate).some((person) => person.id === workerId))
+      !(reassigned && this.projectWorkers(projectId, values.workDate).some((person) => person.id === workerId))
     ) {
       this.coverAssignment(principal, target, values.workDate, assignment.ensure === true);
     }
@@ -1843,6 +1879,7 @@ export class OwnerTimeControls {
       breakMinutes,
     });
     const after = {
+      project_id: projectId,
       worker_id: workerId,
       work_date: values.workDate,
       category: values.category,
@@ -1853,6 +1890,7 @@ export class OwnerTimeControls {
       activity_summary: summary,
     };
     const before = {
+      project_id: row.project_id,
       worker_id: row.worker_id,
       work_date: row.work_date,
       category: row.category,
@@ -1876,26 +1914,19 @@ export class OwnerTimeControls {
     const timestamp = new Date().toISOString();
     const result = this.sqlite
       .prepare(
-        `UPDATE time_entry SET worker_id=?,work_date=?,category=?,minutes=?,start_time=?,end_time=?,break_minutes=?,
-            activity_summary=?,billable_minutes=NULL,client_rate_minor=NULL,compensation_amount_minor=NULL,
-            internal_cost_minor=NULL,updated_at=?,version=version+1
-          WHERE id=? AND version=? AND approval_state IN ('approved','submitted','needs_changes','draft')
+        `UPDATE time_entry SET project_timezone=CASE WHEN project_id<>:project_id THEN (SELECT timezone FROM project WHERE id=:project_id) ELSE project_timezone END,
+            finance_approved_by=CASE WHEN project_id=:project_id THEN finance_approved_by END,
+            finance_approved_at=CASE WHEN project_id=:project_id THEN finance_approved_at END,
+            billability_state=CASE WHEN project_id=:project_id THEN billability_state ELSE 'pending' END,
+            project_id=:project_id,worker_id=:worker_id,work_date=:work_date,category=:category,
+            minutes=:minutes,start_time=:start_time,end_time=:end_time,break_minutes=:break_minutes,
+            activity_summary=:activity_summary,billable_minutes=NULL,client_rate_minor=NULL,compensation_amount_minor=NULL,
+            internal_cost_minor=NULL,updated_at=:timestamp,version=version+1
+          WHERE id=:id AND version=:version AND approval_state IN ('approved','submitted','needs_changes','draft')
             AND invoice_id IS NULL
             AND billing_status='unlocked' AND billing_lock_id IS NULL AND locked_at IS NULL`,
       )
-      .run(
-        after.worker_id,
-        after.work_date,
-        after.category,
-        after.minutes,
-        after.start_time,
-        after.end_time,
-        after.break_minutes,
-        after.activity_summary,
-        timestamp,
-        row.id,
-        row.version,
-      );
+      .run({ ...after, timestamp, id: row.id, version: row.version });
     if (result.changes !== 1) throw this.staleError();
     // Draft period reports that include these hours, or cover their new date, are rebuilt,
     // as for other Owner changes.
@@ -1908,7 +1939,7 @@ export class OwnerTimeControls {
          SELECT DISTINCT pr.project_id,pr.period_start,pr.period_end FROM period_report pr
           WHERE pr.project_id=? AND pr.state<>'final' AND pr.period_start<=? AND pr.period_end>=?`,
       )
-      .all(row.id, row.project_id, after.work_date, after.work_date) as Array<{
+      .all(row.id, projectId, after.work_date, after.work_date) as Array<{
       project_id: string;
       period_start: string;
       period_end: string;
@@ -1924,7 +1955,7 @@ export class OwnerTimeControls {
       v3.refreshPeriodReports(principal, period);
       v3.enqueueJob(
         'period_close_report',
-        `owner-time-edit:${row.id}:${row.version}:${report.period_start}:${report.period_end}`,
+        `owner-time-edit:${row.id}:${row.version}:${report.project_id}:${report.period_start}:${report.period_end}`,
         period,
       );
     }

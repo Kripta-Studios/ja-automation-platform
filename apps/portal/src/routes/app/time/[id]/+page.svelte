@@ -808,6 +808,8 @@
         approved={record.approval_state === 'approved'}
         waiting={data.user?.role === 'owner_admin' && record.approval_state === 'submitted'}
         record={{
+          project_id: String(record.project_id),
+          worker_id: String(record.worker_id),
           work_date: String(record.work_date),
           category: String(record.category),
           minutes: Number(record.minutes),

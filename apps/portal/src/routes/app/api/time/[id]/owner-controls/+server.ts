@@ -66,6 +66,7 @@ const bodySchema = z.discriminatedUnion('operation', [
     .object({
       operation: z.literal('edit'),
       workerId: id.optional(),
+      projectId: id.optional(),
       version,
       reason,
       workDate: z.iso.date(),
@@ -83,6 +84,8 @@ const bodySchema = z.discriminatedUnion('operation', [
   z
     .object({
       operation: z.literal('edit_and_approve'),
+      workerId: id.optional(),
+      projectId: id.optional(),
       version,
       reason,
       workDate: z.iso.date(),
@@ -144,7 +147,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
   if (
     role !== 'owner_admin' &&
     !['mark_external', 'revert_external', 'external_income'].includes(input.operation) &&
-    !(backOffice && input.operation === 'edit' && input.workerId === undefined)
+    !(backOffice && input.operation === 'edit' && input.workerId === undefined && input.projectId === undefined)
   )
     return json(
       { success: false, code: 'forbidden', invoice: null, correlationId },
@@ -188,6 +191,8 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         principal,
         {
           timeEntryId: entry.data,
+          projectId: input.projectId,
+          workerId: input.workerId,
           version: input.version,
           reason: input.reason,
           workDate: input.workDate,
@@ -220,6 +225,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
       result = controls.editApprovedTime(context.principal, {
         timeEntryId: entry.data,
         workerId: input.workerId,
+        projectId: input.projectId,
         version: input.version,
         reason: input.reason,
         workDate: input.workDate,
@@ -307,7 +313,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
     const status = new OwnerTimeControls(context.sqlite).status(context.principal, entry.data);
     const row = context.sqlite
       .prepare(
-        `SELECT id,version,worker_id,approval_state,work_date,category,minutes,start_time,end_time,
+        `SELECT id,version,project_id,worker_id,approval_state,work_date,category,minutes,start_time,end_time,
                 break_minutes,activity_summary FROM time_entry WHERE id=?`,
       )
       .get(entry.data) as Record<string, string | number | null> | undefined;
@@ -320,6 +326,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
         record: {
           id: String(row.id),
           worker_id: String(row.worker_id),
+          project_id: String(row.project_id),
           version: Number(row.version),
           approval_state: String(row.approval_state),
           work_date: String(row.work_date),

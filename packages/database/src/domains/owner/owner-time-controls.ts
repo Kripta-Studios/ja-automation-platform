@@ -245,6 +245,7 @@ export type OwnerTimeControlStatus = Readonly<{
    * R5: the viewer is the back office. With `backOfficeProposes` an edit of approved hours is
    * a proposal the owner approves (switch on); otherwise it is saved at once (switch off).
    */
+  workerOptions?: Array<{ id: string; name: string }>;
   backOffice?: boolean;
   backOfficeProposes?: boolean;
 }>;
@@ -271,6 +272,7 @@ export type OwnerTimeBillingFact = Readonly<{
 
 export type OwnerTimeEditInput = Readonly<{
   timeEntryId: string;
+  workerId?: string;
   version: number;
   reason: string;
   workDate: string;
@@ -338,6 +340,8 @@ type EntryFacts = {
   receiptExpenseId: string | null;
   /** The expense sent together with these hours in one time + meal request. */
   linkedRequestExpenseId: string | null;
+  recordedByDelegate: boolean;
+  linkedExpenseId: string | null;
   /** A linked expense (same shift) already refunded to the worker. */
   refundedExpenseId: string | null;
   lastEvent: MarkEvent | null;
@@ -721,6 +725,15 @@ export class OwnerTimeControls {
           WHERE time_entry_id IN (${placeholders})`,
       ids,
     );
+    const sourceLinks = this.idMap(
+      (placeholders) =>
+        `SELECT t.id,
+                (EXISTS (SELECT 1 FROM crew_time_entry_recorder c WHERE c.time_entry_id=t.id)
+                 OR EXISTS (SELECT 1 FROM supplier_time_entry_recorder s WHERE s.time_entry_id=t.id)) delegated,
+                (SELECT e.id FROM expense e WHERE e.time_entry_id=t.id ORDER BY e.id LIMIT 1) expense_id
+           FROM time_entry t WHERE t.id IN (${placeholders})`,
+      ids,
+    );
     const refunded = this.idMap(
       (placeholders) =>
         `SELECT e.time_entry_id id,e.id expense_id FROM expense e
@@ -752,6 +765,8 @@ export class OwnerTimeControls {
           : null,
         receiptExpenseId: receipts.get(row.id)?.expense_id ?? null,
         linkedRequestExpenseId: linkedRequests.get(row.id)?.expense_id ?? null,
+        recordedByDelegate: Number(sourceLinks.get(row.id)?.delegated) === 1,
+        linkedExpenseId: sourceLinks.get(row.id)?.expense_id ?? null,
         refundedExpenseId: refunded.get(row.id)?.expense_id ?? null,
         lastEvent: events.get(row.id) ?? null,
       });
@@ -1053,6 +1068,10 @@ export class OwnerTimeControls {
     if (facts.linkedRequestExpenseId) return block('linked_request', MESSAGES.linkedRequest);
     if (operation === 'delete' && facts.receiptExpenseId)
       return block('shared_receipt', MESSAGES.sharedReceiptDelete);
+    if (operation === 'delete' && facts.linkedExpenseId)
+      return { ...block('locked', 'Unlink the receipt before deleting these hours.'), fix: { action: 'open_receipt', href: `/app/expenses/${enc(facts.linkedExpenseId)}` } };
+    if (operation === 'delete' && facts.recordedByDelegate)
+      return block('locked', 'These hours have an immutable recorder grant. Reopen the record to remove it from billing.');
     return null;
   }
 
@@ -1203,6 +1222,18 @@ export class OwnerTimeControls {
     });
   }
 
+  private projectWorkers(projectId: string, workDate?: string): Array<{ id: string; name: string }> {
+    return this.sqlite.prepare(
+      `SELECT DISTINCT u.id, u.name FROM project_member pm JOIN user u ON u.id=pm.user_id
+         WHERE pm.project_id=? AND (pm.status='active' OR pm.ends_on IS NOT NULL) AND u.status='active'
+           AND (? IS NULL OR (pm.starts_on<=? AND (pm.ends_on IS NULL OR pm.ends_on>=?)))
+           AND u.role IN ('worker','owner_admin','finance_admin','project_manager')
+           AND NOT EXISTS (SELECT 1 FROM supplier_user_profile sp
+                           WHERE sp.user_id=u.id AND sp.profile<>'external_technician')
+         ORDER BY u.name COLLATE NOCASE,u.id`,
+    ).all(projectId, workDate ?? null, workDate ?? null, workDate ?? null) as Array<{ id: string; name: string }>;
+  }
+
   status(principal: Principal, timeEntryId: string): OwnerTimeControlStatus {
     this.assertOwnerOrFinance(principal);
     const row = this.row(timeEntryId);
@@ -1245,6 +1276,7 @@ export class OwnerTimeControls {
       .prepare('SELECT currency FROM project WHERE id=?')
       .get(row.project_id) as { currency: string } | undefined;
     return {
+      ...(isOwner ? { workerOptions: this.projectWorkers(row.project_id) } : {}),
       externalInvoice,
       externalIncome:
         externalInvoice && incomeAvailable
@@ -1727,6 +1759,7 @@ export class OwnerTimeControls {
     row: TimeRow,
     facts: EntryFacts,
     values: {
+      workerId?: string;
       workDate: string;
       category: string;
       minutes: number;
@@ -1744,8 +1777,21 @@ export class OwnerTimeControls {
     assignment: { check?: boolean; ensure?: boolean } = {},
     auditExtra: Record<string, unknown> = {},
   ): { id: string; version: number; changedFields: string[] } {
-    if (values.workDate !== row.work_date) {
-      const dateBlocked = this.newDateBlockInfo(row, values.workDate);
+    const workerId = values.workerId ?? row.worker_id;
+    const reassigned = workerId !== row.worker_id;
+    if (reassigned) {
+      this.records.assertOwner(principal);
+      if (!this.projectWorkers(row.project_id).some((person) => person.id === workerId))
+        throw new ValidationError('Choose an active person assigned to this project.');
+      if (facts.correctionHistory) throw this.blockedError(block('correction_history', 'These hours belong to a correction history.'), row, facts, principal);
+      // Recorder grants and linked receipts identify the original beneficiary.
+      if (facts.recordedByDelegate || facts.linkedExpenseId) {
+        throw new ValidationError('Hours linked to a recorder grant or receipt cannot be reassigned.');
+      }
+    }
+    const target = reassigned ? { ...row, worker_id: workerId } : row;
+    if (reassigned || values.workDate !== row.work_date) {
+      const dateBlocked = this.newDateBlockInfo(target, values.workDate);
       if (dateBlocked) throw this.blockedError(dateBlocked, row, facts, principal);
       // The day of a refunded or jointly sent expense moves with these hours: change it there.
       if (facts.refundedExpenseId)
@@ -1761,9 +1807,11 @@ export class OwnerTimeControls {
     // Plan 06 §11: a day outside the assignment has no rates or extras.
     if (
       isStrictIsoCalendarDate(values.workDate) &&
-      (values.workDate !== row.work_date || assignment.check === true)
-    )
-      this.coverAssignment(principal, row, values.workDate, assignment.ensure === true);
+      (reassigned || values.workDate !== row.work_date || assignment.check === true) &&
+      !(reassigned && this.projectWorkers(row.project_id, values.workDate).some((person) => person.id === workerId))
+    ) {
+      this.coverAssignment(principal, target, values.workDate, assignment.ensure === true);
+    }
     if (!TIME_CATEGORIES.includes(values.category) && values.category !== row.category)
       throw new ValidationError('Choose a valid time category');
     if (!Number.isInteger(values.minutes) || values.minutes < 1 || values.minutes > 1440)
@@ -1776,7 +1824,7 @@ export class OwnerTimeControls {
     const breakMinutes = startTime && endTime ? (values.breakMinutes ?? 0) : null;
     validateEffectiveTimeEntry(this.sqlite, fail, {
       id: row.id,
-      workerId: row.worker_id,
+      workerId,
       workDate: values.workDate,
       minutes: values.minutes,
       startTime,
@@ -1784,6 +1832,7 @@ export class OwnerTimeControls {
       breakMinutes,
     });
     const after = {
+      worker_id: workerId,
       work_date: values.workDate,
       category: values.category,
       minutes: values.minutes,
@@ -1793,6 +1842,7 @@ export class OwnerTimeControls {
       activity_summary: summary,
     };
     const before = {
+      worker_id: row.worker_id,
       work_date: row.work_date,
       category: row.category,
       minutes: row.minutes,
@@ -1805,7 +1855,7 @@ export class OwnerTimeControls {
       (key) => (after[key] ?? null) !== (before[key] ?? null),
     );
     if (!changedFields.length) throw new ValidationError(MESSAGES.nothingChanged);
-    if (after.work_date !== before.work_date && facts.receiptExpenseId)
+    if ((reassigned || after.work_date !== before.work_date) && facts.receiptExpenseId)
       throw this.blockedError(
         block('shared_receipt', MESSAGES.sharedReceipt),
         row,
@@ -1815,7 +1865,7 @@ export class OwnerTimeControls {
     const timestamp = new Date().toISOString();
     const result = this.sqlite
       .prepare(
-        `UPDATE time_entry SET work_date=?,category=?,minutes=?,start_time=?,end_time=?,break_minutes=?,
+        `UPDATE time_entry SET worker_id=?,work_date=?,category=?,minutes=?,start_time=?,end_time=?,break_minutes=?,
             activity_summary=?,billable_minutes=NULL,client_rate_minor=NULL,compensation_amount_minor=NULL,
             internal_cost_minor=NULL,updated_at=?,version=version+1
           WHERE id=? AND version=? AND approval_state IN ('approved','submitted','needs_changes','draft')
@@ -1823,6 +1873,7 @@ export class OwnerTimeControls {
             AND billing_status='unlocked' AND billing_lock_id IS NULL AND locked_at IS NULL`,
       )
       .run(
+        after.worker_id,
         after.work_date,
         after.category,
         after.minutes,

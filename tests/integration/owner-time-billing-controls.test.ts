@@ -216,6 +216,47 @@ describe('Invoiced outside the system', () => {
 });
 
 describe('Owner edit, reopen and delete of approved hours', () => {
+  it('moves approved Ready hours between assigned workers and removes the surviving record when deleted', () => {
+    const { f, controls, approvedTime, row, audits } = setup();
+    const day = '2026-11-07';
+    const id = approvedTime(day, 90);
+    const original = row(id);
+    const input = {
+      timeEntryId: id, version: original.version, workerId: f.manager.userId,
+      reason: '', workDate: day, category: 'regular', minutes: 90, startTime: null,
+      endTime: null, breakMinutes: null, summary: 'Work ' + day,
+    };
+    expect(controls.status(f.owner, id).workerOptions?.map((person) => person.id)).toContain(f.manager.userId);
+    expect(controls.status(f.finance, id).workerOptions).toBeUndefined();
+    expect(() => controls.editApprovedTime(f.finance, input)).toThrow(AccessDeniedError);
+    expect(() => controls.editApprovedTime(f.owner, { ...input, workerId: 'absent-worker' })).toThrow();
+    const idsFor = (person: typeof f.worker) => f.repository.listWorkerStatementTime(person, day, day).map((entry) => entry.id);
+    expect(idsFor(f.worker)).toContain(id);
+    const saved = controls.editApprovedTime(f.owner, input);
+    expect(saved).toMatchObject({ id, version: original.version + 1, changedFields: ['worker_id'] });
+    expect(row(id)).toMatchObject({ approval_state: 'approved', finance_approved_at: original.finance_approved_at });
+    expect(idsFor(f.worker)).not.toContain(id);
+    expect(idsFor(f.manager)).toContain(id);
+    expect(() => controls.editApprovedTime(f.owner, input)).toThrow();
+    expect(JSON.stringify(audits(id, 'time.owner_edit'))).toContain(f.manager.userId);
+    controls.manageApprovedTime(f.owner, { timeEntryId: id, version: saved.version, operation: 'delete', reason: '' });
+    expect(idsFor(f.manager)).not.toContain(id);
+    expect(f.sqlite.prepare('SELECT id FROM time_entry WHERE id=?').get(id)).toBeUndefined();
+  });
+
+  it('rejects a reassignment that would exceed the new worker’s daily limit and leaves the original intact', () => {
+    const { f, controls, approvedTime, row } = setup();
+    const day = '2026-11-07';
+    const id = approvedTime(day, 90);
+    f.repository.createTimeEntry(f.manager, { projectId: f.project.id, workDate: day, category: 'regular', minutes: 1400, summary: 'Existing shift' });
+    const version = row(id).version;
+    expect(() => controls.editApprovedTime(f.owner, {
+      timeEntryId: id, version, workerId: f.manager.userId, reason: '', workDate: day,
+      category: 'regular', minutes: 90, startTime: null, endTime: null, breakMinutes: null, summary: 'Move shift',
+    })).toThrow();
+    expect(f.sqlite.prepare('SELECT worker_id,version FROM time_entry WHERE id=?').get(id)).toMatchObject({ worker_id: f.worker.userId, version });
+  });
+
   it('allows the owner to edit a worker draft while retaining its state and audit history', () => {
     const { f, controls, row, audits } = setup();
     const draft = f.repository.createTimeEntry(f.worker, {

@@ -231,7 +231,7 @@
           <span class="sr-only" id="money-one-title"
             >{t('oneCurrency', { currency: oneCurrency || engineCurrencies[0]! })}</span
           >
-          <select bind:value={oneCurrency} onchange={() => (oneView = null)} aria-labelledby="money-one-title">
+          <select bind:value={oneCurrency} disabled={oneLoading} onchange={() => (oneView = null)} aria-labelledby="money-one-title">
             {#each engineCurrencies as code (code)}<option value={code}>{code}</option>{/each}
           </select>
         </label>
@@ -243,15 +243,36 @@
         <p class="money__warn" role="alert">{t('loadFailed')}</p>
       {:else if oneView}
         <dl class="money__one-totals" data-money-one-view={oneView.currency}>
-          <div><dt>{t('income')}</dt><dd>{money(oneView.incomeMinor, oneView.currency)}</dd></div>
-          <div><dt>{t('costTile')}</dt><dd>{money(oneView.costMinor, oneView.currency)}</dd></div>
-          <div>
-            <dt>{t('profit')}</dt>
-            <dd class:money__neg={big(oneView.profitMinor) < 0n}>
-              {money(oneView.profitMinor, oneView.currency)}
-              {#if oneView.marginBps !== null}<em>{percent(oneView.marginBps)}</em>{/if}
-            </dd>
-          </div>
+          {#each tiles as metric (metric)}
+            {@const label = metric === 'cost' ? 'costTile' : metric}
+            {@const key = metric === 'income' ? 'incomeMinor' : metric === 'cost' ? 'costMinor' : 'profitMinor'}
+            <div><dt>{t(label)}</dt><dd>
+              <details>
+                <summary aria-label={t(label) + ' · ' + money(oneView[key], oneView.currency)}>
+                  {money(oneView[key], oneView.currency)}
+                  {#if metric === 'profit' && oneView.marginBps !== null}<em>{percent(oneView.marginBps)}</em>{/if}
+                </summary>
+                <ul>
+                  {#each finance?.currencies ?? [] as native (native.currency)}
+                    {@const rate = oneView.rates.find((item) => item.currency === native.currency)}
+                    <li>
+                      <a data-sveltekit-reload href={periodHref(overview.period.key) + '&open=' + metric + '&currency=' + native.currency + '&by=project#finance-breakdown'}>
+                        {native.currency} · {money(native[key], native.currency)}
+                      </a>
+                      {#if oneView.missing.includes(native.currency)}
+                        <small>{t('groupNoRate', { amount: native.currency })}</small>
+                      {:else if rate}
+                        <small>{t('rateNote', { amount: native.currency, rate: rate.rate, date: financeDate(locale, rate.rateDate) })}</small>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+                {#if metric === 'profit'}
+                  <p>{t('income')} {money(oneView.incomeMinor, oneView.currency)} − {t('costTile')} {money(oneView.costMinor, oneView.currency)} = {money(oneView.profitMinor, oneView.currency)}</p>
+                {/if}
+              </details>
+            </dd></div>
+          {/each}
         </dl>
         <p class="money__muted">
           <span class="money__tag">{t('estimate')}</span>

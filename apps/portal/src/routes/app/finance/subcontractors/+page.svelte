@@ -348,13 +348,6 @@
           {/each}
         {/if}
         {#if detail.expenses}
-          {#each detail.expenses.toDeduct as total (total.currency)}
-            <div data-settlement-recharge-deduct>
-              <small>{se('toDeduct')} · {total.currency}</small><strong
-                >−{fmt(total.minor, total.currency)}</strong
-              >
-            </div>
-          {/each}
           {#if detail.status === 'approved' && detail.expenses.toDeduct.length > 0}
             {#each netToPay(detail.remaining, detail.expenses.toDeduct) as total (total.currency)}
               <div data-settlement-net>
@@ -364,26 +357,22 @@
               </div>
             {/each}
           {/if}
-          {#each detail.expenses.deducted as total (total.currency)}
-            <div data-settlement-recharge-deducted>
-              <small>{se('deducted')} · {total.currency}</small><strong
-                >{fmt(total.minor, total.currency)}</strong
-              >
-            </div>
-          {/each}
-          {#each detail.expenses.toRecover as total (total.currency)}
-            <div data-settlement-recharge-recover>
-              <small>{se('toRecover')} · {total.currency}</small><strong
-                >{fmt(total.minor, total.currency)}</strong
-              >
-            </div>
-          {/each}
-          {#each detail.expenses.invoiced as total (total.currency)}
-            <div data-settlement-recharge-invoiced>
-              <small>{se('invoiced')} · {total.currency}</small><strong
-                >{fmt(total.minor, total.currency)}</strong
-              >
-            </div>
+          {#each ['toDeduct','deducted','toRecover','invoiced'] as const as group}
+            {#each detail.expenses[group] as total (total.currency)}
+              <div data-charge-group={group} data-settlement-recharge-deduct={group==='toDeduct' ? '' : undefined} data-settlement-recharge-deducted={group==='deducted' ? '' : undefined} data-settlement-recharge-recover={group==='toRecover' ? '' : undefined} data-settlement-recharge-invoiced={group==='invoiced' ? '' : undefined}>
+                <small>{se(group)} · {total.currency}</small>
+                <details>
+                  <summary>{group==='toDeduct' ? '−' : ''}{fmt(total.minor,total.currency)}</summary>
+                  <ul>
+                    {#each detail.expenses.items.filter((item) => item.currency===total.currency && item.chargeGroup===group) as item (item.expenseId)}
+                      <li><a href={base+'/app/expenses/'+encodeURIComponent(item.expenseId)+'?lang='+locale}>{day(item.spentOn)} · {item.vendor ?? item.workerName} · {fmt(item.amountMinor,item.currency)}</a>
+                        {#if item.recoveryInvoiceId}<a href={base+'/app/billing/invoices/'+encodeURIComponent(item.recoveryInvoiceId)}>{item.recoveryInvoiceNumber ?? se('recoverDraft')}</a>{/if}
+                      </li>
+                    {/each}
+                  </ul>
+                </details>
+              </div>
+            {/each}
           {/each}
         {/if}
         {#if detail.status === 'paid' && detail.paidOn}

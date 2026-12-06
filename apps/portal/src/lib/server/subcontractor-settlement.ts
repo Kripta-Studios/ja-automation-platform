@@ -706,22 +706,21 @@ function supplierExpenseSummary(
     status === 'draft'
       ? open.filter((item) => item.amountMinor === null)
       : open.filter((item) => !toDeduct.has(item.expenseId));
+  const pendingDeduction = status === 'draft' ? open : open.filter((item) => toDeduct.has(item.expenseId));
+  const chargeGroups = new Map<string, string>();
+  for (const [group, receipts] of Object.entries({ toDeduct: pendingDeduction, deducted, toRecover: recover, invoiced })) {
+    for (const receipt of receipts) {
+      if (receipt.amountMinor !== null) chargeGroups.set(receipt.expenseId, group);
+    }
+  }
   return {
     items: items.map((item) => ({
       ...item,
-      // Draft: every open recharge is expected to be deducted once the period is approved.
-      deductNow:
-        status === 'draft'
-          ? item.treatment === 'recharge' &&
-            item.rechargedSettlementId === null &&
-            item.amountMinor !== null
-          : toDeduct.has(item.expenseId),
+      chargeGroup: chargeGroups.get(item.expenseId) ?? null,
+      deductNow: chargeGroups.get(item.expenseId) === 'toDeduct',
     })),
     deducted: total(deducted),
-    // Approved settlement: deducted on payment. Draft: an estimate of what will be deducted.
-    toDeduct: total(
-      status === 'draft' ? open : open.filter((item) => toDeduct.has(item.expenseId)),
-    ),
+    toDeduct: total(pendingDeduction),
     toRecover: total(recover),
     /** Expenses that "Create invoice to the supplier" puts on the draft(s). */
     invoiceable: recover.filter((item) => item.amountMinor !== null).map((item) => item.expenseId),

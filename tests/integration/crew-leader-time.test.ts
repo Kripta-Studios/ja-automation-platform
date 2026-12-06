@@ -72,12 +72,15 @@ describe('owner-granted project crew time', () => {
     const cell = {projectId,category:'regular',workDate,minutes:120};
     const save = (workerId: string, cells: Array<typeof cell & {id?:string;version?:number}>, submitDay?:string) =>
       fixture.repository.saveTimeWeek(chief,{workerId,weekStart,cells,submitDay});
-    expect(save(first,[cell]).created).toBe(1);
+    expect(fixture.repository.saveTimeWeek(chief, {
+      workerId:first, weekStart, cells:[{...cell,detail:{startTime:'08:00',endTime:'10:00',breakMinutes:0,note:'Installation'}}],
+    }).created).toBe(1);
     expect(save(second,[cell]).created).toBe(1);
     const original = crew.entries(chief,projectId,workDate,workDate).find(row=>row.workerId===first)!;
     expect(original.recordedBy).toBe(chief.userId);
+    expect(crew.entryDetail(chief,original.id).startTime).toBe('08:00');
     expect(save(first,[{...cell,id:original.id,version:original.version,minutes:150}],workDate)).toMatchObject({updated:1,submitted:1});
-    expect(crew.entryDetail(chief,original.id)).toMatchObject({minutes:150,approvalState:'submitted'});
+    expect(crew.entryDetail(chief,original.id)).toMatchObject({minutes:150,approvalState:'submitted',startTime:null,endTime:null});
     const other = crew.entries(chief,projectId,workDate,workDate).find(row=>row.workerId===second)!;
     expect(other.approvalState).toBe('draft');
     expect(()=>save(first,[{...cell,id:other.id,version:other.version,minutes:30}])).toThrow();

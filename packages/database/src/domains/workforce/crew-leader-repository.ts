@@ -957,9 +957,9 @@ export class CrewLeaderRepository {
       category: string;
       minutes: number;
       summary: string;
-      startTime?: string;
-      endTime?: string;
-      breakMinutes?: number;
+      startTime?: string | null;
+      endTime?: string | null;
+      breakMinutes?: number | null;
     },
   ): { id: string; version: number } {
     return this.transaction(() => {
@@ -994,8 +994,8 @@ export class CrewLeaderRepository {
           category: input.category,
           minutes: input.minutes,
           summary: optionalNote(input.summary),
-          ...(input.startTime ? { startTime: input.startTime } : {}),
-          ...(input.endTime ? { endTime: input.endTime } : {}),
+          ...(input.startTime !== undefined ? { startTime: input.startTime } : {}),
+          ...(input.endTime !== undefined ? { endTime: input.endTime } : {}),
           ...(input.breakMinutes !== undefined ? { breakMinutes: input.breakMinutes } : {}),
         },
       });
@@ -1574,7 +1574,7 @@ export class CrewLeaderRepository {
                   category: current.category,
                   minutes,
                   summary: cell.detail?.note ?? current.summary ?? '',
-                  ...interval,
+                  ...(input.submitOnly ? interval ?? {startTime:null,endTime:null,breakMinutes:null} : {}),
                 });
             versions.set(
               'correctionId' in correction ? String(correction.correctionId) : correction.id,
@@ -1590,7 +1590,7 @@ export class CrewLeaderRepository {
       const view = this.weekView(principal, input.projectId, input.weekStart);
       const drafts = view.entries.filter((entry) => entry.sendable &&
         (!input.submitOnly || (entry.workerId === input.submitOnly.workerId && (!input.submitOnly.day || entry.workDate === input.submitOnly.day))));
-      if (drafts.length === 0)
+      if (drafts.length === 0 && !input.submitOnly)
         throw new ValidationError('There are no draft hours to send this week');
       // Same stale-page rule as Log time: every draft sent is one the chief saw
       // (or one this call just wrote), at that version.

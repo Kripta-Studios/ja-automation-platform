@@ -2973,6 +2973,8 @@ export class PortalRepository {
           result.corrected += saved.corrected;
           result.submitted += saved.submitted;
         }
+        if ((input.submit || input.submitDay) && !result.submitted)
+          throw new ValidationError('There are no draft hours to send this week');
         return result;
       });
     }

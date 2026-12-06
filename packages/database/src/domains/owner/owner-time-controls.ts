@@ -1843,6 +1843,8 @@ export class OwnerTimeControls {
     }
     const target = reassigned ? { ...row, worker_id: workerId, project_id: projectId } : row;
     if (reassigned || values.workDate !== row.work_date) {
+      if (this.externalMark(row, facts))
+        throw this.blockedError(block('locked', 'Undo the external invoice mark before moving these hours.'), row, facts, principal);
       if (facts.hasFieldReport)
         throw this.blockedError(block('locked', 'Remove the link in the daily or technical report before moving or deleting these hours.'), row, facts, principal);
       const dateBlocked = this.newDateBlockInfo(target, values.workDate);

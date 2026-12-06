@@ -240,6 +240,11 @@ export const timeOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
     'Quita el vínculo en el parte diario o técnico antes de mover o eliminar estas horas.',
     'Remova o vínculo no relatório diário ou técnico antes de mover ou excluir essas horas.',
   ],
+  'Undo the external invoice mark before moving these hours.': [
+    'Undo the external invoice mark before moving these hours.',
+    'Deshaz la marca de facturación externa antes de mover estas horas.',
+    'Desfaça a marca de faturamento externo antes de mover essas horas.',
+  ],
   'These hours have an immutable recorder grant. Reopen the record to remove it from billing.': [
     'These hours have an immutable recorder grant. Reopen the record to remove it from billing.',
     'Estas horas conservan el permiso de quien las registró. Reabre el registro para retirarlo de la facturación.',

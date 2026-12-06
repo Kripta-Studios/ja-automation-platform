@@ -241,6 +241,12 @@ describe('Owner edit, reopen and delete of approved hours', () => {
     expect(() => controls.editApprovedTime(f.owner, input)).toThrow(/daily or technical report/);
     expect(() => controls.editApprovedTime(f.owner, { ...input, projectId: f.project.id, workDate: '2026-11-08' })).toThrow(/daily or technical report/);
     f.sqlite.prepare('DELETE FROM report_time_link WHERE report_id=? AND time_entry_id=?').run('linked-field-report', id);
+    controls.markInvoicedExternally(f.owner, { timeEntryId: id, version: input.version, reference: 'external', reason: '' });
+    expect(() => controls.editApprovedTime(f.owner, { ...input, version: row(id).version })).toThrow(/external invoice mark/);
+    expect(row(id).billability_state).toBe('non_billable');
+    expect(f.sqlite.prepare('SELECT project_id FROM time_entry WHERE id=?').get(id)?.project_id).toBe(f.project.id);
+    controls.revertInvoicedExternally(f.owner, { timeEntryId: id, version: row(id).version, reason: '' });
+    input.version = row(id).version;
     f.sqlite.prepare(`UPDATE time_entry SET client_hourly_override_minor=3000,client_hourly_override_currency='EUR',
       worker_hourly_override_minor=1200,worker_hourly_override_currency='EUR' WHERE id=?`).run(id);
     const saved = controls.editApprovedTime(f.owner, input);

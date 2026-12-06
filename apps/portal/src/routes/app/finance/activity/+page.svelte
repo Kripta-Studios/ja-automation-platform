@@ -52,11 +52,7 @@
             <a href={link}>{row.invoiceNumber}</a><small>{row.clientName} · {row.projectName}</small
             >
             <small
-              >{row.date}{#if row.kind === 'payment'}
-                · {t('paidThisPeriod')}{:else if row.kind === 'reversal'}
-                · {t('paymentReversals')}{:else if row.kind === 'credit'}
-                · {t('creditNotesLabel')}{/if}{#if row.reference}
-                · {row.reference}{/if}</small
+              >{row.date}{#if row.kind === 'payment'}{' · '}{t('paidThisPeriod')}{:else if row.kind === 'reversal'}{' · '}{t('paymentReversals')}{:else if row.kind === 'credit'}{' · '}{t('creditNotesLabel')}{/if}{#if row.reference}{' · '}{row.reference}{/if}</small
             >
           </div>
           <a href={link} aria-label={row.invoiceNumber + ' · ' + money(row.amountMinor)}

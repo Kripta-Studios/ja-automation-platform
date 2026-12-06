@@ -228,7 +228,7 @@
               <tr class="breakdown__calc-row">
                 <td colspan="5">
                   {#if (figure==='margin' || figure==='profit') && row.incomeMinor!==null && row.profitMinor!==null}
-                    <p data-row-calculation>{t('income')} {money(row.incomeMinor,currency)} − {t('costTile')} {money(row.costMinor,currency)} = {t('profit')} {money(row.profitMinor,currency)}{#if figure==='margin' && row.marginBps!==null} · {t('marginPct')} {percent(row.marginBps)}{/if}</p>
+                    <p data-row-calculation>{t('income')} {money(row.incomeMinor,currency)} − {t('costTile')} {money(row.costMinor,currency)} = {t('profit')} {money(row.profitMinor,currency)}{#if figure==='margin' && row.marginBps!==null}{' · '}{t('marginPct')} {percent(row.marginBps)}{/if}</p>
                   {/if}
                   <FinanceCalculation query={calculationQuery(row.key)} {locale} {money} id={row.key} />
                 </td>

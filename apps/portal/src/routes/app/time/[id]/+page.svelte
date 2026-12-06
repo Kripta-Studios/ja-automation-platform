@@ -347,10 +347,10 @@
 {#snippet recordedDuration()}
   <details data-time-duration-detail>
     <summary>{hours(record.minutes)}</summary>
-    <p>{locale === 'es' ? 'Duración registrada' : locale === 'pt' ? 'Duração registrada' : 'Recorded duration'} · {record.minutes} min = {hours(record.minutes)}</p>
+    <p>{locale === 'es' ? 'Duración registrada' : locale === 'pt' ? 'Duração registrada' : 'Recorded duration'} · {new Intl.NumberFormat(locale, { style: 'unit', unit: 'minute', unitDisplay: 'short' }).format(Number(record.minutes))} = {hours(record.minutes)}</p>
     {#if record.start_time && record.end_time}
       <p>{String(record.start_time)} – {String(record.end_time)}
-        {#if Number(record.break_minutes) > 0} · {t('Break minutes')} {record.break_minutes}{/if}</p>
+        {#if Number(record.break_minutes) > 0}{' · '}{t('Break minutes')} {record.break_minutes}{/if}</p>
     {/if}
   </details>
 {/snippet}

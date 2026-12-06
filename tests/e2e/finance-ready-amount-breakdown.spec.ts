@@ -330,6 +330,47 @@ test('Finance Ready returns an owner to review after deleting a checked service 
   await expect(page).toHaveURL(/finance\/ready/);
 });
 
+test('Owner changes the worker and hourly prices of one Ready entry and deletes it from the sheet', async ({page},info) => {
+  test.skip(info.project.name !== 'desktop');
+  const fixture = seedReady(info, 'READYEDIT', 27, false, [['2026-11-11', 840]]);
+  await signIn(page, 'owner');
+  await page.goto(portal('/finance/ready?' + new URLSearchParams({project: fixture.project, lang:'en'})));
+  const project = page.locator(`[data-ready-project="${fixture.project}"]`);
+  const details = project.locator('details').first();
+  if (!(await details.evaluate((node: HTMLDetailsElement) => node.open))) await details.locator('summary').click();
+  const row = project.locator(`[data-ready-source="${fixture.source}"]`);
+  const edit = row.locator('[data-ready-edit]');
+  const sheet = page.locator('[data-project-record-edit-sheet="hours"]');
+  await expect(row).toContainText('€700.00');
+  await edit.click();
+  const worker = sheet.getByLabel('Worker', {exact:true});
+  const original = await worker.inputValue();
+  const replacement = await worker.locator('option').evaluateAll((options, current) => {
+    const option = (options as HTMLOptionElement[]).find(item => item.value && item.value !== current);
+    return option && {id: option.value, name: option.text};
+  }, original);
+  expect(replacement).toBeTruthy();
+  await worker.selectOption(replacement!.id);
+  await sheet.locator('[data-owner-time-edit-submit]').click();
+  await expect(sheet).toBeHidden();
+  await expect(row).toContainText(replacement!.name);
+  await edit.click();
+  const clientRate = sheet.getByLabel(/What we charge the client per hour/);
+  const workerRate = sheet.getByLabel(/What we pay the worker per hour/);
+  await clientRate.fill('45');
+  await workerRate.fill('30');
+  await sheet.getByRole('button', {name:'Save hourly rates'}).click();
+  await expect(sheet).toBeHidden();
+  await expect(row).toContainText('€630.00');
+  await edit.click();
+  await expect(clientRate).toHaveValue('45.00');
+  await expect(workerRate).toHaveValue('30.00');
+  page.once('dialog', dialog => dialog.accept());
+  await sheet.locator('[data-owner-time-delete]').click();
+  await expect(sheet).toBeHidden();
+  await expect(row).toHaveCount(0);
+});
+
 test('Finance Ready saves a standalone daily minimum and an individually selected milestone', async ({page},info) => {
   test.skip(info.project.name !== 'desktop');
   const {db,repo,finance,project,workers,day,rule} = seedInvoiceProject(info,'READYSPEC',14);

@@ -22,6 +22,7 @@
   } from '$lib/portal/owner-block-fix';
   import ExternalIncomeFields from '$lib/portal/ExternalIncomeFields.svelte';
   import ExternalIncomePanel from '$lib/portal/ExternalIncomePanel.svelte';
+  import TimeEntryHourlyRates from './TimeEntryHourlyRates.svelte';
   import { externalIncomeServerText, externalIncomeText } from '$lib/portal/external-income-copy';
 
   /**
@@ -30,6 +31,7 @@
    * reopen as draft or delete. Every action asks for a reason and is audited server-side.
    */
   type Status = {
+    workerOptions?: Array<{ id: string; name: string }>;
     externalInvoice: {
       reason: string;
       reference: string | null;
@@ -79,6 +81,7 @@
     role: string;
     locale: PortalLocale;
     record: {
+      worker_id?: string;
       work_date: string;
       category: string;
       minutes: number;
@@ -171,6 +174,7 @@
   let revertReason = $state('');
   // Owner edit (initial values from the entry; the form is re-created after each save)
   let editDate = $state('');
+  let editWorker = $state('');
   let editCategory = $state('regular');
   let editHours = $state('');
   let editUseTimes = $state(false);
@@ -185,6 +189,7 @@
     // Reset the edit form whenever the entry version changes (after a save and reload).
     void version;
     editDate = record.work_date;
+    editWorker = record.worker_id ?? '';
     editCategory = record.category;
     editHours = clockHoursFromMinutes(record.minutes);
     editUseTimes = Boolean(record.start_time && record.end_time);
@@ -394,6 +399,7 @@
       operation,
       {
         workDate: editDate,
+        ...(isOwner && editWorker && editWorker !== record.worker_id ? { workerId: editWorker } : {}),
         category: editCategory,
         minutes: editMinutes,
         startTime: editUseTimes ? editStart : null,
@@ -688,6 +694,16 @@
                 data-owner-time-edit
               >
                 <div class="otc-grid">
+                  {#if isOwner && status.workerOptions?.length && record.worker_id}
+                    <label>
+                      <span>{c('worker')}</span>
+                      <select name="workerId" bind:value={editWorker}>
+                        {#each status.workerOptions as person (person.id)}
+                          <option value={person.id}>{person.name}</option>
+                        {/each}
+                      </select>
+                    </label>
+                  {/if}
                   <label>
                     <span>{c('date')}</span>
                     <input name="workDate" type="date" required bind:value={editDate} />
@@ -841,7 +857,13 @@
           </div>
         </details>
 
-        <details class="otc-block" data-record-management open={activeForm === 'manage'}>
+        {#if isOwner && canEdit}
+          <TimeEntryHourlyRates {id} {version} {locale} onchanged={async () => {
+            if (onchanged) await onchanged('hourly_rates');
+            else await invalidateAll();
+          }} />
+        {/if}
+        <details class="otc-block" data-record-management open={startEditing || activeForm === 'manage'}>
           <summary>{c('manageTitle')}</summary>
           <div class="otc-body">
             <p class="otc-help">{c('manageIntro')}</p>

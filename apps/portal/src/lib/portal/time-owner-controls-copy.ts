@@ -8,6 +8,22 @@ import { externalIncomeServerText } from './external-income-copy';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  rateInvoiceLocked: ['This entry is already on an invoice. Open that invoice to review its charge.', 'Este registro ya está en una factura. Abre esa factura para revisar el cargo.', 'Este registro já está em uma fatura. Abra a fatura para revisar a cobrança.'],
+  rateRecordLocked: ['This time entry cannot be repriced in its current state.', 'El estado actual del registro impide cambiar su tarifa.', 'O estado atual do registro impede a alteração da tarifa.'],
+  rateNotBillable: ['This entry is excluded from client billing.', 'Este registro está excluido de la facturación al cliente.', 'Este registro está excluído do faturamento ao cliente.'],
+  rateMissingRule: ['Set a rate for this worker and service date in the project settings.', 'Configura una tarifa para este trabajador y fecha en los ajustes del proyecto.', 'Configure uma tarifa para este trabalhador e data nas configurações do projeto.'],
+  rateNotHourly: ['The rule for this date uses a different pay or billing unit. Review the project rates.', 'La regla de esta fecha usa otra unidad de pago o cobro. Revisa las tarifas del proyecto.', 'A regra desta data usa outra unidade de pagamento ou cobrança. Confira as tarifas do projeto.'],
+  rateCurrencyMismatch: ['The configured currency differs from the currency of this entry.', 'La moneda configurada difiere de la moneda de este registro.', 'A moeda configurada é diferente da moeda deste registro.'],
+  rateSettlementLocked: ['This work is already in a settlement. Review the worker’s settlement before changing pay.', 'Este trabajo ya figura en una liquidación. Revisa la liquidación antes de cambiar el pago.', 'Este trabalho já consta em um acerto. Confira o acerto antes de alterar o pagamento.'],
+  retryRates: ['Reload hourly rates', 'Volver a cargar las tarifas', 'Recarregar as tarifas'],
+  worker: ['Worker', 'Trabajador', 'Trabalhador'],
+  entryRates: ['Hourly rates for this entry', 'Tarifas por hora de este registro', 'Tarifas por hora deste registro'],
+  entryRatesHelp: ['These rates apply only to this entry, including its overtime hours. Clear a saved override to use the configured rates again.', 'Estas tarifas se aplican solo a este registro, incluidas sus horas extra. Borra una tarifa personalizada para volver a usar las tarifas configuradas.', 'Estas tarifas se aplicam apenas a este registro, incluindo as horas extras. Apague uma tarifa personalizada para voltar a usar as tarifas configuradas.'],
+  clientRate: ['What we charge the client per hour', 'Cuánto cobramos al cliente por hora', 'Quanto cobramos do cliente por hora'],
+  workerRate: ['What we pay the worker per hour', 'Cuánto pagamos al trabajador por hora', 'Quanto pagamos ao trabalhador por hora'],
+  configuredRates: ['Configured rates', 'Tarifas configuradas', 'Tarifas configuradas'],
+  saveRates: ['Save hourly rates', 'Guardar tarifas por hora', 'Salvar tarifas por hora'],
+  invalidRate: ['Enter a valid hourly amount.', 'Introduce un importe por hora válido.', 'Insira um valor por hora válido.'],
   titleOwner: ['Owner actions', 'Acciones del propietario', 'Ações do proprietário'],
   titleFinance: ['Billing actions', 'Acciones de facturación', 'Ações de faturamento'],
   externalTitle: [

@@ -1914,6 +1914,8 @@
         markers={data.weeklyHours ?? []}
         projectLabel={(projectId) =>
           String(projects.find((project) => String(project.id) === projectId)?.name ?? '')}
+        workerLabel={workerName}
+        role={data.user.role}
         testId="time-weekly-hours"
       />
     {/if}

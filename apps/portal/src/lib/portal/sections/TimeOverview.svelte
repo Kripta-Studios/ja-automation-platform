@@ -489,9 +489,8 @@
       <ul>
         {#each weekly.markers as marker (`${marker.projectId}|${marker.workerId}|${marker.weekStart}`)}
           <li data-week-start={marker.weekStart}>
-            <strong>{names.get(marker.workerId) ?? ''}</strong>
-            <span class="muted">{' '}· {weekly.projectNames[marker.projectId] ?? ''}</span>
-            <WeeklyHoursMarker {locale} markers={[marker]} testId="ov-weekly-marker" />
+            <WeeklyHoursMarker {locale} markers={[marker]} role={data.user.role}
+              workerLabel={(id) => names.get(id) ?? ''} projectLabel={(id) => weekly.projectNames[id] ?? ''} testId="ov-weekly-marker" />
           </li>
         {/each}
       </ul>

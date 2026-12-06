@@ -4,6 +4,7 @@
    * the role projection: Owner/Finance/PM get Regular / OT / DT / Travel (not counted), a
    * worker plain hours only. Minutes only, never money.
    */
+  import ProjectWeekSources from './ProjectWeekSources.svelte';
   import type { PortalLocale } from '../../portal-i18n';
   import {
     showWeeklyMarker,
@@ -16,12 +17,16 @@
     locale = 'en',
     markers = [],
     projectLabel,
+    workerLabel,
+    role,
     testId = 'weekly-hours',
   }: {
     locale?: PortalLocale;
     markers?: readonly WeeklyHoursMarkerData[];
     /** Project name for a marker; shown only when the list holds more than one project. */
     projectLabel?: (projectId: string) => string;
+    workerLabel?: (workerId: string) => string;
+    role?: string;
     testId?: string;
   } = $props();
 
@@ -35,11 +40,16 @@
   <ul class="weekly-hours" aria-label={weeklyHoursText(locale, 'ariaLabel')} data-testid={testId}>
     {#each shown as marker (`${marker.projectId}|${marker.workerId}|${marker.weekStart}`)}
       <li data-week-start={marker.weekStart} data-marker-kind={marker.kind}>
+        {#if role}
+          <ProjectWeekSources {marker} {locale} {role} projectName={projectLabel?.(marker.projectId) ?? ''}
+            workerName={workerLabel?.(marker.workerId) ?? ''}/>
+        {:else}
         {#if manyProjects && projectLabel}<span class="weekly-hours-project"
             >{projectLabel(marker.projectId)}:</span
           >{' '}{/if}<span class="weekly-hours-text">{weeklyHoursMarkerText(locale, marker)}</span>
         {#if marker.kind === 'commercial' && pending(marker) > 0}
           <span class="weekly-hours-pending">· {weeklyHoursText(locale, 'unapproved', { n: pending(marker) })}</span>
+        {/if}
         {/if}
       </li>
     {/each}

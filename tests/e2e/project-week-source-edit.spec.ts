@@ -127,15 +127,17 @@ test('project week hour labels open exact entries and recompute after owner edit
   const form = sheet(page).locator('[data-owner-time-edit]');
   await form.locator('select[name="projectId"]').selectOption(f.destination);
   await form.locator('[name="workDate"]').fill('2026-09-15');
+  await form.locator('[name="hours"]').fill('7:00');
   await form.locator('[name="summary"]').fill('Transferred weekly source');
   await form.locator('[data-owner-time-edit-submit]').click();
   await expect(sheet(page)).toBeHidden();
   await openCategory(page, source, 'overtime', 0, []);
   await openCategory(page, source, 'regular', 36, f.early);
-  await openCategory(page, target, 'regular', 8, [f.split]);
+  await openCategory(page, target, 'regular', 7, [f.split]);
   await edit(page, f.split);
   await expect(form.locator('[name="workDate"]')).toHaveValue('2026-09-15');
   await expect(form.locator('[name="summary"]')).toHaveValue('Transferred weekly source');
+  await expect(form.locator('[name="hours"]')).toHaveValue('7:00');
   await expect(form.locator('select[name="projectId"]')).toHaveValue(f.destination);
   const clientRate = sheet(page).getByLabel(/What we charge the client per hour/);
   const workerRate = sheet(page).getByLabel(/What we pay the worker per hour/);
@@ -143,7 +145,7 @@ test('project week hour labels open exact entries and recompute after owner edit
   await workerRate.fill('27');
   await sheet(page).getByRole('button', { name: 'Save hourly rates' }).click();
   await expect(sheet(page)).toBeHidden();
-  await openCategory(page, target, 'all', 22, [f.split, f.toDT, f.toTravel]);
+  await openCategory(page, target, 'all', 21, [f.split, f.toDT, f.toTravel]);
   await edit(page, f.split);
   await expect(clientRate).toHaveValue('61.00');
   await expect(workerRate).toHaveValue('27.00');

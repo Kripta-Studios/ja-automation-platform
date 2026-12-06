@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invalidateAll } from '$app/navigation';
+  import { onMount } from 'svelte';
   import ProjectRecordEditSheet from '$lib/portal/sections/ProjectRecordEditSheet.svelte';
   import { base } from '$app/paths';
   import { translateControlledValue } from '$lib/i18n/controlled-values';
@@ -8,6 +9,8 @@
   import { readyInvoiceHref, readyDetailCopy, readyRuleGroups } from '$lib/portal/ready-detail';
   import type { PageData } from './$types';
   let { data }: { data: PageData } = $props();
+  let hydrated = $state(false);
+  onMount(() => { hydrated = true; });
   const locale = $derived(data.locale === 'es' ? 'es' : data.locale === 'pt' ? 'pt' : 'en');
   const copy = $derived(readyDetailCopy[locale]);
   type Source = Extract<PageData, { kind: 'project' }>['sources'][number];
@@ -181,20 +184,23 @@
                       {/if}
                     {/if}
                     {#if data.canManageSources && (row.type === 'time' || row.type === 'expense')}
-                      <button
-                        type="button"
+                      <a
+                        href={recordHref(row.type, row.id)!}
                         class="text-button row-edit"
                         data-ready-edit={row.id}
-                        onclick={() =>
-                          (editing = {
+                        onclick={(event) => {
+                          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                          event.preventDefault();
+                          editing = {
                             project: id,
                             row,
                             rows: selectable,
                             kind: row.type === 'time' ? 'hours' : 'expenses',
-                          })}
+                          };
+                        }}
                       >
                         {copy.editDelete}
-                      </button>
+                      </a>
                     {:else if data.canManageSources && row.type === 'milestone'}
                       <a
                         class="row-edit"
@@ -253,7 +259,7 @@
   </article>
 {/snippet}
 
-<main class="ready-detail">
+<main class="ready-detail" data-ready-interactive={hydrated}>
   <h1>{copy.title}</h1>
   <p>{copy.help}</p>
   {#if data.kind === 'project'}

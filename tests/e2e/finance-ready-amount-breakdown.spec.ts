@@ -351,6 +351,7 @@ test('Owner changes the worker and hourly prices of one Ready entry and deletes 
   const fixture = seedReady(info, 'READYEDIT', 27, false, [['2026-11-11', 840]]);
   await signIn(page, 'owner');
   await page.goto(portal('/finance/ready?' + new URLSearchParams({project: fixture.project, lang:'en'})));
+  await expect(page.locator('[data-ready-interactive="true"]')).toBeVisible({timeout:90000});
   const project = page.locator(`[data-ready-project="${fixture.project}"]`);
   const details = project.locator('details').first();
   if (!(await details.evaluate((node: HTMLDetailsElement) => node.open))) await details.locator('summary').click();

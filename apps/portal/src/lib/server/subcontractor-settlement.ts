@@ -440,6 +440,9 @@ function summarize(
       currency: row.currency,
       minor: row.minorUnits.toString(),
     })),
+    remainingSources: settlements.map((row) => ({
+      id: row.id, workerId: row.worker_id, currency: row.currency, amountMinor: row.amount_minor, paidMinor: row.paid_minor,
+    })),
     remaining: totalsByCurrency(remaining)
       .filter((row) => row.minorUnits !== 0n)
       .map((row) => ({ currency: row.currency, minor: row.minorUnits.toString() })),

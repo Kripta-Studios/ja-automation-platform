@@ -125,7 +125,9 @@ test('finance follows receipt conversion and supplier pay contributions to their
   await total.locator('summary').click();
   await total.getByRole('link', { name: /36\.00/ }).click();
   const worker = page.locator('[data-settlement-worker="' + workerId + '"]');
-  const entry = worker.locator('[data-settlement-entry]').filter({ has: page.locator('a[href*="'+timeId+'"]') });
+  const entry = worker
+    .locator('[data-settlement-entry]')
+    .filter({ has: page.locator('a[href*="' + timeId + '"]') });
   await entry.getByRole('link', { name: /36\.00/ }).click();
   await expect(page).toHaveURL(new RegExp('/time/' + timeId));
   await page.goto(supplier);
@@ -137,4 +139,18 @@ test('finance follows receipt conversion and supplier pay contributions to their
   await page.goto(supplier);
   await page.locator('[data-settlement-expense]').getByRole('link', { name: /8\.50/ }).click();
   await expect(page).toHaveURL(new RegExp('/expenses/' + receiptId));
+  await page.goto(supplier);
+  await page.locator('[data-settlement-approve]').click();
+  const remaining = page.locator('[data-supplier-remaining="EUR"]');
+  await expect(remaining.locator('summary')).toContainText('36.00');
+  const net = page.locator('[data-settlement-net] details');
+  await expect(net.locator('summary')).toContainText('27.50');
+  await net.locator('summary').click();
+  await expect(net.getByRole('link', { name: /8\.50/ })).toHaveAttribute(
+    'href',
+    '#supplier-toDeduct-EUR',
+  );
+  await remaining.locator('summary').click();
+  await remaining.getByRole('link', { name: /36\.00/ }).click();
+  await expect(page).toHaveURL(/\/finance\/settlements\//);
 });

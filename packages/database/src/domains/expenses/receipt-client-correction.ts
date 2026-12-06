@@ -30,6 +30,14 @@ export type ReceiptClientCorrection = {
   invoiceState: string;
   invoiceVersion: number;
   currency: string;
+  breakdown: {
+    lines: Array<{ id: string; description: string; net: string; tax: string; gross: string; receipt: number }>;
+    issuedAdjustments: Array<{ id: string; amount: string }>;
+    invoiceTotal: string;
+    grossPayments: string;
+    paymentReversals: string;
+    appliedCredit: string;
+  };
   originalChargeMinor: string;
   currentChargeMinor: string;
   collectedMinor: string;
@@ -124,7 +132,7 @@ export function listReceiptClientCorrections(
   const ledger = new V3Repository(sqlite).masterLedger(principal, {
     projectId: history[0]!.invoice.project_id,
   });
-  return history.map(({ invoice, current, pending, blockedReason }) => {
+  return history.map(({ invoice, current, pending, blockedReason, attributed }) => {
     const balance = ledger.find((row) => row.invoiceId === invoice.id);
     if (!balance) throw new ConflictError('Invoice balance could not be verified');
     return {
@@ -133,6 +141,22 @@ export function listReceiptClientCorrections(
       invoiceState: invoice.state,
       invoiceVersion: invoice.version,
       currency: invoice.currency,
+      breakdown: {
+        lines: sqlite.prepare(`SELECT l.id,l.description,
+          CAST(l.subtotal_minor AS TEXT) net,CAST(COALESCE(l.tax_amount_minor,l.tax_minor,0) AS TEXT) tax,
+          CAST(COALESCE(l.gross_amount_minor,l.subtotal_minor+COALESCE(l.tax_amount_minor,l.tax_minor,0)) AS TEXT) gross,
+          CASE WHEN (l.source_type='expense' AND l.source_id=?)
+                 OR (l.source_type='repeat_expense' AND json_extract(l.snapshot_json,'$.repeatedFrom.sourceId')=?)
+               THEN 1 ELSE 0 END receipt
+          FROM invoice_line l WHERE l.invoice_id=? ORDER BY l.rowid`)
+          .all(expenseId, expenseId, invoice.id) as ReceiptClientCorrection['breakdown']['lines'],
+        issuedAdjustments: attributed.filter(note => !['draft','approved'].includes(note.state))
+          .map(({ id, amount }) => ({ id, amount })),
+        invoiceTotal: String(balance.totalMinor),
+        grossPayments: String(balance.grossPaymentsMinor),
+        paymentReversals: String(balance.paymentReversalsMinor),
+        appliedCredit: String(balance.appliedCreditMinor),
+      },
       originalChargeMinor: invoice.original,
       currentChargeMinor: current.toString(),
       collectedMinor: String(balance.netCollectedMinor),

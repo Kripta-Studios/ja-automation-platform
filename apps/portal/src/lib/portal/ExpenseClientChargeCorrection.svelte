@@ -90,13 +90,38 @@
   </h4>
   <dl>
     <dt>{c('originalClientCharge')}</dt>
-    <dd data-original-client-charge>{money(charge.originalChargeMinor)}</dd>
+    <dd><details>
+      <summary data-original-client-charge>{money(charge.originalChargeMinor)}</summary>
+      <p>{c('receiptNetTax')}</p>
+      {#each charge.breakdown.lines.filter(line => line.receipt) as line (line.id)}
+        <p><a href={invoiceHref(charge.invoiceId) + '#invoice-line-items'}>{line.description} · {money(line.net)} + {money(line.tax)} = {money(line.gross)}</a></p>
+      {/each}
+    </details></dd>
     <dt>{c('currentClientCharge')}</dt>
-    <dd data-current-client-charge>{money(charge.currentChargeMinor)}</dd>
+    <dd><details>
+      <summary data-current-client-charge>{money(charge.currentChargeMinor)}</summary>
+      <p>{c('originalReceiptCharge')} · {money(charge.originalChargeMinor)}</p>
+      {#each charge.breakdown.issuedAdjustments as note (note.id)}
+        <p><a href={invoiceHref(note.id)}>{c('receiptAdjustments')} · {money(note.amount)}</a></p>
+      {/each}
+    </details></dd>
     <dt>{c('invoiceCollected')}</dt>
-    <dd data-invoice-collected>{money(charge.collectedMinor)}</dd>
+    <dd><details>
+      <summary data-invoice-collected>{money(charge.collectedMinor)}</summary>
+      <p>{c('postedCash')} · {money(charge.breakdown.grossPayments)}</p>
+      <p>{c('reversedCash')} · {money(charge.breakdown.paymentReversals)}</p>
+      <a href={invoiceHref(charge.invoiceId) + '#invoice-payment-history'}>{c('paymentLedger')}</a>
+    </details></dd>
     <dt>{c('invoiceOutstanding')}</dt>
-    <dd data-invoice-outstanding>{money(charge.outstandingMinor)}</dd>
+    <dd><details>
+      <summary data-invoice-outstanding>{money(charge.outstandingMinor)}</summary>
+      <p>{c('allInvoiceGross')} · {money(charge.breakdown.invoiceTotal)}</p>
+      {#each charge.breakdown.lines as line (line.id)}
+        <p><a href={invoiceHref(charge.invoiceId) + '#invoice-line-items'}>{line.description} · {money(line.gross)}</a></p>
+      {/each}
+      <p>{c('invoiceCollected')} · −{money(charge.collectedMinor)}</p>
+      <p>{c('appliedCredits')} · −{money(charge.breakdown.appliedCredit)}</p>
+    </details></dd>
   </dl>
   {#if pending.length}
     {#each pending as draftId, index (draftId)}
@@ -166,6 +191,9 @@
     text-align: end;
     font-variant-numeric: tabular-nums;
   }
+  summary { cursor: pointer; text-decoration: underline; text-underline-offset: .15em; }
+  details[open] { text-align: start; }
+  details[open] p { margin-block: .35rem; }
   form,
   label {
     display: grid;

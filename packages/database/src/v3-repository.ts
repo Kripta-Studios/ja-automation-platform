@@ -2705,6 +2705,9 @@ export class V3Repository {
     const workerHourly = worker && worker.currency===workerCurrency && worker.rule_type==='Hourly' && worker.rate_basis!=='daily';
     return {
       entryId,
+      projectId: row.project_id,
+      workerId: row.worker_id,
+      workDate: row.work_date,
       version: row.version,
       client: {
         currency: row.project_currency,

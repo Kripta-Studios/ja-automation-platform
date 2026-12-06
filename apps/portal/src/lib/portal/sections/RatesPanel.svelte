@@ -297,7 +297,7 @@
         <button class="primary-button">{t('showRates')}</button>
       </form>
       {#each selectedRates.projects as project (project.id)}
-        <h4>{project.label}</h4>
+        <h4 id={`person-rates-${project.id}`}>{project.label}</h4>
         <p>{t('assignmentDates')} · {project.spans.map(span => shortDate(span.from) + ' – ' + (span.to ? shortDate(span.to) : '…')).join(', ')}</p>
         {#if project.rows.length}
           {@const standard = project.rows.find(row => row.category === 'regular')}

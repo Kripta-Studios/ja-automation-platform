@@ -5,7 +5,7 @@
   import { timeOwnerControlsText, type TimeOwnerControlsCopyKey } from './time-owner-controls-copy';
 
   type Side = { currency: string; rateMinor: string | null; overrideMinor: string | null; staleOverride?: {amountMinor:string;currency:string}|null; editable: boolean; block: string | null };
-  type Rates = { version: number; entryId: string; client: Side; worker: Side };
+  type Rates = { version: number; entryId: string; projectId: string; workerId: string; workDate: string; client: Side; worker: Side };
   let { id, version, locale, onchanged }: { id: string; version: number; locale: PortalLocale; onchanged: () => Promise<void> } = $props();
   const c = (key: TimeOwnerControlsCopyKey) => timeOwnerControlsText(locale, key);
   const blockLabels: Record<string, TimeOwnerControlsCopyKey> = {
@@ -89,6 +89,12 @@
   <h3>{c('entryRates')}</h3>
   <p>{c('entryRatesHelp')}</p>
   {#if rates}
+    {#if rates.client.block === 'missing_rule' || rates.worker.block === 'missing_rule'}
+      <a class="secondary-button" data-entry-configure-rates
+        href={`${base}/app/finance?${new URLSearchParams({ view: 'commercial', ratePerson: rates.workerId, rateDate: rates.workDate, lang: locale })}#person-rates-${encodeURIComponent(rates.projectId)}`}>
+        {c('configurePersonalRate')}
+      </a>
+    {/if}
     <form onsubmit={save}>
       {#each sides as key (key)}
         {@const side = rates[key]}

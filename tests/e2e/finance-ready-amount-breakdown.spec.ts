@@ -15,6 +15,7 @@ function seedReady(
   issued: boolean,
   entries: Array<[string, number]>,
   hourlyRateMinor = 5000n,
+  includeUnpricedWorker = false,
 ) {
   const { db, repo, v3, owner, finance, project, day, travelDay, rule } = seedInvoiceProject(
     info,
@@ -100,7 +101,13 @@ function seedReady(
       }
       return time.id;
     });
-    return { project: project.id, source: sources[0]!, sources, excluded, date: entries[0]![0] };
+    const unpricedWorker = includeUnpricedWorker ? randomUUID() : null;
+    if (unpricedWorker) {
+      db.sqlite.prepare("INSERT INTO user(id,name,email,email_verified,role,status,mfa_enrolled,created_at,updated_at) VALUES(?,?,?,1,'worker','active',0,?,?)")
+        .run(unpricedWorker, 'New assigned worker', unpricedWorker + '@example.test', now, now);
+      repo.assignWorker(owner, { projectId: project.id, workerId: unpricedWorker, startsOn: '2026-01-01' });
+    }
+    return { unpricedWorker, project: project.id, source: sources[0]!, sources, excluded, date: entries[0]![0] };
   } finally {
     db.sqlite.close();
   }
@@ -430,4 +437,55 @@ test('Finance Ready saves a standalone daily minimum and an individually selecte
       expect(sourceRows[0]?.source_type).toBe(kind === 'minimum' ? 'billing_adjustment' : 'milestone');
     }
   } finally {db.sqlite.close();}
+});
+
+test('Ready lets an owner recover an unpriced reassigned entry and set only its worker’s project rates', async ({page},info) => {
+  test.skip(info.project.name !== 'desktop');
+  test.setTimeout(180_000);
+  const fixture = seedReady(info, 'READYNORATE', 39, false, [['2026-11-11', 120]], 5000n, true);
+  const readyUrl = portal('/finance/ready?' + new URLSearchParams({project: fixture.project, lang:'en'}));
+  await signIn(page,'owner');
+  await page.goto(readyUrl);
+  await expect(page.locator('[data-ready-interactive="true"]')).toBeVisible();
+  const row = page.locator('[data-ready-source="' + fixture.source + '"]');
+  await expect(row).toContainText('€100.00');
+  await row.locator('[data-ready-edit]').click();
+  const sheet = page.locator('[data-project-record-edit-sheet="hours"]');
+  await sheet.getByRole('combobox',{name:'Worker',exact:true}).selectOption(fixture.unpricedWorker!);
+  await sheet.locator('[data-owner-time-edit-submit]').click();
+  await expect(sheet).toBeHidden();
+  await expect(row).toHaveCount(0);
+  await page.getByRole('link',{name:'Open the edited time entry'}).click();
+  const rates = page.locator('[data-entry-hourly-rates]');
+  await expect(rates.locator('[name=clientRate]')).toBeDisabled();
+  await expect(rates.locator('[name=workerRate]')).toBeDisabled();
+  await rates.locator('[data-entry-configure-rates]').click();
+  await expect(page.locator('[name=ratePerson]')).toHaveValue(fixture.unpricedWorker!);
+  await expect(page.locator('[name=rateDate]')).toHaveValue(fixture.date);
+  const byPerson = page.locator('[data-rates-by-person]');
+  const regular = byPerson.locator('tbody tr').filter({has:page.getByRole('rowheader',{name:'Work',exact:true})}).first();
+  await regular.getByRole('button').click();
+  async function save(kind:'client'|'pay', amount:string) {
+    const form = byPerson.locator('form[data-rate-form^="'+kind+':"]');
+    await expect(form.locator('[name=workerId]')).toHaveValue(fixture.unpricedWorker!);
+    await expect(form.locator('[name=projectId]')).toHaveValue(fixture.project);
+    await expect(form.locator('[name=effectiveFrom]')).toHaveValue(fixture.date);
+    await form.locator('[name=amount]').fill(amount);
+    const response = page.waitForResponse(r=>r.request().method()==='POST' && r.url().includes(kind==='client'?'saveClientRate':'saveWorkerPay'));
+    await form.locator('button[type=submit]').click();
+    expect((await response).ok()).toBe(true);
+    await expect(form).toHaveCount(0);
+  }
+  await save('client','65');
+  await byPerson.getByRole('button',{name:/change.*pay/i}).click();
+  await save('pay','30');
+  await page.goto(readyUrl);
+  await expect(row).toContainText('€130.00');
+  await row.locator('[data-ready-edit]').click();
+  await expect(sheet.locator('[name=workerRate]')).toHaveAttribute('placeholder','30.00');
+  await expect(sheet.locator('[name=clientRate]')).toHaveAttribute('placeholder','65.00');
+  const db=createDatabase(readE2EFixturePointer().databasePath);
+  try {
+    expect(db.sqlite.prepare('SELECT count(*) n FROM client_labor_rate WHERE project_id=? AND worker_id IS NULL').get(fixture.project)?.n).toBe(0);
+  } finally { db.sqlite.close(); }
 });

@@ -33,15 +33,21 @@
     const others = selectedRows(project, rows).map(choiceKey).filter(candidate => candidate !== key);
     choices[project] = checked ? [...others, key] : others;
   }
-  async function sourceChanged() {
+  let removedHour = $state<{project:string; id:string} | null>(null);
+  async function sourceChanged(operation: string) {
     const changed = editing;
     const previous = changed ? choices[changed.project] : undefined;
     await invalidateAll();
-    if (!changed || !previous?.includes(choiceKey(changed.row))) return;
+    if (!changed) return;
     const sources = data.kind === 'project'
       ? data.sources
       : data.groups.flatMap(group => group.projects.filter(project => project.id === changed.project).flatMap(project => project.sources));
     const replacement = sources.find(row => row.id === changed.row.id && row.type === changed.row.type && row.canSelectForInvoice);
+    if (changed.kind === 'hours' && (operation === 'edit' || operation === 'edit_and_approve')) {
+      removedHour = sources.some(row => row.type === 'time' && row.id === changed.row.id)
+        ? null : {project: changed.project, id: changed.row.id};
+    }
+    if (!previous?.includes(choiceKey(changed.row))) return;
     choices[changed.project] = [
       ...previous.filter(key => key !== choiceKey(changed.row)),
       ...(replacement ? [choiceKey(replacement)] : []),
@@ -272,6 +278,11 @@
 <main class="ready-detail" data-ready-interactive={hydrated}>
   <h1>{copy.title}</h1>
   <p>{copy.help}</p>
+  {#if removedHour && (data.kind !== 'project' || data.projectId === removedHour.project)}
+    <p data-ready-recover-hour role="status">{copy.hourLeftReady}
+      <a href={recordHref('time', removedHour.id)}>{copy.openEditedHour}</a>
+    </p>
+  {/if}
   {#if data.kind === 'project'}
     <h2>{copy.total} · {fmt(data.total, data.currency)}</h2>
     {@render projectRows(data.projectId, data.name, data.currency, data.total, data.sources, true)}

@@ -6,6 +6,8 @@ import {
 
 export const readyDetailCopy = {
   en: {
+    hourLeftReady: 'This edited time entry is no longer included in the Ready amount.',
+    openEditedHour: 'Open the edited time entry',
     link: 'View amount breakdown',
     title: 'Ready to invoice',
     help: 'Each project total includes approved, priced work available to invoice across all dates. Open Included items to see the records behind it.',
@@ -41,6 +43,8 @@ export const readyDetailCopy = {
     minimum_top_up: 'Daily minimum adjustment',
   },
   es: {
+    hourLeftReady: 'Este registro de horas editado ya no se incluye en el importe listo para facturar.',
+    openEditedHour: 'Abrir el registro de horas editado',
     link: 'Ver desglose del importe',
     title: 'Listo para facturar',
     help: 'El total de cada proyecto incluye las partidas aprobadas con precio y disponibles para facturar, de cualquier fecha. Abre Partidas incluidas para ver los registros.',
@@ -76,6 +80,8 @@ export const readyDetailCopy = {
     minimum_top_up: 'Ajuste por mínimo diario',
   },
   pt: {
+    hourLeftReady: 'Este registo de horas editado deixou de fazer parte do valor pronto a faturar.',
+    openEditedHour: 'Abrir o registo de horas editado',
     link: 'Ver composição do valor',
     title: 'Pronto para faturar',
     help: 'O total de cada projeto inclui os itens aprovados com preço e disponíveis para faturação, de qualquer data. Abra Itens incluídos para ver os registos.',

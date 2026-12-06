@@ -1,25 +1,51 @@
 """Export the disposable browser audit. Usage: py scripts/export-role-element-inventory.py RUN_DIR DEST_DIR."""
+import argparse
 import csv
 import gzip
 import json
 import re
 import hashlib
 from collections import defaultdict
-import sys
 from collections import Counter
 from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-run, dest = map(Path, sys.argv[1:3])
+parser=argparse.ArgumentParser(description="Publish evidence collected from one disposable portal image and tenant")
+parser.add_argument("run",type=Path)
+parser.add_argument("dest",type=Path)
+parser.add_argument("environment",nargs="?",default="Disposable synthetic tenant")
+parser.add_argument("--supplement",type=Path,action="append",default=[],help="Additional checkpoint directory from the same fixture")
+args=parser.parse_args()
+run,dest=args.run,args.dest
 dest.mkdir(parents=True, exist_ok=True)
 roles = ('owner', 'worker', 'chief')
 currencies=r'(?:EUR|USD|GBP|BRL|SAR|AED|CAD|CHF|AUD|JPY|MXN)'
 digits=r'[+−-]?\d(?:[\d.,\u00a0\u202f]*\d)?'
 money_re=re.compile(rf'(?:[$€£¥]\s*{digits}|\b{currencies}\s+{digits}|{digits}\s+(?:{currencies}\b|[$€£¥]))',re.I)
-data = [json.loads((run / (r + '.json')).read_text(encoding='utf-8-sig')) for r in roles]
-columns = ['elementId','role','route','state','selector','context','kind','tag','inputType','label','expected','clicked','observed','status','href','ownerControl','disabled','expanded','equivalentClickId','targetRendered','publishedView','reviewClass','nearbyControls','valueType']
+def load_role(role):
+    screens={}
+    rows={}
+    fixture=None
+    def evidence_rank(row):
+        return (row['clicked'],row['status']=='pass',not row['observed'].startswith('DOM click'),row['observed'].startswith('Equivalent advertised'),row['observed']!='Rendered in the synthetic browser')
+    for folder in [run,*args.supplement]:
+        path=folder/(role+'.json')
+        if not path.exists(): continue
+        chunk=json.loads(path.read_text(encoding='utf-8-sig'))
+        if chunk['role']!=role or fixture and chunk.get('fixture')!=fixture: raise ValueError(f'Incompatible checkpoint for {role}')
+        fixture=chunk.get('fixture')
+        if args.supplement and not fixture: raise ValueError(f'Unsigned fixture checkpoint for {role}')
+        for screen in chunk['screens']:
+            if screen['route'] not in screens or screen['http']==200: screens[screen['route']]=screen
+        for row in chunk['rows']:
+            key=tuple(row[k] for k in ('route','state','selector','kind','label'))
+            if key not in rows or evidence_rank(row)>evidence_rank(rows[key]): rows[key]=row
+    if not rows: raise ValueError(f'No observations for {role}')
+    return dict(role=role,rows=list(rows.values()),screens=list(screens.values()))
+data=[load_role(role) for role in roles]
+columns = ['elementId','role','route','state','selector','context','kind','tag','inputType','label','expected','clicked','observed','status','href','ownerControl','disabled','expanded','equivalentClickId','targetRendered','publishedView','reviewClass','nearbyControls','valueType','interactionEvidence']
 w = Workbook()
 summary = w.active
 summary.title = 'Coverage'
@@ -82,6 +108,7 @@ with gzip.open(dest/'elements.csv.gz','wt',encoding='utf-8-sig',newline='') as s
         sheet=w.create_sheet(role)
         sheet.append(columns)
         rows=result['rows']
+        expanded_run=any('Browser link click (separate tab)' in row['observed'] for row in rows)
         by_dest={}
         action_parents=defaultdict(list)
         class_counts=Counter()
@@ -122,9 +149,9 @@ with gzip.open(dest/'elements.csv.gz','wt',encoding='utf-8-sig',newline='') as s
             if row['href'] and row['clicked'] and row['status']=='pass':
                 by_dest.setdefault((row['href'],row['state']),row['elementId'])
         for row in rows:
-            row['equivalentClickId']=by_dest.get((row['href'],row['state']),'') if not row['clicked'] else ''
+            row['equivalentClickId']=by_dest.get((row['href'],row['state']),'') if not row['clicked'] and not expanded_run else ''
             row['targetRendered']=row['href'].split('#')[0] in landed if row['href'] else None
-            row['publishedView']=sys.argv[3] if len(sys.argv)>3 else 'Disposable synthetic tenant'
+            row['publishedView']=args.environment
             row['nearbyControls']=''
             kind=row['kind']
             row['valueType']=('financial amount' if money_re.search(row['label']) else ('duration' if kind=='duration' else ('status' if kind=='status' else '')))
@@ -136,15 +163,33 @@ with gzip.open(dest/'elements.csv.gz','wt',encoding='utf-8-sig',newline='') as s
                     choices=list(dict.fromkeys((x['label'] or x['tag'])+' ['+x['elementId']+']' for x in close))
                     if choices:
                         row['nearbyControls']=' | '.join(choices[:4]);break
+            observation=row['observed']
+            if observation.startswith('Equivalent advertised'):
+                interaction='Equivalent concrete link verified elsewhere; occurrence unclicked'
+            elif observation.startswith('Another control advertised'):
+                interaction='Advertised route template sampled; concrete occurrence unclicked'
+            elif row['clicked']:
+                if observation.startswith('DOM click'): interaction='Native DOM activation of disclosure (no pointer)'
+                elif observation.startswith('Browser link click'): interaction='Link via new tab, exact advertised route checked'
+                elif observation.startswith('Field received'): interaction='Click verified field focus only'
+                elif observation.startswith('Dialog:'): interaction='Edit or review dialog opened'
+                elif row['tag']=='summary' or row['expanded'] is not None: interaction='Disclosure or toggle clicked'
+                else: interaction='Pointer click, see observation'
+            elif row['kind']!='action': interaction='Visible value, status or copy'
+            elif row['disabled']: interaction='Disabled control observed'
+            elif row['inputType']=='submit': interaction='Submission not performed'
+            else: interaction='Action not exercised in this state'
+            row['interactionEvidence']=interaction
             if row['disabled']: cls='Disabled state observed'
+            elif kind=='action' and interaction=='Click verified field focus only': cls='Field focus verified, no data changed'
             elif kind=='action' and row['clicked'] and row['status']=='pass': cls='Action outcome verified'
             elif kind=='action' and row['clicked']: cls='Action attempted, outcome unverified' if row['status']=='unverified' else 'Control outcome gap'
-            elif kind=='action' and row['equivalentClickId']: cls='Unclicked action with equivalent target'
+            elif kind=='action' and (row['equivalentClickId'] or observation.startswith('Equivalent advertised')): cls='Unclicked action with equivalent target'
             elif kind=='action' and row['tag'] in ('input','select','textarea'): cls='Input field, no submission'
             elif kind=='action': cls='Untested visible action'
             elif kind in ('amount','duration') and row['ownerControl']: cls='Value inside actionable control'
             elif kind in ('amount','duration') and row['nearbyControls']: cls='Plain value with a neighboring control'
-            elif kind in ('amount','duration') and not re.search(r'[1-9]',row['label']): cls='Plain zero value, no neighboring control'
+            elif kind in ('amount','duration') and not re.search(r'[1-9]', ' '.join(money_re.findall(row['label'])) if kind=='amount' else row['label']): cls='Plain zero value, no neighboring control'
             elif kind in ('amount','duration'): cls='Plain nonzero value, no neighboring control'
             elif kind=='status': cls='Status text, semantic meaning unverified'
             elif kind=='number or date': cls='Other number, identifier or date'
@@ -180,7 +225,7 @@ with gzip.open(dest/'elements.csv.gz','wt',encoding='utf-8-sig',newline='') as s
             rs=[r for r in rows if r['route']==screen['route']]
             a=Counter(r['status'] for r in rs)
             routes.append([role,screen['route'],screen['http'],screen['landed'],len(rs),sum(r['clicked'] for r in rs),a['pass'],a['gap'],a['unverified'],'Collector converted SVGAnimatedString into text. This 404 is an instrumentation artifact.' if screen['route']=='/[object%20Object]' else ''])
-        decorate(sheet,[21,10,32,28,65,32,18,14,14,48,54,10,76,15,32,45,12,12,22,18,28,44,80,20])
+        decorate(sheet,[21,10,32,28,65,32,18,14,14,48,54,10,76,15,32,45,12,12,22,18,28,44,80,20,48])
 summary.append(['Total',totals['screens'],totals['rows'],totals['clicked'],totals['pass'],totals['gap'],totals['unverified'],totals['monetary or duration']])
 decorate(summary,[15,20,24,17,14,14,14,30])
 decorate(triage,[12,40,44,12,22,44,48,70])
@@ -188,3 +233,11 @@ decorate(categories,[12,54,18])
 decorate(routes,[12,42,16,42,22,18,14,14,15,85])
 w.save(dest/'role-elements.xlsx')
 (dest/'totals.json').write_text(json.dumps({'roles':{x['role']:{'screens':len(x['screens']),'elements':len(x['rows']),'clicked':sum(r['clicked'] for r in x['rows']),'status':dict(Counter(r['status'] for r in x['rows']))} for x in data},'total':dict(totals)},indent=2)+'\n',encoding='utf-8')
+
+interaction_totals={}
+for result in data:
+    rows=result['rows']
+    clicked=[r for r in rows if r['clicked']]
+    dom=sum(r['observed'].startswith('DOM click') for r in clicked)
+    interaction_totals[result['role']]=dict(actions=sum(r['kind']=='action' for r in rows),actualClicked=len(clicked),pointerClick=len(clicked)-dom,domDisclosureOnly=dom,linkClickConfirmed=sum(bool(r['href']) and r['status']=='pass' for r in clicked),fieldFocusVerified=sum(r['observed'].startswith('Field received') for r in clicked),explicitEquivalent=sum(r['observed'].startswith('Equivalent advertised') and not r['clicked'] for r in rows),routeTemplateSampled=sum(r['observed'].startswith('Another control advertised') and not r['clicked'] for r in rows),http=dict(Counter(r['http'] for r in result['screens'])))
+(dest/'interactions.json').write_text(json.dumps(interaction_totals,indent=2)+'\n',encoding='utf-8')

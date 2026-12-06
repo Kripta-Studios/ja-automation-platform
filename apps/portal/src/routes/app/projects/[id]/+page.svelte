@@ -200,6 +200,12 @@
     const submitted = form as DetailForm | null | undefined;
     return submitted?.success === false && submitted.actionName === action;
   }
+  async function editDetailField(name: string) {
+    if (!canEditProjectDetails || commercialOnlyEdit) return;
+    editOpen = true;
+    await tick();
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`#assistant-project-edit [name="${name}"]`)?.focus());
+  }
   let editOpen = $state(initiallyFailed('updateProject'));
   let invoiceOpen = $state(initiallyFailed('createInvoiceDraft'));
   let saving = $state(false);
@@ -1431,6 +1437,12 @@
     applyStandaloneDocumentLocale(locale);
   });
 </script>
+
+{#snippet editableProjectFact(field: string, label: string, value: string)}
+  {#if canEditProjectDetails && !commercialOnlyEdit}
+    <button class="project-fact-edit" type="button" disabled={!mounted} aria-label={h('editDetails') + ' · ' + label + ' · ' + value} onclick={() => editDetailField(field)}>{value}</button>
+  {:else}{value}{/if}
+{/snippet}
 
 <svelte:window onclickcapture={confirmProjectRecovery} />
 
@@ -2763,27 +2775,27 @@
               </div>
               <div>
                 <dt>{t('Project number')}</dt>
-                <dd>{display(project.project_number)}</dd>
+                <dd>{@render editableProjectFact("projectNumber", t("Project number"), display(project.project_number))}</dd>
               </div>
               <div>
                 <dt>{t('Cost center')}</dt>
-                <dd>{display(project.cost_center_code, t('Not configured'))}</dd>
+                <dd>{@render editableProjectFact("costCenterCode", t("Cost center"), display(project.cost_center_code, t('Not configured')))}</dd>
               </div>
               <div>
                 <dt>{t('PO / reference')}</dt>
-                <dd>{display(project.po_number, t('Not configured'))}</dd>
+                <dd>{@render editableProjectFact("poNumber", t("PO / reference"), display(project.po_number, t('Not configured')))}</dd>
               </div>
               <div>
                 <dt>{t('Site / plant')}</dt>
-                <dd>{display(project.site_name, t('Not configured'))}</dd>
+                <dd>{@render editableProjectFact('siteName', t('Site / plant'), display(project.site_name, t('Not configured')))}</dd>
               </div>
               <div>
                 <dt>{t('Location (optional)')}</dt>
-                <dd>{display(project.site_location, t('Not configured'))}</dd>
+                <dd>{@render editableProjectFact('siteLocation', t('Location (optional)'), display(project.site_location, t('Not configured')))}</dd>
               </div>
               <div>
                 <dt>{t('On-site manager (optional)')}</dt>
-                <dd>{display(project.onsite_manager, t('Not configured'))}</dd>
+                <dd>{@render editableProjectFact('onsiteManager', t('On-site manager (optional)'), display(project.onsite_manager, t('Not configured')))}</dd>
               </div>
               <div>
                 <dt>{t('On-site contact (optional)')}</dt>
@@ -2848,7 +2860,7 @@
               </div>
               <div>
                 <dt>{t('Schedule')}</dt>
-                <dd>{display(project.start_date)} → {display(project.planned_end_date)}</dd>
+                <dd>{@render editableProjectFact('startDate', t('Schedule'), display(project.start_date) + ' → ' + display(project.planned_end_date))}</dd>
               </div>
             </dl>
             {#if display(project.description, '')}<p class="project-description">
@@ -3820,6 +3832,17 @@
 {/if}
 
 <style>
+  .project-fact-edit {
+    border: 0;
+    background: transparent;
+    color: var(--ja-primary);
+    font: inherit;
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: .15em;
+    cursor: pointer;
+    padding: .25rem 0;
+  }
   .ready-action { display: grid; gap: .25rem; color: inherit; text-decoration: none; }
   /* Sheets are siblings of the page, so they need the same surface tokens. */
   .project-detail-page,

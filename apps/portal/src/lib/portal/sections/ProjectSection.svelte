@@ -597,10 +597,12 @@
           },
           { label: translate('Client'), value: clientLabel(project) || translate('Not assigned') },
           { label: translate('Status'), value: statusLabel(projectStatus(project)) },
-          { label: ux2('activeTeam'), value: String(activeWorkerCountForProject(project)) },
+          { label: ux2('activeTeam'), value: String(activeWorkerCountForProject(project)),
+            ...(id ? {href: projectHref(project) + '&tab=team', ariaLabel: ux2('activeTeam') + ' · ' + label} : {}) },
           {
             label: translate('Schedule'),
             value: projectSchedule(project) || translate('Not scheduled'),
+            ...(id && isOwnerOrFinance ? {href: projectHref(project) + '&tab=settings&group=details', ariaLabel: translate('Schedule') + ' · ' + label} : {}),
           },
         ],
         ...(id
@@ -929,8 +931,16 @@
                 <td>
                   <StatusBadge variant={statusVariant(status)} text={statusLabel(status)} />
                 </td>
-                <td>{projectSchedule(project) || translate('Not scheduled')}</td>
-                <td>{activeWorkerCountForProject(project)}</td>
+                <td>
+                  {#if projectId(project) && isOwnerOrFinance}
+                    <a href={projectHref(project) + '&tab=settings&group=details'}>{projectSchedule(project) || translate('Not scheduled')}</a>
+                  {:else}{projectSchedule(project) || translate('Not scheduled')}{/if}
+                </td>
+                <td>
+                  {#if projectId(project)}
+                    <a href={projectHref(project) + '&tab=team'} aria-label={ux2('activeTeam') + ' · ' + projectName(project)}>{activeWorkerCountForProject(project)}</a>
+                  {:else}{activeWorkerCountForProject(project)}{/if}
+                </td>
                 <td class="project-section__shortcut-cell">
                   <nav aria-label={`${ux('projectShortcuts')}: ${projectName(project)}`}>
                     {#each shortcuts as shortcut}

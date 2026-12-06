@@ -89,7 +89,12 @@ for (const kind of ['project_milestone', 'technical_change'] as const) {
       .locator('article')
       .filter({ has: page.getByRole('heading', { name, exact: true }) });
     await expect(row).toBeVisible();
-    await row.getByText('Edit', { exact: true }).click();
+    if (kind === 'project_milestone') {
+      await row.locator('a').filter({ has: page.locator('[data-milestone-amount]') }).click();
+    } else {
+      await row.getByRole('link',{name:'Edit · '+name}).click();
+    }
+    await expect(row.locator('details')).toHaveAttribute('open','');
     await row
       .locator(`input[name="${kind === 'project_milestone' ? 'name' : 'component'}"]`)
       .fill(name + ' updated');

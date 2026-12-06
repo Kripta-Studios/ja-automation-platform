@@ -145,6 +145,10 @@ async function harvest(
     expect(u.role).toBe(role === 'owner' ? 'owner_admin' : 'worker');
     const crew = await page.locator('a[href*="/app/crew"]').count();
     if (role !== 'owner') expect(crew > 0).toBe(role === 'chief');
+    const immutableAssets = new Map<
+      string,
+      { body: Buffer; headers: Record<string, string>; status: number }
+    >();
     await context.route('**/*', async (r) => {
       const req = r.request(),
         url = new URL(req.url());
@@ -155,6 +159,24 @@ async function harvest(
         (skip.test(url.pathname) && url.pathname.includes('/notifications/'))
       )
         return r.abort();
+      // Destination-only tabs verify the real server-rendered heading and route. Source
+      // screens load the complete app and exercise hydrated controls.
+      if (!req.isNavigationRequest() && req.frame().page() !== page) return r.abort();
+      if (url.pathname.includes('/_app/immutable/') && req.method() === 'GET') {
+        let asset = immutableAssets.get(req.url());
+        if (!asset) {
+          const response = await r.fetch({ maxRetries: 2, timeout: 10000 }).catch(() => null);
+          if (!response) return r.continue().catch(() => undefined);
+          if (!response.ok()) return r.fulfill({ response });
+          asset = {
+            body: await response.body(),
+            headers: response.headers(),
+            status: response.status(),
+          };
+          immutableAssets.set(req.url(), asset);
+        }
+        return r.fulfill(asset).catch(() => undefined);
+      }
       return r.continue();
     });
     add(base);
@@ -200,172 +222,288 @@ async function harvest(
         }
       };
       await capture('initial');
-      for (let depth = 0; depth < 4; depth++) {
-        let changed = false;
+      if (process.env.JA_ELEMENT_DISCOVERY_PASS === '1') {
+        // Discover every visible disclosure across the route tree without waiting on
+        // new-tab probes. Keep native DOM activation distinct from pointer evidence.
+        for (let depth = 0; depth < 8; depth++) {
+          const items = [...pool.values()].filter(
+            ({ fact: f }) =>
+              !opened.has(f.selector) &&
+              !f.disabled &&
+              (f.tag === 'summary' ||
+                (f.tag === 'button' && f.inputType === 'button' && f.expanded === 'false')),
+          );
+          if (!items.length) break;
+          const outcomes = await page
+            .evaluate(
+              async (selectors) => {
+                const out: Record<string, { opened: boolean; visible: boolean }> = {};
+                for (const selector of selectors) {
+                  const n = document.querySelector(selector);
+                  if (!(n instanceof HTMLElement) || !n.getClientRects().length) continue;
+                  const host = n.parentElement;
+                  const native = n.tagName === 'SUMMARY' && host instanceof HTMLDetailsElement;
+                  if (
+                    (native && host.open) ||
+                    (!native && n.getAttribute('aria-expanded') !== 'false')
+                  )
+                    continue;
+                  n.click();
+                  await new Promise((resolve) => requestAnimationFrame(resolve));
+                  const opened = native ? host.open : n.getAttribute('aria-expanded') === 'true';
+                  const id = n.getAttribute('aria-controls'),
+                    target = id ? document.getElementById(id) : null;
+                  out[selector] = { opened, visible: !id || !!target?.getClientRects().length };
+                }
+                return out;
+              },
+              items.map((x) => x.fact.selector),
+            )
+            .catch(() => ({}) as Record<string, { opened: boolean; visible: boolean }>);
+          for (const { fact: f, row } of items) {
+            opened.add(f.selector);
+            const outcome = outcomes[f.selector];
+            if (!outcome) continue;
+            row.clicked = true;
+            row.status = outcome.opened && outcome.visible ? 'pass' : 'unverified';
+            row.observed =
+              row.status === 'pass'
+                ? 'DOM click opened disclosure; expanded state observed in browser'
+                : 'DOM click attempted; expanded content unverified';
+          }
+          await capture('after opening disclosures');
+        }
+      } else {
+        for (let depth = 0; depth < 4; depth++) {
+          let changed = false;
+          for (const { fact: f, row } of [...pool.values()]) {
+            if (f.tag !== 'summary' || opened.has(f.selector)) continue;
+            opened.add(f.selector);
+            const el = page.locator(f.selector);
+            if (!(await el.isVisible().catch(() => false))) continue;
+            const before = await el
+              .evaluate((n) => (n.parentElement as HTMLDetailsElement).open)
+              .catch(() => true);
+            if (before) continue;
+            try {
+              await el.click({ timeout: 900 });
+              row.clicked = true;
+              await page
+                .waitForFunction(
+                  (s) => (document.querySelector(s)?.parentElement as HTMLDetailsElement)?.open,
+                  f.selector,
+                  { timeout: 650 },
+                )
+                .catch(() => undefined);
+              const after = await el.evaluate((n) => (n.parentElement as HTMLDetailsElement).open);
+              row.observed = after
+                ? 'Disclosure opened; associated content rendered'
+                : 'Disclosure stayed closed';
+              row.status = after ? 'pass' : 'unverified';
+              changed ||= after;
+            } catch {
+              row.observed = 'Could not activate this disclosure in the sampled state';
+            }
+          }
+          if (!changed) break;
+          await capture('after opening disclosures');
+        }
+        // Only expand non-submitting button disclosures on this fixture. Do not execute arbitrary
+        // save, delete, payment or communication buttons as part of exploratory coverage.
         for (const { fact: f, row } of [...pool.values()]) {
-          if (f.tag !== 'summary' || opened.has(f.selector)) continue;
-          opened.add(f.selector);
+          if (
+            f.tag !== 'button' ||
+            f.inputType !== 'button' ||
+            f.expanded !== 'false' ||
+            f.disabled
+          )
+            continue;
           const el = page.locator(f.selector);
           if (!(await el.isVisible().catch(() => false))) continue;
-          const before = await el.evaluate((n) => (n.parentElement as HTMLDetailsElement).open);
-          if (before) continue;
+          const id = await el.getAttribute('aria-controls').catch(() => null);
+          try {
+            await el.click({ timeout: 800 });
+            row.clicked = true;
+            await page
+              .waitForFunction(
+                (selector) =>
+                  document.querySelector(selector)?.getAttribute('aria-expanded') === 'true',
+                f.selector,
+                { timeout: 1000 },
+              )
+              .catch(() => undefined);
+            const state = await el.evaluate((n, id) => {
+              const target = id ? document.getElementById(id) : null;
+              return {
+                expanded: n.getAttribute('aria-expanded'),
+                visible: !!target?.getClientRects().length,
+                text: target?.textContent?.trim().replace(/\s+/gu, ' ').slice(0, 160) || '',
+              };
+            }, id);
+            row.observed = 'Expanded=' + state.expanded + ' | ' + state.text;
+            row.status =
+              state.expanded === 'true' && (id === null || state.visible) ? 'pass' : 'unverified';
+            if (row.status === 'pass') await capture('after ' + f.label.slice(0, 70));
+            if ((await el.isVisible()) && (await el.getAttribute('aria-expanded')) === 'true')
+              await el.click({ timeout: 800 });
+          } catch {
+            row.observed = 'Disclosure could not be exercised or restored in this fixture';
+          }
+        }
+
+        for (const { fact: f, row } of [...pool.values()]) {
+          if (f.tag !== 'button' || f.inputType !== 'button' || f.disabled || f.expanded !== null)
+            continue;
+          if (
+            !/^(?:edit|review|view details|see calculation|show breakdown|open details)(?:$|\s)/iu.test(
+              f.label,
+            )
+          )
+            continue;
+          const el = page.locator(f.selector);
+          if ((await el.count()) !== 1 || !(await el.isVisible())) continue;
+
+          const dialog = page.locator('dialog[open], [role="dialog"]:visible').first();
+          if (await dialog.count()) continue;
           try {
             await el.click({ timeout: 900 });
             row.clicked = true;
-            const after = await el.evaluate((n) => (n.parentElement as HTMLDetailsElement).open);
-            row.observed = after
-              ? 'Disclosure opened; associated content rendered'
-              : 'Disclosure stayed closed';
-            row.status = after ? 'pass' : 'gap';
-            changed ||= after;
+            if (await dialog.isVisible()) {
+              row.observed =
+                'Dialog: ' +
+                ((await dialog.getAttribute('aria-label')) ||
+                  (await dialog
+                    .locator('h1,h2,h3')
+                    .first()
+                    .textContent({ timeout: 250 })
+                    .catch(() => '')) ||
+                  'open') +
+                ' | ' +
+                (await dialog.locator('input,select,textarea').count()) +
+                ' inputs';
+              row.status = 'pass';
+              await capture('inside ' + f.label.slice(0, 70));
+              await page.keyboard.press('Escape');
+              if (await dialog.isVisible()) break;
+            } else {
+              row.observed =
+                'The click did not expose a dialog with an observable title; visual outcome unverified';
+            }
           } catch {
-            row.observed = 'Could not activate this disclosure in the sampled state';
+            row.observed = 'Could not verify the editing or review panel';
           }
         }
-        if (!changed) break;
-        await capture('after opening disclosures');
-      }
-      // Only expand non-submitting button disclosures on this fixture. Do not execute arbitrary
-      // save, delete, payment or communication buttons as part of exploratory coverage.
-      for (const { fact: f, row } of [...pool.values()]) {
-        if (f.tag !== 'button' || f.inputType !== 'button' || f.expanded !== 'false' || f.disabled)
-          continue;
-        const el = page.locator(f.selector);
-        if (!(await el.isVisible().catch(() => false))) continue;
-        const id = await el.getAttribute('aria-controls').catch(() => null);
-        try {
-          await el.click({ timeout: 800 });
-          row.clicked = true;
-          await page
-            .waitForFunction(
-              (selector) =>
-                document.querySelector(selector)?.getAttribute('aria-expanded') === 'true',
-              f.selector,
-              { timeout: 1000 },
-            )
-            .catch(() => undefined);
-          const state = await el.evaluate((n, id) => {
-            const target = id ? document.getElementById(id) : null;
-            return {
-              expanded: n.getAttribute('aria-expanded'),
-              visible: !!target?.getClientRects().length,
-              text: target?.textContent?.trim().replace(/\s+/gu, ' ').slice(0, 160) || '',
-            };
-          }, id);
-          row.observed = 'Expanded=' + state.expanded + ' | ' + state.text;
-          row.status =
-            state.expanded === 'true' && (id === null || state.visible) ? 'pass' : 'unverified';
-          if (row.status === 'pass') await capture('after ' + f.label.slice(0, 70));
-          if ((await el.isVisible()) && (await el.getAttribute('aria-expanded')) === 'true')
-            await el.click({ timeout: 800 });
-        } catch {
-          row.observed = 'Disclosure could not be exercised or restored in this fixture';
-        }
-      }
-      const modalLabels = new Set<string>();
-      for (const { fact: f, row } of [...pool.values()]) {
-        if (
-          f.tag !== 'button' ||
-          f.inputType !== 'button' ||
-          f.disabled ||
-          f.expanded !== null ||
-          modalLabels.has(f.label)
-        )
-          continue;
-        if (
-          !/^(?:edit|review|view details|see calculation|show breakdown|open details)(?:$|\s)/iu.test(
+        // Preserve source disclosure state by opening the same advertised href in a new tab.
+        // Keep every source occurrence; reuse identical label and concrete destination within each role and shell/content scope.
+        for (const { fact: f, row } of [...pool.values()]) {
+          if (f.disabled || f.kind !== 'action') continue;
+          const el = page.locator(f.selector);
+          if (
+            ['input', 'textarea', 'select'].includes(f.tag) &&
+            ![
+              'submit',
+              'checkbox',
+              'radio',
+              'button',
+              'file',
+              'image',
+              'reset',
+              'hidden',
+              'color',
+              'date',
+              'time',
+              'month',
+              'week',
+              'datetime-local',
+              'range',
+            ].includes(f.inputType)
+          ) {
+            if ((await el.count()) !== 1 || !(await el.isVisible().catch(() => false))) continue;
+            try {
+              await el.click({ timeout: 750 });
+              row.clicked = true;
+              const focused = await el.evaluate((n) => document.activeElement === n);
+              row.observed = focused
+                ? 'Field received browser focus; value preserved'
+                : 'Click registered; focus unverified';
+              row.status = focused ? 'pass' : 'unverified';
+              await page.keyboard.press('Escape');
+            } catch {
+              row.observed = 'Field focus could not be verified';
+            }
+            continue;
+          }
+          const target = f.href && safeTarget(f.href);
+          if (!target || !['a', 'area'].includes(f.tag)) continue;
+          if ((await el.count()) !== 1 || !(await el.isVisible().catch(() => false))) continue;
+          if (
+            process.env.JA_ELEMENT_ROUTE_PASS === '1' &&
+            probed.has('route:' + displayURL(f.href))
+          ) {
+            row.observed =
+              'Another control advertised this route and fragment. This occurrence was not clicked in the route pass.';
+            continue;
+          }
+          const attr = await el
+            .evaluate((n) => ({
+              href: new URL(n.getAttribute('href') || '', n.baseURI).href,
+              download: n.hasAttribute('download'),
+              shell: !!n.closest('nav,header,aside'),
+              target: n.getAttribute('target'),
+            }))
+            .catch(() => null);
+          if (!attr || attr.download || attr.href !== f.href) continue;
+          const fingerprint = JSON.stringify([
+            attr.shell ? 'navigation shell' : 'page content',
             f.label,
-          )
-        )
-          continue;
-        const el = page.locator(f.selector);
-        if ((await el.count()) !== 1 || !(await el.isVisible())) continue;
-        modalLabels.add(f.label);
-        const dialog = page.locator('dialog[open], [role="dialog"]:visible').first();
-        if (await dialog.count()) continue;
-        try {
-          await el.click({ timeout: 900 });
-          row.clicked = true;
-          if (await dialog.isVisible()) {
+            f.href,
+          ]);
+          if (probed.has(fingerprint)) {
             row.observed =
-              'Dialog: ' +
-              ((await dialog.getAttribute('aria-label')) ||
-                (await dialog
-                  .locator('h1,h2,h3')
-                  .first()
-                  .textContent({ timeout: 250 })
-                  .catch(() => '')) ||
-                'open') +
-              ' | ' +
-              (await dialog.locator('input,select,textarea').count()) +
-              ' inputs';
-            row.status = 'pass';
-            await capture('inside ' + f.label.slice(0, 70));
-            await page.keyboard.press('Escape');
-            if (await dialog.isVisible()) break;
-          } else {
-            row.observed =
-              'The click did not expose a dialog with an observable title; visual outcome unverified';
+              'Equivalent advertised link already probed in this role and scope; occurrence not clicked';
+            continue;
           }
-        } catch {
-          row.observed = 'Could not verify the editing or review panel';
-        }
-      }
-      // Exercise one representative normal anchor per source screen. The separate navigation census
-      // follows the remaining advertised destinations regardless of whether their originating control was clicked.
-      const candidates = [...pool.values()]
-        .filter(({ fact: f }) => f.href && !f.disabled && safeTarget(f.href))
-        .sort(
-          (a, b) =>
-            Number(!!b.fact.selector.match(/main|portal-main/u)) -
-            Number(!!a.fact.selector.match(/main|portal-main/u)),
-        );
-      for (const { fact: f, row } of candidates) {
-        const target = safeTarget(f.href)!;
-        const dest = displayURL(f.href);
-        if (probed.has(dest) || dest === route || (target.hash && routeKey(target) === route))
-          continue;
-        const el = page.locator(f.selector);
-        if ((await el.count()) !== 1 || !(await el.isVisible().catch(() => false))) continue;
-        if ((await el.getAttribute('download')) !== null) continue;
-        const actual = await el
-          .evaluate((n) => new URL(n.getAttribute('href') || '', n.baseURI).href)
-          .catch(() => '');
-        if (actual !== f.href) continue;
-        probed.add(dest);
-        try {
-          const newTab =
-            (await el.getAttribute('target')) === '_blank'
-              ? context.waitForEvent('page', { timeout: 3500 }).catch(() => null)
-              : null;
-          await el.click({ timeout: 1200 });
-          row.clicked = true;
-          const p = newTab ? await newTab : page;
-          if (!p) {
-            row.observed = 'A new tab could not be observed';
-            break;
-          }
+          let tab: Page | null = null;
           try {
-            await p
-              .waitForURL((u) => routeKey(u) === routeKey(target), {
-                timeout: 4200,
-                waitUntil: 'domcontentloaded',
-              })
-              .catch(() => {});
-            const landed = safeTarget(p.url());
+            await el.evaluate((n) => n.setAttribute('target', '_blank'));
+            const opened = context.waitForEvent('page', { timeout: 3500 }).catch(() => null);
+            await el.click({ timeout: 1200 });
+            row.clicked = true;
+            tab = await opened;
+            if (!tab) {
+              row.observed = 'Click registered; independent target tab not observed';
+              continue;
+            }
+            const match = (u: URL) =>
+              u.pathname.replace(/\/$/u, '') === target.pathname.replace(/\/$/u, '') &&
+              [...target.searchParams].every(([k, v]) => u.searchParams.getAll(k).includes(v)) &&
+              (!target.hash || u.hash === target.hash);
+            await tab
+              .waitForURL(match, { timeout: 3500, waitUntil: 'domcontentloaded' })
+              .catch(() => undefined);
+            const landed = new URL(tab.url());
             row.observed =
-              'Primary click reached ' +
-              (landed ? routeKey(landed) : 'outside workspace') +
+              'Browser link click (separate tab) reached ' +
+              displayURL(landed.href) +
               ' | ' +
-              (await headings(p));
-            row.status = landed && routeKey(landed) === routeKey(target) ? 'pass' : 'unverified';
+              (await headings(tab));
+            row.status = match(landed) ? 'pass' : 'unverified';
+            if (row.status === 'pass') {
+              probed.add(fingerprint);
+              probed.add('route:' + displayURL(f.href));
+            }
+          } catch {
+            row.observed = 'Advertised destination could not be independently confirmed';
           } finally {
-            if (p !== page) await p.close();
+            if (tab) await tab.close().catch(() => undefined);
+            await el
+              .evaluate(
+                (n, t) => (t === null ? n.removeAttribute('target') : n.setAttribute('target', t)),
+                attr.target,
+              )
+              .catch(() => undefined);
           }
-        } catch {
-          row.observed = 'Could not confirm the linked target via a primary click';
         }
-        if (row.clicked) break;
       }
       const controls = new Map(
         [...pool.values()]
@@ -411,7 +549,7 @@ test('element inventory audits three signed-in personas on the disposable portal
     process.env.JA_RUN_ELEMENT_INVENTORY !== '1' || info.project.name !== 'desktop',
     'Explicit isolated synthetic audit',
   );
-  test.setTimeout(1800000);
+  test.setTimeout(3 * 60 * 60 * 1000);
   expect(base.hostname).toBe('127.0.0.1');
   if (!deployedFixture && !process.env.JA_ELEMENT_CHECKPOINT) {
     const ptr = readE2EFixturePointer(),

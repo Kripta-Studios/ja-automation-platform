@@ -1,0 +1,33 @@
+{
+  "utc": "2026-12-06T12:59:08.876Z",
+  "release": "1dc77ea80d29f671ebd1d739e1c68d7ff3d77040b440556d83a87a8f0578bc16",
+  "image": "sha256:0241beed455ad4175950118369fb40b5a79513986781614ad5fd04838682ff66",
+  "environment": "production host; isolated synthetic database and document directory; loopback origin",
+  "checks": [
+    {
+      "role": "owner",
+      "identityVerified": true,
+      "passed": true,
+      "actions": [
+        "Pressed the invoice register total and opened the saved calculation for that same invoice."
+      ]
+    },
+    {
+      "role": "chief",
+      "identityVerified": true,
+      "passed": true,
+      "actions": [
+        "Pressed Week total to open the crew grid. Pressed the 18:30 day total and verified exactly four saved entries."
+      ]
+    },
+    {
+      "role": "worker",
+      "identityVerified": true,
+      "passed": true,
+      "actions": [
+        "Pressed This week on the worker day sheet. The advertised week opened and its total was visible."
+      ]
+    }
+  ],
+  "complete": true
+}

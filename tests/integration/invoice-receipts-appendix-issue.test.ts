@@ -285,6 +285,74 @@ describe('issued expenses invoice with the receipts appendix', () => {
     expect(listReceiptClientCorrections(f.sqlite,owner,id)[0]!.originalChargeMinor).toBe('5000');
   });
 
+  it('issues receipt corrections with independent net, tax and gross and preserves paid cash', () => {
+    const { f, owner, finance, time, expense, context, settings } = setup();
+    settings.setProjectMode(owner, { projectId: f.project.id, mode: 'separate' });
+    time('2026-08-03', 480);
+    const expenseId = expense('2026-08-04', 5000n, 'hotel', null);
+    const scope = { projectId: f.project.id, ...period };
+    const view = quickInvoicePreview(context(owner), scope);
+    const created = quickInvoiceCreate(context(owner), {
+      ...scope, expectedTotalMinor: view.totalMinor, expectedCompanionTotalMinor: view.companion!.totalMinor,
+      requestKey: 'rated-receipt-original',
+    });
+    if (!created.ok || !created.companion) throw new Error('Expected receipt draft');
+    const invoiceId=created.companion.invoiceId;
+    f.sqlite.prepare('UPDATE invoice_line SET tax_minor=1000,tax_amount_minor=1000,tax_bps=2000,net_amount_minor=5000,gross_amount_minor=6000 WHERE invoice_id=? AND source_id=?').run(invoiceId,expenseId);
+    f.sqlite.prepare('UPDATE invoice SET subtotal_minor=5000,tax_minor=1000,total_minor=6000 WHERE id=?').run(invoiceId);
+    const issue=(id:string)=>{f.repository.approveInvoiceDraft(finance,id);f.repository.issueInvoice(finance,id,'en');};
+    // Import a historical rated receipt. Today's regular invoice generator applies its
+    // automatic sales tax to hours only. All correction documents below use normal issuance.
+    issue(created.invoiceId);
+    const issuer=f.sqlite.prepare('SELECT tenant_id,deployment_id,legal_entity_revision_id,configuration_revision_id,snapshot_json FROM invoice WHERE id=?').get(created.invoiceId)!;
+    const historicalLine=f.sqlite.prepare('SELECT * FROM invoice_line WHERE invoice_id=? AND source_id=?').get(invoiceId,expenseId)!;
+    const issuedAt=new Date().toISOString();
+    const historical=JSON.parse(String(issuer.snapshot_json));
+    historical.invoice={...historical.invoice,id:invoiceId,currency:'EUR',subtotal_minor:'5000',tax_minor:'1000',total_minor:'6000'};
+    historical.lines=[historicalLine];
+    const snapshot=JSON.stringify(historical);
+    f.sqlite.prepare(`UPDATE invoice SET state='issued',invoice_number=?,issued_at=?,snapshot_json=?,calculation_hash=?,
+      tenant_id=?,deployment_id=?,legal_entity_revision_id=?,configuration_revision_id=? WHERE id=?`).run(
+      'LEGACY-TAX-'+invoiceId,issuedAt,snapshot,createHash('sha256').update(snapshot).digest('hex'),
+      issuer.tenant_id,issuer.deployment_id,issuer.legal_entity_revision_id,issuer.configuration_revision_id,invoiceId);
+    f.repository.recordPayment(finance,{invoiceId,amountMinor:6000n,currency:'EUR',receivedAt:new Date().toISOString(),reference:'Original transfer',idempotencyKey:'rated-receipt-payment'});
+    const documents=()=>listReceiptClientCorrections(f.sqlite,owner,expenseId)[0]!;
+    const version=Number(f.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(expenseId)!.version);
+    const command=(target:string,tax?:string)=>({expenseId,invoiceId,version,invoiceVersion:documents().invoiceVersion,correctedChargeMinor:target,...(tax===undefined?{}:{correctedTaxMinor:tax})});
+    const stage=(request:ReturnType<typeof command>)=>stageReceiptClientCorrection(f.sqlite,f.repository,owner,request);
+    const ledger=(id:string)=>f.v3.masterLedger(owner,{projectId:f.project.id}).find(row=>row.invoiceId===id);
+    expect(documents()).toMatchObject({blocked:false,taxCanEdit:true,currentTaxMinor:'1000',currentChargeMinor:'6000'});
+    const partial=command('3000');
+    const credit=stage(partial);
+    expect(stage(partial)).toEqual(credit);
+    expect(()=>stage(command('3000','3100'))).toThrow();
+    issue(credit.adjustmentInvoiceId);
+    expect(ledger(credit.adjustmentInvoiceId)).toMatchObject({subtotalMinor:'-2500',taxMinor:'-500',totalMinor:'-3000'});
+    expect(documents()).toMatchObject({currentTaxMinor:'500',currentChargeMinor:'3000'});
+    expect(()=>stage(command('3000','3100'))).toThrow(/tax/i);
+    const reclassify=stage(command('3000','300'));
+    expect(reclassify.adjustmentInvoiceIds).toHaveLength(1);
+    reclassify.adjustmentInvoiceIds.forEach(issue);
+    expect(ledger(reclassify.adjustmentInvoiceIds[0]!)).toMatchObject({subtotalMinor:'200',taxMinor:'-200',totalMinor:'0',netOutstandingMinor:'0'});
+    const removal=stage(command('0','0'));
+    removal.adjustmentInvoiceIds.forEach(issue);
+    expect(ledger(removal.adjustmentInvoiceId)).toMatchObject({subtotalMinor:'-2700',taxMinor:'-300',totalMinor:'-3000'});
+    expect(documents()).toMatchObject({currentTaxMinor:'0',currentChargeMinor:'0'});
+    expect(ledger(invoiceId)).toMatchObject({subtotalMinor:'5000',taxMinor:'1000',totalMinor:'6000',grossPaymentsMinor:'6000'});
+    const stamp = new Date().toISOString().slice(0,10);
+    const pack = f.v3.createAccountingPack(finance,stamp,stamp).snapshot as {
+      invoiceRegister:Array<{invoiceId:string;netMinor:string;taxMinor:string;grossMinor:string}>
+    };
+    expect(pack.invoiceRegister.find(row=>row.invoiceId===reclassify.adjustmentInvoiceId)).toMatchObject({
+      netMinor:'200',taxMinor:'-200',grossMinor:'0'
+    });
+    for(const id of [credit.adjustmentInvoiceId,...reclassify.adjustmentInvoiceIds,removal.adjustmentInvoiceId]){
+      const line=f.sqlite.prepare('SELECT subtotal_minor net,tax_minor tax,total_minor gross,snapshot_json FROM invoice WHERE id=?').get(id)!;
+      expect(Number(line.net)+Number(line.tax)).toBe(line.gross);
+      const frozen=JSON.parse(String(line.snapshot_json));
+      expect(frozen.lines[0]).toMatchObject({subtotal_minor:String(line.net),tax_amount_minor:String(line.tax),gross_amount_minor:String(line.gross)});
+    }
+  });
   it('stages and issues an exact receipt credit against a paid invoice while preserving cash and historical sources', () => {
     const { f, owner, finance, worker, time, expense, context, settings } = setup();
     settings.setProjectMode(owner, { projectId: f.project.id, mode: 'separate' });

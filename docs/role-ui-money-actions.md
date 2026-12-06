@@ -26,3 +26,19 @@ The ledger regression fixture has a 100.00 invoice, a separate −5.00 credit no
 The desktop browser test passed. The fixture signs in as the owner and records a 12.34 EUR payment against a synthetic issued invoice. Its assertions compare the displayed Collected headline with the total of every signed ledger contribution, follow the payment to its originating invoice, open the project profit formula from its numeric value, switch to income-only contributions, then click a dated amount and verify the source URL. Other table entries describe the implemented controls.
 
 The desktop period-report fixture displayed 72 approved hours and opened the saved worker/date rows. Cash and forecast coverage verifies the signed cash total against its visible contributing amounts and opens one source. It also opens ETC, EAC, final margin, project profit and pending WIP to inspect their operands. The cash-calendar integration and snapshot-unit suite exercises ten cases.
+
+## Payment collections and period-report detail
+
+| Value | What selecting it shows |
+| --- | --- |
+| Payments, currency total | Outstanding invoices and the credit notes applied to them. |
+| Payments, overdue | The overdue positive balances remaining after credits. The breakdown omits current invoices. |
+| Payments, credit notes | The issued credit documents in this currency. Applied credits on an invoice also open their individual documents. |
+| Period reports, internal financial totals | The saved revenue, costs, payments, credits or work that contribute to the selected measure. The report displays a separate saved-component subtotal when a historical snapshot lacks all the operands. |
+| Period reports, dated hours and internal economics | The dated worker entry retains its original minutes and version. Internal reports can also open the current source. Each internal economics row links its hours and monetary values to the corresponding saved entry. |
+| Expense conversions | Receipt value opens the receipt. Converted value opens that receipt’s conversion form. |
+| Subcontractors | Settlement totals open worker contributions. Individual expense and time amounts link to the source records. |
+
+The focused unit regressions check overdue balances after credits, the credit-only subset, and signed operands from saved financial reports. Browser coverage lives in `tests/e2e/finance-source-audit.spec.ts`. The conversion and supplier links received source-level review.
+
+The desktop production-adapter run issued a €12.50 synthetic credit, opened the credit-only subset, followed the original invoice’s applied credit to the credit document, opened the dated report entry, and reconciled the saved cost, contribution, bill candidate and invoiced totals against their visible signed components. The first local browser attempt exposed a click before the Payments handlers mounted. The controls now enable when mounting finishes. Four focused finance and snapshot unit checks also passed. [Production-adapter browser result](https://github.com/Kripta-Studios/ja-automation-platform/actions/runs/47658814153)

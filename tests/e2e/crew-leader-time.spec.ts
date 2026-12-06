@@ -174,7 +174,16 @@ test('owner grants project crew; chief logs shared and individual actual hours',
     await expect(dayTotal).toContainText('18:30');
     await dayTotal.click();
     await expect(chiefPage.locator('.entry-list li')).toHaveCount(4);
+    const personDay = chiefPage.locator(`[data-crew-person-day="${firstId}|${today}"]`);
+    await expect(personDay.locator('summary')).toContainText('9:30');
+    await personDay.locator('summary').click();
+    await expect(personDay.getByRole('link')).toHaveCount(2);
+    await personDay.getByRole('link', { name: /Installed field panels/ }).click();
+    await expect(chiefPage.getByRole('heading', { name: 'Recorded work' })).toBeVisible();
     await expect(chiefPage.locator('main')).not.toContainText(/compensation|margin|client rate/i);
+    const approvals = await chiefPage.goto(portal('/approvals?lang=en'));
+    expect(approvals?.status()).toBe(403);
+    await expect(chiefPage.locator('[data-approve-all-open]')).toHaveCount(0);
   } finally {
     await chiefContext.close();
   }

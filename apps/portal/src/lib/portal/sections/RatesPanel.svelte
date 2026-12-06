@@ -297,7 +297,7 @@
         <button class="primary-button">{t('showRates')}</button>
       </form>
       {#each selectedRates.projects as project (project.id)}
-        <h4>{project.label}</h4>
+        <h4 id={`person-rates-${project.id}`}>{project.label}</h4>
         <p>{t('assignmentDates')} · {project.spans.map(span => shortDate(span.from) + ' – ' + (span.to ? shortDate(span.to) : '…')).join(', ')}</p>
         {#if project.rows.length}
           {@const standard = project.rows.find(row => row.category === 'regular')}
@@ -687,19 +687,32 @@
       {/if}
     </td>
     <td data-label={t('laborCost')}>
-      {#if row.costRateMinor}{money(row.costRateMinor, row.payCurrency ?? row.currency)}{t('perHour')}{:else if row.lastCost}<span
+      {#if row.costRateMinor}{money(row.costRateMinor, row.costCurrency || row.payCurrency || row.currency)}{t('perHour')}{:else if row.lastCost}<span
           class="rates__muted"
           data-rate-last-cost
           >{row.lastCost.effectiveTo
             ? t('lastCostUntil', {
-                rate: `${money(row.lastCost.rateMinor, row.payCurrency ?? row.currency)}${t('perHour')}`,
+                rate: `${money(row.lastCost.rateMinor, row.lastCost.currency || row.payCurrency || row.currency)}${t('perHour')}`,
                 date: shortDate(row.lastCost.effectiveTo),
               })
-            : `${money(row.lastCost.rateMinor, row.payCurrency ?? row.currency)}${t('perHour')}`}</span
+            : `${money(row.lastCost.rateMinor, row.lastCost.currency || row.payCurrency || row.currency)}${t('perHour')}`}</span
         >{:else}—{/if}
+      {#if canEdit}
+        <button type="button" class="link-button" aria-expanded={editing === formKey('cost', row.projectId, row.workerId)}
+          onclick={() => open('cost', row.projectId, row.workerId)} data-rate-edit-cost>{t('editProjectCost')}</button>
+      {/if}
     </td>
   </tr>
-  {#if editing === formKey('client', row.projectId, row.workerId) || editing === formKey('pay', row.projectId, row.workerId)}
+  {#if editing === formKey('cost', row.projectId, row.workerId)}
+    {@const currency = row.payCurrency ?? row.currency}
+    {@const currentCost = !row.costCurrency || row.costCurrency === currency ? row.costRateMinor : null}
+    <tr class="rates__form-row">
+      <td colspan="4">
+        {@render rateForm('cost', row.projectId, row.workerId, currency, currentCost, 'hourly',
+          t('editProjectCost') + ' · ' + row.workerName + ' · ' + row.projectName)}
+      </td>
+    </tr>
+  {:else if editing === formKey('client', row.projectId, row.workerId) || editing === formKey('pay', row.projectId, row.workerId)}
     {@const kind = editing.startsWith('client') ? 'client' : 'pay'}
     <tr class="rates__form-row">
       <td colspan="4">

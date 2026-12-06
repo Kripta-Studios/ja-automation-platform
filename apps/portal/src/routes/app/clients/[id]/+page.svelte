@@ -87,6 +87,7 @@
     (data.invoices ?? null) as Array<{
       id: string;
       number: string | null;
+      issued: boolean;
       projectId: string;
       projectNumber: string;
       state: string;
@@ -99,6 +100,19 @@
   const balances = $derived(
     (data.balances ?? null) as Array<{ currency: string; outstandingMinor: string; invoicedMinor: string }> | null,
   );
+  const invoiceScope = $derived(page.url.searchParams.get('invoiceScope') ?? '');
+  const openProjectsOnly = $derived(page.url.searchParams.get('projectScope') === 'open');
+
+  const statementInvoices = $derived((invoices ?? []).filter(invoice =>
+    invoiceScope === 'outstanding' ? BigInt(invoice.outstandingMinor) > 0n :
+    invoiceScope === 'issued' ? invoice.issued : true));
+  function sourceHref(key: 'invoiceScope' | 'projectScope', value: string) {
+    const url = new URL(page.url);
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+    url.hash = key === 'invoiceScope' ? 'client-invoices-title' : 'client-projects-title';
+    return url.pathname + url.search + url.hash;
+  }
   const contacts = $derived(data.contacts as Row[]);
   // R3: contacts grouped under their office; a contact with no office is listed under "No office".
   const offices = $derived((data.offices ?? []) as Row[]);
@@ -119,6 +133,7 @@
   const activeProjects = $derived(
     projects.filter((project) => ['active', 'planned', 'paused', 'closing'].includes(text(project, 'status'))),
   );
+  const shownProjects = $derived(openProjectsOnly ? activeProjects : projects);
   const monthMinutes = $derived(projects.reduce((sum, row) => sum + row.monthMinutes, 0));
 
   function money(minor: unknown, currency: string): string {
@@ -292,21 +307,21 @@
 
   <section class="client-figures" aria-label={h('projects')}>
     <div class="client-figure">
-      <span>{h('activeProjects')}</span><strong>{activeProjects.length}</strong>
-      <small>{projects.length} · {h('total')}</small>
+      <span>{h('activeProjects')}</span><strong><a href={sourceHref('projectScope', 'open')}>{activeProjects.length}</a></strong>
+      <small><a href={sourceHref('projectScope', '')}>{projects.length} · {h('total')}</a></small>
     </div>
     <div class="client-figure">
-      <span>{h('figHoursMonth')}</span><strong><a href="#client-projects-title">{formatDecimalHours(monthMinutes)}</a></strong>
+      <span>{h('figHoursMonth')}</span><strong><a href={sourceHref('projectScope','')}>{formatDecimalHours(monthMinutes)}</a></strong>
       <small
-        ><a href="#client-projects-title">{h('figHoursTotal', {
+        ><a href={sourceHref('projectScope','')}>{h('figHoursTotal', {
           hours: formatDecimalHours(projects.reduce((sum, row) => sum + row.totalMinutes, 0)),
         })}</a></small
       >
     </div>
     {#if data.financeVisible}
       <div class="client-figure" class:client-figure--attention={balances?.some((row) => row.outstandingMinor !== '0')}>
-        <span>{h('outstandingBalance')}</span><strong data-client-outstanding>{outstandingLabel}</strong>
-        <small>{h('invoicedTotal')}: {invoicedLabel}</small>
+        <span>{h('outstandingBalance')}</span><strong data-client-outstanding><a href={sourceHref('invoiceScope','outstanding')}>{outstandingLabel}</a></strong>
+        <small><a href={sourceHref('invoiceScope','issued')}>{h('invoicedTotal')}: {invoicedLabel}</a></small>
       </div>
     {/if}
   </section>
@@ -518,13 +533,14 @@
 
   <section class="client-card" aria-labelledby="client-projects-title" data-client-projects>
     <div class="client-card__head">
-      <h2 id="client-projects-title">{h('projects')} · {projects.length}</h2>
+      <h2 id="client-projects-title">{openProjectsOnly ? h('activeProjects') : h('projects')} · {shownProjects.length}</h2>
     </div>
-    {#if projects.length === 0}
+    {#if openProjectsOnly}<a href={sourceHref('projectScope','')}>{h('allClientProjects')}</a>{/if}
+      {#if shownProjects.length === 0}
       <p class="client-muted">{h('noProjects')}</p>
     {:else}
       <ul class="client-list">
-        {#each projects as project (text(project, 'id'))}
+        {#each shownProjects as project (text(project, 'id'))}
           <li>
             <a href={`${base}/app/projects/${encodeURIComponent(text(project, 'id'))}?lang=${locale}`}
               ><strong>{projectPickLabel({ project_number: project.project_number, name: project.name })}</strong></a
@@ -544,21 +560,22 @@
   {#if invoices}
     <section class="client-card" aria-labelledby="client-invoices-title" data-client-invoices>
       <div class="client-card__head">
-        <h2 id="client-invoices-title">{h('tabInvoices')} · {invoices.length}</h2>
+        <h2 id="client-invoices-title">{invoiceScope === 'outstanding' ? h('outstandingBalance') : invoiceScope === 'issued' ? h('invoicedTotal') : h('tabInvoices')} · {statementInvoices.length}</h2>
       </div>
-      {#if invoices.length === 0}
-        <p class="client-muted">{h('noInvoicesClient')}</p>
+      {#if invoiceScope}<a href={sourceHref('invoiceScope','')}>{h('allClientInvoices')}</a>{/if}
+      {#if statementInvoices.length === 0}
+        <p class="client-muted">{invoiceScope ? h('noMatchingInvoices') : h('noInvoicesClient')}</p>
       {:else}
         <ul class="client-list">
-          {#each invoices as invoice (invoice.id)}
+          {#each statementInvoices as invoice (invoice.id)}
             <li>
               <a href={`${base}/app/billing/invoices/${encodeURIComponent(invoice.id)}?lang=${locale}`}
                 ><strong>{invoice.number ?? h('draft')}</strong></a
               >
-              <span class="client-muted"
+              <a class="client-muted" href={`${base}/app/billing/invoices/${encodeURIComponent(invoice.id)}?lang=${locale}`}
                 >{invoice.projectNumber} · {money(invoice.totalMinor, invoice.currency)}{invoice.outstandingMinor !== '0'
                   ? ` · ${h('outstanding')}: ${money(invoice.outstandingMinor, invoice.currency)}`
-                  : ''}</span
+                  : ''}</a
               >
               <span class="client-badge" data-state={invoice.state}>{status(invoice.state)}</span>
             </li>

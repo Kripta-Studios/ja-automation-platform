@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   /**
    * Owner "Payments": open invoices first (most overdue on top), balance per
@@ -7,7 +8,10 @@
   import { base } from '$app/paths';
   import { moneyText, type MoneyCopyKey } from '../money-copy';
   import RecordPaymentForm from './RecordPaymentForm.svelte';
-  import { collectionAging, collectionSummaries } from '../collections-analysis';
+  import { overdueContribution, collectionAging, collectionSummaries } from '../collections-analysis';
+
+  let interactive = $state(false);
+  onMount(() => { interactive = true; });
 
   type Row = Record<string, unknown>;
   let {
@@ -75,11 +79,23 @@
   let editing = $state('');
   let expandedCurrency = $state('');
   let expandedBalance = $state('');
-  const contributions = $derived(ledger.filter((row) => {
-    if (row.currency !== expandedCurrency) return false;
-    const bucket = collectionAging(row, `${today}T23:59:59.999Z`).agingBucket;
-    return bucket !== 'excluded' && bucket !== 'settled';
+  type PaymentMetric = 'owed' | 'overdue' | 'credits';
+  let expandedMetric = $state<PaymentMetric>('owed');
+  function selectMetric(currency:string,metric:PaymentMetric) {
+    expandedCurrency = expandedCurrency === currency && expandedMetric === metric ? '' : currency;
+    expandedMetric = metric;
+  }
+  const contributions = $derived(ledger.flatMap((row) => {
+    if (row.currency !== expandedCurrency) return [];
+    const asOf = today + 'T23:59:59.999Z';
+    const bucket = collectionAging(row, asOf).agingBucket;
+    if (bucket === 'excluded' || bucket === 'settled' || (expandedMetric === 'credits' && bucket !== 'credit')) return [];
+    const amount = expandedMetric === 'overdue' ? overdueContribution(row, asOf) : big(row.outstandingMinor);
+    return amount === 0n ? [] : [{row,amount:amount.toString()}];
   }));
+  function creditNotes(invoiceId:string) {
+    return ledger.filter(row => row.creditNoteOfInvoiceId === invoiceId && row.billingStatus !== 'void' && big(row.totalMinor) < 0n);
+  }
   let notice = $state('');
   const invoiceHref = (id: unknown) =>
     `${base}/app/billing/invoices/${encodeURIComponent(String(id))}?lang=${locale}`;
@@ -109,29 +125,34 @@
   {#if totals.length}
     <div class="payments__totals">
       {#each totals as [currency, entry] (currency)}
-        <button type="button" class="payments__total" class:payments__total--alert={entry.overdue > 0n} data-payments-total={currency}
-          aria-expanded={expandedCurrency === currency} onclick={() => (expandedCurrency = expandedCurrency === currency ? '' : currency)}>
-          <span>{t('outstanding')}</span>
-          <strong>{money(entry.owed.toString(), currency)}</strong>
-          <small
-            >{entry.overdue > 0n
-              ? t('overdue', { amount: money(entry.overdue.toString(), currency) })
-              : t('noOverdue')} · {entry.count === 1 ? t('outstandingHelpOne') : t('outstandingHelp', { count: entry.count })}{#if entry.credits < 0n}<span data-payments-credits>{` · ${t('creditsNetted', { amount: money((-entry.credits).toString(), currency) })}`}</span>{/if}</small
-          >
-          <span class="payments__link">{t(expandedCurrency === currency ? 'hideCalc' : 'seeCalc')}</span>
-        </button>
+        <div>
+          <button disabled={!interactive} type="button" class="payments__total" class:payments__total--alert={entry.overdue > 0n}
+            data-payments-total={currency} aria-expanded={expandedCurrency===currency && expandedMetric==='owed'}
+            onclick={() => selectMetric(currency,'owed')}>
+            <span>{t('outstanding')}</span><strong>{money(entry.owed.toString(),currency)}</strong>
+            <small>{entry.count===1 ? t('outstandingHelpOne') : t('outstandingHelp',{count:entry.count})}</small>
+          </button>
+          {#if entry.overdue > 0n}
+            <button disabled={!interactive} type="button" data-payments-overdue={currency} aria-expanded={expandedCurrency===currency && expandedMetric==='overdue'}
+              onclick={() => selectMetric(currency,'overdue')}>{t('overdue',{amount:money(entry.overdue.toString(),currency)})}</button>
+          {:else}<small>{t('noOverdue')}</small>{/if}
+          {#if entry.credits < 0n}
+            <button disabled={!interactive} type="button" data-payments-credits={currency} aria-expanded={expandedCurrency===currency && expandedMetric==='credits'}
+              onclick={() => selectMetric(currency,'credits')}>{t('creditsNetted',{amount:money((-entry.credits).toString(),currency)})}</button>
+          {/if}
+        </div>
       {/each}
     </div>
     {#if expandedCurrency}
       <section class="payments__calculation" data-payments-breakdown={expandedCurrency}>
-        <h3>{t('outstanding')} · {expandedCurrency}</h3>
+        <h3>{t(expandedMetric==='credits' ? 'creditNotesLabel' : expandedMetric==='overdue' ? 'overdueLabel' : 'outstanding')} · {expandedCurrency}</h3>
         <ul>
-          {#each contributions as row (String(row.invoiceId))}
+          {#each contributions as {row,amount} (String(row.invoiceId))}
             <li><a href={invoiceHref(row.invoiceId)}>{String(row.invoiceNumber ?? row.invoiceId)} · {String(row.projectName ?? '')}</a>
-              <a href={invoiceHref(row.invoiceId) + '#invoice-balance'} aria-label={String(row.invoiceNumber ?? row.invoiceId)+' · '+money(row.outstandingMinor,expandedCurrency)}>{money(row.outstandingMinor, expandedCurrency)}</a></li>
+              <a href={invoiceHref(row.invoiceId) + (big(amount)<0n?'#invoice-line-items':'#invoice-balance')} aria-label={String(row.invoiceNumber ?? row.invoiceId)+' · '+money(amount,expandedCurrency)}>{money(amount, expandedCurrency)}</a></li>
           {/each}
         </ul>
-        <strong>{t('total')} · {money(totals.find(([currency]) => currency === expandedCurrency)?.[1].owed.toString() ?? '0', expandedCurrency)}</strong>
+        <strong>{t('total')} · {money(totals.find(([currency]) => currency === expandedCurrency)?.[1][expandedMetric].toString() ?? '0', expandedCurrency)}</strong>
       </section>
     {/if}
   {/if}
@@ -156,7 +177,7 @@
             </div>
             <div class="payments__amounts">
               <a href={invoiceHref(id) + '#invoice-line-items'} title={t('viewInvoiceLines')}><small>{t('total')}</small> {money(item.row.totalMinor, currency)}</a>
-              <button type="button" class="payments__balance" data-open-balance aria-expanded={expandedBalance === id}
+              <button disabled={!interactive} type="button" class="payments__balance" data-open-balance aria-expanded={expandedBalance === id}
                 onclick={() => (expandedBalance = expandedBalance === id ? '' : id)}>
                 <small>{t('balance')}</small>
                 {money(owed(item.row), currency)}</button>
@@ -187,7 +208,12 @@
                   <li><span>{t('paymentReversals')}</span><a href={invoiceHref(id) + '#invoice-payment-history'}>{money(item.row.paymentReversalsMinor, currency)}</a></li>
                 {/if}
                 {#if big(item.row.appliedCreditMinor) !== 0n}
-                  <li><span>{t('appliedCredits')}</span><span>{money((-big(item.row.appliedCreditMinor)).toString(), currency)}</span></li>
+                  <li><span>{t('appliedCredits')}</span><details data-applied-credit-sources={id}>
+                    <summary>{money((-big(item.row.appliedCreditMinor)).toString(),currency)}</summary>
+                    <ul>{#each creditNotes(id) as credit}
+                      <li><a href={invoiceHref(credit.invoiceId)+'#invoice-line-items'}>{String(credit.invoiceNumber ?? credit.invoiceId)} · {money(credit.totalMinor,currency)}</a></li>
+                    {/each}</ul>
+                  </details></li>
                 {/if}
                 <li><strong>{t('balance')}</strong><strong>{money(owed(item.row), currency)}</strong></li>
               </ul>
@@ -261,7 +287,7 @@
     border-radius: 12px;
     background: var(--ja-white, #fff);
   }
-  .payments__link, .payments__balance {
+  .payments__balance {
     text-decoration: underline;
     text-underline-offset: 0.18em;
   }

@@ -1,0 +1,82 @@
+{
+  "owner": {
+    "actions": 15448,
+    "actualClicked": 2122,
+    "unclickedActions": 13326,
+    "actionDisposition": {
+      "Visible in-scope link without a direct attempt": 2208,
+      "Attempted and observed": 1935,
+      "No in-scope normalized navigation target captured": 630,
+      "Form submission excluded from read-only census": 539,
+      "Other visible control without a direct attempt": 2413,
+      "Route and fragment represented; this control and record were not exercised": 5681,
+      "Attempted, result unverified": 187,
+      "Input or selection not exercised in this state": 1427,
+      "Disclosure not exercised in the captured state": 338,
+      "Disabled on this screen": 90
+    },
+    "pointerClick": 1983,
+    "domDisclosureOnly": 139,
+    "linkClickConfirmed": 283,
+    "fieldFocusVerified": 426,
+    "explicitEquivalent": 0,
+    "routeTemplateSampled": 5681,
+    "http": {
+      "200": 142
+    }
+  },
+  "worker": {
+    "actions": 867,
+    "actualClicked": 194,
+    "unclickedActions": 673,
+    "actionDisposition": {
+      "Visible in-scope link without a direct attempt": 144,
+      "Attempted and observed": 186,
+      "No in-scope normalized navigation target captured": 56,
+      "Form submission excluded from read-only census": 29,
+      "Other visible control without a direct attempt": 269,
+      "Identical label and concrete destination were exercised elsewhere": 58,
+      "Attempted, result unverified": 8,
+      "Disabled on this screen": 13,
+      "Input or selection not exercised in this state": 24,
+      "Disclosure not exercised in the captured state": 10,
+      "Route and fragment represented; this control and record were not exercised": 70
+    },
+    "pointerClick": 192,
+    "domDisclosureOnly": 2,
+    "linkClickConfirmed": 70,
+    "fieldFocusVerified": 53,
+    "explicitEquivalent": 58,
+    "routeTemplateSampled": 70,
+    "http": {
+      "200": 15
+    }
+  },
+  "chief": {
+    "actions": 1191,
+    "actualClicked": 301,
+    "unclickedActions": 890,
+    "actionDisposition": {
+      "Visible in-scope link without a direct attempt": 173,
+      "Attempted and observed": 290,
+      "No in-scope normalized navigation target captured": 86,
+      "Form submission excluded from read-only census": 49,
+      "Other visible control without a direct attempt": 298,
+      "Identical label and concrete destination were exercised elsewhere": 43,
+      "Attempted, result unverified": 11,
+      "Disabled on this screen": 15,
+      "Input or selection not exercised in this state": 41,
+      "Disclosure not exercised in the captured state": 14,
+      "Route and fragment represented; this control and record were not exercised": 171
+    },
+    "pointerClick": 296,
+    "domDisclosureOnly": 5,
+    "linkClickConfirmed": 98,
+    "fieldFocusVerified": 99,
+    "explicitEquivalent": 43,
+    "routeTemplateSampled": 171,
+    "http": {
+      "200": 18
+    }
+  }
+}

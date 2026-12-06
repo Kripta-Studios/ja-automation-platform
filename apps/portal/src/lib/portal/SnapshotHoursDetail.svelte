@@ -59,7 +59,7 @@
         <li data-snapshot-minutes={line.minutes}>
           <span
             >{line.date} · {line.worker} · {line.minimum ? words[1] : category(line.category)}</span
-          ><strong>{h(line.minutes)}</strong>
+          >{#if line.sourceId}<a href={'#snapshot-row-' + line.sourceId}>{h(line.minutes)}</a>{:else}<strong>{h(line.minutes)}</strong>{/if}
         </li>
       {/each}
     </ul>

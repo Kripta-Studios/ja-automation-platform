@@ -90,6 +90,8 @@
     return `${target.pathname}${target.search}`;
   };
 
+  const projectRatesHref = (id: string) => link('finance', { view: 'commercial', project: id }) + '#rates-people';
+
   type InboxRow = {
     id: string;
     label: string;
@@ -100,7 +102,7 @@
     active: boolean;
     tone?: 'danger';
     sourceHref?: string;
-    items?: Array<{ id: string; label: string; value: string; note?: string; href: string; sourceHref?: string }>;
+    items?: Array<{ id: string; label: string; value: string; note?: string; draft?: string; draftHref?: string; rateHref?: string; href: string; sourceHref?: string }>;
     moreCount?: number;
     moreHref?: string;
     moreLabel?: string;
@@ -245,11 +247,12 @@
                   label: item.label,
                   sourceHref: priced ? readyDetailHref(base, locale, { project: item.projectId, currency: item.currency, scope: 'home' }) : undefined,
                   value,
+                  draft: item.draftMinor ? h('inDraft', { amount: money(item.draftMinor, item.currency) }) : undefined,
+                  draftHref: link('billing', { project: item.projectId, stage: 'drafts' }),
+                  rateHref: item.rateMissing ? projectRatesHref(item.projectId) : undefined,
                   note:
                     [
-                      item.draftMinor ? h('inDraft', { amount: money(item.draftMinor, item.currency) }) : '',
                       unpriced && unpriced !== value ? unpriced : '',
-                      item.rateMissing ? h('rateMissingSetIt') : '',
                       pendingNote(item.pendingMinutes) !== value ? pendingNote(item.pendingMinutes) : '',
                       item.unsentMinutes
                         ? h('notSentYet', { hours: clockHoursFromMinutes(item.unsentMinutes) })
@@ -448,7 +451,10 @@
               {#each row.items as item (item.id)}
                 <li>
                   <span class="home-inbox-item-label"
-                    >{item.label}{#if item.note}<small class="home-inbox-item-note"
+                    >{item.label}
+                    {#if item.draft && item.draftHref}<small class="home-inbox-item-note"><a href={item.draftHref} data-home-ready-draft={item.id}>{item.draft}</a></small>{/if}
+                    {#if item.rateHref}<small class="home-inbox-item-note"><a href={item.rateHref} data-home-ready-rate={item.id}>{h('rateMissingSetIt')}</a></small>{/if}
+                    {#if item.note}<small class="home-inbox-item-note"
                         >{item.note}</small
                       >{/if}</span
                   >
@@ -519,8 +525,8 @@
               </details>
             {/if}
             {#if item.pendingApprovals > 0}<a class="project-glance-warn" href={link('approvals',{ project: id })}>{h('pendingCount',{count:item.pendingApprovals})}</a>{/if}
-            {#if item.missingRate}<small class="project-glance-alert">{h('missingRate')}</small>{/if}
-            {#if item.missingPo}<small class="project-glance-warn">{h('missingPo')}</small>{/if}
+            {#if item.missingRate}<a class="project-glance-alert" href={projectRatesHref(id)}>{h('missingRate')}</a>{/if}
+            {#if item.missingPo}<a class="project-glance-warn" href={link('projects/' + id, { tab: 'settings' }) + '#project-po-reference'} data-home-missing-po={id}>{h('missingPo')}</a>{/if}
           </div>
         {:else}
           <small>{controlledValue('status', project.status)} · {project.timezone}</small>
@@ -775,7 +781,6 @@
       grid-column: 1 / -1;
     }
   }
-  .project-glance small,
   .project-glance summary,
   .project-glance a {
     padding: 0.15rem 0.5rem;

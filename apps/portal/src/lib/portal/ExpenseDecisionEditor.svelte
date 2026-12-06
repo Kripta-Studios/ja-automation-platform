@@ -112,6 +112,7 @@
 </script>
 
 <div class="decisions" data-expense-decisions={id}>
+  <details data-expense-decision-help><summary>{c('decisionPurpose')}</summary><p>{c('decisionEffect')}</p></details>
   {#if facts.payer}<small>{c('paidByReceipt', { name: paidBy })}</small>{/if}
   <div class="choices">
     <label

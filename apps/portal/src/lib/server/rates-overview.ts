@@ -63,10 +63,11 @@ export function isNegativeMargin(
     RatePersonRow,
     'clientRateMinor' | 'clientRateBasis' | 'payRateMinor' | 'payType' | 'costRateMinor'
   > &
-    Partial<Pick<RatePersonRow, 'currency' | 'payCurrency'>>,
+    Partial<Pick<RatePersonRow, 'currency' | 'payCurrency' | 'costCurrency'>>,
 ): boolean {
   // R1: pay in another currency than the client rate is never compared (no conversion).
-  if (row.payCurrency && row.currency && row.payCurrency !== row.currency) return false;
+  const internalCurrency = row.costRateMinor ? row.costCurrency || row.payCurrency : row.payCurrency;
+  if (internalCurrency && row.currency && internalCurrency !== row.currency) return false;
   if (!row.clientRateMinor || (row.clientRateBasis && row.clientRateBasis !== 'hourly')) return false;
   const cost =
     row.costRateMinor ?? (row.payRateMinor && (!row.payType || row.payType === 'Hourly') ? row.payRateMinor : null);
@@ -233,6 +234,7 @@ export function buildRatesOverview(
           : null,
         payRuleId: terms.workerCompensation ? text(terms.workerCompensation.id) : null,
         costRateMinor: terms.internalCost ? text(terms.internalCost.hourlyRateMinor) : null,
+        costCurrency: terms.internalCost ? text(terms.internalCost.currency) : null,
         costRuleId: terms.internalCost ? text(terms.internalCost.id) : null,
         issues: terms.issues.map((issue) => String(issue.code)),
       });
@@ -371,7 +373,7 @@ export function buildRatesOverview(
             rule.effectiveFrom <= today,
         )
         .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
-      if (last) person.lastCost = { rateMinor: last.rateMinor, effectiveTo: last.effectiveTo };
+      if (last) person.lastCost = { rateMinor: last.rateMinor, effectiveTo: last.effectiveTo, currency: last.currency };
     }
   }
   return {

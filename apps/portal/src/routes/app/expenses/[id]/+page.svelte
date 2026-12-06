@@ -658,7 +658,10 @@
     window.print();
   }
   onMount(() => {
-    if (window.location.hash === '#owner-expense-edit') revealOwnerAction('owner-expense-edit');
+    const ownerSection = window.location.hash.slice(1);
+    if (['owner-expense-edit', 'owner-expense-manage', 'expense-client-adjustments'].includes(ownerSection)) {
+      revealOwnerAction(ownerSection);
+    }
     window.addEventListener('pagehide', rememberScroll);
     const correctionForm = document.querySelector<HTMLFormElement>(
       'form[data-correction-draft-form]',
@@ -1288,10 +1291,14 @@
                   >{t('Currency conversions')} <DirectionIcon /></a
                 >
               {:else}
-                {money(
-                  record.project_currency_amount_minor ?? record.amount_minor,
-                  String(record.project_currency ?? record.currency),
-                )}
+                <details data-expense-project-currency-breakdown>
+                  <summary>{money(record.project_currency_amount_minor ?? record.amount_minor,String(record.project_currency ?? record.currency))}</summary>
+                  <p>{t('AMOUNT')} · {money(record.amount_minor,String(record.currency))} {record.currency}</p>
+                  <p>{t('Project-currency amount')} · {money(record.project_currency_amount_minor ?? record.amount_minor,String(record.project_currency ?? record.currency))} {record.project_currency ?? record.currency}</p>
+                  {#if record.project_currency && record.project_currency !== record.currency}
+                    <a href={`${base}/app/finance/conversions?expense=${encodeURIComponent(String(record.id))}&lang=${locale}`}>{t('Currency conversions')}</a>
+                  {/if}
+                </details>
               {/if}
             </dd>
           </div>

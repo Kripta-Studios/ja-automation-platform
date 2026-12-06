@@ -1,6 +1,7 @@
 export type SnapshotHourMetric = 'actual' | 'approved' | 'billable';
 type Row = Record<string, unknown>;
 export type SnapshotHourLine = {
+  sourceId?: string;
   date: string;
   worker: string;
   category: string;
@@ -24,6 +25,7 @@ export function snapshotHourLines(report: Row, metric: SnapshotHourMetric, inter
   const finance = internal ? (report.financialSummary as Row | undefined) : undefined;
   const economic = Array.isArray(finance?.timeEconomics);
   const rows = economic ? records(finance?.timeEconomics) : records(report.timeSummary);
+  const savedIds = new Set(records(report.timeSummary).map((row) => row.id));
   const lines: SnapshotHourLine[] = [];
   for (const row of rows) {
     const approved =
@@ -35,6 +37,7 @@ export function snapshotHourLines(report: Row, metric: SnapshotHourMetric, inter
         : minutes(economic ? row.actualMinutes : row.minutes);
     if (count)
       lines.push({
+        sourceId: typeof row.id === 'string' && savedIds.has(row.id) ? row.id : undefined,
         date: String(row.workDate ?? row.date ?? ''),
         worker: String(row.workerName ?? row.worker ?? row.workerDisplay ?? ''),
         category: String(row.category ?? ''),

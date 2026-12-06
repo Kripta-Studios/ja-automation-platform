@@ -40,7 +40,7 @@ const version = z.number().int().min(1);
 const releaseDraft = z.boolean().optional();
 const draftInvoiceId = id.optional();
 const clientChargeCorrections = z.array(z.object({
-  invoiceId:id,invoiceVersion:version,correctedChargeMinor:z.string().regex(/^(?:0|[1-9]\d{0,15})$/u),
+  invoiceId:id,invoiceVersion:version,correctedChargeMinor:z.string().regex(/^(?:0|[1-9]\d{0,15})$/u),correctedTaxMinor:z.string().regex(/^(?:0|[1-9]\d{0,15})$/u).optional(),
 }).strict()).max(50).optional();
 const editFields = {
   version,
@@ -85,7 +85,7 @@ const bodySchema = z.discriminatedUnion('operation', [
     })
     .strict(),
   z.object({operation:z.literal('correct_invoice_charge'),version,invoiceId:id,invoiceVersion:version,
-    correctedChargeMinor:z.string().regex(/^(?:0|[1-9]\d{0,15})$/u),reason}).strict(),
+    correctedChargeMinor:z.string().regex(/^(?:0|[1-9]\d{0,15})$/u),correctedTaxMinor:z.string().regex(/^(?:0|[1-9]\d{0,15})$/u).optional(),reason}).strict(),
   z.object({ operation: z.literal('undo_delete'), version, reason }).strict(),
   z.object({ operation: z.literal('delete'), version, reason, releaseDraft, draftInvoiceId, clientChargeCorrections, correctedReimbursementMinor:editFields.correctedReimbursementMinor }).strict(),
   z.object({ operation: z.literal('reopen'), version, reason, releaseDraft, draftInvoiceId }).strict(),

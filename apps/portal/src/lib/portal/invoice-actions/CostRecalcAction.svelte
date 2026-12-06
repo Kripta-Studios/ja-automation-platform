@@ -116,9 +116,26 @@
     preview = await load();
   }
 
+  let historyError = $state(false);
+  async function loadHistory(): Promise<void> {
+    historyError = false;
+    const invoice = invoiceId;
+    const result = await load();
+    if (invoice !== invoiceId) return;
+    if (result) history = result.history;
+    else historyError = true;
+  }
+
+  $effect(() => {
+    void invoiceId;
+    showPrevious = false;
+    history = null;
+    historyError = false;
+  });
+
   async function togglePrevious(): Promise<void> {
     showPrevious = !showPrevious;
-    if (showPrevious && history === null) history = (await load())?.history ?? [];
+    if (showPrevious && history === null) await loadHistory();
   }
 
   async function confirm(event: SubmitEvent): Promise<void> {
@@ -163,7 +180,10 @@
         >
       </p>
       {#if showPrevious}
-        {#if history === null}<p class="cost-recalc__muted">{t('loading')}</p>
+        {#if historyError}
+          <p role="alert">{t('loadFailed')}</p>
+          <button type="button" class="cost-recalc__link" onclick={loadHistory}>{t('retry')}</button>
+        {:else if history === null}<p class="cost-recalc__muted">{t('loading')}</p>
         {:else}
           <ul class="cost-recalc__history" data-cost-recalc-history>
             {#each history as entry}

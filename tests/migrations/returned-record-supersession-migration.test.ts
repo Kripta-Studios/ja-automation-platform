@@ -111,7 +111,7 @@ describe('returned record supersession migration83 (T08)', () => {
     const upgraded = { sqlite: createDatabase(join(f.directory, 'app.db')).sqlite };
     f.sqlite = upgraded.sqlite;
     expect(upgraded.sqlite.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
-      version: 109,
+      version: 110,
     });
     expect(integrityCheck(upgraded.sqlite)).toBe('ok');
     expect(state(upgraded, 'expense', expenseOriginal)).toBe('rejected');
@@ -119,7 +119,8 @@ describe('returned record supersession migration83 (T08)', () => {
     expect(state(upgraded, 'time_entry', timeOriginal)).toBe('rejected');
     expect(state(upgraded, 'time_entry', timeCorrection.correctionId)).toBe('submitted');
     expect(upgraded.sqlite.prepare('SELECT * FROM time_entry WHERE id=?').get(draftOriginal)).toEqual(
-      untouched,
+      { ...untouched, client_hourly_override_minor: null, client_hourly_override_currency: null,
+        worker_hourly_override_minor: null, worker_hourly_override_currency: null },
     );
     expect(
       upgraded.sqlite

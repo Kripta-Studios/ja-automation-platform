@@ -438,6 +438,11 @@ type WorkerOvertimeRead = {
 };
 
 type TimeRow = {
+  client_hourly_override_minor?: number | null;
+  worker_hourly_override_minor?: number | null;
+  client_hourly_override_currency?: string | null;
+  worker_hourly_override_currency?: string | null;
+
   id: string;
   project_id: string;
   worker_id: string;
@@ -2618,6 +2623,189 @@ export class V3Repository {
    * Finance authorization and project scope are enforced before returning
    * commercial data. Worker responses must use workerPay(), which strips it.
    */
+  timeEntryHourlyRates(principal: Principal, entryId: string) {
+    this.assertFinance(principal);
+    this.assertLiveSession(principal);
+    const row = this.sqlite
+      .prepare(
+        `
+      SELECT t.*,p.currency project_currency,
+        EXISTS(SELECT 1 FROM invoice_source source JOIN invoice i ON i.id=source.invoice_id
+          WHERE source.source_type='time' AND source.source_id=t.id AND i.state NOT IN ('void','cancelled','superseded')) held,
+        EXISTS(SELECT 1 FROM report_source rs JOIN period_report pr ON pr.id=rs.report_id
+          WHERE rs.source_type='time_entry' AND rs.source_id=t.id AND pr.state='final') final_report,
+        EXISTS(SELECT 1 FROM compensation_settlement cs WHERE cs.project_id=t.project_id
+          AND cs.worker_id=t.worker_id AND t.work_date BETWEEN cs.period_start AND cs.period_end
+          AND cs.state IN ('settled','paid')) settled,
+        EXISTS(SELECT 1 FROM record_correction_link l JOIN time_entry updated ON updated.id=l.correction_id
+          WHERE l.record_type='time_entry' AND l.original_id=t.id AND updated.approval_state NOT IN ('void','rejected')) replaced
+      FROM time_entry t JOIN project p ON p.id=t.project_id WHERE t.id=?`,
+      )
+      .get(entryId) as
+      | (TimeRow & {
+          version: number;
+          held: number;
+          final_report: number;
+          settled: number;
+          replaced: number;
+          billing_lock_id: string | null;
+          locked_at: string | null;
+        })
+      | undefined;
+    if (!row) throw new V3NotFoundError('Time entry not found');
+    this.assertProjectAccess(principal, row.project_id, true);
+    const args = [
+      row.project_id,
+      row.worker_id,
+      row.category,
+      row.work_date,
+      row.activity_code,
+    ] as const;
+    const client = this.clientRateFor(...args);
+    const worker = this.compensationRuleFor(...args);
+    const workerCurrency = this.payCurrencyOf(row.project_id, row.worker_id, row.project_currency);
+    const common =
+      row.held || row.invoice_id
+        ? 'invoice_locked'
+        : row.final_report ? 'final_report'
+        : row.approval_state !== 'approved' ||
+            row.replaced ||
+            row.billing_lock_id ||
+            row.locked_at ||
+            row.billing_status !== 'unlocked'
+          ? 'record_locked'
+          : null;
+    const clientBlock =
+      common ??
+      (row.billability_state !== 'billable' || this.externallyInvoiced(row)
+        ? 'not_billable'
+        : !client
+          ? 'missing_rule'
+          : clientBillingUnit(client.rate_basis) !== 'hourly'
+            ? 'not_hourly'
+            : client.currency !== row.project_currency
+              ? 'currency_mismatch'
+              : null);
+    const workerBlock =
+      common ??
+      (row.settled
+        ? 'settlement_locked'
+        : !worker
+          ? 'missing_rule'
+          : worker.rule_type !== 'Hourly' || worker.rate_basis === 'daily'
+            ? 'not_hourly'
+            : worker.currency !== workerCurrency
+              ? 'currency_mismatch'
+              : null);
+    const workerRate =
+      worker && worker.rule_type === 'Hourly' && worker.rate_basis !== 'daily'
+        ? this.compensationHourlyRate(row, worker)
+        : null;
+    const clientHourly = client && client.currency===row.project_currency && clientBillingUnit(client.rate_basis)==='hourly';
+    const workerHourly = worker && worker.currency===workerCurrency && worker.rule_type==='Hourly' && worker.rate_basis!=='daily';
+    return {
+      entryId,
+      projectId: row.project_id,
+      workerId: row.worker_id,
+      workDate: row.work_date,
+      version: row.version,
+      client: {
+        currency: row.project_currency,
+        rateMinor:
+          client &&
+          client.currency === row.project_currency &&
+          clientBillingUnit(client.rate_basis) === 'hourly'
+            ? this.clientRateAmount(row, client).toString()
+            : null,
+        overrideMinor: clientHourly && row.client_hourly_override_currency === row.project_currency ? row.client_hourly_override_minor?.toString() ?? null : null,
+        staleOverride: row.client_hourly_override_minor != null && (!clientHourly || row.client_hourly_override_currency !== row.project_currency)
+          ? {amountMinor:String(row.client_hourly_override_minor),currency:row.client_hourly_override_currency ?? null} : null,
+        editable: !clientBlock,
+        block: clientBlock,
+      },
+      worker: {
+        currency: workerCurrency,
+        rateMinor:
+          typeof workerRate === 'bigint' && worker?.currency === workerCurrency
+            ? workerRate.toString()
+            : null,
+        overrideMinor: workerHourly && row.worker_hourly_override_currency === workerCurrency ? row.worker_hourly_override_minor?.toString() ?? null : null,
+        staleOverride: row.worker_hourly_override_minor != null && (!workerHourly || row.worker_hourly_override_currency !== workerCurrency)
+          ? {amountMinor:String(row.worker_hourly_override_minor),currency:row.worker_hourly_override_currency ?? null} : null,
+        editable: !workerBlock,
+        block: workerBlock,
+      },
+    };
+  }
+
+  setTimeEntryHourlyRates(
+    principal: Principal,
+    entryId: string,
+    input: {
+      expectedVersion: number;
+      clientRateMinor?: string | null;
+      workerRateMinor?: string | null;
+      expectedClientCurrency?: string;
+      expectedWorkerCurrency?: string;
+    },
+  ) {
+    return this.transaction(() => {
+      const before = this.timeEntryHourlyRates(principal, entryId);
+      if (before.version !== input.expectedVersion)
+        throw new V3ConflictError('Time entry changed. Reload the entry.');
+      if ((input.clientRateMinor !== undefined && input.expectedClientCurrency !== undefined && input.expectedClientCurrency !== before.client.currency) ||
+          (input.workerRateMinor !== undefined && input.expectedWorkerCurrency !== undefined && input.expectedWorkerCurrency !== before.worker.currency))
+        throw new V3ConflictError('Rate currency changed. Reload the entry.');
+      if (input.clientRateMinor === undefined && input.workerRateMinor === undefined)
+        throw new V3ValidationError('Choose a rate to edit.');
+      const values = (value: string | null | undefined, side: typeof before.client) => {
+        if (value === undefined) return side.overrideMinor;
+        const clearingStale = value === null && side.staleOverride && ['currency_mismatch','missing_rule','not_hourly'].includes(side.block ?? '');
+        if (!side.editable && !clearingStale) throw new V3ConflictError(side.block ?? 'record_locked');
+        if (
+          value !== null &&
+          (typeof value !== 'string' ||
+            !/^(?:0|[1-9][0-9]{0,15})$/u.test(value) ||
+            !Number.isSafeInteger(Number(value)))
+        )
+          throw new V3ValidationError('Enter a nonnegative hourly rate in minor units.');
+        return value;
+      };
+      const client = values(input.clientRateMinor, before.client);
+      const worker = values(input.workerRateMinor, before.worker);
+      const changeClient = input.clientRateMinor !== undefined && (client !== before.client.overrideMinor || Boolean(before.client.staleOverride));
+      const changeWorker = input.workerRateMinor !== undefined && (worker !== before.worker.overrideMinor || Boolean(before.worker.staleOverride));
+      if (!changeClient && !changeWorker)
+        return before;
+      this.sqlite
+        .prepare(
+          `UPDATE time_entry SET client_hourly_override_minor=CASE WHEN ? THEN ? ELSE client_hourly_override_minor END,client_hourly_override_currency=CASE WHEN ? THEN ? ELSE client_hourly_override_currency END,
+        worker_hourly_override_minor=CASE WHEN ? THEN ? ELSE worker_hourly_override_minor END,worker_hourly_override_currency=CASE WHEN ? THEN ? ELSE worker_hourly_override_currency END,
+        version=version+1,updated_at=? WHERE id=? AND version=?`,
+        )
+        .run(
+          Number(changeClient),
+          client,
+          Number(changeClient),
+          client === null ? null : before.client.currency,
+          Number(changeWorker),
+          worker,
+          Number(changeWorker),
+          worker === null ? null : before.worker.currency,
+          timestamp(),
+          entryId,
+          before.version,
+        );
+      const after = this.timeEntryHourlyRates(principal, entryId);
+      this.audit(principal, 'time.update', 'time_entry', entryId, {
+        change: 'hourly_rates',
+        before,
+        after,
+      });
+      return after;
+    });
+  }
+
   resolveClientLaborRate(
     principal: Principal,
     projectId: string,
@@ -2729,10 +2917,12 @@ export class V3Repository {
   }
 
   private clientRateAmount(
-    row: Pick<TimeRow, 'category'> & Partial<Pick<TimeRow, 'project_id' | 'worker_id' | 'work_date'>>,
+    row: Pick<TimeRow, 'category'> & Partial<Pick<TimeRow, 'project_id' | 'worker_id' | 'work_date' | 'client_hourly_override_minor' | 'client_hourly_override_currency'>>,
     rate: LaborRateRow,
   ): bigint {
     if (clientBillingUnit(rate.rate_basis) !== 'hourly') return BigInt(rate.unit_rate_minor ?? '0');
+    if (row.client_hourly_override_minor != null && row.client_hourly_override_currency === rate.currency)
+      return BigInt(row.client_hourly_override_minor);
     const base = BigInt(rate.hourly_rate_minor);
     if (row.category === 'overtime') {
       // Assignment extras: the person's own overtime rate or multiplier on this project.
@@ -2862,7 +3052,8 @@ export class V3Repository {
     if (rules.weeklyThresholdMinutes === null) return 0;
     const sources = this.sqlite
       .prepare(
-        `SELECT t.id,t.project_id,t.worker_id,t.work_date,t.category,t.activity_code,t.minutes,
+        `SELECT t.client_hourly_override_minor,t.worker_hourly_override_minor,t.client_hourly_override_currency,t.worker_hourly_override_currency,
+                t.id,t.project_id,t.worker_id,t.work_date,t.category,t.activity_code,t.minutes,
                 t.approval_state,t.billability_state,p.currency project_currency
          FROM time_entry t JOIN project p ON p.id=t.project_id
          WHERE t.project_id=? AND t.worker_id=? AND t.work_date BETWEEN ? AND ?
@@ -2920,6 +3111,7 @@ export class V3Repository {
     regularRule: CompensationRuleRow;
   } | null {
     if (rule.rule_type !== 'Hourly' || rule.rate_basis === 'daily') return null;
+    if (row.worker_hourly_override_minor != null && row.worker_hourly_override_currency === rule.currency) return null;
     let sourceCategory = row.category;
     if (row.category === 'overtime') {
       const actual = this.sqlite.prepare('SELECT category FROM time_entry WHERE id=?').get(row.id) as
@@ -3016,6 +3208,8 @@ export class V3Repository {
     rule: CompensationRuleRow,
   ): bigint | null | 'client_overtime_percentage' {
     if (rule.rule_type === 'PercentageOfEligibleClientLabor') return null;
+    if (rule.rule_type === 'Hourly' && rule.rate_basis !== 'daily' && row.worker_hourly_override_minor != null && row.worker_hourly_override_currency === rule.currency)
+      return BigInt(row.worker_hourly_override_minor);
     let rate = BigInt(rule.rate_minor);
     // Assignment extras: the worker's own overtime rate or multiplier on this project
     // (hourly pay only; a multiplier applies to the person's regular pay rate).
@@ -3605,7 +3799,8 @@ export class V3Repository {
   ): TimeRow[] {
     return this.sqlite
       .prepare(
-        `SELECT t.id,t.project_id,t.worker_id,t.work_date,t.category,t.activity_code,t.minutes,
+        `SELECT t.client_hourly_override_minor,t.worker_hourly_override_minor,t.client_hourly_override_currency,t.worker_hourly_override_currency,
+                t.id,t.project_id,t.worker_id,t.work_date,t.category,t.activity_code,t.minutes,
               t.approval_state,t.billability_state,p.currency project_currency
        FROM time_entry t JOIN project p ON p.id=t.project_id
        WHERE t.project_id=? AND t.worker_id=? AND t.work_date BETWEEN ? AND ?
@@ -4529,7 +4724,8 @@ export class V3Repository {
     const placeholders = ids.map(() => '?').join(',');
     const rows = this.sqlite
       .prepare(
-        `SELECT t.id,t.project_id,t.worker_id,t.work_date,t.category,t.activity_code,t.minutes,
+        `SELECT t.client_hourly_override_minor,t.worker_hourly_override_minor,t.client_hourly_override_currency,t.worker_hourly_override_currency,
+                t.id,t.project_id,t.worker_id,t.work_date,t.category,t.activity_code,t.minutes,
                 t.approval_state,t.billability_state,p.currency project_currency,
                 p.project_number,p.name project_name,u.name worker_name
            FROM time_entry t JOIN project p ON p.id=t.project_id JOIN user u ON u.id=t.worker_id
@@ -4614,7 +4810,11 @@ export class V3Repository {
         ruleId: rule?.id ?? null,
         ruleType: rule?.rule_type ?? null,
         rateBasis: rule?.rate_basis ?? null,
-        rateMinor: rule ? String(rule.rate_minor) : null,
+        rateMinor: rule
+          ? String(rule.rule_type === 'Hourly' && rule.rate_basis !== 'daily' && row.worker_hourly_override_currency === rule.currency
+              ? (row.worker_hourly_override_minor ?? rule.rate_minor)
+              : rule.rate_minor)
+          : null,
         amountMinor: amount === null ? null : amount.toString(),
         issue: !rule
           ? ('missing_rule' as const)
@@ -4777,7 +4977,8 @@ export class V3Repository {
   private workerPayForWorker(workerId: string, periodStart: string, periodEnd: string) {
     const sourceRows = this.sqlite
       .prepare(
-        `SELECT t.id,t.project_id,t.worker_id,t.work_date,t.category,t.activity_code,t.minutes,t.approval_state,
+        `SELECT t.client_hourly_override_minor,t.worker_hourly_override_minor,t.client_hourly_override_currency,t.worker_hourly_override_currency,
+                t.id,t.project_id,t.worker_id,t.work_date,t.category,t.activity_code,t.minutes,t.approval_state,
                  t.billability_state,p.currency project_currency
           FROM time_entry t JOIN project p ON p.id=t.project_id
           WHERE t.worker_id=? AND t.work_date BETWEEN ? AND ?
@@ -5208,7 +5409,8 @@ export class V3Repository {
     if (periodStart && periodEnd) requireOrderedDateRange(periodStart, periodEnd);
     const time = this.sqlite
       .prepare(
-        `SELECT t.id,t.project_id,t.worker_id,u.name worker_name,t.work_date,t.category,t.activity_code,
+        `SELECT t.client_hourly_override_minor,t.worker_hourly_override_minor,t.client_hourly_override_currency,t.worker_hourly_override_currency,
+                t.id,t.project_id,t.worker_id,u.name worker_name,t.work_date,t.category,t.activity_code,
                 t.minutes,t.activity_summary,t.approval_state,
                 -- "Not billed to the client" (item 30): his un-invoiced hours read as not
                 -- billable here (no revenue, not ready to invoice); cost and pay are unchanged.
@@ -5478,6 +5680,7 @@ export class V3Repository {
         const rateMinor = usableRate
           ? this.clientRateAmount(
               {
+                ...row,
                 category: slice.category,
                 project_id: projectId,
                 worker_id: row.worker_id,

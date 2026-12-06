@@ -1245,6 +1245,7 @@ export const PORTAL_LITERAL_KEYS = [
   'Finish authenticator setup',
   'Fixed addition per hour',
   'Fixed per billing period',
+  'Fixed price',
   'Fixed price · minor units',
   'Fixed project amount',
   'Fixed rate',

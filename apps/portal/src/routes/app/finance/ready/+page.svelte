@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invalidateAll } from '$app/navigation';
+  import { onMount } from 'svelte';
   import ProjectRecordEditSheet from '$lib/portal/sections/ProjectRecordEditSheet.svelte';
   import { base } from '$app/paths';
   import { translateControlledValue } from '$lib/i18n/controlled-values';
@@ -8,6 +9,8 @@
   import { readyInvoiceHref, readyDetailCopy, readyRuleGroups } from '$lib/portal/ready-detail';
   import type { PageData } from './$types';
   let { data }: { data: PageData } = $props();
+  let hydrated = $state(false);
+  onMount(() => { hydrated = true; });
   const locale = $derived(data.locale === 'es' ? 'es' : data.locale === 'pt' ? 'pt' : 'en');
   const copy = $derived(readyDetailCopy[locale]);
   type Source = Extract<PageData, { kind: 'project' }>['sources'][number];
@@ -30,9 +33,25 @@
     const others = selectedRows(project, rows).map(choiceKey).filter(candidate => candidate !== key);
     choices[project] = checked ? [...others, key] : others;
   }
-  async function sourceChanged() {
-    if (editing) toggleRow(editing.project, editing.rows, editing.row, false);
+  let removedHour = $state<{project:string; id:string} | null>(null);
+  async function sourceChanged(operation: string) {
+    const changed = editing;
+    const previous = changed ? choices[changed.project] : undefined;
     await invalidateAll();
+    if (!changed) return;
+    const sources = data.kind === 'project'
+      ? data.sources
+      : data.groups.flatMap(group => group.projects.filter(project => project.id === changed.project).flatMap(project => project.sources));
+    const replacement = sources.find(row => row.id === changed.row.id && row.type === changed.row.type && row.canSelectForInvoice);
+    if (changed.kind === 'hours' && (operation === 'edit' || operation === 'edit_and_approve')) {
+      removedHour = sources.some(row => row.type === 'time' && row.id === changed.row.id)
+        ? null : {project: changed.project, id: changed.row.id};
+    }
+    if (!previous?.includes(choiceKey(changed.row))) return;
+    choices[changed.project] = [
+      ...previous.filter(key => key !== choiceKey(changed.row)),
+      ...(replacement ? [choiceKey(replacement)] : []),
+    ];
   }
   const hours = (minutes: number) =>
     new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(minutes / 60);
@@ -181,20 +200,23 @@
                       {/if}
                     {/if}
                     {#if data.canManageSources && (row.type === 'time' || row.type === 'expense')}
-                      <button
-                        type="button"
+                      <a
+                        href={recordHref(row.type, row.id)!}
                         class="text-button row-edit"
                         data-ready-edit={row.id}
-                        onclick={() =>
-                          (editing = {
+                        onclick={(event) => {
+                          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                          event.preventDefault();
+                          editing = {
                             project: id,
                             row,
                             rows: selectable,
                             kind: row.type === 'time' ? 'hours' : 'expenses',
-                          })}
+                          };
+                        }}
                       >
                         {copy.editDelete}
-                      </button>
+                      </a>
                     {:else if data.canManageSources && row.type === 'milestone'}
                       <a
                         class="row-edit"
@@ -253,9 +275,14 @@
   </article>
 {/snippet}
 
-<main class="ready-detail">
+<main class="ready-detail" data-ready-interactive={hydrated}>
   <h1>{copy.title}</h1>
   <p>{copy.help}</p>
+  {#if removedHour && (data.kind !== 'project' || data.projectId === removedHour.project)}
+    <p data-ready-recover-hour role="status">{copy.hourLeftReady}
+      <a href={recordHref('time', removedHour.id)}>{copy.openEditedHour}</a>
+    </p>
+  {/if}
   {#if data.kind === 'project'}
     <h2>{copy.total} · {fmt(data.total, data.currency)}</h2>
     {@render projectRows(data.projectId, data.name, data.currency, data.total, data.sources, true)}

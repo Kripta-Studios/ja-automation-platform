@@ -98,6 +98,7 @@ describe('project expense totals in the project currency', () => {
       clientNoRate: { count: 0, amounts: [] },
       workerOnly: [{ currency: 'USD', amountMinor: '12000' }],
       workerOnlyCount: 1,
+      workerReceipts: [{id:'meals',date:'2026-11-16',category:'meals',currency:'USD',amountMinor:'12000'}],
     });
     expect(totals.clientReceipts).toHaveLength(3);
     const worker = liveB5Principal(f.sqlite, f.worker);
@@ -106,6 +107,16 @@ describe('project expense totals in the project currency', () => {
       { timezone: 'UTC' }, { financeVisible: false },
     );
     expect(operational.expenses.totals).toBeNull();
+    expect(operational.expenses.people.every(person => person.receipts.length === 0)).toBe(true);
+    const listed = projectHubData(
+      { sqlite: f.sqlite, principal: owner } as never, f.project.id,
+      { timezone: 'UTC' }, { financeVisible: false },
+    ).expenses.people.find(person => person.workerId === f.worker.userId)!;
+    expect(listed.receipts.map(row => row.id).sort()).toEqual(['bags','draft','meals','taxi','visa']);
+    expect(listed.receipts.filter(row => row.inMonth).map(row => row.id)).not.toContain('draft');
+    const contributions = listed.receipts.filter(row => row.currency === 'USD');
+    expect(contributions.reduce((sum,row) => sum + BigInt(row.amountMinor),0n).toString())
+      .toBe(listed.total.find(row => row.currency === 'USD')?.amountMinor);
     // Never the old mixed figure.
     expect(totals.clientMinor).not.toBe('36396');
   });
@@ -164,6 +175,7 @@ describe('project expense totals in the project currency', () => {
       clientNoRate: { count: 0, amounts: [] },
       workerOnly: [],
       workerOnlyCount: 0,
+      workerReceipts: [],
     });
   });
 });

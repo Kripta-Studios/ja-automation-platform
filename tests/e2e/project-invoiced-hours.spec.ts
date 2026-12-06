@@ -559,3 +559,56 @@ test('custom printed period and service-date filters remain independent on a mon
     expect(db.sqlite.prepare('SELECT state,invoice_number,total_minor FROM invoice WHERE id=?').get(invoice)).toEqual(originalInvoice);
   }finally{db.sqlite.close();}
 });
+
+test('Choose records reviews and switches the billing stream before replacing checked rows', async ({page},info) => {
+  test.skip(info.project.name !== 'desktop');
+  test.setTimeout(240_000);
+  const {db,repo,v3,workers,owner,finance,project,day,rule}=seedInvoiceProject(info,'STREAMSWITCH',-14);
+  try {
+    const legal=String(db.sqlite.prepare('SELECT legal_entity_id FROM billing_rule WHERE id=?').get(rule.id)!.legal_entity_id);
+    const expenseRule=repo.createBillingRule(finance,{projectId:project.id,legalEntityId:legal,streamType:'expense',cadenceType:'monthly',currency:'EUR',effectiveFrom:'2026-01-01'});
+    db.sqlite.prepare('UPDATE billing_rule SET include_expenses=0 WHERE id=?').run(rule.id);
+    const worker=workers[0];
+    const receipt=repo.createExpense(worker,{projectId:project.id,spentOn:day,currency:'EUR',amountMinor:1500n,description:'Stream test receipt',category:'hotel',whoPaid:'worker',receiptRequired:false});
+    repo.submitExpense(worker,receipt.id,receipt.version);
+    const version=Number(db.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(receipt.id)!.version);
+    quickInvoiceSetExpenseTreatment({sqlite:db.sqlite,repository:repo,v3,principal:owner},{projectId:project.id,source:{type:'expense',id:receipt.id,version},treatment:'reimbursable',markupBps:0,requestKey:'switch-'+receipt.id});
+    repo.operationalApproveExpense(owner,receipt.id,'approved');
+    if (!db.sqlite.prepare('SELECT finance_approved_at FROM expense WHERE id=?').get(receipt.id)!.finance_approved_at) repo.financeApproveExpense(finance,receipt.id);
+    await signIn(page,'owner');
+    const href=portal('/billing?'+new URLSearchParams({newInvoice:'1',project:project.id,billingRuleId:expenseRule.id,periodStart:'2026-12-03',periodEnd:'2026-12-09',lang:'en'}));
+    await page.goto(href);
+    await page.getByRole('button',{name:'Pick individual hours and expenses'}).click();
+    const composer=page.locator('[data-invoice-composer]:visible');
+    const stream=composer.locator('[data-composer-stream]');
+    await expect(stream).toHaveValue(expenseRule.id);
+    const receiptRow=composer.locator('#composer-source-'+receipt.id);
+    await receiptRow.getByRole('checkbox').check();
+    const switcher=composer.locator('[data-composer-switch-review]');
+    await composer.getByRole('button',{name:/Choose hours/}).click();
+    await expect(switcher).toContainText('Previously checked records removed: 1');
+    await expect(switcher).toContainText('Stream test receipt');
+    await switcher.getByRole('button',{name:'Keep current stream'}).click();
+    await expect(receiptRow.getByRole('checkbox')).toBeChecked();
+    await expect(stream).toHaveValue(expenseRule.id);
+    await stream.selectOption(rule.id);
+    const work=String(db.sqlite.prepare('SELECT id FROM time_entry WHERE project_id=? AND work_date=? LIMIT 1').get(project.id,day)!.id);
+    await switcher.locator('[data-stream-pick="'+work+'"]').check();
+    await switcher.getByRole('button',{name:'Switch billing stream'}).click();
+    await expect(composer.locator('#composer-source-'+work).getByRole('checkbox')).toBeChecked();
+    await expect(receiptRow).toHaveCount(0);
+    await expect(composer.getByLabel('From',{exact:true})).toHaveValue('2026-12-03');
+    await expect(composer.getByLabel('Through (included)',{exact:true})).toHaveValue('2026-12-09');
+    await composer.getByRole('button',{name:/Choose expenses/}).click();
+    await switcher.getByRole('button',{name:'Select visible records'}).click();
+    await switcher.getByRole('button',{name:'Switch billing stream'}).click();
+    await expect(receiptRow.getByRole('checkbox')).toBeChecked();
+    await composer.locator('[data-ready-preview]').click();
+    await expect(composer.locator('[data-ready-subtotal]')).toContainText('15.00');
+    await expect(stream).toHaveValue(expenseRule.id);
+    db.sqlite.prepare('UPDATE billing_rule SET enabled=0 WHERE id=?').run(rule.id);
+    await page.goto(href);
+    await page.getByRole('button',{name:'Pick individual hours and expenses'}).click();
+    await expect(composer.getByRole('link',{name:'Configure a compatible billing stream'})).toHaveAttribute('href',new RegExp(project.id+'.*tab=billing'));
+  } finally {db.sqlite.close();}
+});

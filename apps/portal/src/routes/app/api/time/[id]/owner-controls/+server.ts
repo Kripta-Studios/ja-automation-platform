@@ -65,6 +65,7 @@ const bodySchema = z.discriminatedUnion('operation', [
   z
     .object({
       operation: z.literal('edit'),
+      workerId: id.optional(),
       version,
       reason,
       workDate: z.iso.date(),
@@ -143,7 +144,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
   if (
     role !== 'owner_admin' &&
     !['mark_external', 'revert_external', 'external_income'].includes(input.operation) &&
-    !(backOffice && input.operation === 'edit')
+    !(backOffice && input.operation === 'edit' && input.workerId === undefined)
   )
     return json(
       { success: false, code: 'forbidden', invoice: null, correlationId },
@@ -218,6 +219,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
     else if (input.operation === 'edit')
       result = controls.editApprovedTime(context.principal, {
         timeEntryId: entry.data,
+        workerId: input.workerId,
         version: input.version,
         reason: input.reason,
         workDate: input.workDate,
@@ -305,7 +307,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
     const status = new OwnerTimeControls(context.sqlite).status(context.principal, entry.data);
     const row = context.sqlite
       .prepare(
-        `SELECT id,version,approval_state,work_date,category,minutes,start_time,end_time,
+        `SELECT id,version,worker_id,approval_state,work_date,category,minutes,start_time,end_time,
                 break_minutes,activity_summary FROM time_entry WHERE id=?`,
       )
       .get(entry.data) as Record<string, string | number | null> | undefined;
@@ -317,6 +319,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
         status,
         record: {
           id: String(row.id),
+          worker_id: String(row.worker_id),
           version: Number(row.version),
           approval_state: String(row.approval_state),
           work_date: String(row.work_date),

@@ -654,7 +654,7 @@
     </details>
   {/if}
   {#if isOwner && status.clientChargeCorrections?.length}
-    <details class="eoc-block" open={startEditing} data-expense-adjustments>
+    <details class="eoc-block" open={startEditing} id="expense-client-adjustments" data-expense-adjustments>
       <summary>{c('chargeCorrections')}</summary>
       {#each status.clientChargeCorrections as charge (charge.invoiceId)}
         <ExpenseClientChargeCorrection {id} version={status.version} {charge} {locale} />
@@ -666,6 +666,14 @@
       locked={Boolean(status.blocks.classify || status.draftInvoice)} onSaved={async () => {
         if (onchanged) onchanged('classify'); else await invalidateAll();
       }} />
+    {#if isOwner && status.clientChargeCorrections?.length}
+      <a href="#expense-client-adjustments" onclick={() => {
+        const panel = document.getElementById('expense-client-adjustments');
+        if (panel instanceof HTMLDetailsElement) { panel.open = true; panel.querySelector('summary')?.focus(); }
+      }}>{c('chargeCorrections')}</a>
+    {:else if status.blocks.classify}
+      {@render blockedAction(status.blocks.classify)}
+    {/if}
   {/if}
   {#if done}<p class={showFollowUp ? 'eoc-done' : 'visually-hidden'} role="status" data-owner-expense-status>{done}</p>{/if}
 

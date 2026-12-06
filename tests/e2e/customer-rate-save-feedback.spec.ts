@@ -186,6 +186,8 @@ test('customer sale rate Save retains the actual values, repeated Save is idempo
       .locator('[data-saved-client-rate]')
       .getByRole('link', { name: 'Client labor rates' })
       .click();
+    await page.waitForURL(url => url.searchParams.get('view') === 'commercial' &&
+      url.searchParams.get('task') === 'Client labor rates' && url.searchParams.get('project') === project.id);
     await page.reload();
     const rates = page.locator('[aria-label="Client labor rates"]');
     await expect(rates).toContainText('70.00');

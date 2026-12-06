@@ -35,6 +35,7 @@ export type ProjectExpenseTotals = {
   /** "Worker only", one entry per original currency. */
   workerOnly: ExpenseTotalMoney[];
   workerOnlyCount: number;
+  workerReceipts: Array<ExpenseTotalMoney & { id: string; date: string; category: string }>;
 };
 
 export type ExpenseTotalsRow = {
@@ -83,6 +84,7 @@ export function summarizeExpenseTotals(
   const clientReceipts: ProjectExpenseTotals['clientReceipts'] = [];
   let noRateCount = 0;
   let workerOnlyCount = 0;
+  const workerReceipts: ProjectExpenseTotals['workerReceipts'] = [];
   const noRate = new Map<string, bigint>();
   const workerOnly = new Map<string, bigint>();
   for (const row of rows) {
@@ -90,6 +92,7 @@ export function summarizeExpenseTotals(
     if (!row.billable) {
       workerOnly.set(row.currency, (workerOnly.get(row.currency) ?? 0n) + BigInt(row.amountMinor));
       workerOnlyCount += 1;
+      if (row.source) workerReceipts.push({ ...row.source, currency: row.currency, amountMinor: row.amountMinor });
     } else if (row.projectAmountMinor !== null && exact.test(row.projectAmountMinor)) {
       client += BigInt(row.projectAmountMinor);
       clientCount += 1;
@@ -109,6 +112,7 @@ export function summarizeExpenseTotals(
     clientNoRate: { count: noRateCount, amounts: perCurrency(noRate) },
     workerOnly: perCurrency(workerOnly),
     workerOnlyCount,
+    workerReceipts,
   };
 }
 

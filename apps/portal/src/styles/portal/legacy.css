@@ -586,6 +586,15 @@ select {
   gap: 1rem;
 }
 
+.account-security-fact summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+  text-decoration: underline;
+}
+.account-security-fact[open] {
+  max-width: 32rem;
+}
 .security-method-heading h3 {
   margin: 0.25rem 0 0;
   color: var(--ja-graphite);

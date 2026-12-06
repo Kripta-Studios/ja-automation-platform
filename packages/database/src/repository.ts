@@ -472,6 +472,7 @@ export type ReadinessReason = Readonly<{
 }>;
 
 type BillingTimeRow = Readonly<{
+  client_hourly_override_minor?: number | null;
   id: string;
   project_id: string;
   worker_id: string;
@@ -7702,7 +7703,9 @@ export class PortalRepository {
     const rows = this.sqlite
       .prepare(
         `SELECT id,project_id,worker_id,work_date,category,activity_code,minutes,
-                activity_summary,approval_state,billability_state,invoice_id,version
+                activity_summary,approval_state,billability_state,invoice_id,version,
+                CASE WHEN client_hourly_override_currency=(SELECT currency FROM project WHERE id=time_entry.project_id)
+                     THEN client_hourly_override_minor END AS client_hourly_override_minor
          FROM time_entry
          WHERE project_id=? AND work_date BETWEEN ? AND ?
            AND approval_state NOT IN ('rejected','void')
@@ -8110,6 +8113,7 @@ export class PortalRepository {
       componentLeftOut(this.invoiceOverrideScope?.value ?? null, row.worker_id, 'overtime')
     )
       return 0n;
+    if (row.client_hourly_override_minor != null && this.billingSliceClientUnit(projectId, slice) === 'hourly') return BigInt(row.client_hourly_override_minor);
     if (slice.category === 'double_time')
       return this.doubleTimeSliceClientRate(principal, projectId, slice, execution, billingRuleId);
     if (slice.category === 'overtime') {
@@ -11765,7 +11769,9 @@ export class PortalRepository {
     input: Readonly<{
       originalInvoiceId: string;
       adjustmentType: 'credit' | 'debit' | 'correction';
+      /** Gross amount. Tax is unsigned except for a zero-gross net/tax reclassification. */
       amountMinor: bigint;
+      taxMinor?: bigint;
       reason?: string;
       idempotencyKey?: string;
     }>,
@@ -11773,7 +11779,12 @@ export class PortalRepository {
     this.assertActive(principal);
     if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
     this.assertLiveSession(principal);
-    if (input.amountMinor === 0n) throw new ValidationError('Adjustment amount must be non-zero');
+    const taxMagnitude = input.taxMinor ?? 0n;
+    const taxOnly = input.amountMinor === 0n && input.adjustmentType === 'correction' && taxMagnitude !== 0n;
+    if (input.amountMinor === 0n && !taxOnly) throw new ValidationError('Adjustment amount must be non-zero');
+    const grossMagnitude = input.amountMinor < 0n ? -input.amountMinor : input.amountMinor;
+    if (!taxOnly && (taxMagnitude < 0n || taxMagnitude > grossMagnitude))
+      throw new ValidationError('Adjustment tax must be between zero and the gross amount');
     const reason = assertText(storedAuditReason(input.reason), 'Adjustment reason', 2000);
     const idempotencyKey =
       input.idempotencyKey?.trim() ||
@@ -11784,6 +11795,7 @@ export class PortalRepository {
             adjustmentType: input.adjustmentType,
             amountMinor: input.amountMinor.toString(),
             reason,
+            ...(input.taxMinor === undefined ? {} : { taxMinor: taxMagnitude.toString() }),
           }),
         )
         .digest('hex')}`;
@@ -11793,7 +11805,7 @@ export class PortalRepository {
       const existing = this.sqlite
         .prepare(
           `SELECT ia.id adjustment_id,ia.original_invoice_id,ia.adjustment_invoice_id,
-                  ia.adjustment_type,ia.reason,i.subtotal_minor
+                  ia.adjustment_type,ia.reason,i.total_minor,i.tax_minor
            FROM invoice_adjustment ia JOIN invoice i ON i.id=ia.adjustment_invoice_id
            WHERE ia.idempotency_key=?`,
         )
@@ -11804,7 +11816,8 @@ export class PortalRepository {
             adjustment_invoice_id: string;
             adjustment_type: string;
             reason?: string;
-            subtotal_minor: number;
+            total_minor: number;
+            tax_minor: number;
           }
         | undefined;
       const requestedSignedAmount =
@@ -11815,12 +11828,15 @@ export class PortalRepository {
               ? -input.amountMinor
               : input.amountMinor
             : input.amountMinor;
+      const signedTax = requestedSignedAmount < 0n ? -taxMagnitude : taxMagnitude;
+      const signedNet = requestedSignedAmount - signedTax;
       if (existing) {
         if (
           existing.original_invoice_id !== input.originalInvoiceId ||
           existing.adjustment_type !== input.adjustmentType ||
           existing.reason !== reason ||
-          BigInt(existing.subtotal_minor) !== requestedSignedAmount
+          BigInt(existing.total_minor) !== requestedSignedAmount ||
+          BigInt(existing.tax_minor) !== signedTax
         )
           throw new ConflictError(
             'Adjustment idempotency key was already used for another command',
@@ -11833,7 +11849,7 @@ export class PortalRepository {
       }
       const original = this.sqlite
         .prepare(
-          "SELECT id,project_id,billing_rule_id,currency,period_start,period_end,state,CAST(total_minor AS TEXT) total_minor FROM invoice WHERE id=? AND state IN ('issued','sent','partially_paid','paid','overdue')",
+          "SELECT id,project_id,billing_rule_id,currency,period_start,period_end,state,CAST(total_minor AS TEXT) total_minor,CAST(tax_minor AS TEXT) tax_minor FROM invoice WHERE id=? AND state IN ('issued','sent','partially_paid','paid','overdue')",
         )
         .get(input.originalInvoiceId) as
         | {
@@ -11845,9 +11861,22 @@ export class PortalRepository {
             period_end: string;
             state: string;
             total_minor: string;
+            tax_minor: string;
           }
         | undefined;
       if (!original) throw new ValidationError('Issued original invoice required');
+      if (input.taxMinor !== undefined && requestedSignedAmount <= 0n) {
+        const previous = this.sqlite.prepare(
+          `SELECT CAST(i.total_minor AS TEXT) gross,CAST(i.tax_minor AS TEXT) tax
+             FROM invoice_adjustment a JOIN invoice i ON i.id=a.adjustment_invoice_id
+            WHERE a.original_invoice_id=? AND i.total_minor<=0
+              AND i.state NOT IN ('cancelled','void','superseded')`,
+        ).all(original.id);
+        const remainingGross = previous.reduce((total,row)=>total+BigInt(String(row.gross)),BigInt(original.total_minor)) + requestedSignedAmount;
+        const remainingTax = previous.reduce((total,row)=>total+BigInt(String(row.tax)),BigInt(original.tax_minor)) + signedTax;
+        if (remainingTax<0n || remainingTax>remainingGross)
+          throw new ValidationError('Adjustment exceeds the remaining net or tax on the original invoice');
+      }
       if (requestedSignedAmount < 0n) {
         const originalGross = BigInt(original.total_minor);
         const requestedCredit = -requestedSignedAmount;
@@ -11859,7 +11888,7 @@ export class PortalRepository {
               `SELECT CAST(i.total_minor AS TEXT) amount
                  FROM invoice_adjustment ia
                  JOIN invoice i ON i.id=ia.adjustment_invoice_id
-                WHERE ia.original_invoice_id=? AND i.total_minor<0 AND i.state!='void'`,
+                WHERE ia.original_invoice_id=? AND i.total_minor<0 AND i.state NOT IN ('cancelled','void','superseded')`,
             )
             .all(original.id) as Array<{ amount: string }>
         ).reduce((sum, row) => sum - BigInt(row.amount), 0n);
@@ -11881,8 +11910,8 @@ export class PortalRepository {
           'adjustment',
           'draft',
           original.currency,
-          safeInteger(signedAmount),
-          0,
+          safeInteger(signedNet),
+          safeInteger(signedTax),
           safeInteger(signedAmount),
           original.period_start,
           original.period_end,
@@ -11894,12 +11923,27 @@ export class PortalRepository {
         `${input.adjustmentType.toUpperCase()} · ${reason}`,
         1,
         1,
-        safeInteger(signedAmount),
-        signedAmount,
+        safeInteger(signedNet),
+        signedNet,
         'adjustment',
         adjustmentId,
-        { originalInvoiceId: original.id, adjustmentType: input.adjustmentType, reason },
+        { originalInvoiceId: original.id, adjustmentType: input.adjustmentType, reason,
+          ...(input.taxMinor === undefined ? {} : { taxCorrection: {
+            net: signedNet.toString(), tax: signedTax.toString(), gross: signedAmount.toString(),
+          } }),
+        },
       );
+      if (input.taxMinor !== undefined) {
+        const exactBps = signedNet !== 0n && signedTax * signedNet >= 0n && (signedTax*10000n)%signedNet === 0n
+          ? (signedTax*10000n)/signedNet : null;
+        this.sqlite.prepare(
+          `UPDATE invoice_line SET unit_amount_minor=?,net_amount_minor=?,tax_minor=?,
+                   tax_amount_minor=?,gross_amount_minor=?,tax_bps=? WHERE invoice_id=? AND source_id=?`,
+        ).run(safeInteger(signedNet),safeInteger(signedNet),safeInteger(signedTax),
+          safeInteger(signedTax),safeInteger(signedAmount),
+          exactBps!==null && exactBps<=BigInt(Number.MAX_SAFE_INTEGER) ? Number(exactBps) : null,
+          invoiceId,adjustmentId);
+      }
       this.insertInvoiceSource(invoiceId, 'adjustment', adjustmentId, 1);
       this.rebuildInvoiceCommercialManifest(invoiceId, 'adjustment', timestamp);
       this.sqlite
@@ -11923,6 +11967,8 @@ export class PortalRepository {
         originalInvoiceId: original.id,
         adjustmentType: input.adjustmentType,
         amountMinor: signedAmount.toString(),
+        netMinor: signedNet.toString(),
+        taxMinor: signedTax.toString(),
       });
       return { id: invoiceId, adjustmentId, created: true };
     });
@@ -14365,8 +14411,16 @@ export class PortalRepository {
       let sum = 0n;
       for (const line of lines) {
         const value = BigInt(lineTax(line) ?? 0);
-        if (value !== 0n && !taxableInvoiceHours(line))
-          throw new ConflictError(`Invoice line ${line.id} is taxed but is not an hours line`);
+        if (value !== 0n && !taxableInvoiceHours(line)) {
+          const correction = invoice.stream_type === 'adjustment' && line.source_type === 'adjustment'
+            ? JSON.parse(line.snapshot_json).taxCorrection : null;
+          const linked = correction && this.sqlite.prepare(
+            'SELECT 1 FROM invoice_adjustment WHERE id=? AND adjustment_invoice_id=?'
+          ).get(line.source_id,invoice.id);
+          if (!linked || correction.tax !== value.toString() || correction.net !== String(line.subtotal_minor)
+              || correction.gross !== String(line.gross_amount_minor) || BigInt(line.subtotal_minor) + value !== BigInt(correction.gross))
+            throw new ConflictError(`Invoice line ${line.id} is taxed but is not an hours line or verified adjustment`);
+        }
         sum += value;
       }
       if (sum !== BigInt(invoice.tax_minor))

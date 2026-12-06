@@ -69,12 +69,13 @@ function migrationsWhere(label: string, keep: (version: number) => boolean) {
   return directory;
 }
 
-// Objects added after 0104 by 0107 and 0108 in both scenarios.
+// Objects added after 0104 by 0107, 0108 and 0110 in both scenarios.
 const LATER_OBJECTS = [
   'external_invoice_income',
   'external_invoice_income_time_uq',
   'external_invoice_income_expense_uq',
   'dated_project_commercial_policy',
+  'time_entry_rate_reassignment',
 ];
 
 const SCENARIOS = [
@@ -131,7 +132,7 @@ describe('client offices migration 104', () => {
     f.sqlite = createDatabase(join(f.directory, 'app.db')).sqlite;
     const sqlite = f.sqlite;
     expect(sqlite.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
-      version: 109,
+      version: 110,
     });
     expect(
       sqlite
@@ -140,12 +141,12 @@ describe('client offices migration 104', () => {
         )
         .all(),
     ).toEqual(metadata);
-    // The rebuilt metadata table still admits every reviewed version up to 109.
+    // The rebuilt metadata table still admits every reviewed version up to 110.
     expect(
       sqlite
         .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='migration_contract_metadata'")
         .get(),
-    ).toMatchObject({ sql: expect.stringContaining('BETWEEN 19 AND 109') });
+    ).toMatchObject({ sql: expect.stringContaining('BETWEEN 19 AND 110') });
     expect(
       sqlite
         .prepare('SELECT migration_name FROM migration_contract_metadata WHERE migration_version=104')

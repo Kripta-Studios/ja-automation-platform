@@ -8037,6 +8037,7 @@ const extraExact: Record<string, readonly [string, string]> = {
   FROM: ['DESDE', 'DE'],
   'FX rate (basis points)': ['Tipo de cambio (puntos básicos)', 'Taxa de câmbio (pontos-base)'],
   'Fixed addition per hour': ['Suplemento fijo por hora', 'Adicional fixo por hora'],
+  'Fixed price': ['Precio fijo', 'Preço fixo'],
   'Fixed price · minor units': ['Precio fijo · unidades menores', 'Preço fixo · unidades menores'],
   'Fixed rate': ['Tarifa fija', 'Tarifa fixa'],
   'Generate pack': ['Generar paquete', 'Gerar pacote'],

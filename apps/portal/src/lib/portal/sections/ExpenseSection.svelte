@@ -384,6 +384,13 @@
   let editing = $state<Row | null>(null);
   /** Inline "Delete this draft?" step before the destructive post. */
   let confirmingDelete = $state(false);
+  let deleteDraftButton = $state<HTMLButtonElement>();
+  let keepDraftButton = $state<HTMLButtonElement>();
+  async function confirmDraftDeletion(open: boolean) {
+    confirmingDelete = open;
+    await tick();
+    (open ? keepDraftButton : deleteDraftButton)?.focus();
+  }
   let fDate = $state('');
   let fProject = $state('');
   let fWorker = $state('');
@@ -2178,7 +2185,9 @@
     </form>
     </div>
   {/key}
-  {#if mode === 'edit' && editing}
+  {#if mode === 'edit' && editing && text(editing, 'crew_recorded_by_user_id')}
+    <a class="secondary-button" href={detailHref(editing)}>{c('crewDraftActions')}</a>
+  {:else if mode === 'edit' && editing}
     <form
       method="POST"
       action="?/deleteDraft"
@@ -2200,13 +2209,10 @@
         <div class="xp-delete-confirm" role="alertdialog" aria-label={c('deleteConfirm')} data-testid="expense-delete-confirm">
           <p>{c('deleteConfirm')}</p>
           <button type="submit" class="destructive-button" data-testid="expense-delete-yes">{c('deleteYes')}</button>
-          <button type="button" class="secondary" onclick={() => (confirmingDelete = false)}>{c('deleteKeep')}</button>
+          <button type="button" class="secondary" bind:this={keepDraftButton} onclick={() => confirmDraftDeletion(false)}>{c('deleteKeep')}</button>
         </div>
       {:else}
-        <button type="button" class="destructive-button" onclick={() => {
-            confirmingDelete = true;
-            setTimeout(() => document.querySelector('[data-testid="expense-delete-confirm"]')?.scrollIntoView({ block: 'nearest' }), 0);
-          }}
+        <button type="button" class="destructive-button" bind:this={deleteDraftButton} onclick={() => confirmDraftDeletion(true)}
           data-testid="expense-delete-draft"
           >{c('deleteDraft')}</button
         >

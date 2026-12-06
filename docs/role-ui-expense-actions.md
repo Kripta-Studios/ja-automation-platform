@@ -25,3 +25,24 @@ In **Approvals → Expenses**, the desktop owner pressed Enter on a submitted EU
 The same owner overview workflow passed at 360 px, including editing and deleting the eligible receipt. On desktop, a worker opened their own draft from the amount, changed and saved its description, then opened an approved receipt and saw its detail without owner controls. All four scheduled Chromium checks passed. The worker and approval-queue checks ran on desktop only. Eleven overview unit tests passed, including a mixed-currency, mixed-status intersection.
 
 No authenticated production session, translated interface, screen reader, crew-chief or auditor account was exercised in this check. The download link carried the selected currency. File contents and review-queue reimbursement and client-charge links were not exercised.
+
+## Expense CRUD and issued-charge review
+
+The December 6 deployed inventory contains 1,997 observations across 14 expense, expense approval and project-expense URLs. These include repeated navigation, labels and controls appearing in multiple states. It recorded 133 successful observations, 16 gaps and 1,848 unverified observations. Its baseline applies to the deployment captured in that file.
+
+The 16 flagged observations cover the receipt's reported and converted amounts, project client and worker-only expense totals, per-person rows across currencies and dates, and a time subtotal shown in two approval views. The local browser journeys below have a narrower scope. Counts from the inventory are not browser pass counts.
+
+For a never-submitted personal draft, open **Expenses → Add & submit**, press its amount, then **Delete draft**. The first prompt focuses **Keep it**. **Yes, delete** permanently removes the draft. A crew-recorded receipt instead links to its detail, which presents withdrawal options based on the record and your permissions.
+
+On an approved receipt, **Owner controls** shows who paid the vendor. **Reimburse [person]** controls the worker entitlement. **Charge the client** controls billing eligibility. On an issued receipt, open the invoice under the charge corrections section. The original amount expands to show source lines, net and tax. Current issued charge shows applied receipt adjustments. Payments opens recorded and reversed cash and links to the payment ledger. Outstanding shows all invoice lines, net payments and applied credits.
+
+
+On **Projects → [project] → Expenses**, **Worker only** opens the contributing receipts in each original currency. In the person table, press a monthly or all-time amount for its receipt list. The monthly list includes sent receipts dated within the project’s current month through today. The all-time list also includes active drafts. An empty monthly total opens an empty-state explanation. On a receipt with a verified project-currency amount, press that amount to compare it with the original currency.
+
+Desktop Chromium on a disposable build verified that a worker could create three €12.50 tickets, reopen the draft, change it to two €14 tickets, and reopen it at €28. Keeping the draft cancelled deletion and retained the row. Confirming deletion removed the row from the register after reload and from the database.
+
+An owner saved **Reimburse = No** and **Charge the client = Yes** on a €150 receipt. Both choices survived a reload. Finance Ready showed the receipt at €150. The owner selected just that receipt, created the €150 draft and issued it. Back on the receipt the client decision was locked. After returning to Finance Ready, the receipt was absent. Database read-back found a single invoice source and no worker reimbursement override granting payment.
+
+The issued-charge browser check used three EUR receipts of €175, €175 and €700 on one €1,050 invoice. The owner expanded the €700 original charge, current charge, €0 payments and €1,050 outstanding. Entering €701 tax was refused. Entering €35 included tax on the same €700 gross showed €665 net and €35 tax. The owner staged and issued a correction with −€35 net, +€35 tax and zero gross. Reopening the receipt showed €700, €35 included tax and €1,050 outstanding. The original invoice retained its €1,050 net, zero original tax and its sent state.
+
+Desktop Chromium also verified that the receipt’s direct adjustment link opened the correction controls. After issuing the tax correction, changing the proposed gross from €700 to €350 recalculated the included tax from €35 to €17.50 and displayed €332.50 net. This second change was previewed only.

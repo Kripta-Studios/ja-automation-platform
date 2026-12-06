@@ -237,7 +237,7 @@ test('Payments currency breakdown links its EUR contribution, remaining balance 
     await expect(calculation).toContainText(/[-−][^0-9]*25[.,]00/);
     await expect(calculation).toContainText(/1[, .]?765[.,]00/);
     await expect(row.locator('[data-record-payment-open]')).toBeVisible();
-    await calculation.getByRole('link').click();
+    await calculation.locator('a[href$="#invoice-line-items"]').last().click();
     await expect(page).toHaveURL(/#invoice-line-items$/);
     for (const [description] of items) {
       await expect(page.locator('#invoice-line-items')).toContainText(description);

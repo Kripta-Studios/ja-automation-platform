@@ -583,10 +583,10 @@
                         {' '}· {row.primaryContact.name}{/if}</small
                     >
                   </a>
-                  <span class="client-row__projects">{projectsLabel(row.openProjects)}</span>
+                  <a class="client-row__projects" href={`${base}/app/clients/${encodeURIComponent(row.id)}?lang=${problemLocale}&projectScope=open#client-projects-title`}>{projectsLabel(row.openProjects)}</a>
                   {#if row.owed}
-                    <span class="client-row__owed" class:is-owed={row.owed.length > 0}
-                      >{row.owed.length ? `${sc('owed')}: ${owedLabel(row.owed)}` : sc('nothingOwed')}</span
+                    <a href={`${base}/app/clients/${encodeURIComponent(row.id)}?lang=${problemLocale}&invoiceScope=outstanding#client-invoices-title`} class="client-row__owed" class:is-owed={row.owed.length > 0}
+                      >{row.owed.length ? `${sc('owed')}: ${owedLabel(row.owed)}` : sc('nothingOwed')}</a
                     >
                   {/if}
                   {#if row.status !== 'active'}

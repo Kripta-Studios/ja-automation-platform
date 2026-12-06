@@ -89,6 +89,7 @@
   import TimeSection from './portal/sections/TimeSection.svelte';
   import ExpenseSection from './portal/sections/ExpenseSection.svelte';
   import ReportSection from './portal/sections/ReportSection.svelte';
+  import { projectUxRound2Text } from './portal/project-ux-round2-copy';
   import ProjectSection, {
     type ProjectLifecycleAction,
   } from './portal/sections/ProjectSection.svelte';
@@ -6492,6 +6493,18 @@
                   </div>
                   <span>{projectCopy(locale, 'open')} <DirectionIcon /></span>
                 </a>
+                {#if data.user.role === 'owner_admin'}
+                  {@const count = data.projectAssignmentCounts?.[String(row.id)]?.workers ?? 0}
+                  {@const projectPath = base + '/app/projects/' + encodeURIComponent(String(row.id)) + '?lang=' + encodeURIComponent(locale)}
+                  <nav class="project-register-facts" aria-label={projectPickLabel(row)}>
+                    <a href={projectPath + '&tab=team'} aria-label={projectUxRound2Text(locale,'activeTeam') + ' · ' + count + ' · ' + projectPickLabel(row)}>
+                      {projectUxRound2Text(locale,'activeTeam')} · {count}
+                    </a>
+                    <a href={projectPath + '&tab=settings&group=details'}>
+                      {translate('Schedule')} · {row.start_date || row.planned_end_date ? [row.start_date, row.planned_end_date].filter(Boolean).join(' → ') : translate('Not scheduled')}
+                    </a>
+                  </nav>
+                {/if}
                 {#if canManageProjects}
                   <details
                     id={`project-register-${row.id}`}

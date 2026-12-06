@@ -20,6 +20,7 @@ test('Owner opens the sources behind directory counts and a project setting', as
   const project=e2eLifecycleFixturesFor(testInfo.project.name).project;
   await page.goto(portal('/projects?lang=en&q='+encodeURIComponent(project.projectNumber)));
   const roster=page.locator('a[href*="'+project.id+'"][href*="tab=team"][aria-label]').filter({visible:true}).first();
+  await expect(roster).toBeVisible();
   await roster.click();
   await expect(page.locator('#project-panel-team')).toBeVisible();
   await page.goBack();

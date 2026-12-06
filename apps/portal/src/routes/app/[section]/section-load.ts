@@ -1121,21 +1121,26 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           }));
         const payExpenses = context.repository
           .listWorkerStatementExpenses(context.principal, periodStart, periodEnd)
-          .map((row) => ({
-            id: row.id,
-            projectNumber: row.projectNumber,
-            spentOn: row.spentOn,
-            vendor: row.vendor,
-            description: row.description,
-            category: row.category,
-            settlementCorrection: row.settlementCorrection,
-            reimbursementAmountMinor: row.reimbursementAmountMinor,
-            currency: row.currency,
-            approvalState: row.approvalState,
-            reimbursementState: row.reimbursementState,
-            expectedReimbursementOn: row.expectedReimbursementOn,
-            reimbursedAt: row.reimbursedAt,
-          }));
+          .map((row) => {
+            const balance = workerPayOutstanding([], [row])[0];
+            return {
+              id: row.id,
+              projectNumber: row.projectNumber,
+              spentOn: row.spentOn,
+              vendor: row.vendor,
+              description: row.description,
+              category: row.category,
+              settlementCorrection: row.settlementCorrection,
+              reimbursementAmountMinor: row.reimbursementAmountMinor,
+              currency: row.currency,
+              approvalState: row.approvalState,
+              reimbursementState: row.reimbursementState,
+              expectedReimbursementOn: row.expectedReimbursementOn,
+              reimbursedAt: row.reimbursedAt,
+              outstandingMinor: balance && balance.reimbursementMinor !== '0' ? balance.reimbursementMinor : null,
+              recoverableMinor: balance?.recoverableMinor ?? null,
+            };
+          });
 
         return {
           ...common,

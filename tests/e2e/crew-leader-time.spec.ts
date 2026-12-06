@@ -167,6 +167,13 @@ test('owner grants project crew; chief logs shared and individual actual hours',
     } finally {
       checkDb.sqlite.close();
     }
+    await chiefPage.goto(portal(`/crew?project=${projectId}&mode=week&week=${today}`));
+    await chiefPage.locator('.sheet-actions-total a[href="#crew-week-hours-table"]').click();
+    await expect(chiefPage.locator('#crew-week-hours-table')).toBeInViewport();
+    const dayTotal = chiefPage.locator(`[data-testid="crew-week-table"] tfoot a[href*="date=${today}"]`);
+    await expect(dayTotal).toContainText('18:30');
+    await dayTotal.click();
+    await expect(chiefPage.locator('.entry-list li')).toHaveCount(4);
     await expect(chiefPage.locator('main')).not.toContainText(/compensation|margin|client rate/i);
   } finally {
     await chiefContext.close();

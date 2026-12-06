@@ -513,6 +513,29 @@
     return typeof localized.message === 'string' ? localized.message : '';
   }
 
+  const payFocus = $derived($page.url.searchParams.get('payFocus') ?? '');
+  const payCurrency = $derived($page.url.searchParams.get('refundCurrency') ?? '');
+  const payRefundCurrencies = $derived([...new Set([
+    ...(data.pay?.currencyBreakdown ?? (data.pay ? [data.pay] : [])).map((row) => row.currency),
+    ...(data.payOutstanding ?? []).map((row) => row.currency),
+  ])]);
+  function statementHref(focus: string, anchor: string, currency = '') {
+    const url = new URL($page.url);
+    if (focus) url.searchParams.set('payFocus', focus);
+    else url.searchParams.delete('payFocus');
+    if (currency) url.searchParams.set('refundCurrency', currency);
+    else url.searchParams.delete('refundCurrency');
+    return url.pathname + url.search + '#' + anchor;
+  }
+  const payActivityRows = $derived((data.payActivities ?? []).filter((row) =>
+    payFocus === 'approved' ? ['approved', 'locked'].includes(String(row.approvalState))
+      : payFocus === 'waiting' ? row.approvalState === 'submitted'
+      : payFocus === 'returned' ? row.approvalState === 'needs_changes' : true,
+  ));
+  const payRefundRows = $derived((data.payExpenses ?? []).filter((row) =>
+    payFocus === 'refunds' ? row.currency === payCurrency && row.outstandingMinor != null
+      : payFocus === 'recoverable' ? row.currency === payCurrency && row.recoverableMinor != null : true,
+  ));
   /** T78 (round 2): My Pay dates in the viewer's language, never ISO. */
   const payDay = (value: unknown): string => {
     const day = String(value ?? '');
@@ -4770,33 +4793,38 @@
           {#if data.compensationHidden}
             <!-- Owner request 2026-11-29: hours and refunds only, no pay amounts (no rates). -->
             <div class="pay-summary-grid" data-pay-amounts-hidden>
-              <a class="pay-summary-tile is-earned" href="{base}/app/time?lang={locale}">
+              <a class="pay-summary-tile is-earned" href={statementHref('approved', 'pay-activity-title')}>
                 <span>{paySummaryText(locale, 'approvedHours')}</span>
                 <strong>{hoursFromMinutes(data.pay.approvedMinutes)}</strong>
                 <small>{paySummaryText(locale, 'approvedHoursHint')}</small>
               </a>
-              <a class="pay-summary-tile" href="{base}/app/time?mode=week&lang={locale}">
+              <a class="pay-summary-tile" href={statementHref('waiting', 'pay-activity-title')}>
                 <span>{paySummaryText(locale, 'waiting')}</span>
                 <strong>{hoursFromMinutes(data.pay.pendingMinutes)}</strong>
                 <small>{paySummaryText(locale, 'pendingHoursHint')}</small>
-                {#if (data.pay.returnedMinutes ?? 0) > 0}<small data-pay-returned
-                    >{paySummaryText(locale, 'returned', {
-                      hours: hoursFromMinutes(data.pay.returnedMinutes ?? 0),
-                    })}</small
-                  >{/if}
               </a>
-              {#each data.pay.currencyBreakdown ?? [data.pay] as amount (amount.currency)}
-                {@const outstanding = (data.payOutstanding ?? []).find((row) => row.currency === amount.currency)}
+              {#if (data.pay.returnedMinutes ?? 0) > 0}
+                <a class="pay-summary-tile" href={statementHref('returned', 'pay-activity-title')} data-pay-returned>
+                  {paySummaryText(locale, 'returned', { hours: hoursFromMinutes(data.pay.returnedMinutes ?? 0) })}
+                </a>
+              {/if}
+              {#each payRefundCurrencies as currency (currency)}
+                {@const outstanding = (data.payOutstanding ?? []).find((row) => row.currency === currency)}
                 {@const refunds = outstanding?.reimbursementMinor || '0'}
-                <a class="pay-summary-tile" href="{base}/app/expenses?lang={locale}">
+                <a class="pay-summary-tile" href={statementHref('refunds', 'pay-reimbursements-title', currency)}>
                   <span
-                    >{paySummaryText(locale, 'refundsOwed')}{#if (data.pay.currencyBreakdown?.length ?? 1) > 1}
-                      {' '}· {amount.currency}{/if}</span
+                    >{paySummaryText(locale, 'refundsOwed')}{#if payRefundCurrencies.length > 1}
+                      {' '}· {currency}{/if}</span
                   >
-                  <strong>{paymentMoney(refunds, amount.currency, documentLanguage(locale))}</strong>
-                  {#if outstanding?.recoverableMinor}<small>{translate('Reimbursement overpayment')}: {paymentMoney(outstanding.recoverableMinor, amount.currency, documentLanguage(locale))}</small>{/if}
+                  <strong>{paymentMoney(refunds, currency, documentLanguage(locale))}</strong>
                   <small>{paySummaryText(locale, 'refundsHint')}</small>
                 </a>
+                {#if outstanding?.recoverableMinor}
+                  <a class="pay-summary-tile" href={statementHref('recoverable', 'pay-reimbursements-title', currency)}>
+                    <span>{translate('Reimbursement overpayment')}</span>
+                    <strong>{paymentMoney(outstanding.recoverableMinor, currency, documentLanguage(locale))}</strong>
+                  </a>
+                {/if}
               {/each}
             </div>
             {#if (data.pay.extras ?? []).length}
@@ -5134,7 +5162,10 @@
                     )}
               </p>
             </div>
-            <span>{data.payActivities?.length ?? 0} {translate((data.payActivities?.length ?? 0) === 1 ? 'entry' : 'entries')}</span>
+            {#if ['approved', 'waiting', 'returned'].includes(payFocus)}
+              <a href={statementHref('', 'pay-activity-title')}>{paySummaryText(locale, 'allActivities')}</a>
+            {/if}
+            <span>{payActivityRows.length} {translate(payActivityRows.length === 1 ? 'entry' : 'entries')}</span>
           </div>
           <TableRegion
             class="table-wrap worker-pay-table"
@@ -5154,9 +5185,9 @@
                 </tr>
               </thead>
               <tbody>
-                {#each data.payActivities ?? [] as activity}
+                {#each payActivityRows as activity}
                   <tr>
-                    <td>{String(activity.date ?? '—')}</td>
+                    <td><a href={`${base}/app/time/${encodeURIComponent(String(activity.id))}?lang=${locale}`}>{String(activity.date ?? '—')}</a></td>
                     <td
                       >{String(activity.projectNumber ?? '—')} · {String(
                         activity.projectName ?? '',
@@ -5297,7 +5328,10 @@
                     )}
               </p>
             </div>
-            <span>{data.payExpenses?.length ?? 0} {translate((data.payExpenses?.length ?? 0) === 1 ? 'entry' : 'entries')}</span>
+            {#if payFocus === 'refunds' || payFocus === 'recoverable'}
+              <a href={statementHref('', 'pay-reimbursements-title')}>{paySummaryText(locale, 'allRefunds')}</a>
+            {/if}
+            <span>{payRefundRows.length} {translate(payRefundRows.length === 1 ? 'entry' : 'entries')}</span>
           </div>
           <TableRegion
             class="table-wrap worker-pay-table"
@@ -5318,7 +5352,7 @@
                 </tr>
               </thead>
               <tbody>
-                {#each data.payExpenses ?? [] as expense}
+                {#each payRefundRows as expense}
                   <tr>
                     <td>{String(expense.spentOn ?? '—')}</td>
                     <td>{String(expense.projectNumber ?? '—')}</td>
@@ -5342,13 +5376,11 @@
                     >
                     <td>{String(expense.expectedReimbursementOn ?? translate('Not scheduled'))}</td>
                     <td>{expense.reimbursedAt ? String(expense.reimbursedAt).slice(0, 10) : translate('Not reimbursed yet')}</td>
-                    <td
-                      >{paymentMoney(
-                        expense.reimbursementAmountMinor,
-                        String(expense.currency),
-                        documentLanguage(locale),
-                      )}</td
-                    >
+                    <td>
+                      <a href={`${base}/app/expenses/${encodeURIComponent(String(expense.id))}?lang=${locale}`}>
+                        {paymentMoney(payFocus === 'refunds' ? expense.outstandingMinor : payFocus === 'recoverable' ? expense.recoverableMinor : expense.reimbursementAmountMinor, String(expense.currency), documentLanguage(locale))}
+                      </a>
+                    </td>
                   </tr>
                 {:else}
                   <tr>

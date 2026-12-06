@@ -41,7 +41,7 @@ describe('Worker My Pay UI', () => {
 
   it('renders own activity detail and expected versus actual settlement dates', () => {
     for (const field of [
-      'data.payActivities',
+      'payActivityRows',
       'activity.activitySummary',
       'activity.actualMinutes',
       'activity.approvalState',
@@ -57,7 +57,7 @@ describe('Worker My Pay UI', () => {
 
   it('renders own reimbursement state, expected date, actual date, and amount', () => {
     for (const field of [
-      'data.payExpenses',
+      'payRefundRows',
       'expense.reimbursementState',
       'expense.expectedReimbursementOn',
       'expense.reimbursedAt',

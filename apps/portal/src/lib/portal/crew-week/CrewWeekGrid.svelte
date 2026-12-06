@@ -571,7 +571,7 @@
     <input type="hidden" name="reason" value={reason} />
 
     <div class="sheet-table-wrap" data-crew-week-scroll>
-      <table class="sheet-table" data-testid="crew-week-table">
+      <table class="sheet-table" id="crew-week-hours-table" tabindex="-1" data-testid="crew-week-table">
         <thead>
           <tr>
             <th scope="col" class="col-person">{t('Crew member')}</th>
@@ -629,7 +629,8 @@
           <tr>
             <th scope="row" class="col-person">{tw('dayTotal')}</th>
             {#each dayTotals as total, index (days[index])}
-              <td>{hm(total)}</td>
+              <td><a href={dayHref(days[index])}
+                aria-label={`${dayName(days[index], 'long')} · ${hm(total)} ${tw('hoursUnit')}`}>{hm(total)}</a></td>
             {/each}
             <td class="col-total week-total" data-testid="crew-week-total">{hm(weekTotal)}</td>
           </tr>
@@ -735,7 +736,7 @@
     <div class="sheet-actions" data-testid="crew-week-actions">
       <div class="sheet-actions-total">
         <span>{tw('weekTotal')}</span>
-        <strong>{hm(weekTotal)} {tw('hoursUnit')}</strong>
+        <a href="#crew-week-hours-table"><strong>{hm(weekTotal)} {tw('hoursUnit')}</strong></a>
         <small class:unsaved={dirty}>{dirty ? tw('unsaved') : tw('allSaved')}</small>
       </div>
       <div class="sheet-actions-buttons">

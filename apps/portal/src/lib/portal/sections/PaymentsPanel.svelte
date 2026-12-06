@@ -283,7 +283,7 @@
     border-radius: 12px;
     background: var(--ja-white, #fff);
   }
-  .payments__link, .payments__balance {
+  .payments__balance {
     text-decoration: underline;
     text-underline-offset: 0.18em;
   }

@@ -563,7 +563,7 @@ test('custom printed period and service-date filters remain independent on a mon
 test('Choose records reviews and switches the billing stream before replacing checked rows', async ({page},info) => {
   test.skip(info.project.name !== 'desktop');
   test.setTimeout(240_000);
-  const {db,repo,v3,workers,owner,finance,project,day,travelDay,rule}=seedInvoiceProject(info,'STREAMSWITCH',-14);
+  const {db,repo,v3,workers,owner,finance,project,day,rule}=seedInvoiceProject(info,'STREAMSWITCH',-14);
   try {
     const legal=String(db.sqlite.prepare('SELECT legal_entity_id FROM billing_rule WHERE id=?').get(rule.id)!.legal_entity_id);
     const expenseRule=repo.createBillingRule(finance,{projectId:project.id,legalEntityId:legal,streamType:'expense',cadenceType:'monthly',currency:'EUR',effectiveFrom:'2026-01-01'});

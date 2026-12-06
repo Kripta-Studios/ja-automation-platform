@@ -18,6 +18,12 @@ The registry contains 637 direct-action gap observations. The same amount or lab
 
 The isolated Docker container **ja-elem-e2c2**, its internal network **ja-elem-e2c2-net**, the synthetic database and document directory under **/tmp/ja-elem-e2c2**, temporary setup and cleanup scripts, transfer database, and SSH forwarding socket were removed. The host checks found no remaining container or network with the run’s dedicated label. The operational login returned HTTP 200 afterward. The test did not mount the operational database, mail credentials or customer documents.
 
+## Local source comparison
+
+The independently built **e3cb6ef** checkout predates PR7. Chromium recorded 27,067 element observations and 857 actual clicks across the owner, worker and crew-chief contexts. The first collection obtained 131 HTTP 200 responses. Seventeen additional role/view combinations timed out during collection and were individually opened with HTTP 200 on follow-up; they have availability evidence without full per-element observations. The same SVG-collector artifact appears once in the raw route attempts. A focused pointer test subsequently clicked all three painted owner-home chart segments and reached the corresponding Cash views for not due, payable and unconfirmed items.
+
+[Download the local comparison workbook](evidence/element-inventory-2026-12-06/source-e3cb6ef/role-elements.xlsx) · [Download all local rows](evidence/element-inventory-2026-12-06/source-e3cb6ef/elements.csv.gz) · [Targeted navigation and chart readbacks](evidence/element-inventory-2026-12-06/source-e3cb6ef/readbacks.json) · [Local totals](evidence/element-inventory-2026-12-06/source-e3cb6ef/totals.json)
+
 ## Remediation against the baseline
 
 Use the observation ID to find the original selector, visible text and surrounding controls in the deployed workbook. The changes below were tested with synthetic records. They are separate from the deployed baseline and the local e3cb6ef comparison.

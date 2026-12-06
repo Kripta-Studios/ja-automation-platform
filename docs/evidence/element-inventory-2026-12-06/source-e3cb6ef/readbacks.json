@@ -1,0 +1,198 @@
+{
+  "sourceCommit": "e3cb6ef",
+  "scope": "Independent targeted Chromium readbacks on the local synthetic fixture.",
+  "availabilityAttempts": [
+    {
+      "role": "worker",
+      "route": "/pay",
+      "http": 200,
+      "heading": "Search"
+    },
+    {
+      "role": "worker",
+      "route": "/profile",
+      "http": 200,
+      "heading": "Search"
+    },
+    {
+      "role": "worker",
+      "route": "/help",
+      "http": 200,
+      "heading": "Search"
+    },
+    {
+      "role": "chief",
+      "route": "/reports",
+      "http": 200,
+      "heading": "Search"
+    },
+    {
+      "role": "owner",
+      "route": "/billing/invoices/:id",
+      "http": 200,
+      "heading": "Draft invoice"
+    },
+    {
+      "role": "owner",
+      "route": "/billing/invoices/:id",
+      "http": 200,
+      "heading": "Draft invoice"
+    },
+    {
+      "role": "owner",
+      "route": "/projects/:id?tab=work",
+      "http": 200,
+      "heading": "Synthetic element census"
+    },
+    {
+      "role": "owner",
+      "route": "/projects/project-cp024-damon",
+      "http": 200,
+      "heading": "Damon"
+    },
+    {
+      "role": "owner",
+      "route": "/billing?view=streams",
+      "http": 200,
+      "heading": "Billing streams"
+    },
+    {
+      "role": "owner",
+      "route": "/time?view=missing&mode=week",
+      "http": 200,
+      "heading": "Time entries"
+    },
+    {
+      "role": "owner",
+      "route": "/time?view=capture&mode=week&status=unbilled",
+      "http": 200,
+      "heading": "Time entries"
+    },
+    {
+      "role": "owner",
+      "route": "/ledger?status=partially_paid",
+      "http": 200,
+      "heading": "Payments"
+    },
+    {
+      "role": "owner",
+      "route": "/ledger?status=overdue",
+      "http": 200,
+      "heading": "Payments"
+    },
+    {
+      "role": "owner",
+      "route": "/projects/project-cp008-ascension?tab=hours",
+      "http": 200,
+      "heading": "Ascension"
+    },
+    {
+      "role": "owner",
+      "route": "/projects/project-cp008-ascension?tab=expenses",
+      "http": 200,
+      "heading": "Ascension"
+    },
+    {
+      "role": "owner",
+      "route": "/projects/project-cp008-ascension?tab=team",
+      "http": 200,
+      "heading": "Ascension"
+    },
+    {
+      "role": "owner",
+      "route": "/projects/project-cp008-ascension?tab=settings",
+      "http": 200,
+      "heading": "Ascension"
+    },
+    {
+      "role": "owner",
+      "route": "/projects/project-cp021-bastian-solutions?tab=hours",
+      "http": 200,
+      "heading": "Bastian Solutions"
+    },
+    {
+      "role": "worker",
+      "route": "/pay",
+      "http": 200,
+      "heading": "My Pay"
+    },
+    {
+      "role": "worker",
+      "route": "/profile",
+      "http": 200,
+      "heading": "Profile and security"
+    },
+    {
+      "role": "worker",
+      "route": "/help",
+      "http": 200,
+      "heading": "Help and field guides"
+    },
+    {
+      "role": "chief",
+      "route": "/reports",
+      "http": 0,
+      "heading": ""
+    }
+  ],
+  "ownerChartPointer": [
+    {
+      "label": "Not overdue / no due date: $76,000.00",
+      "target": "/j-aautomation/app/finance/cash?filter=not_due&currency=USD&lang=en",
+      "activation": "Pointer click on the painted slice",
+      "observation": "/j-aautomation/app/finance/cash?filter=not_due&currency=USD&lang=en"
+    },
+    {
+      "label": "Payments due: $4,130.00",
+      "target": "/j-aautomation/app/finance/cash?filter=payable&currency=USD&lang=en",
+      "activation": "Pointer click on the painted slice",
+      "observation": "/j-aautomation/app/finance/cash?filter=payable&currency=USD&lang=en"
+    },
+    {
+      "label": "Needs confirmation: $1,761.75",
+      "target": "/j-aautomation/app/finance/cash?filter=unconfirmed&currency=USD&lang=en",
+      "activation": "Pointer click on the painted slice",
+      "observation": "/j-aautomation/app/finance/cash?filter=unconfirmed&currency=USD&lang=en"
+    }
+  ],
+  "ownerProjectDetails": [
+    {
+      "role": "owner",
+      "route": "projects/project-cp016-castor-engineering?tab=settings",
+      "selector": "#project-panel-settings>details:nth-of-type(1)>summary:nth-of-type(1)",
+      "before": {
+        "label": "Project details",
+        "open": true
+      },
+      "after": {
+        "open": false,
+        "sameNode": true,
+        "actualTarget": "Project details"
+      },
+      "settled": {
+        "open": false,
+        "sameNode": true,
+        "visibleFields": 0
+      }
+    },
+    {
+      "role": "owner",
+      "route": "projects/project-cp016-castor-engineering?tab=settings",
+      "selector": "#project-panel-settings>details:nth-of-type(1)>summary:nth-of-type(1)",
+      "before": {
+        "label": "Project details",
+        "open": false
+      },
+      "after": {
+        "open": true,
+        "sameNode": true,
+        "actualTarget": "Project details"
+      },
+      "settled": {
+        "open": true,
+        "sameNode": true,
+        "visibleFields": 0
+      }
+    }
+  ]
+}

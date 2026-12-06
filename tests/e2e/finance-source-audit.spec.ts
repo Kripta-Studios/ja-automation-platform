@@ -39,11 +39,11 @@ test('finance amounts open an issued credit note and the frozen report cost calc
     }).id;
     repo.approveInvoiceDraft(owner, credit);
     repo.issueInvoice(owner, credit, 'en');
-    const frozen = v3.refreshPeriodReports(owner, {
+    const frozen = v3.refreshAndQueuePeriodReports(owner, {
       projectId: project.id,
       periodStart: day,
       periodEnd: travelDay,
-    }).find((snapshot) => snapshot.audience === 'internal');
+    }).reports.find((snapshot) => snapshot.audience === 'internal');
     if (!frozen) throw new Error('Expected the internal report for the invoiced project');
     report = frozen.id;
   } finally {

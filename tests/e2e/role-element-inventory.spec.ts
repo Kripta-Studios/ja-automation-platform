@@ -461,3 +461,20 @@ test('element inventory audits three signed-in personas on the disposable portal
     });
   }
 });
+
+test('element collector resolves SVG and HTML link destinations without merging repeated controls', async ({
+  page,
+}) => {
+  await page.setContent(`<base href="http://127.0.0.1:4174/j-aautomation/app/"><main>
+    <svg width="100" height="100"><a href="finance/cash?filter=payable" aria-label="Payments due"><circle cx="50" cy="50" r="35"/></a></svg>
+    <a href="billing">Open</a><a href="projects">Open</a>
+  </main>`);
+  const actions = (await visibleElements(page)).filter((e) => e.kind === 'action');
+  expect(actions.map((x) => x.href)).toEqual([
+    'http://127.0.0.1:4174/j-aautomation/app/finance/cash?filter=payable',
+    'http://127.0.0.1:4174/j-aautomation/app/billing',
+    'http://127.0.0.1:4174/j-aautomation/app/projects',
+  ]);
+  expect(new Set(actions.map((x) => x.selector)).size).toBe(3);
+  for (const action of actions) await expect(page.locator(action.selector)).toHaveCount(1);
+});

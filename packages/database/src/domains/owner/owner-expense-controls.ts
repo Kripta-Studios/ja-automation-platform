@@ -1,3 +1,4 @@
+import { expenseDecisionFacts, type ExpenseDecisionFacts } from '@ja/domain';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { isCurrency, isStrictIsoCalendarDate } from '@ja/billing-engine';
@@ -206,6 +207,7 @@ export type OwnerExpenseExternalMark = Readonly<{
 export type OwnerExpenseOperation = OwnerExpenseBatchOperation | 'edit_and_approve';
 
 export type OwnerExpenseControlStatus = Readonly<{
+  decisions?: ExpenseDecisionFacts;
   version: number;
   approvalState: string;
   classificationState?: string;
@@ -980,6 +982,7 @@ export class OwnerExpenseControls {
       .get(row.project_id) as { currency: string } | undefined;
     return {
       version: row.version,
+      ...(backOffice ? {} : {decisions: expenseDecisionFacts(row)}),
       classificationState: row.commercial_classification_state,
       approvalState: row.approval_state,
       amountMinor: Number(row.amount_minor),
@@ -1683,6 +1686,7 @@ export class OwnerExpenseControls {
       unit_amount_minor: row.unit_amount_minor == null ? null : Number(row.unit_amount_minor),
       assignment_extra_item_id: (row.assignment_extra_item_id as string | null) ?? null,
       client_treatment: row.client_treatment,
+      reimbursement_override: row.reimbursement_override ?? null,
     };
     const after = {
       spent_on: values.spentOn,
@@ -1695,12 +1699,15 @@ export class OwnerExpenseControls {
       unit_amount_minor: amounts.unitAmountMinor,
       assignment_extra_item_id: amounts.assignmentExtraItemId,
       client_treatment: values.clientTreatment ?? row.client_treatment,
+      reimbursement_override: row.approval_state !== 'approved' && values.reimburseWorker !== undefined
+        ? Number(values.reimburseWorker) : row.reimbursement_override ?? null,
     };
     const changedFields = (Object.keys(after) as Array<keyof typeof after>).filter(
       (key) => after[key] !== before[key],
     );
-    if (values.reimburseWorker !== undefined && (row.approval_state !== 'approved' || principal.role !== 'owner_admin'))
-      throw new ValidationError('Only the owner can change worker reimbursement on an approved expense here');
+    if (values.reimburseWorker !== undefined && (principal.role !== 'owner_admin' || !['draft','needs_changes','submitted','approved'].includes(row.approval_state)))
+      throw new ValidationError('Worker reimbursement cannot be changed here');
+    if (values.reimburseWorker && row.who_paid !== 'worker') throw new ValidationError('Only worker-paid expenses can be reimbursed');
     const explicitClassification = row.approval_state === 'approved' && principal.role === 'owner_admin' &&
       (values.reimburseWorker !== undefined || (values.clientTreatment !== undefined && !CLASSIFIED.includes(row.commercial_classification_state)));
     if (explicitClassification && !changedFields.includes('client_treatment')) changedFields.push('client_treatment');
@@ -1761,7 +1768,7 @@ export class OwnerExpenseControls {
     const result = this.sqlite
       .prepare(
         `UPDATE expense SET spent_on=?,category=?,vendor=?,description=?,amount_minor=?,currency=?,
-            quantity=?,unit_amount_minor=?,assignment_extra_item_id=?,
+            quantity=?,unit_amount_minor=?,assignment_extra_item_id=?,reimbursement_override=?,
             client_treatment=CASE WHEN ?=1 THEN ? ELSE client_treatment END,
             reimbursement_amount_minor=CASE
               WHEN ?=0 THEN reimbursement_amount_minor
@@ -1795,6 +1802,7 @@ export class OwnerExpenseControls {
         after.quantity,
         after.unit_amount_minor,
         after.assignment_extra_item_id,
+        after.reimbursement_override,
         treatmentChanged && !classified ? 1 : 0,
         after.client_treatment,
         after.amount_minor !== before.amount_minor || currencyChanged ? 1 : 0,

@@ -54,7 +54,8 @@ export function ownReimbursementSql(sqlite: DatabaseSync, alias = 'e'): string {
   const a = alias;
   // Plan 02 section 10: a claim the owner chose to cover by the per diem ("Pay the per diem")
   // is not owed, even before finance classifies it or outside the expense policy.
-  return `(COALESCE(${a}.reimbursement_state,'pending') NOT IN ('rejected','void')
+  const allowed = hasReimbursementOverrideColumn(sqlite) ? `COALESCE(${a}.reimbursement_override,1)<>0 AND ` : '';
+  return `(${allowed}COALESCE(${a}.reimbursement_state,'pending') NOT IN ('rejected','void')
     AND (${receiptReimbursementSql(sqlite, a)}=0 OR ${a}.commercial_classification_state<>'classified'
          OR ${a}.reimbursement_amount_minor>0)
     AND (${a}.reimbursement_state='reimbursed' OR ${notCoveredByPerDiemSql(a)}))`;

@@ -81,6 +81,7 @@ const expenseValueFields = new Set([
   'amount',
   'quantity',
   'whoPaid',
+  'reimburseWorker',
   'paymentMethod',
   'receiptRequired',
   'receiptDocumentId',
@@ -256,6 +257,8 @@ function expenseSchemaFailure(error: ZodError, values: Record<string, unknown>) 
  * PortalRepository.updateExpense. Receipt uploads use the same validated,
  * authorized private-file pipeline as expense creation.
  */
+const captureReimbursementSchema = z.enum(['yes', 'no', 'policy']).transform(choice =>
+  choice === 'policy' ? null : choice === 'yes');
 const expenseUpdateSchema = versionedRecordSchema
   .extend({
     spentOn: z.iso.date().optional(),
@@ -272,6 +275,7 @@ const expenseUpdateSchema = versionedRecordSchema
     quantity: expenseQuantitySchema.nullable().optional(),
     unitAmountMinor: minorUnitsSchema.transform((value) => BigInt(value)).optional(),
     paymentMethod: z.string().trim().max(80).optional(),
+    reimburseWorker: captureReimbursementSchema.optional(),
     receiptDocumentId: z.uuid().optional(),
   })
   .strict()
@@ -1806,6 +1810,9 @@ export const expenseActions = withOperationalActionNames({
       return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');
     const object = await formObject(request);
     const values = safeExpenseValues(object);
+    const refund = captureReimbursementSchema.optional().safeParse(object.reimburseWorker);
+    if (!refund.success) return expenseSchemaFailure(refund.error, values);
+    delete object.reimburseWorker;
     const workerId =
       typeof object.workerId === 'string' && object.workerId ? object.workerId : undefined;
     delete object.workerId;
@@ -1845,6 +1852,8 @@ export const expenseActions = withOperationalActionNames({
     const context = openPortalRepository(locals);
     let uploaded: Awaited<ReturnType<typeof saveExpenseReceipt>> | undefined;
     try {
+      if (refund.data !== undefined && !['owner_admin', 'finance_admin'].includes(context.principal.role))
+        throw new AccessDeniedError('Finance access required to decide worker reimbursement');
       if (context.principal.role === 'auditor_read_only')
         throw new AccessDeniedError('Read-only role');
       if (payerFromPolicy) {
@@ -1873,6 +1882,7 @@ export const expenseActions = withOperationalActionNames({
         .update(
           JSON.stringify({
             ...preflight.data,
+            ...(refund.data == null ? {} : { reimburseWorker: refund.data }),
             amountMinor: preflight.data.amountMinor.toString(),
             unitAmountMinor: preflight.data.unitAmountMinor?.toString(),
             receiptDocumentId: undefined,
@@ -1969,6 +1979,7 @@ export const expenseActions = withOperationalActionNames({
           requestId,
           {
             allowSeparateExpense,
+            ...(refund.data == null ? {} : { reimburseWorker: refund.data }),
             ensureAssignment: ownerEnsureAssignment(context, ensureAssignmentChoice),
             ...(retryIdentity
               ? {

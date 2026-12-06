@@ -185,7 +185,7 @@
         </thead>
         <tbody>
           {#each breakdown.rows as row (row.key)}
-            <tr class:fixed={row.fixed} data-finance-row={row.key}>
+            <tr class:breakdown__summary-row={row.fixed} data-finance-row={row.key}>
               <th scope="row">
                 <button
                   type="button"
@@ -310,8 +310,8 @@
     color: #b42318;
     font-weight: 700;
   }
-  .breakdown__table tr.fixed th,
-  .breakdown__table tr.fixed td {
+  .breakdown__summary-row th,
+  .breakdown__summary-row td {
     background: var(--ja-surface, #f6f7f9);
   }
   .breakdown__table tfoot th,

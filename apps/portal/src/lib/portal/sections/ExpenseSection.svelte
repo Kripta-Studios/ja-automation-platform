@@ -5,9 +5,8 @@
   /*
    * Simplified expense screen (owner request 2026-11-16: "simple as possible").
    * One "Add expense" form, one list grouped by week, one "Submit for approval"
-   * action per week. Commercial treatment (who pays, reimbursement, client
-   * recovery) comes from project/assignment policy on the server; only
-   * owner/finance may override the payer in the collapsed Advanced area.
+   * action per week. Owner and Finance can specify payer and worker reimbursement
+   * on one receipt.
    */
   import { page } from '$app/stores';
   import { base } from '$app/paths';
@@ -17,7 +16,7 @@
   import { tick, untrack } from 'svelte';
   import type { SubmitFunction } from '@sveltejs/kit';
   import { useAssistantSurfaceRequest } from '../assistant/surface-request.svelte';
-  import { dirtyFormGuard } from '../dirty-form-guard';
+  import { dirtyFormGuard, hasUnsavedFormChanges } from '../dirty-form-guard';
   import { normalizePortalLocale, type PortalLocale } from '../../portal-i18n';
   import { localToday } from '../ui/time-entry-clock';
   import { createOperationalSubmit, operationalFieldValidation } from '../ui/operational-submit';
@@ -37,6 +36,7 @@
   import { expenseCategories, primaryExpenseCategories } from '../expense-categories';
   import { expenseReceiptState } from '../expense-evidence';
   import ProjectRecordEditSheet from './ProjectRecordEditSheet.svelte';
+  import InvoiceAllowanceEntry from './InvoiceAllowanceEntry.svelte';
   import ExpenseOverview from './ExpenseOverview.svelte';
   import ExpenseUndoList from '../ExpenseUndoList.svelte';
   import { readReceipt } from './expense-receipt-reader';
@@ -367,6 +367,14 @@
   /* ---------------------------------------------------------- the form */
   type Mode = 'create' | 'edit';
   let mode = $state<Mode | null>(null);
+  let entryKind = $state<'receipt' | 'allowance'>('receipt');
+  let allowanceOpened = $state(false);
+  let allowanceSaved = $state(false);
+  let receiptForm: HTMLFormElement | undefined = $state();
+  const allowAllowanceEntry = $derived(role === 'owner_admin' || role === 'finance_admin');
+  const allowanceProjects = $derived(projects.map(row => ({
+    id: text(row, 'id'), name: text(row, 'name'), number: text(row, 'project_number'),
+  })));
   let formKey = $state(0);
   let editing = $state<Row | null>(null);
   /** Inline "Delete this draft?" step before the destructive post. */
@@ -383,6 +391,8 @@
   let fNote = $state('');
   let fVendor = $state('');
   let fWhoPaid = $state('');
+  let fRefund = $state('policy');
+  const refundName = $derived(people.find(person => person.id === (editing ? text(editing, 'worker_id') : fWorker))?.name || personDisplayName(data.user.name));
   let fPaymentMethod = $state('');
   let fTimeEntryId = $state('');
   let requestId = $state('');
@@ -612,6 +622,9 @@
     if (!canRecord || projects.length === 0) return;
     const params = new URL(window.location.href).searchParams;
     const defaults = captureDefaults(params);
+    entryKind = 'receipt';
+    allowanceOpened = false;
+    allowanceSaved = false;
     fDate = defaults.date;
     fProject = defaults.project;
     const requestedWorker = params.get('worker') ?? '';
@@ -631,6 +644,7 @@
     fQuantity = '1';
     fCurrency = projectCurrency(fProject);
     fNote = fVendor = fWhoPaid = fPaymentMethod = '';
+    fRefund = 'policy';
     fTimeEntryId = params.get('timeEntry') ?? '';
     requestId = crypto.randomUUID();
     savedAnother = false;
@@ -663,6 +677,8 @@
     const englishLabel = expenseCategories.find(([key]) => key === fCategory)?.[1] ?? '';
     fNote = text(row, 'description') === `${englishLabel} expense` ? '' : text(row, 'description');
     fVendor = text(row, 'vendor');
+    fWhoPaid = text(row, 'who_paid');
+    fRefund = row.reimbursement_override == null ? 'policy' : Number(row.reimbursement_override) === 1 ? 'yes' : 'no';
     fPaymentMethod = text(row, 'payment_method');
     formError = '';
     formProblem = null;
@@ -735,6 +751,7 @@
         fAmount = '';
         prefilledAmount = '';
         fNote = '';
+        fRefund = 'policy';
         fVendor = '';
         fTimeEntryId = '';
         amountTouched = false;
@@ -1175,6 +1192,7 @@
   {#if data.expenseOverview}
     <ExpenseOverview
       overview={data.expenseOverview}
+      onopen={openExpenseLink}
       {isOwner}
       projects={availableProjects}
       {people}
@@ -1700,16 +1718,31 @@
   open={mode !== null}
   title={mode === 'edit' ? c('editTitle') : c('add')}
   closeLabel={c('cancel')}
-  protectChanges
+  protectChanges={entryKind !== 'allowance' || !allowanceSaved || mode !== 'create' || hasUnsavedFormChanges(receiptForm)}
   class="expense-entry-sheet"
   onclose={closeForm}
 >
   {#key formKey}
+    {#if mode === 'create' && allowAllowanceEntry && !fTimeEntryId}
+      <div class="xp-entry-types" role="group" aria-label={c('entryType')}>
+        <button type="button" aria-pressed={entryKind === 'receipt'} data-expense-entry-receipt
+          onclick={() => entryKind = 'receipt'}>{c('receiptEntry')}</button>
+        <button type="button" aria-pressed={entryKind === 'allowance'} data-expense-entry-allowance
+          onclick={() => { entryKind = 'allowance'; allowanceOpened = true; }}>{c('allowanceEntry')}</button>
+      </div>
+      {#if allowanceOpened}
+        <div hidden={entryKind !== 'allowance'}>
+          <InvoiceAllowanceEntry projects={allowanceProjects} projectId={fProject} {locale} onSavedStateChange={(saved) => allowanceSaved = saved} />
+        </div>
+      {/if}
+    {/if}
+    <div hidden={mode === 'create' && entryKind === 'allowance'}>
     <form
       method="POST"
       action={mode === 'edit' ? '?/updateExpense' : '?/createExpense'}
       enctype="multipart/form-data"
       class="xp-form"
+      bind:this={receiptForm}
       data-expense-entry-surface
       data-assistant-target="expense-create"
       aria-busy={saving}
@@ -2048,13 +2081,12 @@
       </label>
 
       {#if canOverridePayer}
-        <details class="xp-advanced">
-          <summary>{c('advanced')}</summary>
-          <p class="xp-muted">{c('advancedHint')}</p>
           {#if mode === 'create'}
             <label class="xp-field">
               <span>{c('whoPaid')}</span>
-              <select name="whoPaid" bind:value={fWhoPaid}>
+              <select name="whoPaid" bind:value={fWhoPaid} onchange={event => {
+                if (fRefund === 'yes' && event.currentTarget.value && event.currentTarget.value !== 'worker') fRefund = 'policy';
+              }}>
                 <option value="">{c('policyDefault')}</option>
                 <option value="worker">{c('payerWorker')}</option>
                 <option value="company_card">{c('payerCompanyCard')}</option>
@@ -2064,6 +2096,17 @@
               </select>
             </label>
           {/if}
+          <label class="xp-field" data-expense-capture-refund>
+            <span>{c('refundPerson', {name: refundName})}</span>
+            <select name="reimburseWorker" bind:value={fRefund}>
+              <option value="policy">{c('policyDefault')}</option>
+              <option value="yes" disabled={Boolean(fWhoPaid && fWhoPaid !== 'worker')}>{c('refundYes')}</option>
+              <option value="no">{c('refundNo')}</option>
+            </select>
+            <small>{c('refundHelp')}</small>
+          </label>
+        <details class="xp-advanced">
+          <summary>{c('advanced')}</summary>
           <label class="xp-field">
             <span>{c('vendor')}</span>
             <input name="vendor" maxlength="200" bind:value={fVendor} />
@@ -2126,6 +2169,7 @@
         {/if}
       </div>
     </form>
+    </div>
   {/key}
   {#if mode === 'edit' && editing}
     <form
@@ -2219,6 +2263,10 @@
 </ResponsiveSheet>
 
 <style>
+  .xp-entry-types { display: flex; flex-wrap: wrap; gap: .35rem; margin-block-end: 1rem; }
+  .xp-entry-types button { flex: 1 1 auto; min-height: 44px; padding: .5rem .75rem; border: 1px solid var(--ja-border, #c5cbd0); border-radius: .4rem; background: transparent; color: inherit; }
+  .xp-entry-types button[aria-pressed='true'] { border-color: var(--ja-ink, #173630); background: var(--ja-ink, #173630); color: white; }
+
   .xp-row { position: relative; }
   .xp-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
   .xp-open:focus-visible::after { outline: 2px solid currentColor; outline-offset: -2px; }

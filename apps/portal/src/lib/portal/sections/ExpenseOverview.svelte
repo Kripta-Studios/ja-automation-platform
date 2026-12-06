@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ExpenseDecisionEditor from '../ExpenseDecisionEditor.svelte';
+  import { expenseDecisionFacts } from '@ja/domain';
   import MetricExplanation from '$lib/portal/ui/MetricExplanation.svelte';
   import { expenseExplanation } from '$lib/portal/expense-explanations';
   import { cssWidth } from '../ui/css-width';
@@ -40,6 +42,7 @@
     people,
     locale,
     translate,
+    onopen,
   }: {
     overview: ExpenseOverviewData;
     isOwner: boolean;
@@ -47,6 +50,7 @@
     people: Array<{ id: string; name: string }>;
     locale: PortalLocale;
     translate: (value: string) => string;
+    onopen: (event: MouseEvent, row: Row) => void;
   } = $props();
 
   const c = (key: ExpenseCopyKey, params: Record<string, string | number> = {}): string =>
@@ -113,7 +117,7 @@
   const receiptHref = (row: Row): string =>
     `${base}/app/api/documents/${encodeURIComponent(text(row, 'receipt_document_id'))}?view=1`;
   const detailHref = (row: Row): string =>
-    `${base}/app/expenses/${encodeURIComponent(text(row, 'id'))}`;
+    `${base}/app/expenses/${encodeURIComponent(text(row, 'id'))}?lang=${locale}`;
   const periods = ['thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'custom'] as const;
   const open = $derived(overview.open);
   let selection = $state<Record<string, ExpenseSelectable>>({});
@@ -125,7 +129,7 @@
   const available = $derived(new Map(open?.bulk?.rows.map(row => [row.id, row]) ?? []));
   const pageChoices = $derived((open?.items ?? []).flatMap(row => {
     const item = available.get(String(row.id));
-    return item?.ops.length ? [item] : [];
+    return item ? [item] : [];
   }));
   function toggleExpenses(rows: ExpenseSelectable[], checked: boolean) {
     const next = { ...chosen };
@@ -292,7 +296,7 @@
         >{c('periodTotal')} · {dateLabel(overview.from)} – {dateLabel(overview.to)} <MetricExplanation {...expenseExplanation(locale, 'totals')} /></span
       >
       <strong class="ov-big"
-        >{#each format(overview.sums) as line (line)}<span>{line}</span>{/each}</strong
+        >{#each format(overview.sums) as line, index (line)}<span>{index ? ' · ' : ''}{line}</span>{/each}</strong
       >
       <span class="ov-muted" data-expense-overview-count>{c('items', { n: overview.count })}</span>
     </div>
@@ -344,7 +348,7 @@
             >
               <span class="ov-group-name">{group.name}</span>
               <strong class="ov-amount"
-                >{#each format(group.sums) as line (line)}<span>{line}</span>{/each}</strong
+                >{#each format(group.sums) as line, index (line)}<span>{index ? ' · ' : ''}{line}</span>{/each}</strong
               >
               <span class="ov-group-meta">
                 {c('items', { n: group.count })}
@@ -359,12 +363,13 @@
                   <div class="ov-bulk-options">
                     <label>
                       <input type="checkbox" checked={pageChoices.every(row => Object.hasOwn(chosen, row.id))}
+                        indeterminate={pageChoices.some(row => Object.hasOwn(chosen, row.id)) && !pageChoices.every(row => Object.hasOwn(chosen, row.id))}
                         onchange={event => toggleExpenses(pageChoices, event.currentTarget.checked)} />
                       {timeBulkText(locale, 'selectPage', { count: pageChoices.length })}
                     </label>
                     {#if open.count > open.pageSize}
                       {#if open.bulk.fullGroup}
-                        {@const matches = open.bulk.rows.filter(row => row.ops.length)}
+                        {@const matches = open.bulk.rows}
                         <button class="secondary-button" type="button" onclick={() => toggleExpenses(matches, true)}>
                           {timeBulkText(locale, 'selectAllMatching', { count: matches.length })}
                         </button>
@@ -380,18 +385,21 @@
                     {@const option = available.get(String(row.id))}
                     <li class:ov-replaced={!counts(row)}>
                       {#if option}
-                        <input type="checkbox" checked={Object.hasOwn(chosen, option.id)} disabled={!option.ops.length}
+                        <input type="checkbox" checked={Object.hasOwn(chosen, option.id)}
                           aria-label={expenseOwnerControlsText(locale, 'bulkSelectExpense', { date: option.date, worker: option.workerName, amount: money(String(option.amountMinor), option.currency, tag) })}
                           onchange={event => toggleExpenses([option], event.currentTarget.checked)} />
                       {/if}
                       <span class="ov-item-main">
-                        <a href={detailHref(row)}>{categoryLabel(text(row, 'category'))}</a>
+                        <a class="ov-open" data-expense-row-open={text(row, 'id')} href={detailHref(row)} onclick={(event) => onopen(event, row)}>{categoryLabel(text(row, 'category'))}</a>
                         <span class="ov-muted">
                           {dateLabel(text(row, 'spent_on'))} ·
                           {overview.group === 'worker'
                             ? text(row, 'project_number')
                             : personDisplayName(text(row, 'worker_name'))}
                           {#if text(row, 'vendor')}· {text(row, 'vendor')}{/if}
+                          {#if option?.invoice}
+                            {' · '}<a href={`${base}/app/billing/invoices/${encodeURIComponent(option.invoice.id)}?lang=${locale}`}>{expenseOwnerControlsText(locale, 'bulkOnInvoice', { number: option.invoice.number })}</a>
+                          {/if}
                         </span>
                       </span>
                       <span class="ov-item-side">
@@ -414,6 +422,13 @@
                           <span class="ov-warn">{c('noReceiptShort')}</span>
                         {/if}
                       </span>
+                      {#if option && ['approved','reimbursed'].includes(status)}
+                        <div class="ov-decisions">
+                          <ExpenseDecisionEditor id={option.id} version={option.version} {locale}
+                            workerName={personDisplayName(option.workerName)} facts={expenseDecisionFacts(row)}
+                            locked={!option.ops.includes('classify')} />
+                        </div>
+                      {/if}
                     </li>
                   {/each}
                 </ul>
@@ -473,7 +488,7 @@
                     <span class="ov-muted">({item.count})</span></span
                   >
                   <strong class="ov-amount"
-                    >{#each format(item.sums) as line (line)}<span>{line}</span>{/each}</strong
+                    >{#each format(item.sums) as line, index (line)}<span>{index ? ' · ' : ''}{line}</span>{/each}</strong
                   >
                 </span>
                 <span class="ov-bar" aria-hidden="true"
@@ -493,6 +508,12 @@
 </section>
 
 <style>
+  .ov-decisions { position:relative; z-index:1; grid-column:1 / -1; flex-basis:100%; min-width:0; }
+  .ov-items li { position: relative; }
+  .ov-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+  .ov-open:focus-visible::after { outline: 2px solid currentColor; outline-offset: -2px; }
+  .ov-items input[type='checkbox'], .ov-muted a, .ov-item-side a { position: relative; z-index: 1; }
+
   .ov-bulk-options { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
   .ov-bulk-options label { display: inline-flex; gap: .4rem; align-items: center; min-height: 44px; }
   .ov {
@@ -623,12 +644,13 @@
   }
   .ov-big,
   .ov-amount {
-    display: inline-grid;
-    justify-items: start;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.1em 0;
   }
   .ov-group-head .ov-amount,
   .ov-cat-row .ov-amount {
-    justify-items: end;
+    justify-content: flex-end;
   }
   .ov-big {
     font-size: 1.6rem;

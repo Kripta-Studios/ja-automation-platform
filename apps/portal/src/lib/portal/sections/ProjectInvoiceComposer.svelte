@@ -3,9 +3,12 @@
   import { deserialize } from '$app/forms';
   import { onDestroy, onMount, tick } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { readyComposerKeys, type ReadyComposerSelection } from '../ready-composer';
+  import { readyDetailHref, readyDetailCopy } from '../ready-detail';
   import { moneyText } from '../money-copy';
   import InvoiceAssignmentExtrasEditor from './InvoiceAssignmentExtrasEditor.svelte';
   import InvoiceHourActions from './InvoiceHourActions.svelte';
+  import ExpenseDecisionEditor from '../ExpenseDecisionEditor.svelte';
   import InvoiceWorkerRates from './InvoiceWorkerRates.svelte';
   import { SectionCard } from '../ui';
   import ProblemNotice from '../ui/ProblemNotice.svelte';
@@ -92,6 +95,7 @@
     userId,
     initialRuleId = '',
     initialTimeRefs = [],
+    readySelection = null,
     initialDate = '',
     initialPeriodStart = '',
     initialPeriodEnd = '',
@@ -107,6 +111,7 @@
     role: string;
     userId: string;
     initialRuleId?: string;
+    readySelection?: ReadyComposerSelection | null;
     initialTimeRefs?: Array<{ id: string; version: number }>;
     initialDate?: string;
     initialPeriodStart?: string;
@@ -165,6 +170,7 @@
   );
   let inventory = $state<Inventory | null>(null);
   let sourceEditor = $state<InvoiceCompositionSource | null>(null);
+  let extrasEditor = $state<InvoiceAssignmentExtrasEditor>();
   let selected = $state<string[]>([]);
   let preview = $state<Preview | null>(null);
   let invoice = $state<Invoice | null>(null);
@@ -217,10 +223,37 @@
   ]);
   const containingInvoiceHref = (id: string, edit = false) =>
     `${base}/app/billing/invoices/${encodeURIComponent(id)}?lang=${locale}${edit ? '&edit=1#invoice-draft-details' : ''}`;
+  function quickRecordHref(source: InvoiceCompositionSource) {
+    const params = new URLSearchParams({
+      newInvoice: '1', project: currentProjectId, billingRuleId: ruleId,
+      periodStart: start, periodEnd: end, lang: locale,
+      [source.type === 'time' ? 'focusHour' : 'focusExpense']: source.id,
+    });
+    return `${base}/app/billing?${params}`;
+  }
   const reserved = (source: InvoiceCompositionSource) =>
     !['unlocked', 'locked'].includes(source.billingState);
   const needsApproval = (source: InvoiceCompositionSource) =>
     !source.financeAccepted || source.approvalState !== 'approved';
+  const expenseExcluded = (source: InvoiceCompositionSource) =>
+    source.blockers.some(reason => reason.code === 'source_not_billable' || reason.code === 'missing_expense_classification');
+  const editableExpense = (source: InvoiceCompositionSource) =>
+    source.type === 'expense' && (role === 'owner_admin' || role === 'finance_admin') &&
+    ['draft','needs_changes','submitted','approved'].includes(source.approvalState) &&
+    !source.containingInvoice && !source.rechargedToSupplier && !reserved(source);
+  async function refreshReceiptDecision(id: string, chargeClient?: boolean) {
+    const hadPreview = Boolean(preview);
+    invalidateSelection();
+    if (!(await loadRecords(true, false))) {
+      rateReview = moneyText(locale, 'ratePreviewFailed');
+      return;
+    }
+    const updated = inventory?.sources.find(source => source.type === 'expense' && source.id === id);
+    if (updated && editableExpense(updated) && chargeClient !== undefined) {
+      toggle(updated, chargeClient && !expenseExcluded(updated));
+    }
+    if (hadPreview && selected.length) await command('preview');
+  }
   // "Approve & include" (owner decisions 2026-11-17): the owner approves on the worker's
   // behalf from any pre-approval state; the server audits every step. D6: Finance only
   // takes the finance step on records the owner or the project manager already approved.
@@ -268,6 +301,7 @@
   const visible = $derived(
     (inventory?.sources ?? []).filter(
       (source) =>
+        (!readySelection || selected.includes(key(source))) &&
         (!typeFilter || source.type === typeFilter) &&
         (!worker || source.workerId === worker) &&
         (stateFilter === 'all' ||
@@ -306,7 +340,10 @@
     `${base}/app/expenses?action=record-expense&project=${encodeURIComponent(currentProjectId)}&lang=${locale}`,
   );
   const blockerHref = (reason: Reason) =>
-    reason.code === 'source_requires_remaining_period_billing'
+    ['source_not_billable','missing_expense_classification'].includes(reason.code) &&
+      visible.some(source => source.id === reason.sourceId && editableExpense(source))
+      ? '#composer-source-' + reason.sourceId
+      : reason.code === 'source_requires_remaining_period_billing'
       ? `${base}/app/billing?project=${encodeURIComponent(currentProjectId)}&assistantSurface=invoice-create&mode=whole-period&billingRuleId=${encodeURIComponent(ruleId)}&periodStart=${start}&periodEnd=${end}&lang=${locale}`
       : ['missing_client_rate', 'missing_internal_cost', 'missing_compensation_rule'].includes(
             reason.code,
@@ -332,7 +369,7 @@
     requestKey = crypto.randomUUID();
   }
   function toggle(source: InvoiceCompositionSource, checked: boolean) {
-    if (busy || invoice || uncertainCreate) return;
+    if (readySelection || busy || invoice || uncertainCreate) return;
     const grouped =
       source.type === 'time'
         ? (inventory?.sources ?? []).filter(
@@ -346,6 +383,7 @@
     invalidateSelection();
   }
   function selectVisible() {
+    if (readySelection) return;
     const next = new SvelteSet(selected);
     for (const source of visible.filter((row) => !reserved(row))) {
       if (source.type === 'time') {
@@ -488,7 +526,7 @@
   }
   async function loadRecords(preserve = false, align = true, timeRefs: typeof initialTimeRefs = []): Promise<boolean> {
     if (!rule || busy || uncertainCreate) return false;
-    if (align && !allProjectRecords) {
+    if (!readySelection && align && !allProjectRecords) {
       const adjusted = compatibleBillingPeriod(periodStream(rule), { start, end });
       if (!adjusted) {
         feedback = { code: 'INVOICE_COMPOSER_SELECTION_INVALID' };
@@ -521,7 +559,11 @@
               inventory!.sources.some((source) => key(source) === value && !reserved(source)),
             )
           : [];
-        if (timeRefs.length) {
+        if (readySelection) {
+          const keys = readyComposerKeys(readySelection, inventory.currency, inventory.sources);
+          selected = keys ?? [];
+          if (!keys) feedback = { code: 'INVOICE_COMPOSER_SELECTION_INVALID' };
+        } else if (timeRefs.length) {
           const inventoryById = new Map(inventory.sources.filter(source => source.type === 'time').map(source => [source.id, source]));
           const valid = timeRefs.every(ref => {
             const source = inventoryById.get(ref.id);
@@ -557,6 +599,15 @@
   }
   async function command(operation: string) {
     if (busy || formBusy || (rateSaving && operation !== 'preview')) return;
+    if (readySelection && !invoice && (operation === 'preview' || operation === 'create') && !frozenCreate) {
+      const expected = inventory && readyComposerKeys(readySelection, inventory.currency, inventory.sources);
+      if (!expected || expected.length !== selected.length || !expected.every(key => selected.includes(key)) ||
+          readySelection.billingRuleId !== ruleId || readySelection.projectId !== currentProjectId ||
+          readySelection.periodStart !== start || readySelection.periodEnd !== end) {
+        feedback = { code: 'INVOICE_COMPOSER_SELECTION_INVALID' };
+        return;
+      }
+    }
     if (operation === 'preview') rateReview = '';
     if (!invoice && selectedSources.length === 0 && !(operation === 'create' && frozenCreate)) {
       notice = text('none');
@@ -585,6 +636,7 @@
               operation,
               ...scopeInput(),
               sources: refs(),
+              ...(readySelection ? { expectedReady: { currency: readySelection.currency, sources: readySelection.sources } } : {}),
               ...(operation === 'create' ? { requestKey } : {}),
             };
     if (operation === 'create') {
@@ -757,6 +809,8 @@
   });
   let initialized = '';
   const storageKey = $derived(`ja-invoice-composer:${userId}:${projectId ?? 'standalone'}` +
+    (readySelection ? ':ready:' + JSON.stringify([readySelection.billingRuleId, readySelection.periodStart,
+      readySelection.periodEnd, readySelection.sources.map(ref => [ref.type, ref.id, ref.version])]) : '') +
     (initialTimeRefs.length ? ':hours:' + initialTimeRefs.map(ref => ref.id + ':' + ref.version).join(',') : ''));
   let restored: {
     ruleId: string;
@@ -867,6 +921,7 @@
 
   export function canSwitchMode(): boolean {
     return (
+      !readySelection &&
       mounted &&
       (Boolean(initialized) || supportedRules.length === 0) &&
       !busy &&
@@ -1004,6 +1059,9 @@
 
 <div data-invoice-composer>
   <SectionCard title={text('records')} description={text('intro')}>
+    {#if readySelection}
+      <p><a href={readyDetailHref(base, locale, { project: readySelection.projectId, currency: readySelection.currency })}>{readyDetailCopy[locale].link}</a></p>
+    {/if}
     {#if rateReview}<p role="alert">{rateReview}</p>{/if}
     {#if supportedRules.length === 0}
       <p>{text('noStream')}</p>
@@ -1045,7 +1103,7 @@
               preview = null;
               preserveSelectionOnReload = false;
             }}
-            disabled={busy || formBusy || !!invoice || uncertainCreate}
+            disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
             required
           >
             {#each supportedRules as item}<option value={String(item.id)}
@@ -1089,7 +1147,7 @@
                   type="button"
                   class="quiet-button"
                   onclick={applyNextPeriod}
-                  disabled={busy || formBusy || !!invoice || uncertainCreate}
+                  disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
                   data-use-next-period>{intervalCopy(locale, 'usePeriod')}</button
                 >
               {/if}
@@ -1109,7 +1167,7 @@
               preserveSelectionOnReload = allProjectRecords;
             }}
             required
-            disabled={busy || formBusy || !!invoice || uncertainCreate}
+            disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
           /></label
         >
         <label
@@ -1121,12 +1179,12 @@
               preserveSelectionOnReload = allProjectRecords;
             }}
             required
-            disabled={busy || formBusy || !!invoice || uncertainCreate}
+            disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
           /></label
         >
         <label>
           <input type="checkbox" data-composer-project-inventory checked={allProjectRecords}
-            disabled={busy || formBusy || !!invoice || uncertainCreate}
+            disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
             onchange={(event) => { allProjectRecords = event.currentTarget.checked; void loadRecords(true, false); }} />
           {text('allProjectRecords')}
         </label>
@@ -1137,7 +1195,7 @@
               type="button"
               class="secondary-button"
               onclick={() => applyPeriodPreset('current')}
-              disabled={busy || formBusy || !!invoice || uncertainCreate}
+              disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
               >{text('currentBillingPeriod')}</button
             >
             <button
@@ -1167,7 +1225,9 @@
             class="composer-notice"
           >
             <p>
-              {['INVOICE_COMPOSER_SIGN_IN', 'INVOICE_COMPOSER_ORIGIN'].includes(feedback.code ?? '')
+              {readySelection && feedback.code === 'INVOICE_COMPOSER_SELECTION_INVALID'
+                ? text('stale')
+                : ['INVOICE_COMPOSER_SIGN_IN', 'INVOICE_COMPOSER_ORIGIN'].includes(feedback.code ?? '')
                 ? text('forbidden')
                 : text('error')}
             </p>
@@ -1296,7 +1356,7 @@
               type="button"
               class="secondary-button"
               onclick={selectVisible}
-              disabled={busy ||
+              disabled={Boolean(readySelection) || busy ||
                 formBusy ||
                 !selectionCurrent ||
                 uncertainCreate ||
@@ -1308,7 +1368,7 @@
                 selected = [];
                 invalidateSelection();
               }}
-              disabled={busy || formBusy || uncertainCreate || selected.length === 0}
+              disabled={Boolean(readySelection) || busy || formBusy || uncertainCreate || selected.length === 0}
               >{text('clear')}</button
             >
             <strong class="composer-filter-counts" role="status" aria-live="polite">
@@ -1319,13 +1379,13 @@
         {#if loadedScope !== currentScope}<p role="status">{text('load')}</p>{/if}
         <div class="composer-records" aria-label={text('records')}>
           {#each visible as source (key(source))}
-            <article class="composer-record" class:selected={selected.includes(key(source))}>
+            <article id={'composer-source-' + source.id} class="composer-record" class:selected={selected.includes(key(source))}>
               <label class="composer-select"
                 ><input
                   type="checkbox"
                   checked={selected.includes(key(source))}
                   onchange={(event) => toggle(source, event.currentTarget.checked)}
-                  disabled={busy ||
+                  disabled={Boolean(readySelection) || busy ||
                     formBusy ||
                     !selectionCurrent ||
                     reserved(source) ||
@@ -1336,10 +1396,37 @@
                       source.type === 'time' ? 'labor' : 'expense',
                     )}{source.minutes != null
                       ? ` · ${hoursFromMinutes(source.minutes)}`
-                      : ` · ${journeyMoney(source.amountMinor ?? '0', source.currency, locale)}`}</span
+                      : ''}</span
                   ><span>{source.summary}</span></span
                 ></label
               >
+              {#if source.type === 'expense'}
+                <div class="composer-receipt-values" data-composer-expense-values={source.id}>
+                  <span>{text('receiptValue')}: <strong>{journeyMoney(source.originalAmountMinor ?? source.amountMinor ?? '0', source.originalCurrency ?? source.currency, locale)}</strong></span>
+                  <span>{text('receiptCharge')}: <strong>{source.classificationState === 'unclassified'
+                    ? text('chargePending')
+                    : expenseExcluded(source) ? journeyMoney('0', inventory.currency, locale)
+                    : source.clientChargeMinor == null ? text('chargeUnpriced')
+                    : journeyMoney(source.clientChargeMinor, source.currency, locale)}</strong></span>
+                </div>
+                {#if source.decisions && ['approved','locked'].includes(source.approvalState) && ['owner_admin','finance_admin'].includes(role)}
+                  <ExpenseDecisionEditor id={source.id} version={source.version} workerName={source.workerName} facts={source.decisions}
+                    {locale} locked={Boolean(readySelection || invoice || uncertainCreate) || !editableExpense(source)}
+                    disabled={busy || formBusy || rateSaving || !selectionCurrent} onSaving={value => rateSaving = value}
+                    onSaved={change => refreshReceiptDecision(source.id, change.chargeClient)} />
+                {/if}
+                {#if editableExpense(source) && !invoice && !uncertainCreate}
+                  {#if expenseExcluded(source)}
+                    {#if source.billingTreatment === 'client_direct' || source.clientPaid}<small>{text('clientPaidReceipt')}</small>
+                    {:else if source.billingTreatment === 'all_in'}<small>{text('allInReceipt')}</small>
+                    {:else if source.classificationState !== 'unclassified'}<small>{text('excludedReceipt')}</small>{/if}
+                    {#if source.approvalState !== 'approved'}<small>{text('approveForCharge')}</small>{/if}
+                  {/if}
+                  <button type="button" class="text-button" disabled={busy || formBusy || rateSaving || !selectionCurrent}
+                    onclick={() => extrasEditor?.openForWorker(source.workerId, source.date)}>{text('receiptTerms')}</button>
+                  <small>{text('receiptTermsHelp')}</small>
+                {/if}
+              {/if}
               {#if source.type === 'time'}
                 <InvoiceHourActions projectId={currentProjectId} {source} {locale} {role}
                   disabled={busy || formBusy || rateSaving || uncertainCreate || Boolean(invoice)}
@@ -1361,6 +1448,10 @@
                 >
                   {text('groupMissing')}
                 </p>{/if}
+              {#if source.containingInvoice && ['issued','sent','partially_paid','paid','overdue'].includes(source.containingInvoice.state) && ['owner_admin','finance_admin'].includes(role)}
+                <a class="secondary-button" href={quickRecordHref(source)} target="_blank" rel="noopener"
+                  data-composer-quick-record={source.id}>{text('reviewQuickCharge')}</a>
+              {/if}
               {#each source.blockers as reason}<p class="composer-blocker">
                   {reasonText(
                     reason.code,
@@ -1372,7 +1463,7 @@
                           : 'viewInvoice',
                       )}</a
                     >
-                  {:else if !approvalCodes.has(reason.code)}
+                  {:else if !approvalCodes.has(reason.code) && !(editableExpense(source) && ['source_not_billable', 'missing_expense_classification'].includes(reason.code))}
                     <a href={blockerHref(reason)}>{text('solve')}</a>{/if}
                 </p>{/each}
               {#if source.type === 'expense' && source.classificationState === 'unclassified' && inventory.expensePolicies?.some((policy) => policy.sourceId === source.id && policy.available)}
@@ -1468,22 +1559,23 @@
           <button
             type="button"
             class="primary-button"
+            data-ready-preview
             onclick={() => command('preview')}
-            disabled={busy ||
+            disabled={rateSaving || busy ||
               formBusy ||
               !selectionCurrent ||
               selectedSources.length === 0 ||
               uncertainCreate}>{busy ? text('loading') : text('preview')}</button
           >
         </div>
-        {#if !invoice && !uncertainCreate}
+        {#if !readySelection && !invoice && !uncertainCreate}
           {#key currentProjectId}
-            <InvoiceAssignmentExtrasEditor projectId={currentProjectId} {locale} periodStart={start}
+            <InvoiceAssignmentExtrasEditor bind:this={extrasEditor} projectId={currentProjectId} {locale} periodStart={start}
               disabled={busy || formBusy || rateSaving} onSaving={value => rateSaving = value}
               onSaved={refreshAfterRateSave} />
           {/key}
         {/if}
-        {#if !invoice && !uncertainCreate && selectedSources.some(source => source.type === 'time')}
+        {#if !readySelection && !invoice && !uncertainCreate && selectedSources.some(source => source.type === 'time')}
           <InvoiceWorkerRates projectId={currentProjectId} {locale}
             workers={selectedSources.filter(source => source.type === 'time').map(source => ({
               workerId:source.workerId, name:source.workerName, date:source.date, category:source.category,
@@ -1514,7 +1606,7 @@
               <dl>
                 <div>
                   <dt>{text('subtotal')}</dt>
-                  <dd>{journeyMoney(preview.subtotalMinor, preview.currency, locale)}</dd>
+                  <dd data-ready-subtotal>{journeyMoney(preview.subtotalMinor, preview.currency, locale)}</dd>
                 </div>
                 <div>
                   <dt>{text('tax')}</dt>
@@ -1525,9 +1617,13 @@
                   <dd>{journeyMoney(preview.totalMinor, preview.currency, locale)}</dd>
                 </div>
               </dl>
+              {#if selectedSources.some(source => source.type === 'expense')}
+                <p>{text('draftChargeHelp')}</p>
+              {/if}
               <button
                 type="button"
                 class="primary-button"
+                data-ready-create
                 onclick={() => command('create')}
                 disabled={rateSaving || busy ||
                   formBusy ||
@@ -1559,6 +1655,7 @@
           <div class="composer-actions">
             <a
               class="secondary-button"
+              data-ready-draft={invoice.id}
               href={`${base}/app/billing/invoices/${encodeURIComponent(invoice.id)}?lang=${locale}`}
               >{['draft', 'approved'].includes(invoice.state)
                 ? text('open')
@@ -1580,6 +1677,13 @@
                 {invoice.pdfStatus === 'failed' ? text('pdfFailed') : text('pdfPending')}
               </p>{/if}
           </div>
+          {#if invoice.state === 'draft' && (role === 'owner_admin' || role === 'finance_admin')}
+            {#each selectedSources.filter(source => source.type === 'expense') as expense (expense.id)}
+              <p><a href={containingInvoiceHref(invoice.id) + '&editSourceType=expense&editSourceId=' + encodeURIComponent(expense.id)}>
+                {text('editDraftCharge')} · {expense.summary} · {expense.date}
+              </a></p>
+            {/each}
+          {/if}
           {#if invoice.state === 'draft'}<button
               type="button"
               class="secondary-button"
@@ -1879,6 +1983,12 @@
     display: grid;
     gap: 0.7rem;
     margin: 1rem 0;
+  }
+  .composer-receipt-values {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem 1rem;
+    margin: .4rem 0;
   }
   .composer-record {
     border: 1px solid var(--ja-line, #deded8);

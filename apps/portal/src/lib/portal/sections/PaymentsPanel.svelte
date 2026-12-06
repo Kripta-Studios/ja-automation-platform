@@ -7,7 +7,7 @@
   import { base } from '$app/paths';
   import { moneyText, type MoneyCopyKey } from '../money-copy';
   import RecordPaymentForm from './RecordPaymentForm.svelte';
-  import { collectionSummaries } from '../collections-analysis';
+  import { collectionAging, collectionSummaries } from '../collections-analysis';
 
   type Row = Record<string, unknown>;
   let {
@@ -73,6 +73,13 @@
   });
 
   let editing = $state('');
+  let expandedCurrency = $state('');
+  let expandedBalance = $state('');
+  const contributions = $derived(ledger.filter((row) => {
+    if (row.currency !== expandedCurrency) return false;
+    const bucket = collectionAging(row, `${today}T23:59:59.999Z`).agingBucket;
+    return bucket !== 'excluded' && bucket !== 'settled';
+  }));
   let notice = $state('');
   const invoiceHref = (id: unknown) =>
     `${base}/app/billing/invoices/${encodeURIComponent(String(id))}?lang=${locale}`;
@@ -102,7 +109,8 @@
   {#if totals.length}
     <div class="payments__totals">
       {#each totals as [currency, entry] (currency)}
-        <div class="payments__total" class:payments__total--alert={entry.overdue > 0n} data-payments-total={currency}>
+        <button type="button" class="payments__total" class:payments__total--alert={entry.overdue > 0n} data-payments-total={currency}
+          aria-expanded={expandedCurrency === currency} onclick={() => (expandedCurrency = expandedCurrency === currency ? '' : currency)}>
           <span>{t('outstanding')}</span>
           <strong>{money(entry.owed.toString(), currency)}</strong>
           <small
@@ -110,9 +118,22 @@
               ? t('overdue', { amount: money(entry.overdue.toString(), currency) })
               : t('noOverdue')} · {entry.count === 1 ? t('outstandingHelpOne') : t('outstandingHelp', { count: entry.count })}{#if entry.credits < 0n}<span data-payments-credits>{` · ${t('creditsNetted', { amount: money((-entry.credits).toString(), currency) })}`}</span>{/if}</small
           >
-        </div>
+          <span class="payments__link">{t(expandedCurrency === currency ? 'hideCalc' : 'seeCalc')}</span>
+        </button>
       {/each}
     </div>
+    {#if expandedCurrency}
+      <section class="payments__calculation" data-payments-breakdown={expandedCurrency}>
+        <h3>{t('outstanding')} · {expandedCurrency}</h3>
+        <ul>
+          {#each contributions as row (String(row.invoiceId))}
+            <li><a href={invoiceHref(row.invoiceId)}>{String(row.invoiceNumber ?? row.invoiceId)} · {String(row.projectName ?? '')}</a>
+              <strong>{money(row.outstandingMinor, expandedCurrency)}</strong></li>
+          {/each}
+        </ul>
+        <strong>{t('total')} · {money(totals.find(([currency]) => currency === expandedCurrency)?.[1].owed.toString() ?? '0', expandedCurrency)}</strong>
+      </section>
+    {/if}
   {/if}
 
   <h3>{t('openInvoices')}</h3>
@@ -134,11 +155,11 @@
               </small>
             </div>
             <div class="payments__amounts">
-              <span><small>{t('total')}</small> {money(item.row.totalMinor, currency)}</span>
-              <strong data-open-balance>
+              <a href={invoiceHref(id) + '#invoice-line-items'} title={t('viewInvoiceLines')}><small>{t('total')}</small> {money(item.row.totalMinor, currency)}</a>
+              <button type="button" class="payments__balance" data-open-balance aria-expanded={expandedBalance === id}
+                onclick={() => (expandedBalance = expandedBalance === id ? '' : id)}>
                 <small>{t('balance')}</small>
-                {money(owed(item.row), currency)}</strong
-              >
+                {money(owed(item.row), currency)}</button>
               {#if big(item.row.collectedMinor) > 0n}<small class="payments__muted">{t('partially_paid')}</small>{/if}
             </div>
             <div class="payments__actions">
@@ -157,6 +178,21 @@
               <a class="secondary-button" href={invoiceHref(id)}>{t('openInvoice')}</a>
             </div>
           </div>
+          {#if expandedBalance === id}
+            <div class="payments__calculation" data-balance-calculation={id}>
+              <ul>
+                <li><a href={invoiceHref(id) + '#invoice-line-items'}>{t('viewInvoiceLines')}</a><strong>{money(item.row.totalMinor, currency)}</strong></li>
+                <li><span>{t('paidThisPeriod')}</span><span>{money((-big(item.row.grossPaymentsMinor ?? item.row.collectedMinor)).toString(), currency)}</span></li>
+                {#if big(item.row.paymentReversalsMinor) !== 0n}
+                  <li><span>{t('paymentReversals')}</span><span>{money(item.row.paymentReversalsMinor, currency)}</span></li>
+                {/if}
+                {#if big(item.row.appliedCreditMinor) !== 0n}
+                  <li><span>{t('appliedCredits')}</span><span>{money((-big(item.row.appliedCreditMinor)).toString(), currency)}</span></li>
+                {/if}
+                <li><strong>{t('balance')}</strong><strong>{money(owed(item.row), currency)}</strong></li>
+              </ul>
+            </div>
+          {/if}
           {#if editing === id}
             <RecordPaymentForm
               invoiceId={id}
@@ -214,6 +250,10 @@
     gap: 0.75rem;
   }
   .payments__total {
+    color: inherit;
+    text-align: start;
+    font: inherit;
+    cursor: pointer;
     display: grid;
     gap: 0.25rem;
     padding: 1rem 1.1rem;
@@ -221,6 +261,23 @@
     border-radius: 12px;
     background: var(--ja-white, #fff);
   }
+  .payments__link, .payments__balance {
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
+  .payments__balance {
+    color: inherit;
+    justify-self: end;
+    border: 0;
+    background: transparent;
+    padding: .3rem 0;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .payments__calculation { padding: .75rem 1rem; border-inline-start: 3px solid var(--ja-line, #d9dee5); }
+  .payments__calculation ul { margin: .5rem 0; padding: 0; list-style: none; }
+  .payments__calculation li { display: flex; justify-content: space-between; gap: .75rem; flex-wrap: wrap; padding: .3rem 0; }
   .payments__total span,
   .payments__total small {
     color: var(--ja-steel, #5b6573);
@@ -287,7 +344,7 @@
     color: var(--ja-steel, #5b6573);
     font-weight: 400;
   }
-  .payments__amounts strong {
+  .payments__amounts .payments__balance {
     font-size: 1.15rem;
   }
   .payments__actions {
@@ -303,6 +360,7 @@
     .payments__amounts {
       text-align: left;
     }
+    .payments__balance { justify-self: start; }
     .payments__actions > * {
       flex: 1;
       justify-content: center;

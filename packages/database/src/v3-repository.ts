@@ -5135,12 +5135,13 @@ export class V3Repository {
     projectId: string,
     periodStart?: string,
     periodEnd?: string,
+    options: Readonly<{ includeReadyDetails?: boolean }> = {},
   ) {
     this.assertFinanceReadable(principal);
     this.assertProjectAccess(principal, projectId, true);
     if (periodStart && periodEnd) requireOrderedDateRange(periodStart, periodEnd);
     return withCommercialRuleSnapshot(this.sqlite, () =>
-      this.projectFinanceCore(projectId, periodStart, periodEnd),
+      this.projectFinanceCore(projectId, periodStart, periodEnd, undefined, options.includeReadyDetails),
     );
   }
 
@@ -5149,6 +5150,7 @@ export class V3Repository {
     periodStart?: string,
     periodEnd?: string,
     collector?: FinanceEngineCollector,
+    includeReadyDetails = false,
   ) {
     const project = this.sqlite
       .prepare(
@@ -5180,7 +5182,7 @@ export class V3Repository {
     const time = this.sqlite
       .prepare(
         `SELECT t.id,t.project_id,t.worker_id,u.name worker_name,t.work_date,t.category,t.activity_code,
-                t.minutes,t.approval_state,
+                t.minutes,t.activity_summary,t.approval_state,
                 -- "Not billed to the client" (item 30): his un-invoiced hours read as not
                 -- billable here (no revenue, not ready to invoice); cost and pay are unchanged.
                 CASE WHEN t.invoice_id IS NULL AND ${notBilledTimeSql('t')} THEN 'non_billable'
@@ -5208,7 +5210,7 @@ export class V3Repository {
            )
          ORDER BY t.work_date,t.worker_id,COALESCE(t.start_time,t.created_at),t.id`,
       )
-      .all(projectId, start, end) as Array<TimeRow & { worker_name: string; pending_correction?: number }>;
+      .all(projectId, start, end) as Array<TimeRow & { worker_name: string; activity_summary: string; pending_correction?: number }>;
     // Rule resolution is a pure read of the configuration for (project, worker, category,
     // date, activity). Entries of the same person, day and category share the answer, so it
     // is resolved once per key for this read; failures are replayed so every entry still
@@ -5665,6 +5667,17 @@ export class V3Repository {
           amountMinor: revenue.toString(),
           workDate: row.work_date,
           workerId: row.worker_id,
+          ...(includeReadyDetails ? {
+            worker: row.worker_name,
+            description: row.activity_summary,
+            category: row.category,
+            rates: pricedClientSlices.map((slice) => ({
+              category: slice.category === 'overtime' ? 'overtime' : row.category,
+              minutes: slice.minutes,
+              rateMinor: slice.rateMinor?.toString() ?? null,
+              rateBasis: slice.rate ? clientBillingUnit(slice.rate.rate_basis) : null,
+            })),
+          } : {}),
           // T15: the invoice composer leaves these out until the correction is approved, so
           // "Ready to invoice" (Home, Money) must not count them either.
           ...(row.pending_correction === 1 ? { waitingCorrection: true } : {}),
@@ -5749,6 +5762,10 @@ export class V3Repository {
               workerId: daily.workerId,
               workDate: daily.workDate,
               sourceTimeIds,
+              ...(includeReadyDetails ? {
+                worker: allSourceTimeRows[0]?.worker_name,
+                rates: [{ category: 'minimum_top_up', minutes: topUp, rateMinor: daily.rate.toString(), rateBasis: 'hourly' }],
+              } : {}),
             });
           billableMinutes += topUp;
         }
@@ -5757,7 +5774,8 @@ export class V3Repository {
     }
     const expenses = this.sqlite
       .prepare(
-        `SELECT e.id,e.spent_on,e.worker_id,e.description,e.category,e.currency,
+        `SELECT e.id,e.spent_on,e.worker_id,e.vendor,e.description,e.category,e.currency,
+                ${includeReadyDetails ? 'e.quantity, CAST(e.unit_amount_minor AS TEXT) unit_amount_minor,' : ''}
                 CAST(e.amount_minor AS TEXT) amount_minor,
                 CAST(e.project_currency_amount_minor AS TEXT) project_currency_amount_minor,
                 CAST(e.reimbursement_amount_minor AS TEXT) reimbursement_amount_minor,
@@ -5781,6 +5799,9 @@ export class V3Repository {
       .all(projectId, start, end) as Array<{
       id: string;
       spent_on: string;
+      vendor: string;
+      quantity: number | null;
+      unit_amount_minor: string | null;
       worker_id: string;
       category: string;
       description: string;
@@ -5908,6 +5929,15 @@ export class V3Repository {
           amountMinor: revenue.toString(),
           spentOn: expense.spent_on,
           workerId: expense.worker_id,
+          ...(includeReadyDetails ? {
+            worker: expense.worker_name,
+            description: [expense.vendor, expense.description].filter(Boolean).join(' · '),
+            category: expense.category,
+            quantity: expense.quantity,
+            unitAmountMinor: expense.unit_amount_minor,
+            receiptCurrency: expense.currency,
+            receiptAmountMinor: expense.amount_minor,
+          } : {}),
         });
       if (
         [
@@ -5952,7 +5982,7 @@ export class V3Repository {
     }
     const milestoneRows = this.sqlite
       .prepare(
-        `SELECT id,CAST(amount_minor AS TEXT) amount_minor,currency,approval_state,invoice_id,due_on
+        `SELECT id,name,CAST(amount_minor AS TEXT) amount_minor,currency,approval_state,invoice_id,due_on
          FROM project_milestone
          WHERE project_id=? AND approval_state IN ('approved','final')
            AND (? IS NULL OR due_on IS NULL OR due_on BETWEEN ? AND ?)`,
@@ -5964,6 +5994,7 @@ export class V3Repository {
       approval_state: string;
       invoice_id: string | null;
       due_on: string | null;
+      name: string;
     }>;
     const milestoneRevenue = milestoneRows
       .filter((row) => row.currency === project.currency && row.invoice_id === null)
@@ -5976,6 +6007,7 @@ export class V3Repository {
         sourceVersion: 1,
         amountMinor: String(milestone.amount_minor),
         dueOn: milestone.due_on,
+        ...(includeReadyDetails ? { description: milestone.name } : {}),
       });
     }
     const invoicePeriodFilter =
@@ -6412,7 +6444,7 @@ export class V3Repository {
     principal: Principal,
     periodStart?: string,
     periodEnd?: string,
-    options: Readonly<{ includeArchived?: boolean; unbilledOnly?: boolean }> = {},
+    options: Readonly<{ includeArchived?: boolean; unbilledOnly?: boolean; includeReadyDetails?: boolean }> = {},
   ) {
     // One read-only rule snapshot for every project of the portfolio.
     return withCommercialRuleSnapshot(this.sqlite, () =>
@@ -6424,7 +6456,7 @@ export class V3Repository {
     principal: Principal,
     periodStart?: string,
     periodEnd?: string,
-    options: Readonly<{ includeArchived?: boolean; unbilledOnly?: boolean }> = {},
+    options: Readonly<{ includeArchived?: boolean; unbilledOnly?: boolean; includeReadyDetails?: boolean }> = {},
   ) {
     this.assertFinanceReadable(principal);
     if (periodStart) requireDate(periodStart, 'Period start');
@@ -6500,7 +6532,7 @@ export class V3Repository {
       return date.toISOString().slice(0, 10);
     };
     for (const project of permittedProjects) {
-      const finance = this.projectFinance(principal, project.id, periodStart, periodEnd) as {
+      const finance = this.projectFinance(principal, project.id, periodStart, periodEnd, options) as {
         actualMinutes: number;
         billableMinutes: number;
         revenueCandidateMinor: string;
@@ -6519,6 +6551,7 @@ export class V3Repository {
       if (options.unbilledOnly) {
         projectRows.push({
           projectId: project.id,
+          ...(options.includeReadyDetails ? { projectName: project.name, projectNumber: project.project_number } : {}),
           currency: project.currency,
           approvedUnbilledWipMinor: finance.approvedUnbilledWipMinor,
           approvedUnbilledSources: finance.approvedUnbilledSources,

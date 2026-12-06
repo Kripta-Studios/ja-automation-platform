@@ -1540,4 +1540,5 @@ export * from './domains/finance/pay-terms-adapter.ts';
 export * from './domains/finance/finance-cost-freeze.ts';
 export * from './domains/finance/finance-cost-recalc.ts';
 export { canonicalJson } from './core/canonical-json.ts';
+export { currentInvoiceExpenseSql, currentInvoiceExpenseIds } from './domains/billing/invoice-current-expense.ts';
 export { repeatableInvoiceLines, resolveRepeatCharges, type RepeatCharge } from './domains/billing/invoice-repeat-charges.ts';

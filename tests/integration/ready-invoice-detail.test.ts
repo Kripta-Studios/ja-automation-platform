@@ -39,18 +39,47 @@ it('reconciles Home and Money to project source amounts across dates, applies po
     VALUES(?,?,?,'',?,'EUR',?,'approved',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`);
   milestone.run('first-milestone', f.project.id, 'Previous year', 120000, '2025-08-01');
   milestone.run('second-milestone', f.project.id, 'Current year', 192000, '2026-08-01');
-  const total = '312000';
+  f.v3.createClientLaborRate(owner, {
+    projectId: f.project.id,
+    workerId: worker.userId,
+    currency: 'EUR',
+    hourlyRateMinor: 6550n,
+    effectiveFrom: '2026-01-01',
+  });
+  const entry = f.repository.createTimeEntry(worker, {
+    projectId: f.project.id,
+    workDate: '2026-08-03',
+    category: 'regular',
+    minutes: 90,
+    summary: 'Commissioning',
+  });
+  f.repository.submitTime(worker, entry.id, entry.version);
+  f.repository.operationalApproveTime(owner, entry.id, 'approved');
+  const sources = [
+    { description: 'Previous year', amount: '120000' },
+    { description: 'Current year', amount: '192000' },
+    {
+      id: entry.id,
+      minutes: 90,
+      amount: '9825',
+      description: 'Commissioning',
+      rates: [{ category: 'regular', minutes: 90, rateMinor: '6550', rateBasis: 'hourly' }],
+    },
+  ];
+  const total = '321825';
   expect(await read('project=' + f.project.id)).toMatchObject({
     kind: 'project',
     total,
-    sources: [
-      { description: 'Previous year', amount: '120000' },
-      { description: 'Current year', amount: '192000' },
-    ],
+    canCreateInvoice: true,
+    periodStart: '2025-08-01',
+    periodEnd: '2026-08-03',
+    sources,
   });
   for (const q of ['scope=home', 'currency=EUR']) {
     expect(await read(q)).toMatchObject({
-      groups: [{ currency: 'EUR', total, projects: [{ id: f.project.id, amount: total }] }],
+      groups: [
+        { currency: 'EUR', total, projects: [{ id: f.project.id, amount: total, sources }] },
+      ],
     });
   }
   expect(await read('currency=USD')).toMatchObject({ groups: [] });

@@ -368,11 +368,11 @@ test('person rates corrects an invalid assignment date and keeps the entered pay
 test('quick invoice can include an approved allowance day outside its dates', async ({
   page,
 }, info) => {
-  test.skip(info.project.name !== 'desktop');
+  test.skip(!['desktop', 'phone-360'].includes(info.project.name));
   const { db, project, day, travelDay, workers, owner, rule } = seedInvoiceProject(
     info,
     'EXTRADAY',
-    5,
+    info.project.name === 'phone-360' ? 19 : 5,
   );
   try {
     const member = db.sqlite
@@ -394,8 +394,22 @@ test('quick invoice can include an approved allowance day outside its dates', as
     });
     await page.goto(portal('/billing?' + scope));
     const terms = page.locator('[data-invoice-assignment-extras]:visible');
-    await terms.locator('summary').click();
-    await terms.locator('select').first().selectOption(String(member.id));
+    const disclosure = terms.locator('summary');
+    await expect(disclosure).toHaveAccessibleName('Edit per diem, hotel and allowance rates');
+    await expect(disclosure.locator('[aria-hidden=true]')).toBeVisible();
+    expect((await disclosure.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await disclosure.focus();
+    await page.keyboard.press('Enter');
+    await expect(terms).toHaveAttribute('open', '');
+    await page.keyboard.press('Space');
+    await expect(terms).not.toHaveAttribute('open', '');
+    await page.keyboard.press('Enter');
+    const projectScope = db.sqlite.prepare('SELECT project_number, name FROM project WHERE id=?').get(project.id)!;
+    await expect(terms.locator('[data-extra-rate-project]')).toHaveText(projectScope.project_number + ' · ' + projectScope.name);
+    await expect(terms.getByRole('combobox', {name:'Worker and assignment'})).toHaveValue('');
+    await terms.getByRole('combobox', {name:'Worker and assignment'}).selectOption(String(member.id));
+    await expect(terms.locator('[data-sheet-card=hours]')).toHaveCount(0);
+    await expect(terms.getByRole('button', {name:'Save assignment rates'})).toBeVisible();
     const perDiem = terms.locator('[data-sheet-item="per_diem"]');
     await expect(perDiem.locator('[data-sheet-item-client]')).toHaveValue(/^50(?:\.00)?$/);
     await perDiem.locator('[data-sheet-item-client]').fill('60');

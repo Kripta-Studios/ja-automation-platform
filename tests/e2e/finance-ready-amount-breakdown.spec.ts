@@ -1,0 +1,233 @@
+import { expect, test, type TestInfo } from '@playwright/test';
+import { quickInvoicePreview } from '../../apps/portal/src/lib/server/billing-quick-invoice.ts';
+import { quickInvoiceIssue } from '../../apps/portal/src/lib/server/billing-quick-invoice-fixes.ts';
+import { createDatabase } from '@ja/database';
+import { randomUUID } from 'node:crypto';
+import { liveSessionPrincipal } from './support/live-session.js';
+import { portal, signIn } from './auth.js';
+import { readE2EFixturePointer } from './environment.js';
+import { seedInvoiceProject } from './support/invoice-browser-project.js';
+
+function seedReady(
+  info: TestInfo,
+  tag: string,
+  index: number,
+  issued: boolean,
+  entries: Array<[string, number]>,
+) {
+  const { db, repo, v3, owner, finance, project, day, travelDay, rule } = seedInvoiceProject(
+    info,
+    tag,
+    index,
+  );
+  try {
+    const excluded = db.sqlite
+      .prepare('SELECT id FROM time_entry WHERE project_id=?')
+      .all(project.id)
+      .map((row) => String(row.id));
+    if (issued) {
+      const context = { sqlite: db.sqlite, repository: repo, v3, principal: owner };
+      const scope = {
+        projectId: project.id,
+        billingRuleId: rule.id,
+        periodStart: day,
+        periodEnd: travelDay,
+      };
+      const preview = quickInvoicePreview(context, scope);
+      const result = quickInvoiceIssue(context, {
+        ...scope,
+        expectedTotalMinor: preview.totalMinor,
+        requestKey: 'ready-issued-' + project.id,
+        locale: 'en',
+      });
+      if (!result.ok) throw new Error('Synthetic invoice issue failed: ' + result.reason);
+    } else {
+      repo.createInvoiceDraft(finance, rule.id, day, travelDay);
+    }
+    const workerId = randomUUID();
+    const now = new Date().toISOString();
+    db.sqlite
+      .prepare(
+        "INSERT INTO user(id,name,email,email_verified,role,status,mfa_enrolled,created_at,updated_at) VALUES(?,?,?,1,'worker','active',0,?,?)",
+      )
+      .run(workerId, 'Ready test worker', workerId + '@example.test', now, now);
+    const worker = liveSessionPrincipal(db.sqlite, repo, workerId);
+    repo.assignWorker(owner, { projectId: project.id, workerId, startsOn: '2026-01-01' });
+    v3.createClientLaborRate(finance, {
+      projectId: project.id,
+      workerId,
+      currency: 'EUR',
+      hourlyRateMinor: 5000n,
+      rateBasis: 'hourly',
+      overtimeMethod: 'BASE_RATE_MULTIPLIER',
+      overtimeMultiplierBps: 15000,
+      effectiveFrom: '2026-01-01',
+    });
+    v3.createInternalCostRule(finance, {
+      projectId: project.id,
+      workerId,
+      currency: 'EUR',
+      hourlyRateMinor: 1500n,
+      overtimeMethod: 'NONE',
+      effectiveFrom: '2026-01-01',
+    });
+    v3.createCompensationRule(finance, {
+      projectId: project.id,
+      workerId,
+      currency: 'EUR',
+      ruleType: 'Hourly',
+      rateMinor: 2000n,
+      overtimeMethod: 'NONE',
+      travelMethod: 'BASE',
+      effectiveFrom: '2026-01-01',
+    });
+    const sources = entries.map(([date, minutes]) => {
+      const time = repo.createTimeEntry(worker, {
+        projectId: project.id,
+        workDate: date,
+        category: 'regular',
+        minutes,
+        summary: 'Ready amount browser source',
+      });
+      repo.submitTime(worker, time.id, time.version);
+      repo.operationalApproveTime(owner, time.id, 'approved');
+      if (
+        !db.sqlite.prepare('SELECT finance_approved_at FROM time_entry WHERE id=?').get(time.id)
+          ?.finance_approved_at
+      ) {
+        repo.financeApproveTime(finance, time.id, true);
+      }
+      return time.id;
+    });
+    return { project: project.id, source: sources[0]!, sources, excluded, date: entries[0]![0] };
+  } finally {
+    db.sqlite.close();
+  }
+}
+
+test('Finance Ready to invoice reconciles the headline, itemizes projects, and opens the scoped invoice editor', async ({
+  page,
+}, info) => {
+  test.skip(!['desktop', 'phone-360'].includes(info.project.name));
+  const index = info.project.name === 'desktop' ? -4 : -6;
+  const first = seedReady(info, 'READYA', index, false, [['2026-12-01', 90]]);
+  const second = seedReady(info, 'READYB', index - 1, true, [['2026-11-03', 120]]);
+  await signIn(page, 'owner');
+  await page.goto(portal('/finance?view=overview'));
+  const ready = page
+    .locator('[data-money-currency="EUR"] [data-money-metric="ready"] a')
+    .filter({ hasText: 'View amount breakdown' });
+  await expect(ready).toBeVisible();
+  const headline = await ready.locator('strong').innerText();
+  await ready.click();
+  await expect(page).toHaveURL(/\/finance\/ready\?/);
+  await expect(page.getByRole('heading', { level: 2, name: /EUR/ })).toContainText(headline);
+  for (const [fixture, amount, hours] of [
+    [first, '€75.00', '1.5 h'],
+    [second, '€100.00', '2 h'],
+  ] as const) {
+    const group = page.locator(`[data-ready-project="${fixture.project}"]`);
+    await expect(group.locator('header strong')).toHaveText(amount);
+    await group.locator('summary').click();
+    const row = group.locator(`[data-ready-source="${fixture.source}"]`);
+    await expect(row).toContainText(hours);
+    await expect(row).toContainText('€50.00');
+    await expect(row).toContainText(amount);
+    for (const held of fixture.excluded)
+      await expect(group.locator(`[data-ready-source="${held}"]`)).toHaveCount(0);
+    const link = group.getByRole('link', { name: 'Create invoice', exact: true });
+    const target = new URL((await link.getAttribute('href')) ?? '', page.url());
+    expect(target.searchParams.get('project')).toBe(fixture.project);
+    expect(target.searchParams.get('periodStart')).toBe(fixture.date);
+    expect(target.searchParams.get('periodEnd')).toBe(fixture.date);
+  }
+  await page.locator(`[data-ready-create-invoice="${second.project}"]`).click();
+  await expect(page).toHaveURL(/\/billing\?/);
+  const composer = page.locator('[data-invoice-composer]');
+  await expect(
+    composer.locator('#composer-source-' + second.source).getByRole('checkbox'),
+  ).toBeChecked();
+
+  await page.goto(portal('/finance?view=overview&open=cost&by=invoice&currency=EUR'));
+  const summary = page.locator('[data-finance-row]').filter({ hasText: 'Not invoiced yet' });
+  await expect(summary).toHaveCSS('position', 'static');
+  await expect(summary).toHaveCSS(
+    'display',
+    info.project.name === 'desktop' ? 'table-row' : 'grid',
+  );
+  const toggle = summary.getByRole('button');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const calculation = summary.locator('xpath=following-sibling::tr[1]');
+  await expect(calculation).toHaveClass(/breakdown__calc-row/);
+  await expect(calculation).toBeVisible();
+});
+
+test('Finance Ready saves exactly the checked records across a skipped date', async ({
+  page,
+}, info) => {
+  test.skip(!['desktop', 'phone-360'].includes(info.project.name));
+  const fixture = seedReady(info, 'READYSEL', info.project.name === 'desktop' ? -12 : -13, false, [
+    ['2026-11-08', 420],
+    ['2026-11-09', 480],
+    ['2026-11-10', 540],
+  ]);
+  await signIn(page, 'owner');
+  await page.goto(portal('/finance?view=overview'));
+  await page
+    .locator('[data-money-currency="EUR"] [data-money-metric="ready"] a')
+    .filter({ hasText: 'View amount breakdown' })
+    .click();
+  const project = page.locator(`[data-ready-project="${fixture.project}"]`);
+  if (!(await project.locator('details').evaluate((element: HTMLDetailsElement) => element.open))) {
+    await project.locator('summary').click();
+  }
+  const [first, middle, last] = fixture.sources;
+  const row = (id: string) => project.locator(`[data-ready-source="${id}"]`);
+  for (const [id, amount] of [
+    [first!, '€350.00'],
+    [middle!, '€400.00'],
+    [last!, '€450.00'],
+  ]) {
+    await expect(row(id!)).toContainText(amount!);
+    await expect(row(id!).getByRole('checkbox')).toBeChecked();
+  }
+  await row(middle!).locator(`[data-ready-edit="${middle}"]`).click();
+  await expect(page.locator('[data-project-record-edit-sheet="hours"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-project-record-edit-sheet="hours"]')).toBeHidden();
+  await row(middle!).getByRole('checkbox').uncheck();
+  await expect(project.locator(`[data-ready-selected-total="${fixture.project}"]`)).toContainText(
+    '€800.00',
+  );
+  const create = project.locator(`[data-ready-create-invoice="${fixture.project}"]`);
+  await create.click();
+  const composer = page.locator('[data-invoice-composer]');
+  await expect(composer.locator('#composer-source-' + first).getByRole('checkbox')).toBeChecked();
+  await expect(composer.locator('#composer-source-' + last).getByRole('checkbox')).toBeChecked();
+  await expect(composer.locator('#composer-source-' + middle + ' input:checked')).toHaveCount(0);
+  await composer.locator('[data-ready-preview]').click();
+  await expect(composer.locator('[data-ready-subtotal]')).toContainText('€800.00');
+  await composer.locator('[data-ready-create]').click();
+  await composer.locator('[data-ready-draft]').click();
+  await expect(page).toHaveURL(/\/billing\/invoices\/[^/?]+/);
+  const draftId = new URL(page.url()).pathname.split('/').pop()!;
+  const db = createDatabase(readE2EFixturePointer().databasePath);
+  try {
+    expect(
+      db.sqlite
+        .prepare('SELECT project_id, state, total_minor FROM invoice WHERE id=?')
+        .get(draftId),
+    ).toMatchObject({
+      project_id: fixture.project,
+      state: 'draft',
+      total_minor: 80000,
+    });
+    const included = db.sqlite
+      .prepare("SELECT source_id FROM invoice_source WHERE invoice_id=? AND source_type='time'")
+      .all(draftId);
+    expect(included.map((item) => String(item.source_id)).sort()).toEqual([first, last].sort());
+  } finally {
+    db.sqlite.close();
+  }
+});

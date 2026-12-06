@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { allowanceRulePreview } from '../../apps/portal/src/lib/server/allowance-rule-preview.ts';
 import { extrasFields } from '../../apps/portal/src/lib/portal/assignment-extras-copy.ts';
 import { saveAssignmentExtras } from '../../apps/portal/src/lib/server/assignment-extras-form.ts';
 import { AssignmentExtrasRepository, resolveRepeatCharges } from '@ja/database';
@@ -102,6 +103,48 @@ function extraLines(s: ReturnType<typeof setup>, invoiceId: string) {
 }
 
 describe('quick invoice: days of per diem / allowance on this invoice', () => {
+  it('previews open approved allowance days without duplicating hours, reserving sources, or changing the saved rates', async () => {
+    const s = setup();
+    const projectId = s.f.project.id;
+    const assignment = quickInvoiceAssignmentTerms(s.context, projectId).people.find(row => row.workerId === s.workerId)!;
+    s.time('2026-08-03', 60);
+    const heldScope = { projectId, periodStart: '2026-08-03', periodEnd: '2026-08-03', customDates: true };
+    const quote = quickInvoicePreview(s.context, heldScope);
+    const draft = quickInvoiceCreate(s.context, { ...heldScope, expectedTotalMinor: quote.totalMinor, requestKey: 'hold-allowance-day' });
+    expect(draft.ok).toBe(true);
+    s.time('2026-08-04', 60);
+    s.time('2026-08-04', 30);
+    const pending = s.f.repository.createTimeEntry(stepUpB5Principal(s.f.sqlite, s.f.worker, 'allowance-pending'), {
+      projectId, workDate: '2026-08-05', category: 'regular', minutes: 45, summary: 'Waiting for approval',
+    });
+    s.f.repository.submitTime(s.f.worker, pending.id, pending.version);
+    const input = { ...period, projectId, assignmentId: assignment.id, kind: 'per_diem' as const, clientRate: '150', workerRate: '20', effectiveFrom: '2026-08-03' };
+    const before = () => s.f.sqlite.prepare('SELECT (SELECT COUNT(*) FROM assignment_extra) AS versions, (SELECT COUNT(*) FROM expense) AS receipts, (SELECT COUNT(*) FROM invoice) AS invoices, (SELECT COUNT(*) FROM audit_event) AS events').get();
+    const counts = before();
+    const result = await allowanceRulePreview(s.context, input);
+    expect(result).toMatchObject({ includedDays: 1, workerDays: 2, clientMinor: '15000', workerMinor: '4000' });
+    expect(result.days.map(row => [row.date, row.status, row.workerStatus])).toEqual([
+      ['2026-08-03', 'held', 'included'], ['2026-08-04', 'included', 'included'], ['2026-08-05', 'pending', 'pending'],
+    ]);
+    const safety = await allowanceRulePreview(s.context, { ...input, effectiveFrom: '2026-08-04', kind: 'safety', clientRate: '100' });
+    expect(safety).toMatchObject({ includedDays: 1, workerDays: 1, clientMinor: '10000', workerMinor: '2000' });
+    await expect(allowanceRulePreview(s.context, { ...input, clientRate: '-5' })).rejects.toThrow();
+    await expect(allowanceRulePreview(s.context, { ...input, expectedVersion: 999 })).rejects.toThrow();
+    const fromStart = await allowanceRulePreview(s.context, { ...input, effectiveFrom: '2000-01-01' });
+    expect(fromStart).toMatchObject({ includedDays: 1, workerDays: 2 });
+    await expect(allowanceRulePreview(s.context, { ...input, projectId: 'wrong-project' })).rejects.toThrow();
+    await expect(allowanceRulePreview({ ...s.context, principal: s.f.worker }, input)).rejects.toThrow();
+    expect(before()).toEqual(counts);
+    s.f.sqlite.prepare(`INSERT INTO compensation_rule(id,worker_id,project_id,currency,rate_minor,rate_basis,effective_from,created_at,updated_at)
+      VALUES('preview-settled-rule',?,?,'EUR',2500,'hourly','2026-01-01','2026-01-01','2026-01-01')`).run(s.workerId, projectId);
+    s.f.sqlite.prepare(`INSERT INTO compensation_settlement(id,worker_id,project_id,compensation_rule_id,period_start,period_end,source_basis,source_amount_minor,percentage_bps,amount_minor,currency,state,settled_at,created_at,updated_at)
+      VALUES('preview-settled',?,?,'preview-settled-rule','2026-08-03','2026-08-03','hours',0,0,2500,'EUR','settled','2026-09-01','2026-09-01','2026-09-01')`).run(s.workerId, projectId);
+    const settled = await allowanceRulePreview(s.context, input);
+    expect(settled).toMatchObject({ workerDays: 1, workerMinor: '2000', includedDays: 1, clientMinor: '15000' });
+    expect(settled.days.find(row => row.date === '2026-08-03')).toMatchObject({ status: 'held', workerStatus: 'settled' });
+
+  });
+
   it('updates the assignment per diem from the invoice editor, preserving the previous work date', () => {
     const s = setup();
     s.time('2026-08-03',60);
@@ -140,7 +183,7 @@ describe('quick invoice: days of per diem / allowance on this invoice', () => {
   it('links legacy sent per diem and safety units to their numbered invoice and rejects charging them again', () => {
     const s = setup();
     const day = '2026-08-03';
-    s.time(day,60);
+    const hourId = s.time(day,60);
     const input = {projectId:s.f.project.id,periodStart:day,periodEnd:day,customDates:true};
     const preview = quickInvoicePreview(s.context,input);
     const saved = quickInvoiceCreate(s.context,{...input,expectedTotalMinor:preview.totalMinor,requestKey:'historical-issued'});
@@ -151,6 +194,14 @@ describe('quick invoice: days of per diem / allowance on this invoice', () => {
     const sentLines = s.f.sqlite.prepare('SELECT * FROM invoice_line WHERE invoice_id=?').all(saved.invoiceId);
     s.f.sqlite.prepare("UPDATE invoice SET state='sent',invoice_number='ERB-2026-0042',issued_at=?,sent_at=?,snapshot_json=json_set(snapshot_json,'$.lines',json(?),'$.legalEntity',json_object('id',(SELECT legal_entity_id FROM billing_rule WHERE id=invoice.billing_rule_id))) WHERE id=?")
       .run('2026-08-05T00:00:00Z','2026-08-06T00:00:00Z',JSON.stringify(sentLines),saved.invoiceId);
+    const later = { ...input, periodStart: '2026-09-10', periodEnd: '2026-09-11' };
+    const normal = quickInvoicePreview(s.context, later);
+    const inspected = quickInvoicePreview(s.context, { ...later, focusHour: hourId });
+    expect(normal.hourRecords?.some(row => row.id === hourId)).toBe(false);
+    expect(inspected.hourRecords?.find(row => row.id === hourId)).toMatchObject({
+      containingInvoice: { id: saved.invoiceId }, repeatLines: [expect.objectContaining({ amountMinor: '10000' })],
+    });
+    expect(inspected.totalMinor).toBe(normal.totalMinor);
     const worker = quickInvoiceProjectExtras(s.context,input.projectId).find(row => row.workerId === s.workerId)!;
     for (const [key,amount] of [['per_diem','5000'],['safety','3000']] as const) {
       expect(worker.units).toContainEqual(expect.objectContaining({key,unit:day,clientMinor:amount,

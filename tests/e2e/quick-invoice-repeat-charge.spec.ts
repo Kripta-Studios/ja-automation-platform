@@ -4,7 +4,7 @@ import { portal, signIn } from './auth.js';
 import { seedInvoiceProject } from './support/invoice-browser-project.js';
 
 test('a sent receipt can be charged again only after confirmation and the original stays unchanged', async ({
-  page,
+  page: manual,
 }, info) => {
   test.skip(info.project.name !== 'desktop');
   test.setTimeout(180000);
@@ -68,8 +68,8 @@ test('a sent receipt can be charged again only after confirmation and the origin
         .get(invoice.id)!;
     const before = issued();
     expect(before.state).toBe('sent');
-    await signIn(page, 'owner');
-    await page.goto(
+    await signIn(manual, 'owner');
+    await manual.goto(
       portal(
         '/billing?' +
           new URLSearchParams({
@@ -82,7 +82,18 @@ test('a sent receipt can be charged again only after confirmation and the origin
           }),
       ),
     );
+    await manual.getByRole('button', { name: 'Pick individual hours and expenses' }).click();
+    const composer = manual.locator('[data-invoice-composer]:visible');
+    const handoff = composer.locator('[data-composer-quick-record="' + receipt.id + '"]');
+    await expect(handoff).toHaveText('Review additional charge in Quick invoice');
+    await expect(handoff.locator('xpath=ancestor::article[1]').getByRole('checkbox').first()).toBeDisabled();
+    const opened = manual.waitForEvent('popup');
+    await handoff.click();
+    const page = await opened;
+    await expect(page.locator('[data-quick-invoice-from]')).toHaveValue(day);
+    await expect(page.locator('[data-quick-invoice-to]')).toHaveValue(day);
     const row = page.locator('[data-picker-expense="' + receipt.id + '"]');
+    await expect(row).toBeFocused();
     const toggle = row.locator('[data-repeat-receipt]');
     const confirm = row.getByRole('button', { name: 'Confirm additional charge' });
     await toggle.click();

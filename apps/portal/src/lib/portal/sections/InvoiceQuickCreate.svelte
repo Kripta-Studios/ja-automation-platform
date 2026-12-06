@@ -17,7 +17,7 @@
    * The amount is the canonical draft engine's dry run (server); this component never
    * calculates money, it only formats the minor units it receives.
    */
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { base } from '$app/paths';
   import { extrasText, type AssignmentExtrasCopyKey } from '$lib/portal/assignment-extras-copy';
   import { expenseInvoiceSummary, expenseInvoiceText, type ExpenseInvoiceCopyKey } from '$lib/portal/expense-invoice-copy';
@@ -353,6 +353,26 @@
   } = $props();
 
   const t = (key: QuickInvoiceCopyKey) => quickInvoiceText(locale, key);
+  let quickRoot: HTMLDivElement;
+  let focusHour = $state('');
+  let focusRecord = $state<{ type: 'time' | 'expense'; id: string } | null>(null);
+  $effect(() => {
+    const wanted = focusRecord;
+    if (!wanted || !preview || previewLoading || projectId !== initialProjectId) return;
+    void tick().then(() => {
+      if (focusRecord !== wanted || projectId !== initialProjectId) return;
+      const attribute = wanted.type === 'time' ? 'data-quick-hour-record' : 'data-picker-expense';
+      const row = quickRoot?.querySelector<HTMLElement>('[' + attribute + '="' + CSS.escape(wanted.id) + '"]');
+      if (!row) return;
+      for (let parent = row.parentElement; parent && parent !== quickRoot; parent = parent.parentElement) {
+        if (parent instanceof HTMLDetailsElement) parent.open = true;
+      }
+      row.tabIndex = -1;
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: 'center' });
+      focusRecord = null;
+    });
+  });
   const api = `${base}/app/api/billing/quick-invoice`;
 
   let projects = $state<Project[]>([]);
@@ -722,6 +742,7 @@
     previewLoading = true;
     previewFailed = false;
     const params = new URLSearchParams({ projectId, periodStart, periodEnd, expenseInvoice });
+    if (focusHour && projectId === initialProjectId) params.set('focusHour', focusHour);
     if (streamOverride) params.set('billingRuleId', streamOverride);
     if (extrasOn) params.set('extrasOn', extrasOn);
     const sent = overridesPayload();
@@ -739,6 +760,7 @@
             headers: { accept: 'application/json', 'content-type': 'application/json' },
             body: JSON.stringify({
               operation: 'preview', projectId, periodStart, periodEnd, expenseInvoice,
+              ...(focusHour && projectId === initialProjectId ? { focusHour } : {}),
               ...(streamOverride ? { billingRuleId: streamOverride } : {}),
               ...(choiceId === 'custom' ? { customDates: true } : {}),
               ...(extrasOn ? { extrasOn } : {}),
@@ -1163,14 +1185,14 @@
   }
 
   /** "Leave out of this invoice" for an unclassified expense (and undo). */
-  function setExcluded(id: string, value: boolean): void {
+  async function setExcluded(id: string, value: boolean): Promise<void> {
     excludedExpenses = value ? [...new Set([...excludedExpenses, id])] : excludedExpenses.filter((entry) => entry !== id);
     const outside = preview?.expenseRows.find(row => row.ref.id === id)?.outsidePeriod;
     if (value) includedExpenses = includedExpenses.filter(entry => entry !== id);
     else if (outside) includedExpenses = [...new Set([...includedExpenses, id])];
     autoPeriod = false;
     autoStream = false;
-    void loadPreview();
+    await loadPreview();
   }
 
   async function setRepeatCharge(change: RepeatCharge, selected: boolean) {
@@ -1899,6 +1921,17 @@
             .find((candidate) => candidate.id === initialProjectId)
             ?.streams.find((candidate) => candidate.id === initialBillingRuleId);
           streamOverride = stream ? stream.id : '';
+          if (stream) autoStream = false;
+          const params = new URLSearchParams(location.search);
+          if (params.get('newInvoice') === '1' && params.get('project') === initialProjectId) {
+            for (const [param, type] of [['focusHour', 'time'], ['focusExpense', 'expense']] as const) {
+              const id = params.get(param);
+              if (!id || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/u.test(id)) continue;
+              focusRecord = { type, id };
+              if (type === 'time') focusHour = id;
+              break;
+            }
+          }
           autoPeriod = false;
           choiceId = 'custom';
           periodStart = initialPeriodStart;
@@ -1938,6 +1971,11 @@
                 fixHref={(fix) => fixHref({ code: '', severity: 'info', count: 0, minutes: 0, fix: fix ?? null })}
                 onInvoiceRate={invoiceRate}
                 onExclude={setExcluded}
+                onDecisionSaving={saving => termsSaving = saving}
+                onDecisionSaved={async (row, change) => {
+                  await setExcluded(row.ref.id, !(change.chargeClient ?? row.selected));
+                  if (previewFailed) throw new Error(t('previewFailed'));
+                }}
                 otherText={attentionText}
                 recordHref={(workerId) =>
                   `${base}/app${billingReadinessReviewPath(['pending_time_submission'], projectId, { start: preview!.periodStart, end: preview!.periodEnd })}&worker=${encodeURIComponent(workerId)}&lang=${locale}`}
@@ -2002,7 +2040,7 @@
   {/if}
 {/snippet}
 
-<div class="quick-invoice" data-quick-invoice>
+<div class="quick-invoice" data-quick-invoice bind:this={quickRoot}>
   <p class="quick-invoice__intro">{t('intro')}</p>
   {#if replacement}<p class="quick-invoice__muted" role="status" data-quick-invoice-replacement>{t('replacementPrefilled')}</p>{/if}
   <div class="quick-invoice__layout">
@@ -2141,7 +2179,7 @@
           <details data-invoice-hour-records>
             <summary>{t('hourRecords')} ({preview.hourRecords.length})</summary>
             <ul>{#each preview.hourRecords as source (source.id)}
-              <li><p><strong>{source.workerName}</strong> · {source.date} · {hours(source.minutes ?? 0)} h · {translateControlledValue(locale,'timeCategory',source.category)}</p>
+              <li data-quick-hour-record={source.id}><p><strong>{source.workerName}</strong> · {source.date} · {hours(source.minutes ?? 0)} h · {translateControlledValue(locale,'timeCategory',source.category)}</p>
                 {#if source.summary}<p>{source.summary}</p>{/if}
                 <InvoiceHourActions {projectId} {source} {locale} role={preview.capabilities.role}
                   disabled={previewLoading || creating || issuing || termsSaving}

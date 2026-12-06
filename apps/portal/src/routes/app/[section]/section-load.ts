@@ -860,8 +860,16 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
                           const block = state.ops[op];
                           return block === null || (block.fix?.action === 'release_draft' && op !== 'revert_external' && op !== 'classify' && (owner || op === 'mark_external'));
                         });
+                        const restrictions = Object.fromEntries(
+                          (Object.keys(state.ops) as ExpenseBulkOp[]).flatMap(op => {
+                            const block = state.ops[op];
+                            return block && !ops.includes(op) ? [[op, block.code]] : [];
+                          }),
+                        );
+                        const invoice = Object.values(state.ops).find(block => block?.invoice)?.invoice;
                         return [{ id: state.id, version: state.version, amountMinor: state.amountMinor,
-                          currency: state.currency, date: state.spentOn, workerName: String(row.worker_name ?? ''), ops }];
+                          restrictions, ...(invoice ? { invoice: { id: invoice.id, number: invoice.number } } : {}),
+                          currency: state.currency, date: state.spentOn, workerId: state.workerId, workerName: String(row.worker_name ?? ''), ops }];
                       }),
                     };
                   }

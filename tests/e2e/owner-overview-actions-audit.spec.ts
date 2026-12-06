@@ -10,6 +10,7 @@ test('Owner bulk classifies approved records in the general expense overview', a
 }, testInfo) => {
   await signIn(page, 'owner');
   const db = createDatabase(readE2EFixturePointer().databasePath);
+  let workerName = '';
   const vendor = `Owner CRUD ${randomUUID()}`;
   const projectId = e2eLifecycleFixturesFor(testInfo.project.name).project.id;
   try {
@@ -32,8 +33,9 @@ test('Owner bulk classifies approved records in the general expense overview', a
       idempotencyKey: 'expense-browser-issuer-' + projectId,
     });
     const worker = db.sqlite
-      .prepare('SELECT id FROM user WHERE email=?')
+      .prepare('SELECT id,name FROM user WHERE email=?')
       .get(e2eCredentials.worker.email)!;
+    workerName = String(worker.name);
     repo.assignWorker(owner, {
       projectId,
       workerId: String(worker.id),
@@ -76,7 +78,7 @@ test('Owner bulk classifies approved records in the general expense overview', a
   await bar.locator('[data-expense-bulk-op=edit]').click();
   await expect(bar.locator('input[value=category]')).toBeChecked();
   await bar.locator('[data-expense-bulk-op=delete]').click();
-  await expect(bar.locator('input[required]')).toBeVisible();
+  await expect(bar.locator('[data-expense-bulk-apply]')).toBeEnabled();
   await bar.locator('[data-expense-bulk-op=classify]').click();
   const chargeHelp = bar.getByRole('button', { name: 'Explain charging the client' });
   await chargeHelp.focus();
@@ -89,8 +91,9 @@ test('Owner bulk classifies approved records in the general expense overview', a
   const apply = bar.locator('[data-expense-bulk-apply]');
   await expect(apply).toBeDisabled();
   await bar.getByLabel('Charge the client').selectOption('yes');
-  await bar.getByLabel('Reimburse the worker').selectOption('no');
-  await bar.locator('input[required]').fill('Synthetic client charge without worker reimbursement');
+  await expect(bar.locator('[data-expense-bulk-refund]')).toHaveAccessibleName('Reimburse ' + workerName);
+  await expect(bar.locator('[data-expense-bulk-refund]')).toHaveValue('');
+  await bar.locator('[data-expense-bulk-refund]').selectOption('no');
   const saved = page.waitForResponse(
     (response) =>
       response.url().endsWith('/expenses/owner-controls/batch') &&

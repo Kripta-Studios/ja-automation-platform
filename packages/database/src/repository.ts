@@ -18,6 +18,7 @@ import {
   supplierExpenseTreatment,
 } from './domains/expenses/supplier-expense-carrier.ts';
 import { ownReimbursementSql, receiptReimbursementSql } from './domains/expenses/own-reimbursement.ts';
+import { currentInvoiceExpenseSql } from './domains/billing/invoice-current-expense.ts';
 import { findOtherLiveExpenseForReceipt } from './domains/expenses/receipt-reuse.ts';
 import {
   hasSupplierRecovery,
@@ -955,9 +956,10 @@ function invoiceExpenseScope(
   periodEnd: string,
   selection?: readonly InvoiceCompositionSourceRef[],
 ) {
-  if (!selection) return { where: 'spent_on BETWEEN ? AND ?', args: [periodStart, periodEnd] };
+  const current = currentInvoiceExpenseSql('expense');
+  if (!selection) return { where: `spent_on BETWEEN ? AND ? AND ${current}`, args: [periodStart, periodEnd] };
   return {
-    where: 'id IN (SELECT value FROM json_each(?))',
+    where: `id IN (SELECT value FROM json_each(?)) AND ${current}`,
     args: [JSON.stringify(selection.filter((ref) => ref.type === 'expense').map((ref) => ref.id))],
   };
 }
@@ -5773,6 +5775,8 @@ export class PortalRepository {
     requestId?: string,
     options: Readonly<{
       allowSeparateExpense?: boolean;
+      /** An authorized receipt-level decision, applied when Finance classifies the expense. */
+      reimburseWorker?: boolean;
       /** Extra retry-identity details stored on the single expense.create audit event. */
       auditDetails?: Readonly<Record<string, unknown>>;
       /** Caller-reserved id (a batch names all its ids in the first row's audit event). */
@@ -6008,6 +6012,8 @@ export class PortalRepository {
           timestamp,
           ...(quantity === null ? [] : [quantity.quantity, safeInteger(quantity.unitAmountMinor)]),
         );
+      if (options.reimburseWorker !== undefined)
+        this.setDraftReimbursement(principal, id, options.reimburseWorker);
       if (grantId) {
         this.sqlite
           .prepare(
@@ -6021,6 +6027,7 @@ export class PortalRepository {
           .run(principal.userId, requestId as string, payloadHash as string, id, timestamp);
       }
       this.audit(principal, 'expense.create', 'expense', id, {
+        ...(options.reimburseWorker === undefined ? {} : { reimburseWorker: options.reimburseWorker }),
         ...(options.auditDetails ?? {}),
         amountMinor: input.amountMinor.toString(),
         ...(quantity
@@ -6474,6 +6481,20 @@ export class PortalRepository {
     });
   }
 
+  private setDraftReimbursement(principal: Principal, id: string, choice: boolean | null) {
+    if (!['owner_admin', 'finance_admin'].includes(principal.role))
+      throw new AccessDeniedError('Finance access required to decide worker reimbursement');
+    if (choice !== null && typeof choice !== 'boolean')
+      throw new ValidationError('Invalid worker reimbursement decision');
+    const row = this.sqlite.prepare('SELECT who_paid FROM expense WHERE id=?').get(id);
+    if (choice && row?.who_paid !== 'worker')
+      throw new ValidationError('Only an expense paid by the worker can be refunded to the worker');
+    const saved = this.sqlite.prepare(`UPDATE expense SET reimbursement_override=?
+      WHERE id=? AND approval_state='draft' AND invoice_id IS NULL AND reimbursed_at IS NULL
+        AND commercial_classification_state='unclassified'`).run(choice === null ? null : Number(choice), id);
+    if (saved.changes !== 1) throw new ConflictError('Expense changed or cannot be edited');
+  }
+
   updateExpense(
     principal: Principal,
     input: Readonly<{
@@ -6493,6 +6514,7 @@ export class PortalRepository {
        */
       quantity?: number | null;
       unitAmountMinor?: bigint | null;
+      reimburseWorker?: boolean | null;
       paymentMethod?: string;
       receiptDocumentId?: string;
     }>,
@@ -6687,7 +6709,11 @@ export class PortalRepository {
           input.version,
         );
       if (result.changes !== 1) throw new ConflictError('Expense changed or cannot be edited');
-      this.audit(principal, 'expense.update', 'expense', input.id, { version: input.version });
+      if (input.reimburseWorker !== undefined)
+        this.setDraftReimbursement(principal, input.id, input.reimburseWorker);
+      this.audit(principal, 'expense.update', 'expense', input.id, { version: input.version,
+        ...(input.reimburseWorker === undefined ? {} : { reimburseWorker: input.reimburseWorker }),
+      });
       return { id: input.id, version: input.version + 1 };
     });
   }
@@ -10138,8 +10164,8 @@ export class PortalRepository {
     });
   }
 
-  invoiceCompositionSources(principal: Principal, input: InvoiceCompositionScope) {
-    return this.invoiceCompositionService().sources(principal, input);
+  invoiceCompositionSources(principal: Principal, input: InvoiceCompositionScope, focusHour?: string) {
+    return this.invoiceCompositionService().sources(principal, input, undefined, focusHour ? [focusHour] : undefined);
   }
 
   invoiceCompositionPreview(principal: Principal, input: InvoiceCompositionInput) {
@@ -14305,7 +14331,7 @@ export class PortalRepository {
       } else if (source.source_type === 'expense') {
         const row = this.sqlite
           .prepare(
-            'SELECT version,approval_state,finance_approved_at,commercial_classification_state,client_treatment,billing_treatment,currency,project_currency_amount_minor,billing_amount_minor,invoice_id FROM expense WHERE id=?',
+            `SELECT version,approval_state,finance_approved_at,commercial_classification_state,client_treatment,billing_treatment,currency,project_currency_amount_minor,billing_amount_minor,invoice_id FROM expense WHERE id=? AND ${currentInvoiceExpenseSql('expense')}`,
           )
           .get(source.source_id) as
           | {

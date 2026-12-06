@@ -1,3 +1,4 @@
+import { currentInvoiceExpenseIds } from '@ja/database';
 /**
  * Point-of-need fixes for the one-screen invoice ("Needs attention" checklist).
  *
@@ -230,6 +231,8 @@ function setExpenseTreatmentLocked(
     .get(input.source.id) as Record<string, unknown> | undefined;
   if (!row || row.project_id !== input.projectId)
     throw new AccessDeniedError('Expense is outside the selected project');
+  if (!currentInvoiceExpenseIds(context.sqlite,input.projectId,[input.source.id]).size)
+    throw new ConflictError('This expense is no longer available. Refresh the invoice.');
   // A draft or an expense returned for changes still belongs to the worker: it is not on the
   // invoice and is not classified from here. Only the owner's own drafts (he may "Approve &
   // include" them in one step) are the exception.

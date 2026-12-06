@@ -1,3 +1,4 @@
+import { currentInvoiceExpenseIds } from './invoice-current-expense.ts';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { currentInvoiceVersion } from './invoice-current-version.ts';
@@ -17,10 +18,13 @@ export function repeatableInvoiceLines(sqlite: DatabaseSync, projectId: string, 
   const doc = invoicePresentationObject(version.snapshotJson);
   const issuer = invoicePresentationObject(doc.legalEntity).id;
   if (!Array.isArray(doc.lines) || doc.documentType === 'credit_note' || typeof issuer !== 'string') return [];
+  const expenseIds = doc.lines.map(invoicePresentationObject).filter((line) => line.source_type === 'expense').map((line) => String(line.source_id));
+  const liveExpenses = currentInvoiceExpenseIds(sqlite,projectId,expenseIds);
   return doc.lines.flatMap((raw: unknown) => {
     const line = invoicePresentationObject(raw);
     const snapshot = invoicePresentationObject(line.snapshot_json ?? line.snapshot);
     const sourceType = String(line.source_type);
+    if (sourceType === 'expense' && !liveExpenses.has(String(line.source_id))) return [];
     const dated = sourceType === 'billing_adjustment' && ['per_diem','allowance'].includes(String(snapshot.extraKind));
     if (!dated && sourceType !== 'time' && sourceType !== 'expense') return [];
     const amount = String(line.subtotal_minor ?? line.net_amount_minor ?? '');

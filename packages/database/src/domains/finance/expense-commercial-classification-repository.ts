@@ -416,6 +416,9 @@ export class ExpenseCommercialClassificationRepository {
         return this.failValidation('Expense amount is invalid');
       const previousOverride = rowValue<number | null>(expense, 'reimbursement_override');
       const keepWorkerOverride = normalized.reimburseWorker === undefined && previousOverride != null;
+      const captureDecision = keepWorkerOverride && rowValue(expense, 'commercial_classification_state') === 'unclassified' &&
+        rowValue(expense, 'reimbursement_amount_minor') == null ? previousOverride === 1 : undefined;
+      const workerDecision = normalized.reimburseWorker ?? captureDecision;
       const policyRequired = rowValue<number>(expense, 'expense_policy_required') === 1;
       const firstPolicyClassification =
         policyRequired && rowValue(expense, 'commercial_classification_state') !== 'classified';
@@ -529,22 +532,22 @@ export class ExpenseCommercialClassificationRepository {
           }
         }
       }
-      if (normalized.reimburseWorker !== undefined) {
-        if (typeof normalized.reimburseWorker !== 'boolean' || !normalized.overrideExpensePolicy)
+      if (workerDecision !== undefined) {
+        if (typeof workerDecision !== 'boolean' || (normalized.reimburseWorker !== undefined && !normalized.overrideExpensePolicy))
           return this.failValidation('Explicit reimbursement requires a finance override');
-        if (normalized.reimburseWorker && whoPaid !== 'worker')
+        if (workerDecision && whoPaid !== 'worker')
           return this.failValidation('Only an expense paid by the worker can be refunded to the worker');
         if (rowValue(expense, 'reimbursed_at') || ['paid', 'reimbursed'].includes(String(rowValue(expense, 'reimbursement_state'))))
           return this.failConflict('The worker reimbursement was already paid');
         if (settledPeriodOf(this.deps.sqlite, { projectId, workerId: String(rowValue(expense, 'worker_id')) }, spentOn))
           return this.failConflict('The worker pay period is already settled');
         const cover = claimCoverChoice(this.deps.sqlite, normalized.expenseId);
-        if ((cover === 'per_diem' && normalized.reimburseWorker) || (cover === 'claim' && !normalized.reimburseWorker))
+        if ((cover === 'per_diem' && workerDecision) || (cover === 'claim' && !workerDecision))
           return this.failConflict('Review the existing per diem or claim decision before changing reimbursement');
-        workerReimbursementMinor = normalized.reimburseWorker ? sourceAmountMinor as number : 0;
-        reimbursementState = normalized.reimburseWorker ? 'pending' : 'not_applicable';
+        workerReimbursementMinor = workerDecision ? sourceAmountMinor as number : 0;
+        reimbursementState = workerDecision ? 'pending' : 'not_applicable';
       }
-      const updateReimbursement = (firstPolicyClassification && !keepWorkerOverride) || normalized.reimburseWorker !== undefined;
+      const updateReimbursement = (firstPolicyClassification && !keepWorkerOverride) || workerDecision !== undefined;
       let projectCurrencyAmountMinor: number | null = null;
       let billingAmountMinor: number | null = null;
       let taxAmountMinor: number | null = null;
@@ -601,7 +604,7 @@ export class ExpenseCommercialClassificationRepository {
           taxAmountMinor = safe(projection.taxAmountMinor, 'Tax amount');
         }
       }
-      if (normalized.reimburseWorker && sourceCurrency !== authorityCurrency && projectCurrencyAmountMinor === null)
+      if (workerDecision && sourceCurrency !== authorityCurrency && projectCurrencyAmountMinor === null)
         return this.failValidation('Expense reimbursement requires an exact currency conversion');
       const unitPricing = normalized.clientUnitPricing ?? null;
       if (unitPricing && isCurrency(authorityCurrency)) {
@@ -648,7 +651,8 @@ export class ExpenseCommercialClassificationRepository {
         assignment_expense_policy_id: selectedPolicyId,
         assignment_expense_policy_override: normalized.overrideExpensePolicy === true,
         ...(normalized.receiptDecision ? { receipt_decision: true } : {}),
-        ...(normalized.reimburseWorker !== undefined ? { reimburse_worker: normalized.reimburseWorker } : {}),
+        ...(workerDecision !== undefined ? { reimburse_worker: workerDecision } : {}),
+        ...(captureDecision !== undefined ? { worker_decision_from_capture: true } : {}),
         worker_reimbursement_minor: updateReimbursement
           ? String(workerReimbursementMinor)
           : rowValue(expense, 'reimbursement_amount_minor') == null
@@ -989,14 +993,14 @@ export class ExpenseCommercialClassificationRepository {
             fxRateBps: rowValue(expense, 'fx_rate_bps'),
             version: normalized.expectedVersion,
             classificationState: rowValue(expense, 'commercial_classification_state'),
-            ...(normalized.reimburseWorker !== undefined ? { reimbursementState: rowValue(expense, 'reimbursement_state'), reimbursementAmountMinor: rowValue(expense, 'reimbursement_amount_minor') } : {}),
+            ...(workerDecision !== undefined ? { reimbursementState: rowValue(expense, 'reimbursement_state'), reimbursementAmountMinor: rowValue(expense, 'reimbursement_amount_minor') } : {}),
           },
           after: {
             clientTreatment: normalized.clientTreatment,
             billingTreatment: normalized.billingTreatment,
             markupBps: normalized.markupBps,
             billingAmountMinor,
-            ...(normalized.reimburseWorker !== undefined ? { reimburseWorker: normalized.reimburseWorker, reimbursementAmountMinor: workerReimbursementMinor, reimbursementCurrency: sourceCurrency } : {}),
+            ...(workerDecision !== undefined ? { reimburseWorker: workerDecision, reimbursementAmountMinor: workerReimbursementMinor, reimbursementCurrency: sourceCurrency } : {}),
             projectCurrencyAmountMinor,
             taxAmountMinor,
             fxRateBps: conversion?.rateBps ?? null,

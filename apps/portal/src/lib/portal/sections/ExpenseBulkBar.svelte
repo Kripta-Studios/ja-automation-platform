@@ -9,6 +9,7 @@
    * while the reason stays typed. Rows on draft invoices are asked about first. No email.
    */
   import { tick } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { base } from '$app/paths';
   import { invalidateAll } from '$app/navigation';
   import type { PortalLocale } from '$lib/portal-i18n';
@@ -75,9 +76,23 @@
         selected.some((item) => item.ops.includes(op)),
     ),
   );
-  const canCount = (op: Op) => selected.filter((item) => item.ops.includes(op)).length;
+  const eligible = (operation: Op) => selected.filter(item => item.ops.includes(operation));
+  const canCount = (operation: Op) => eligible(operation).length;
+  const exclusions = $derived.by(() => {
+    if (!op) return [];
+    const messages = new SvelteSet<string>();
+    for (const item of selected) {
+      const code = item.restrictions?.[op];
+      if (code) messages.add(expenseOwnerBlockText(locale, code, { number: item.invoice?.number ?? '' }));
+    }
+    return [...messages];
+  });
 
   const formId = $props.id();
+  const commonWorkerName = $derived.by(() => {
+    const first = selected[0];
+    return first?.workerId && selected.every(item => item.workerId === first.workerId) ? first.workerName : '';
+  });
   const chargeId = `${formId}-charge`;
   const refundId = `${formId}-refund`;
   let op = $state<Op | null>(null);
@@ -127,7 +142,9 @@
     if (!op || saving || (op === 'classify' && !chargeClient && !reimburseWorker)) return;
     failure = '';
     conversionNeeded = false;
-    if (selected.length > (op === 'mark_external' || op === 'revert_external' ? 200 : 50)) {
+    const targets = eligible(op);
+    if (!targets.length) return;
+    if (targets.length > (op === 'mark_external' || op === 'revert_external' ? 200 : 50)) {
       failure = c('bulkSizeLimit', { count: op === 'mark_external' || op === 'revert_external' ? 200 : 50 });
       return;
     }
@@ -157,7 +174,7 @@
             ...(reimburseWorker ? { reimburseWorker: reimburseWorker === 'yes' } : {}),
           } } : {}),
           ...(releaseDraft ? { releaseDraft: true } : {}),
-          items: selected.map((item) => ({
+          items: targets.map((item) => ({
             id: item.id, version: item.version,
             ...(releaseDraft ? { draftInvoiceId: confirmedHolders[item.id] ?? null } : {}),
           })),
@@ -175,13 +192,13 @@
       };
       if (response.ok && body.success) {
         canUndo = op === 'delete' && Boolean(body.applied?.some(row => row.version !== null));
-        done = body.skipped ? c('skipped', { changed: body.count ?? 0, skipped: body.skipped }) : c('bulkDone', { count: body.count ?? selected.length });
+        done = body.skipped ? c('skipped', { changed: body.count ?? 0, skipped: body.skipped }) : c('bulkDone', { count: body.count ?? targets.length });
         op = null;
         reason = '';
         reference = '';
         blocked = null;
         drafts = null;
-        onclear();
+        onremove(targets.map(item => item.id));
         await invalidateAll();
         return;
       }
@@ -197,7 +214,7 @@
         }
         drafts = null;
         blocked = body.blocked;
-        blockedTotal = selected.length;
+        blockedTotal = targets.length;
         return;
       }
       if (body.message === 'Choose whether to reimburse the worker for this expense') {
@@ -241,6 +258,7 @@
       <strong>{c('bulkSelected', { count: selected.length, totals })}</strong> <MetricExplanation {...expenseExplanation(locale, 'totals')} />
       <button type="button" class="secondary-button" onclick={onclear}>{c('bulkClear')}</button>
     </p>
+    {#if !ops.length}<p class="ebb-help">{c('bulkReadOnly')}</p>{/if}
     <div class="ebb-actions">
       {#each ops as current (current)}
         <button
@@ -257,8 +275,9 @@
     {#if op}
       <div class="ebb-sheet">
         {#if canCount(op) < selected.length}
-          <p class="ebb-help">{c('bulkPartly', { count: selected.length - canCount(op) })}</p>
+          <p class="ebb-help">{c('bulkExcluded', { count: selected.length - canCount(op) })}</p>
         {/if}
+        {#each exclusions as message (message)}<p class="ebb-help">{message}</p>{/each}
         {#if op === 'classify'}
           <fieldset class="ebb-choice">
             <legend>{c('classifySelected')}</legend>
@@ -267,11 +286,12 @@
               <option value="">{c('keepDecision')}</option>
               <option value="yes">{c('decisionYes')}</option><option value="no">{c('decisionNo')}</option>
             </select></div>
-            <div><label for={refundId}>{c('refundWorker')}</label> <MetricExplanation {...expenseExplanation(locale, 'refund')} />
-            <select id={refundId} bind:value={reimburseWorker}>
+            <div><label for={refundId}>{commonWorkerName ? c('namedRefund', { name: commonWorkerName }) : c('refundWorker')}</label> <MetricExplanation {...expenseExplanation(locale, 'refund')} />
+            <select id={refundId} data-expense-bulk-refund aria-describedby={`${refundId}-hint`} bind:value={reimburseWorker}>
               <option value="">{c('keepDecision')}</option>
               <option value="yes">{c('decisionYes')}</option><option value="no">{c('decisionNo')}</option>
             </select></div>
+            <p class="ebb-help" id={`${refundId}-hint`}>{c('bulkRefundHint')}</p>
           </fieldset>
         {/if}
         {#if op === 'edit'}
@@ -318,14 +338,14 @@
         {#if failure}
           <p class="ebb-error" role="alert">{failure}</p>
           {#if conversionNeeded}
-            <a href={`${base}/app/finance/conversions?${new URLSearchParams({ ...(selected.length === 1 ? { expense: selected[0]!.id } : {}), lang: locale })}#convert`}>{c('convert')}</a>
+            <a href={`${base}/app/finance/conversions?${new URLSearchParams({ ...(canCount(op) === 1 ? { expense: eligible(op)[0]!.id } : {}), lang: locale })}#convert`}>{c('convert')}</a>
           {/if}
         {/if}
         {#if drafts}
           <div class="ebb-ask" role="alertdialog" data-expense-bulk-drafts>
             <p>
               {c('bulkDrafts', {
-                count: selected.length,
+                count: canCount(op),
                 labels: drafts.map((draft) => draft.label).join(', '),
               })}
             </p>
@@ -380,10 +400,10 @@
             type="button"
             class="primary-button"
             bind:this={applyButton}
-            disabled={saving || (op === 'classify' && !chargeClient && !reimburseWorker)}
+            disabled={saving || !canCount(op) || (op === 'classify' && !chargeClient && !reimburseWorker)}
             onclick={() => apply(false)}
             data-expense-bulk-apply
-            >{c('bulkApply', { action: c(labels[op]), count: selected.length })}</button
+            >{c('bulkApply', { action: c(labels[op]), count: canCount(op) })}</button
           >
           <button type="button" class="secondary-button" onclick={() => (op = null)}
             >{c('bulkCancel')}</button

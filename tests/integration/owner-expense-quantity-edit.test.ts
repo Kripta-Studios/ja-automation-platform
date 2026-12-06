@@ -170,6 +170,22 @@ const pick = (row: Record<string, unknown> | undefined) => ({
 });
 
 describe('Owner expense edit and R1 quantity x unit (migration 0102)', () => {
+  it('records a worker refund choice on a submitted receipt independently of client treatment and payment', () => {
+    const f = setup();
+    const id = f.submitted();
+    const original = f.row(id)!;
+    for (const reimburseWorker of [true, false]) {
+      f.controls.editExpense(f.owner, editOf(f, id, { reimburseWorker }));
+      expect(f.row(id)).toMatchObject({
+        approval_state: 'submitted',
+        reimbursement_override: Number(reimburseWorker),
+        client_treatment: original.client_treatment,
+        billing_treatment: original.billing_treatment,
+        reimbursed_at: null,
+      });
+    }
+  });
+
   it('changes an approved receipt currency and clears the old conversion and financial amounts', () => {
     const f = setup();
     const id = f.approved(12000);
@@ -322,6 +338,21 @@ describe('Owner expense edit and R1 quantity x unit (migration 0102)', () => {
       change: { category: 'hotel' },
     } as never);
     expect(f.row(id)).toMatchObject({ category: 'hotel', quantity: 3, unit_amount_minor: 4_000 });
+  });
+
+  it('shows original quantity and unit next to the recoverable client charge and removes a stale approved amount', () => {
+    const f = setup();
+    const id = f.classified(12_000, QTY);
+    if (!f.row(id)?.finance_approved_at) f.repository.financeApproveExpense(f.finance, id);
+    const ready = () => f.v3.projectFinance(f.owner, f.project.id, undefined, undefined, {
+      includeReadyDetails: true,
+    }).approvedUnbilledSources.find(source => source.sourceId === id);
+    expect(ready()).toMatchObject({
+      sourceType: 'expense', amountMinor: '12000', quantity: 3, unitAmountMinor: '4000',
+      receiptAmountMinor: '12000', receiptCurrency: 'EUR', category: 'hotel',
+    });
+    f.controls.editExpense(f.owner, editOf(f, id, { amountMinor: undefined, quantity: 2 }));
+    expect(ready()).toBeUndefined();
   });
 
   it('a new quantity on a classified expense sends it back to classification', () => {

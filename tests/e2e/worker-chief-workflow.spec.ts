@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { createDatabase, PortalRepository } from '@ja/database';
-import { portal, signIn, e2eCredentials, e2eLifecycleFixturesFor } from './auth.js';
+import { portal, signIn, e2eCredentials, e2eLifecycleFixturesFor, e2eLifecycleProjectNames } from './auth.js';
 import { readE2EFixturePointer } from './environment.js';
 test('Worker and crew permissions retain project scope and cannot approve submitted hours', async ({
   page,
@@ -16,7 +16,9 @@ test('Worker and crew permissions retain project scope and cannot approve submit
     worker = byEmail(e2eCredentials.worker2.email);
   expect(chief.role).toBe('worker');
   expect(worker.role).toBe('worker');
-  const day = '2026-11-18',
+  // Each browser records an interval for the same seeded worker. Keep the dates independent.
+  const viewportIndex = e2eLifecycleProjectNames.findIndex((name) => name === info.project.name);
+  const day = '2026-11-' + String(12 + viewportIndex).padStart(2, '0'),
     note = 'Field check ' + randomUUID();
   const make = (key) => {
     const project = repo.createProject(owner, {

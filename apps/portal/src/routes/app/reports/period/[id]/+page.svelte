@@ -17,6 +17,7 @@
   } from '../../../standalone-locale';
   import type { PortalLocale } from '$lib/portal-i18n';
   import { money as formatMoney } from '$lib/portal/portal-format';
+  import SnapshotHoursDetail from '$lib/portal/SnapshotHoursDetail.svelte';
   import { localeDecimalHoursFromMinutes } from '$lib/portal/minute-hours';
   import {
     translateControlledValue,
@@ -1427,13 +1428,13 @@
   {#if internal}
     <section class="record-detail-grid report-calculation-grid">
       <article class="record-fact">
-        <span>{t('Actual hours')}</span><strong>{hours(summary.actualMinutes)}</strong>
+        <span>{t('Actual hours')}</span><SnapshotHoursDetail {report} metric="actual" total={summary.actualMinutes} {internal} {locale} label={t('Actual hours')} category={(key) => controlled('timeCategory', key)} />
       </article>
       <article class="record-fact">
-        <span>{t('Approved hours')}</span><strong>{hours(summary.approvedMinutes)}</strong>
+        <span>{t('Approved hours')}</span><SnapshotHoursDetail {report} metric="approved" total={summary.approvedMinutes} {internal} {locale} label={t('Approved hours')} category={(key) => controlled('timeCategory', key)} />
       </article>
       <article class="record-fact">
-        <span>{t('Billable hours')}</span><strong>{hours(summary.billableMinutes)}</strong>
+        <span>{t('Billable hours')}</span><SnapshotHoursDetail {report} metric="billable" total={summary.billableMinutes} {internal} {locale} label={t('Billable hours')} category={(key) => controlled('timeCategory', key)} />
       </article>
       <article class="record-fact">
         <span>{t('Calculated bill candidate')}</span><strong
@@ -1515,7 +1516,7 @@
   {:else}
     <section class="record-detail-grid report-operational-summary">
       <article class="record-fact">
-        <span>{t('Approved hours')}</span><strong>{hours(approvedMinutes)}</strong>
+        <span>{t('Approved hours')}</span><SnapshotHoursDetail {report} metric="approved" total={approvedMinutes} {internal} {locale} label={t('Approved hours')} category={(key) => controlled('timeCategory', key)} />
       </article>
     </section>
   {/if}

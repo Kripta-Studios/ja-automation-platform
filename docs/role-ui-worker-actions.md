@@ -13,3 +13,14 @@
 | Crew → Whole week → daily total | Opens the selected project's recorded crew entries for that calendar date. Each row has its own record control. | Crew chief’s authorized project and date range |
 
 Project/category subtotals still summarize the visible grid. The worker's weekly phone layout has expandable day cards. Published schedule values on the project page and historical statement exports are outside the tested actions below.
+
+## Browser evidence
+
+Desktop Chromium, a locally built portal, and disposable authenticated accounts were used for both journeys.
+
+- The worker clicked Approved hours, which excluded their submitted 45-minute entry and a second worker’s approved entry on the same project and date. Waiting for approval showed the 45-minute entry and excluded the approved one. The approved date link opened the worker’s one-hour source entry.
+- The worker opened the €12.50 refund from My pay. Its table excluded the $4.25 parking receipt. All refunds in this period restored the dollar receipt. Clicking €12.50 opened the original lunch receipt.
+- The worker opened a daily total from Whole week, found the same source time entry on the daily screen, and followed Week total back to the grid.
+- The owner granted the chief responsibility for two synthetic crew members. The chief recorded 7 h 30 min each, then separate 2 h and 1 h 30 min drafts. The 18:30 week total opened the grid, and the 18:30 day total opened the four contributing records. The crew page passed the check for absence of compensation, margin and client rates.
+
+The returned-hours and recoverable-overpayment links were reviewed in code. These browser fixtures exercised the approved, waiting and outstanding-refund links. Neither journey used the public tenant or changed customer records.

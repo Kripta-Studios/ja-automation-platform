@@ -252,6 +252,7 @@ function matchesStatus(
   billing: OverviewBillingSets | undefined,
 ): boolean {
   if (!status) return true;
+  if (status === 'logged') return row.approval_state === 'submitted' || settled(row.approval_state);
   const id = String(row.id);
   if (status === 'unbilled') {
     if (!settled(row.approval_state) || hasInvoice(row)) return false;

@@ -1,3 +1,4 @@
+import { countsAsEffectiveTime } from '$lib/server/time-overview';
 import { invoiceSourceHolders } from '$lib/server/invoice-source-holders';
 import { readCashMovements } from '$lib/server/cash-calendar';
 import { homeCashSummaryView, hidesWorkerPay } from '$lib/server/back-office-visibility';
@@ -172,15 +173,14 @@ export const load: PageServerLoad = ({ locals, url }) => {
     weekEndDate.setUTCDate(weekEndDate.getUTCDate() + 6);
     const weekEnd = weekEndDate.toISOString().slice(0, 10);
     const weekMinutes = new Map<string, number>();
-    if (openProjects.length)
-      for (const row of context.sqlite
-        .prepare(
-          `SELECT project_id projectId,SUM(minutes) minutes FROM time_entry
-            WHERE work_date BETWEEN ? AND ? AND approval_state IN ('submitted','approved','locked')
-            GROUP BY project_id`,
-        )
-        .all(weekStart, weekEnd) as Array<{ projectId: string; minutes: number }>)
-        weekMinutes.set(row.projectId, Number(row.minutes) || 0);
+    if (openProjects.length) {
+      const entries = context.repository.listTimeForScope(context.principal, { from: weekStart, to: weekEnd });
+      for (const row of entries) {
+        if (!['submitted','approved','locked'].includes(String(row.approval_state)) || !countsAsEffectiveTime(row)) continue;
+        const id = String(row.project_id);
+        weekMinutes.set(id, (weekMinutes.get(id) ?? 0) + Number(row.minutes));
+      }
+    }
     // Logged hours no invoice holds yet, split the same way as "Hours to approve":
     // submitted = waiting for your approval (the invoice screen can approve and include
     // them); draft / sent back = the worker has not sent them yet (shown apart, never
@@ -313,6 +313,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
       }
     };
     const homeInbox: HomeInbox = {
+      activityWeek: { from: weekStart, to: weekEnd },
       // What this viewer can approve (P1), the same number as the nav badge.
       approvals: pendingApprovals.reviewable,
       // Work already on a draft is not "ready" again; it shows as "in a draft" instead.

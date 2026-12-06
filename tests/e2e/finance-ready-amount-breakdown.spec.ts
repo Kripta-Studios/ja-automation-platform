@@ -445,8 +445,10 @@ test('Ready lets an owner recover an unpriced reassigned entry and set only its 
   const fixture = seedReady(info, 'READYNORATE', 39, false, [['2026-11-11', 120]], 5000n, true);
   const readyUrl = portal('/finance/ready?' + new URLSearchParams({project: fixture.project, lang:'en'}));
   await signIn(page,'owner');
-  await page.goto(readyUrl);
+  await page.goto(portal('/finance/ready?lang=en'));
   await expect(page.locator('[data-ready-interactive="true"]')).toBeVisible();
+  const items = page.locator('[data-ready-project="' + fixture.project + '"] details').first();
+  if (!(await items.evaluate((element: HTMLDetailsElement) => element.open))) await items.locator('summary').click();
   const row = page.locator('[data-ready-source="' + fixture.source + '"]');
   await expect(row).toContainText('€100.00');
   await row.locator('[data-ready-edit]').click();

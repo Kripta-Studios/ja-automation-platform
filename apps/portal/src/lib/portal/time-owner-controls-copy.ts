@@ -82,6 +82,8 @@ const copy = {
   start: ['Start time', 'Hora de inicio', 'Hora de início'],
   end: ['End time', 'Hora de fin', 'Hora de término'],
   breakHours: ['Break (for example 0:30)', 'Pausa (por ejemplo 0:30)', 'Pausa (por exemplo 0:30)'],
+  clockCalculation: ['{start} to {end}, minus {pause} h of break.', 'De {start} a {end}, menos {pause} h de descanso.', 'Das {start} às {end}, menos {pause} h de pausa.'],
+  enteredDuration: ['Entered duration: {duration}', 'Duración introducida: {duration}', 'Duração introduzida: {duration}'],
   total: ['Total: {hours} h', 'Total: {hours} h', 'Total: {hours} h'],
   summary: ['Activity summary', 'Resumen de actividad', 'Resumo da atividade'],
   editSubmit: ['Save changes', 'Guardar cambios', 'Salvar alterações'],

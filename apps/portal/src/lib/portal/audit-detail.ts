@@ -15,6 +15,7 @@ type Tuple = readonly [string, string, string];
 const index = (locale: PortalLocale): 0 | 1 | 2 => (locale === 'es' ? 1 : locale === 'pt' ? 2 : 0);
 
 export type AuditDetailLine = {
+  money?: true;
   /** Field label in the viewer's language. */
   label: string;
   /** Present for changes (before/after); empty when the event only records values. */
@@ -204,6 +205,12 @@ export function auditDetailLines(
     }
   }
   if (!isRecord(parsed)) return { kind: 'none', lines: [], hidden: 0 };
+  function field(key: string, value: unknown, currency: unknown): AuditDetailLine {
+    const money = moneyText(key, value, currency, locale);
+    return money === undefined
+      ? { label: fieldLabel(key, locale), value: show(key, value, currency) }
+      : { label: fieldLabel(key, locale), value: money, money: true };
+  }
   const lines: AuditDetailLine[] = [];
   let kind: 'changes' | 'values' = 'values';
   const rest: Record<string, unknown> = { ...parsed };
@@ -237,9 +244,8 @@ export function auditDetailLines(
       if (same(before[key], after[key])) continue;
       const currency = currencyOf(after, before, parsed);
       lines.push({
-        label: fieldLabel(key, locale),
+        ...field(key, after[key], currency),
         before: show(key, before[key], currencyOf(before, after, parsed)),
-        value: show(key, after[key], currency),
       });
     }
     delete rest.before;
@@ -249,13 +255,10 @@ export function auditDetailLines(
     if (isRecord(value)) {
       for (const [inner, innerValue] of Object.entries(value))
         if (!isRecord(innerValue))
-          lines.push({
-            label: fieldLabel(inner, locale),
-            value: show(inner, innerValue, currencyOf(value, parsed)),
-          });
+          lines.push(field(inner, innerValue, currencyOf(value, parsed)));
       continue;
     }
-    lines.push({ label: fieldLabel(key, locale), value: show(key, value, currencyOf(parsed)) });
+    lines.push(field(key, value, currencyOf(parsed)));
   }
   if (!lines.length) return { kind: 'none', lines: [], hidden: 0 };
   return {

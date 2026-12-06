@@ -1010,7 +1010,11 @@
         >
           {filtersActive ? t('approveAllMatching') : t('approveAll')}
         </button>
-        <span class="aq-muted" data-approve-all-summary>{totalsSummary(allMatching)}</span>
+        <span class="aq-muted" data-approve-all-summary>
+          {#if allMatching.timeCount}<a data-approval-time-total href={queueHref({ tab: 'time', view: null, show: null, page: null }) + '#approval-queue'}>{hoursText(allMatching.minutes)} ({countLabel('time', allMatching.timeCount)})</a>{/if}
+          {#if allMatching.timeCount && allMatching.expenseCount} · {/if}
+          {#if allMatching.expenseCount}<a data-approval-expense-total href={queueHref({ tab: 'expenses', view: null, show: null, page: null }) + '#approval-queue'}>{[countLabel('expense', allMatching.expenseCount), currencyText(allMatching.expenseTotals)].filter(Boolean).join(' · ')}</a>{/if}
+        </span>
       </div>
     {:else}
       <form
@@ -1397,7 +1401,7 @@
                       <div class="aq-day-main">
                         <span class="aq-day-date">{dayLabel(item.date)}</span>
                         {#if kind === 'time'}
-                          <span class="aq-day-amount">{hoursText(item.minutes)}</span>
+                          <a class="aq-day-amount" data-approval-time-amount={item.id} href={recordHref(item.row)}>{hoursText(item.minutes)}</a>
                           <span class="aq-day-detail">
                             {categoryLabel(value(item.row, 'time_category'))}
                             {#if value(item.row, 'start_time') && value(item.row, 'end_time')}

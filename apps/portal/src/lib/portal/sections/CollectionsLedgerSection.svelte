@@ -585,6 +585,23 @@
   });
   const activeFilterCount = $derived(activeFilterEntries.length);
   const summaries = $derived(collectionSummaries(visibleRows, asOf));
+  const agingMetrics = [
+    { key: 'netOutstanding', label: 'Net outstanding' },
+    { key: 'outstanding', label: 'Gross receivables' },
+    { key: 'credits', label: 'Credit balances' },
+    { key: 'overdue', label: 'Overdue' },
+  ] as const;
+  type AgingMetric = (typeof agingMetrics)[number]['key'];
+  let agingDetail = $state<{ currency: string; metric: AgingMetric } | null>(null);
+  const agingContributions = $derived.by(() => {
+    if (!agingDetail) return [];
+    const {currency, metric} = agingDetail;
+    return visibleRows.flatMap(row => {
+      const summary = collectionSummaries([row], asOf)[0];
+      if (!summary || summary.currency !== currency || summary[metric] === 0n) return [];
+      return [{row, amount: summary[metric]}];
+    });
+  });
   const overdueCount = $derived(
     scopeRows.filter((row) => (collectionAging(row, asOf).daysOverdue ?? 0) > 0).length,
   );
@@ -1218,36 +1235,29 @@
         data-aging-currency={summary.currency}
         aria-label={`${translate('Receivable aging')} · ${summary.currency}`}
       >
-        <h3>
-          {summary.currency} · {translate('Net outstanding')}: {paymentMoney(
-            summary.netOutstanding.toString(),
-            summary.currency,
-            documentLanguage(locale),
-          )}
-        </h3>
-        <p>
-          {translate('Gross receivables')}: {paymentMoney(
-            summary.outstanding.toString(),
-            summary.currency,
-            documentLanguage(locale),
-          )} · {translate('Credit balances')}: {paymentMoney(
-            summary.credits.toString(),
-            summary.currency,
-            documentLanguage(locale),
-          )}
-        </p>
-        <p>
-          {translate(
-            'Aging shows gross receivables. Credit balances are separate, without assumed allocation.',
-          )}
-        </p>
-        <p>
-          {translate('Overdue')}: {paymentMoney(
-            summary.overdue.toString(),
-            summary.currency,
-            documentLanguage(locale),
-          )}
-        </p>
+        <h3>{summary.currency}</h3>
+        <div class="collections-ledger__metric-controls">
+          {#each agingMetrics as metric}
+            {@const open = agingDetail?.currency === summary.currency && agingDetail.metric === metric.key}
+            <button type="button" class="text-button" data-aging-metric={metric.key}
+              aria-expanded={open} aria-controls={'aging-sources-' + summary.currency}
+              onclick={() => agingDetail = open ? null : {currency: summary.currency, metric: metric.key}}>
+              {translate(metric.label)}: {ledgerMoney(summary[metric.key], summary.currency)}
+            </button>
+          {/each}
+        </div>
+        <p>{translate('Aging shows gross receivables. Credit balances are separate, without assumed allocation.')}</p>
+        <div id={'aging-sources-' + summary.currency} hidden={agingDetail?.currency !== summary.currency}>
+          {#if agingDetail?.currency === summary.currency}
+            <ul>
+              {#each agingContributions as contribution}
+                <li><a href={invoiceHref(contribution.row) + (contribution.amount < 0n ? '#invoice-line-items' : '#invoice-balance')}>
+                  {value(contribution.row, 'invoiceNumber', 'invoice_number') || translate('Invoice')} · {ledgerMoney(contribution.amount, summary.currency)}
+                </a></li>
+              {:else}<li>{translate('No ledger rows found')}</li>{/each}
+            </ul>
+          {/if}
+        </div>
         <div class="collections-ledger__buckets">
           {#each agingBuckets as bucket}
             <a

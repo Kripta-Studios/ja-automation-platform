@@ -28,6 +28,20 @@ describe('hours overview at scale', () => {
   const params = new URLSearchParams('view=overview&period=this_week');
   const period = overviewPeriod(params, '2026-11-17');
 
+  it('drills a status subtotal within the active worker and period scope', () => {
+    const p = new URLSearchParams('worker=w1&cell=*|*&cellStatus=approved');
+    const filters = overviewFilters(p);
+    const { entries, workers } = overviewEntries([
+      timeRow(1, 1, 1, 60, 'approved'), timeRow(2, 1, 1, 30, 'locked'),
+      timeRow(3, 1, 1, 270, 'submitted'), timeRow(4, 2, 1, 240, 'approved'),
+    ], filters);
+    const data = buildTimeOverview({ entries, workers, filters, period, params: p, today: '2026-11-17' });
+    expect(data.total.minutes).toBe(360);
+    expect(data.total.by.approved).toBe(90);
+    expect(data.drill?.bucket.minutes).toBe(90);
+    expect(data.drill?.entries.map((row) => row.id)).toEqual(['t1', 't2']);
+  });
+
   it('sends top rows, top columns + Other and no per-entry list without a drill-down', () => {
     const filters = overviewFilters(params);
     const { entries, workers } = overviewEntries(rows, filters);

@@ -423,8 +423,9 @@ export function buildTimeOverview(input: {
       a === '*' || (a === OTHERS_ROW ? !shownRows.has(keyA(entry)) : keyA(entry) === a);
     const matchB = (entry: OverviewEntry) =>
       b === '*' || (b === OTHER_KEY ? !shownColumns.has(keyB(entry)) : keyB(entry) === b);
+    const cellStatus = params.get('cellStatus');
     const matching = entries
-      .filter((entry) => matchA(entry) && matchB(entry))
+      .filter((entry) => matchA(entry) && matchB(entry) && (!cellStatus || statusOf(entry.approval_state) === cellStatus))
       .sort(
         (x, y) =>
           x.work_date.localeCompare(y.work_date) ||

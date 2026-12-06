@@ -643,6 +643,17 @@
 
   // ---------- disclosure / selection state ----------
   let expanded = $state<Record<string, boolean>>({});
+  async function revealMatchingRecords() {
+    if (shownCount < totalCount) {
+      await goto(queueHref({ show: totalCount }), { keepFocus: true, noScroll: true });
+    }
+    const keys = activeTab === 'reports'
+      ? visibleReports.map((row) => `report:${value(row, 'id')}`)
+      : visibleGroups.map((group) => group.key);
+    expanded = { ...expanded, ...Object.fromEntries(keys.map((key) => [key, true])) };
+    await tick();
+    document.getElementById(`approval-records-${componentId}`)?.focus();
+  }
   // T36: keep which weeks/reports are open when the reviewer opens a record and comes back.
   const EXPANDED_KEY = 'ja.approvals.expanded';
   let expandedRestored = false;
@@ -1213,27 +1224,29 @@
       </div>
     </form>
     {#if totalCount > 0}
-      <p class="aq-scope" role="status" data-approval-scope>
-        {activeTab === 'reports'
-          ? t(totalCount === 1 ? 'showingReportOne' : 'showingReports', {
-              shown: shownCount,
-              count: totalCount,
-            })
-          : t(totalCount === 1 ? 'showingWeekOne' : 'showingWeeks', {
-              shown: shownCount,
-              count: totalCount,
-            })}
-        {#if activeTab !== 'reports'}
-          {' '}· {activeTab === 'time'
-            ? `${hoursText(queue.matching.minutes)} · ${countLabel('time', queue.matching.timeCount)}`
-            : [
-                countLabel('expense', queue.matching.expenseCount),
-                currencyText(queue.matching.expenseTotals),
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-          {#if activeTab === 'expenses'}<MetricExplanation {...expenseExplanation(locale, 'totals')} />{/if}
-        {/if}
+      <p class="aq-scope" data-approval-scope>
+        <button type="button" class="aq-link" onclick={revealMatchingRecords} aria-controls={`approval-records-${componentId}`}>
+          {activeTab === 'reports'
+            ? t(totalCount === 1 ? 'showingReportOne' : 'showingReports', {
+                shown: shownCount,
+                count: totalCount,
+              })
+            : t(totalCount === 1 ? 'showingWeekOne' : 'showingWeeks', {
+                shown: shownCount,
+                count: totalCount,
+              })}
+          {#if activeTab !== 'reports'}
+            {' '}· {activeTab === 'time'
+              ? `${hoursText(queue.matching.minutes)} · ${countLabel('time', queue.matching.timeCount)}`
+              : [
+                  countLabel('expense', queue.matching.expenseCount),
+                  currencyText(queue.matching.expenseTotals),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+          {/if}
+        </button>
+        {#if activeTab === 'expenses'}<MetricExplanation {...expenseExplanation(locale, 'totals')} />{/if}
       </p>
     {/if}
 
@@ -1275,7 +1288,7 @@
             {/if}
           </div>
         {/if}
-        <ul class="aq-groups" aria-live="polite">
+        <ul class="aq-groups" id={`approval-records-${componentId}`} tabindex="-1" aria-live="polite">
           {#each visibleGroups as group (group.key)}
             {@const open = expanded[group.key] ?? false}
             <li
@@ -1808,7 +1821,7 @@
           {/if}
         </div>
       {/if}
-      <ul class="aq-groups" aria-live="polite">
+      <ul class="aq-groups" id={`approval-records-${componentId}`} tabindex="-1" aria-live="polite">
         {#each visibleReports as row (value(row, 'id'))}
           {@const reportSummary = `${value(row, 'type') === 'daily' ? t('daily') : t('technical')} · ${workerName(row)} · ${dayLabel(value(row, 'date'))}`}
           {@const reportOpen = expanded[`report:${value(row, 'id')}`] ?? false}

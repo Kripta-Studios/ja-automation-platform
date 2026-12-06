@@ -118,6 +118,7 @@
     const query = new URLSearchParams($page.url.searchParams);
     for (const key of [...query.keys()]) if (key.startsWith('/')) query.delete(key);
     query.set('view', 'overview');
+    if ('cell' in changes) query.delete('cellStatus');
     for (const [key, value] of Object.entries(changes))
       if (value === null) query.delete(key);
       else query.set(key, value);
@@ -125,13 +126,13 @@
   };
   /** Filters changed: start again from the top rows and close the drill-down. */
   const reset = { cell: null, cpage: null, show: null };
-  const selectedCell = $derived(overview.drill ? `${overview.drill.a}|${overview.drill.b}` : '');
+  const selectedCell = $derived(overview.drill && !$page.url.searchParams.has('cellStatus') ? `${overview.drill.a}|${overview.drill.b}` : '');
   const cellHref = (a: string, b: string) =>
     selectedCell === `${a}|${b}` ? href({ cell: null, cpage: null }) : href({ cell: `${a}|${b}`, cpage: null });
   /** Every matching entry, in the format chosen (same three downloads as expenses). */
   const exportHref = (format: 'csv' | 'xlsx' | 'pdf') => {
     const query = new URLSearchParams($page.url.searchParams);
-    for (const key of ['view', 'cell', 'cpage', 'show', 'group', 'rworker', 'format']) query.delete(key);
+    for (const key of ['view', 'cell', 'cellStatus', 'cpage', 'show', 'group', 'rworker', 'format']) query.delete(key);
     if (overview.workerId) query.set('worker', overview.workerId);
     query.set('format', format);
     query.set('lang', locale);
@@ -421,13 +422,21 @@
       <span class="muted" data-testid="ov-scope"
         >{t('ovScope', { range: rangeLabel, entries: t('ovScopeEntries', { n: overview.total.entries }), groups: t('ovScopeRows', { n: overview.rowCount }) })}</span
       >
-      <strong data-testid="ov-grand-total">{hours(overview.total.minutes)} h</strong>
+      {#if overview.total.entries}
+        <a href={href({ cell: '*|*', cpage: null }) + '#time-overview-records'} data-testid="ov-grand-total"><strong>{hours(overview.total.minutes)} h</strong></a>
+      {:else}
+        <strong data-testid="ov-grand-total">{hours(overview.total.minutes)} h</strong>
+      {/if}
     </div>
     <ul class="ov-status-list">
       {#each statuses as status (status)}
         <li data-status={status}>
-          <span class="dot" data-status={status}></span>{statusLabel(status)}
-          <strong>{hours(overview.total.by[status])} h</strong>
+          <span class="dot" data-status={status}></span>
+          {#if overview.total.by[status] > 0}
+            <a href={href({ cellStatus: status, cell: '*|*', cpage: null }) + '#time-overview-records'}>{statusLabel(status)} <strong>{hours(overview.total.by[status])} h</strong></a>
+          {:else}
+            {statusLabel(status)} <strong>{hours(overview.total.by[status])} h</strong>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -622,7 +631,7 @@
     </p>
 
     {#if drill}
-      <div class="ov-drill" data-testid="ov-drill" role="region" aria-label={t('ovEntries')} use:reveal>
+      <div class="ov-drill" id="time-overview-records" tabindex="-1" data-testid="ov-drill" role="region" aria-label={t('ovEntries')} use:reveal>
         <div class="ov-drill-head">
           <h3>{drillTitle} · {hours(drill.bucket.minutes)} h</h3>
           <a class="secondary button-link" href={href({ cell: null, cpage: null })} data-sveltekit-noscroll data-sveltekit-replacestate

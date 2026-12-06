@@ -128,7 +128,7 @@
         <ul>
           {#each contributions as row (String(row.invoiceId))}
             <li><a href={invoiceHref(row.invoiceId)}>{String(row.invoiceNumber ?? row.invoiceId)} · {String(row.projectName ?? '')}</a>
-              <strong>{money(row.outstandingMinor, expandedCurrency)}</strong></li>
+              <a href={invoiceHref(row.invoiceId) + '#invoice-balance'} aria-label={String(row.invoiceNumber ?? row.invoiceId)+' · '+money(row.outstandingMinor,expandedCurrency)}>{money(row.outstandingMinor, expandedCurrency)}</a></li>
           {/each}
         </ul>
         <strong>{t('total')} · {money(totals.find(([currency]) => currency === expandedCurrency)?.[1].owed.toString() ?? '0', expandedCurrency)}</strong>
@@ -181,10 +181,10 @@
           {#if expandedBalance === id}
             <div class="payments__calculation" data-balance-calculation={id}>
               <ul>
-                <li><a href={invoiceHref(id) + '#invoice-line-items'}>{t('viewInvoiceLines')}</a><strong>{money(item.row.totalMinor, currency)}</strong></li>
-                <li><span>{t('paidThisPeriod')}</span><span>{money((-big(item.row.grossPaymentsMinor ?? item.row.collectedMinor)).toString(), currency)}</span></li>
+                <li><a href={invoiceHref(id) + '#invoice-line-items'}>{t('viewInvoiceLines')}</a><a href={invoiceHref(id)+'#invoice-line-items'}>{money(item.row.totalMinor, currency)}</a></li>
+                <li><span>{t('paidThisPeriod')}</span><a href={invoiceHref(id) + '#invoice-payment-history'}>{money((-big(item.row.grossPaymentsMinor ?? item.row.collectedMinor)).toString(), currency)}</a></li>
                 {#if big(item.row.paymentReversalsMinor) !== 0n}
-                  <li><span>{t('paymentReversals')}</span><span>{money(item.row.paymentReversalsMinor, currency)}</span></li>
+                  <li><span>{t('paymentReversals')}</span><a href={invoiceHref(id) + '#invoice-payment-history'}>{money(item.row.paymentReversalsMinor, currency)}</a></li>
                 {/if}
                 {#if big(item.row.appliedCreditMinor) !== 0n}
                   <li><span>{t('appliedCredits')}</span><span>{money((-big(item.row.appliedCreditMinor)).toString(), currency)}</span></li>

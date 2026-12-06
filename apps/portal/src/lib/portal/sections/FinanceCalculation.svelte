@@ -36,6 +36,8 @@
 
   let groups = $state<FinanceLineGroupData[] | null>(null);
   let failed = $state(false);
+  let loadId = 0;
+  let daysFailed = $state(false);
   let openGroup = $state<string | null>(null);
   let days = $state<FinanceLineData[] | null>(null);
 
@@ -50,6 +52,7 @@
   }
 
   async function load() {
+    const requestId = ++loadId;
     groups = null;
     failed = false;
     openGroup = null;
@@ -57,9 +60,10 @@
     try {
       const params = new URLSearchParams(query);
       params.set('group', '1');
-      groups = (await fetchJson<{ groups: FinanceLineGroupData[] }>(params)).groups;
+      const result = await fetchJson<{ groups: FinanceLineGroupData[] }>(params);
+      if (requestId === loadId) groups=result.groups;
     } catch {
-      failed = true;
+      if (requestId===loadId) failed = true;
     }
   }
 
@@ -78,10 +82,13 @@
     days = null;
     const params = new URLSearchParams(query);
     params.set('groupKey', group.key);
+    const requestId = loadId;
+    daysFailed=false;
     try {
-      days = (await fetchJson<{ lines: FinanceLineData[] }>(params)).lines;
+      const result = await fetchJson<{ lines: FinanceLineData[] }>(params);
+      if (openGroup===group.key && requestId===loadId) days=result.lines;
     } catch {
-      days = [];
+      if (openGroup===group.key && requestId===loadId) daysFailed=true;
     }
   }
 
@@ -123,7 +130,7 @@
               >{/if}
           </button>
           {#if openGroup === group.key}
-            {#if days === null}
+            {#if daysFailed}<p role="alert">{t('loadFailed')}</p>{:else if days === null}
               <p class="calculation__muted">{t('loading')}</p>
             {:else}
               <ul class="calculation__days">
@@ -133,7 +140,7 @@
                     {#if href}<a {href}>{financeDate(locale, line.date)}</a>{:else}<span
                         >{financeDate(locale, line.date)}</span
                       >{/if}
-                    <span>{money(line.amountMinor, line.currency)}</span>
+                    {#if href}<a href={href} aria-label={financeDate(locale,line.date)+' · '+money(line.amountMinor,line.currency)}>{money(line.amountMinor, line.currency)}</a>{:else}<span>{money(line.amountMinor, line.currency)}</span>{/if}
                     {#if line.rate}<small
                         >{t('rateNote', {
                           amount: money(line.convertedMinor, line.convertedCurrency),

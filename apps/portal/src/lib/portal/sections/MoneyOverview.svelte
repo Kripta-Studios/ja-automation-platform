@@ -9,8 +9,8 @@
   import type { PortalLocale } from '../../portal-i18n';
   import type { MoneyOverview } from '../money-overview-types';
   import { moneyPeriodKeys } from '../money-overview-types';
-  import { moneyText, type MoneyCopyKey } from '../money-copy';
   import { readyToInvoiceHoursHref } from '../ready-to-invoice-link';
+  import { moneyText, type MoneyCopyKey } from '../money-copy';
   import { page } from '$app/stores';
   import { pushState } from '$app/navigation';
   import MetricExplanation from '../ui/MetricExplanation.svelte';
@@ -167,6 +167,10 @@
   const active = $derived(overview.projects);
   const list = $derived(overview.projectList);
   const quiet = $derived(list.quiet);
+  const activityHref = (metric: string,currency:string,project?:string) =>
+    base+'/app/finance/activity?'+new URLSearchParams({metric,currency,period:overview.period.key,lang:locale,...(project?{project}:{})});
+  const projectCalculation = (id:string) => base+'/app/projects/'+encodeURIComponent(id)+'/calculation?'+
+    new URLSearchParams({periodStart:overview.period.from,periodEnd:overview.period.to,lang:locale});
   const listHref = (show: number) => {
     const query = new URLSearchParams({ view: 'overview', period: overview.period.key });
     if (includeArchived) query.set('includeArchived', '1');
@@ -268,18 +272,18 @@
       {#if currencies.length > 1}<h3>{row.currency}</h3>{/if}
       <div class="money__cards">
         <div class="money__metric">
-          <a class="money__card" href={`${base}/app/billing?${lang}`} data-money-metric="invoiced">
+          <a class="money__card" href={activityHref('invoiced', row.currency)} data-money-metric="invoiced">
             <span>{t('invoiced')}</span>
             <strong>{money(row.invoicedMinor, row.currency)}</strong>
             <small>{t('invoicedHelp')}</small>
-            {#if big(row.creditedMinor) < 0n}<small data-money-credited
-                >{t('invoicedCredited', { amount: money((-big(row.creditedMinor)).toString(), row.currency) })}</small
-              >{/if}
           </a>
+          {#if big(row.creditedMinor) < 0n}
+            <a data-money-credited href={activityHref('credited', row.currency)}>{t('invoicedCredited', { amount: money((-big(row.creditedMinor)).toString(), row.currency) })}</a>
+          {/if}
           {@render metricHelp('invoiced', 'invoicedDetail', row.currency)}
         </div>
         <div class="money__metric">
-          <a class="money__card" href={`${base}/app/ledger?${lang}`} data-money-metric="collected">
+          <a class="money__card" href={activityHref('collected', row.currency)} data-money-metric="collected">
             <span>{t('collected')}</span>
             <strong>{money(row.collectedMinor, row.currency)}</strong>
             <small>{t('collectedHelp')}</small>
@@ -290,21 +294,18 @@
           <a
             class="money__card"
             class:money__card--alert={big(row.overdueMinor) > 0n}
-            href={`${base}/app/ledger?${lang}`}
+            href={activityHref('outstanding', row.currency)}
             data-money-metric="outstanding"
           >
             <span>{t('outstanding')}</span>
             <strong>{money(row.outstandingMinor, row.currency)}</strong>
             <small>
-              {#if big(row.overdueMinor) > 0n}
-                <b class="money__overdue"
-                  >{t('overdue', { amount: money(row.overdueMinor, row.currency) })}</b
-                >
-                ·
-              {/if}
               {row.openCount === 1 ? t('outstandingHelpOne') : t('outstandingHelp', { count: row.openCount })}
             </small>
           </a>
+          {#if big(row.overdueMinor) > 0n}
+            <a class="money__overdue" href={activityHref('overdue', row.currency)}>{t('overdue', { amount: money(row.overdueMinor, row.currency) })}</a>
+          {/if}
           {@render metricHelp('outstanding', 'outstandingDetail', row.currency)}
         </div>
         {#if engine && !overview.payHidden}
@@ -548,17 +549,17 @@
                   {/if}
                 </th>
                 <td class="num" data-label={t('workValue')}
-                  >{money(project.workValueMinor, project.currency)}</td
+                  ><a href={projectCalculation(project.projectId)}>{money(project.workValueMinor, project.currency)}</a></td
                 >
                 {#if !overview.payHidden}
                 <td class="num" data-label={t('cost')}
-                  >{money(project.costMinor, project.currency)}</td
+                  ><a href={projectCalculation(project.projectId)}>{money(project.costMinor, project.currency)}</a></td
                 >
                 <td
                   class="num"
                   class:neg={big(project.marginMinor) < 0n}
                   data-label={t('marginPct')}
-                  >{percent(project.marginBps)}{#if project.billingDecisionMinutes > 0}<small
+                  ><a href={projectCalculation(project.projectId)}>{percent(project.marginBps)}</a>{#if project.billingDecisionMinutes > 0}<small
                       class="money__draft"
                       data-money-billing-decision
                       >{t('marginDecisionShort', { hours: hoursText(project.billingDecisionMinutes) })}</small
@@ -568,10 +569,10 @@
                 <td class="num" data-label={t('readyToInvoice')}
                   >{#if big(project.readyToInvoiceMinor) > 0n}<a
                       class="money__ready-link"
-                      href={readyToInvoiceHoursHref(base, project.projectId, locale)}
-                      data-money-ready-hours={project.projectId}>{money(project.readyToInvoiceMinor, project.currency)}</a
+                      href={readyDetailHref(base, locale, {project:project.projectId})}
+                      data-money-ready-sources={project.projectId}>{money(project.readyToInvoiceMinor, project.currency)}</a
                     >{:else}{money(project.readyToInvoiceMinor, project.currency)}{/if}
-                  <small><a href={readyDetailHref(base, locale, { project: project.projectId })}>{readyDetailCopy[locale].link}</a></small>
+                  <small><a href={readyToInvoiceHoursHref(base,project.projectId,locale)} data-money-ready-hours={project.projectId}>{t('reviewHours')}</a></small>
                   {#if big(project.inDraftMinor) > 0n}<small class="money__draft"
                       >{t('inDraft', {
                         amount: money(project.inDraftMinor, project.currency),
@@ -582,9 +583,9 @@
                     >{/if}</td
                 >
                 <td class="num" data-label={t('unpaid')}>
-                  {money(project.outstandingMinor, project.currency)}
+                  <a href={activityHref('outstanding', project.currency, project.projectId)}>{money(project.outstandingMinor, project.currency)}</a>
                   {#if big(project.overdueMinor) > 0n}<small class="money__overdue"
-                      >{money(project.overdueMinor, project.currency)} {t('overdueBadge')}</small
+                      ><a href={activityHref('overdue',project.currency,project.projectId)}>{money(project.overdueMinor, project.currency)} {t('overdueBadge')}</a></small
                     >{/if}
                 </td>
                 <td class="money__row-actions">

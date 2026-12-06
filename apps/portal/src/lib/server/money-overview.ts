@@ -4,12 +4,12 @@ import type { MoneyOverview, MoneyPeriodKey } from '../portal/money-overview-typ
 import { normalizeSelectSearch } from '../portal/searchable-selects';
 import { splitUnbilledSources } from '../portal/home-inbox';
 import { withNetOutstanding } from './invoice-balance';
+import { ledgerActivity } from './money-activity';
 
 const big = (value: unknown): bigint => {
   const text = String(value ?? '0');
   return /^-?\d+$/u.test(text) ? BigInt(text) : 0n;
 };
-const day = (value: unknown): string => String(value ?? '').slice(0, 10);
 
 /**
  * Detailed analysis lists every project with its summary numbers only. The per-project
@@ -135,43 +135,22 @@ export function buildMoneyOverview(
     }
     return row;
   };
-  const inPeriod = (value: unknown) => {
-    const date = day(value);
-    return date.length === 10 && date >= period.from && date <= period.to;
-  };
-
   const projectOpen = new Map<string, { outstanding: bigint; overdue: bigint }>();
   const projectInvoiced = new Map<string, bigint>();
   for (const invoice of ledger) {
-    const currency = String(invoice.currency);
-    const state = String(invoice.billingStatus ?? '');
-    const row = totalsFor(currency);
+    const row = totalsFor(String(invoice.currency));
     const projectId = String(invoice.projectId);
-    if (state !== 'void' && inPeriod(invoice.issueDate)) {
-      row.invoiced += big(invoice.totalMinor);
-      if (big(invoice.totalMinor) < 0n) row.credited += big(invoice.totalMinor);
-      projectInvoiced.set(
-        projectId,
-        (projectInvoiced.get(projectId) ?? 0n) + big(invoice.totalMinor),
-      );
-    }
-    for (const payment of invoice.payments as Array<Record<string, unknown>>)
-      if (inPeriod(payment.received_at)) row.collected += big(payment.grossAmountMinor);
-    for (const reversal of invoice.paymentReversals as Array<Record<string, unknown>>)
-      if (inPeriod(reversal.effectiveAt)) row.collected -= big(reversal.amountMinor);
-    const outstanding = big(invoice.outstandingMinor);
-    if (state !== 'void' && outstanding > 0n) {
-      row.outstanding += outstanding;
-      row.openCount += 1;
-      const open = projectOpen.get(projectId) ?? { outstanding: 0n, overdue: 0n };
-      open.outstanding += outstanding;
-      const due = day(invoice.dueDate);
-      if (due && due < today) {
-        row.overdue += outstanding;
-        row.overdueCount += 1;
-        open.overdue += outstanding;
+    for (const line of ledgerActivity(invoice, period, today)) {
+      const amount = BigInt(line.amountMinor);
+      row[line.metric] += amount;
+      if (line.metric === 'invoiced') projectInvoiced.set(projectId, (projectInvoiced.get(projectId) ?? 0n) + amount);
+      if (line.metric === 'outstanding' || line.metric === 'overdue') {
+        if (line.metric === 'outstanding') row.openCount++;
+        else row.overdueCount++;
+        const open = projectOpen.get(projectId) ?? { outstanding: 0n, overdue: 0n };
+        open[line.metric] += amount;
+        projectOpen.set(projectId, open);
       }
-      projectOpen.set(projectId, open);
     }
   }
 

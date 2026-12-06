@@ -208,7 +208,7 @@
                     {/if}
                   </td>
                   <td>{row.worker}</td>
-                  <td>{fmt(row.amount, currency)}</td>
+                  <td>{#if href}<a href={href}>{fmt(row.amount, currency)}</a>{:else}{fmt(row.amount, currency)}{/if}</td>
                 </tr>
               {/each}
             </tbody>

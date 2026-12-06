@@ -23,6 +23,8 @@ export type AuditDetailLine = {
 };
 
 const COPY = {
+  recordHistory: ['View activity for this record', 'Ver actividad de este registro', 'Ver atividade deste registro'],
+  actorHistory: ['View activity by this person', 'Ver actividad de esta persona', 'Ver atividade desta pessoa'],
   technical: ['Technical details', 'Detalles técnicos', 'Detalhes técnicos'],
   noDetails: ['No further details recorded.', 'No hay más detalles registrados.', 'Nenhum outro detalhe registrado.'],
   yes: ['Yes', 'Sí', 'Sim'],

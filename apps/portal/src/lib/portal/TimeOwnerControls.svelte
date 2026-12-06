@@ -857,12 +857,6 @@
           </div>
         </details>
 
-        {#if isOwner && canEdit}
-          <TimeEntryHourlyRates {id} {version} {locale} onchanged={async () => {
-            if (onchanged) await onchanged('hourly_rates');
-            else await invalidateAll();
-          }} />
-        {/if}
         <details class="otc-block" data-record-management open={startEditing || activeForm === 'manage'}>
           <summary>{c('manageTitle')}</summary>
           <div class="otc-body">
@@ -917,6 +911,12 @@
           </div>
         </details>
       {/if}
+    {/if}
+    {#if (isOwner || role === 'finance_admin') && approved && !waiting}
+      <TimeEntryHourlyRates {id} {version} {locale} onchanged={async () => {
+        if (onchanged) await onchanged('hourly_rates');
+        else await invalidateAll();
+      }} />
     {/if}
   </section>
 {/if}

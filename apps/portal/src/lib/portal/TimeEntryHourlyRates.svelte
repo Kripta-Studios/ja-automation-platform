@@ -1,14 +1,15 @@
 <script lang="ts">
   import { base } from '$app/paths';
   import type { PortalLocale } from '$lib/portal-i18n';
-  import { inputTextToMinor, minorToInputText } from './payment-money';
+  import { inputTextToMinor, minorToInputText, paymentMoney } from './payment-money';
   import { timeOwnerControlsText, type TimeOwnerControlsCopyKey } from './time-owner-controls-copy';
 
-  type Side = { currency: string; rateMinor: string | null; overrideMinor: string | null; editable: boolean; block: string | null };
+  type Side = { currency: string; rateMinor: string | null; overrideMinor: string | null; staleOverride?: {amountMinor:string;currency:string}|null; editable: boolean; block: string | null };
   type Rates = { version: number; entryId: string; client: Side; worker: Side };
   let { id, version, locale, onchanged }: { id: string; version: number; locale: PortalLocale; onchanged: () => Promise<void> } = $props();
   const c = (key: TimeOwnerControlsCopyKey) => timeOwnerControlsText(locale, key);
   const blockLabels: Record<string, TimeOwnerControlsCopyKey> = {
+    final_report: 'rateFinalReport',
     invoice_locked: 'rateInvoiceLocked', record_locked: 'rateRecordLocked',
     not_billable: 'rateNotBillable', missing_rule: 'rateMissingRule',
     not_hourly: 'rateNotHourly', currency_mismatch: 'rateCurrencyMismatch', settlement_locked: 'rateSettlementLocked',
@@ -17,6 +18,7 @@
   const sides = ['client', 'worker'] as const;
   let rates = $state<Rates | null>(null);
   let fields = $state({ client: '', worker: '' });
+  let removePrevious = $state({ client: false, worker: false });
   let message = $state('');
   let busy = $state(false);
   let retry = $state(0);
@@ -35,6 +37,7 @@
         if (controller.signal.aborted) return;
         if (!response.ok || !body.success) throw new Error(body.message || c('failedUnknown'));
         const loaded: Rates = body.rates;
+        removePrevious = {client:false, worker:false};
         fields = {
           client: loaded.client.overrideMinor === null ? '' : minorToInputText(loaded.client.overrideMinor, loaded.client.currency),
           worker: loaded.worker.overrideMinor === null ? '' : minorToInputText(loaded.worker.overrideMinor, loaded.worker.currency),
@@ -54,6 +57,10 @@
     const payload: Record<string, string | number | null> = { expectedVersion: rates.version };
     for (const key of sides) {
       const side = rates[key];
+      if (side.staleOverride && removePrevious[key]) {
+        payload[key + 'RateMinor'] = null;
+        continue;
+      }
       if (!side.editable) continue;
       const value = fields[key].trim();
       const parsed = value ? inputTextToMinor(value, side.currency) : null;
@@ -85,12 +92,18 @@
         {@const side = rates[key]}
         <label>
           <span>{c(key === 'client' ? 'clientRate' : 'workerRate')} ({side.currency})</span>
-          <input name={key + 'Rate'} inputmode="decimal" bind:value={fields[key]} disabled={!side.editable || busy}
+          <input name={key + 'Rate'} inputmode="decimal" bind:value={fields[key]} disabled={!side.editable || busy || removePrevious[key]}
             placeholder={side.rateMinor === null ? c('configuredRates') : minorToInputText(side.rateMinor, side.currency)} />
           {#if !side.editable && side.block}<small>{c(blockLabels[side.block] ?? 'rateRecordLocked')}</small>{/if}
         </label>
+        {#if side.staleOverride}
+          <p>{c('previousRate')}: {paymentMoney(side.staleOverride.amountMinor, side.staleOverride.currency, locale)} ({side.staleOverride.currency})</p>
+          {#if side.editable || side.block === 'currency_mismatch'}
+            <label><span><input type="checkbox" bind:checked={removePrevious[key]} /> {c('clearPreviousRate')}</span></label>
+          {/if}
+        {/if}
       {/each}
-      <button type="submit" class="secondary-button" disabled={busy || (!rates.client.editable && !rates.worker.editable)}>{c('saveRates')}</button>
+      <button type="submit" class="secondary-button" disabled={busy || !sides.some(key => removePrevious[key] || (rates?.[key].editable && fields[key] !== (rates[key].overrideMinor === null ? '' : minorToInputText(rates[key].overrideMinor, rates[key].currency))))}>{c('saveRates')}</button>
     </form>
   {/if}
   {#if message}

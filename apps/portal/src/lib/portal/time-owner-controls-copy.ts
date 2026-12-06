@@ -8,6 +8,9 @@ import { externalIncomeServerText } from './external-income-copy';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  rateFinalReport: ['This entry appears in a finalized report. Open that report to review the recorded amounts.', 'Este registro aparece en un informe finalizado. Abre el informe para consultar los importes registrados.', 'Este registro consta em um relatório finalizado. Abra o relatório para conferir os valores registrados.'],
+  previousRate: ['Previous rate in its original currency', 'Tarifa anterior en su moneda original', 'Tarifa anterior na moeda original'],
+  clearPreviousRate: ['Remove previous rate', 'Eliminar la tarifa anterior', 'Excluir a tarifa anterior'],
   rateInvoiceLocked: ['This entry is already on an invoice. Open that invoice to review its charge.', 'Este registro ya está en una factura. Abre esa factura para revisar el cargo.', 'Este registro já está em uma fatura. Abra a fatura para revisar a cobrança.'],
   rateRecordLocked: ['This time entry cannot be repriced in its current state.', 'El estado actual del registro impide cambiar su tarifa.', 'O estado atual do registro impede a alteração da tarifa.'],
   rateNotBillable: ['This entry is excluded from client billing.', 'Este registro está excluido de la facturación al cliente.', 'Este registro está excluído do faturamento ao cliente.'],

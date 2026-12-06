@@ -2275,10 +2275,10 @@ export const billingActions = {
       const reason = String(object.reason ?? '');
       if (
         context.principal.role === 'owner_admin' &&
-        (reason.trim().length < 3 || reason.length > 2000)
+        reason.length > 2000
       )
         return billingActionFailure(
-          new ValidationError('A deletion reason is required'),
+          new ValidationError('Use a note of at most 2000 characters.'),
           'deleteInvoice',
           context.principal.role,
           safeBillingInputValues(object),

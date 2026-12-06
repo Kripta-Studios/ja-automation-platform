@@ -131,10 +131,6 @@
       failure = c('bulkSizeLimit', { count: op === 'mark_external' || op === 'revert_external' ? 200 : 50 });
       return;
     }
-    if (reason.trim().length < 3) {
-      failure = c('reasonRequired');
-      return;
-    }
     const change =
       op === 'edit'
         ? changeKind === 'category'
@@ -314,8 +310,7 @@
         <label
           ><span>{c('reason')}</span><input
             maxlength="2000"
-            required
-            minlength="3"
+            
             placeholder={c('reasonPlaceholder')}
             bind:value={reason}
           /></label

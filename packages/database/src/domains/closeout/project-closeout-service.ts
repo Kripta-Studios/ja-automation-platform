@@ -1,3 +1,4 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
 import { closeoutSummaryPdf, CLOSEOUT_SUMMARY_RENDERER_VERSION } from './closeout-summary-pdf.ts';
 import { createHash } from 'node:crypto';
 import {
@@ -1189,7 +1190,7 @@ export class ProjectCloseoutService {
       throw error;
     }
   }
-  reopen(principal: Principal, revisionId: string, reason: string): void {
+  reopen(principal: Principal, revisionId: string, reason = ''): void {
     this.deps.assertActive(principal);
     this.deps.assertLiveSession(principal);
     if (principal.role !== 'owner_admin') throw this.deps.accessDenied('Owner role required');
@@ -1198,9 +1199,9 @@ export class ProjectCloseoutService {
       .get(principal.userId) as { role: string; status: string } | undefined;
     if (!persisted || persisted.status !== 'active' || persisted.role !== 'owner_admin')
       throw this.deps.accessDenied('Active Owner role required');
-    const clean = reason.trim();
-    if (clean.length < 1 || clean.length > 2000)
-      throw this.deps.validation('Reopen reason is required');
+    const clean = (reason ?? '').trim();
+    if (clean.length > 2000)
+      throw this.deps.validation('Reopen reason is too long');
     this.sqlite.exec('BEGIN IMMEDIATE');
     try {
       const row = this.sqlite
@@ -1275,7 +1276,7 @@ export class ProjectCloseoutService {
         .prepare(
           'INSERT INTO project_closeout_reopen_event(id,series_id,revision_id,reopened_by,reopened_at,reason) VALUES(?,?,?,?,?,?)',
         )
-        .run(newId(), row.series_id, row.id, principal.userId, timestamp, clean);
+        .run(newId(), row.series_id, row.id, principal.userId, timestamp, storedAuditReason(clean));
       this.deps.audit(
         principal,
         'project_closeout.reopen',

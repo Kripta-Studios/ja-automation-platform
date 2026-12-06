@@ -21,9 +21,9 @@ const copy = {
     "Aplicar estas regras durante"
   ],
   "reason": [
-    "Reason for correction",
-    "Motivo de la corrección",
-    "Motivo da correção"
+    "Reason for correction (optional)",
+    "Motivo de la corrección (opcional)",
+    "Motivo da correção (opcional)"
   ],
   "confirm": [
     "Confirm correction",
@@ -81,9 +81,9 @@ const copy = {
     "As regras mudaram. Reveja as datas antes de confirmar."
   ],
   "historicalReason": [
-    "Enter the reason for this change.",
-    "Indica el motivo de este cambio.",
-    "Indique o motivo desta alteração."
+    "Use up to 500 characters for the note.",
+    "Usa hasta 500 caracteres para la nota.",
+    "Use até 500 caracteres para a nota."
   ],
   "historicalFailure": [
     "The correction could not be saved. Refresh the project and try again.",

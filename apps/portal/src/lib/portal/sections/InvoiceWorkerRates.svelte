@@ -1,5 +1,6 @@
 <script lang="ts">
   import { base } from '$app/paths';
+  import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { deserialize } from '$app/forms';
   import type { PortalLocale } from '$lib/portal-i18n';
@@ -24,6 +25,7 @@
     workers,
     locale = 'en',
     disabled = false,
+    initiallyOpen = false,
     onSaving = () => {},
     onSaved,
   }: {
@@ -31,6 +33,7 @@
     workers: readonly { workerId: string; name: string; date: string; category?: string }[];
     locale?: PortalLocale;
     disabled?: boolean;
+    initiallyOpen?: boolean;
     onSaving?: (saving: boolean) => void;
     onSaved: () => void | Promise<void>;
   } = $props();
@@ -53,7 +56,7 @@
         a.category.localeCompare(b.category),
     );
   });
-  let expanded = $state(false);
+  let expanded = $state(untrack(() => initiallyOpen));
   let picked = $state('');
   const entry = $derived(choices.find((row) => row.key === picked) ?? choices[0]);
   let kind = $state<Kind>('client');

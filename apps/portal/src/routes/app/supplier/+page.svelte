@@ -1722,7 +1722,7 @@
                 <p class="muted">{g.revokeHelp}</p>
                 <input type="hidden" name="id" value={grant.id} />
                 <label data-ui="field"
-                  >{g.revokeReason}<textarea name="reason" required maxlength="2000"
+                  >{g.revokeReason}<textarea name="reason" maxlength="2000"
                     >{form?.operation === 'revoke' && form?.values?.id === grant.id
                       ? (form.values.reason ?? '')
                       : ''}</textarea
@@ -2410,7 +2410,6 @@
               <label data-ui="field"
                 >{c.reason}<input
                   name="reason"
-                  required
                   maxlength="1000"
                   value={form?.operation === 'correctTime' && form.values?.id === entry.id
                     ? form.values.reason

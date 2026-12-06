@@ -68,12 +68,7 @@ const copy = {
     '{count} valores não têm taxa de câmbio. O custo fica incompleto.',
   ],
   incomplete: ['not complete', 'incompleto', 'incompleto'],
-  reason: ['Reason (saved in the history)', 'Motivo (queda en el historial)', 'Motivo (fica no histórico)'],
-  reasonEmpty: [
-    'Write why you recalculate the cost.',
-    'Escribe por qué recalculas el coste.',
-    'Escreva por que você recalcula o custo.',
-  ],
+  reason: ['Reason (optional, saved in the history)', 'Motivo (opcional, queda en el historial)', 'Motivo (opcional, fica no histórico)'],
   confirmYes: ['Recalculate the cost', 'Recalcular el coste', 'Recalcular o custo'],
   confirmNo: ['Keep the current cost', 'Mantener el coste actual', 'Manter o custo atual'],
   working: ['Recalculating…', 'Recalculando…', 'Recalculando…'],

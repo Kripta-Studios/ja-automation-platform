@@ -1,12 +1,11 @@
 <script lang="ts">
   /**
-   * Shared "send back" note: the same rule (required, 3 to 2,000 characters) and the
+   * Shared "send back" note: the same rule (optional, up to 2,000 characters) and the
    * same copy wherever a reviewer returns hours, expenses or reports for correction.
    */
   import type { PortalLocale } from '../../portal-i18n';
   import {
     SEND_BACK_REASON_MAX,
-    SEND_BACK_REASON_MIN,
     sendBackReasonCopy,
   } from '../send-back-reason';
 
@@ -17,7 +16,6 @@
     id = undefined,
     label = undefined,
     hint = undefined,
-    required = true,
     rows = 2,
     autofocus = false,
   }: {
@@ -29,8 +27,6 @@
     label?: string;
     /** Override the shared hint; pass an empty string to hide it. */
     hint?: string;
-    /** Period reports need the note only for some events (returned / disputed). */
-    required?: boolean;
     rows?: number;
     autofocus?: boolean;
   } = $props();
@@ -51,9 +47,7 @@
     id={fieldId}
     {name}
     {rows}
-    minlength={SEND_BACK_REASON_MIN}
     maxlength={SEND_BACK_REASON_MAX}
-    {required}
     autocomplete="off"
     aria-describedby={hintText ? `${fieldId}-hint` : undefined}
     use:focusOnMount={autofocus}>{value}</textarea

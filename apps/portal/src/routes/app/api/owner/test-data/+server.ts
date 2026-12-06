@@ -30,7 +30,7 @@ const targetSchema = z.discriminatedUnion('kind', [
 const purgeSchema = z
   .object({
     target: targetSchema,
-    reason: z.string().trim().min(3).max(2000),
+    reason: z.string().trim().max(2000).default(''),
     confirmation: z.string().trim().min(1).max(200),
     fingerprint: z.string().regex(/^[0-9a-f]{64}$/u),
   })

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { AssignmentExtrasRepository, AccessDeniedError, ConflictError, ValidationError } from '@ja/database';
+import { quickInvoiceCreate, quickInvoicePreview } from '../../apps/portal/src/lib/server/billing-quick-invoice.ts';
+import { repeatableInvoiceLines, AssignmentExtrasRepository, AccessDeniedError, ConflictError, ValidationError } from '@ja/database';
 import {
   createB5LifecycleSecurityFixture,
   closeB5LifecycleSecurityFixture,
@@ -141,8 +142,23 @@ describe('inline invoice editing', () => {
     const original = String(f.sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(id)!.snapshot_json);
     const base = JSON.parse(original);
     const line = base.lines.find((l: Row) => JSON.parse(String(l.snapshot_json)).extraKind === 'allowance');
+    const frozenLines = repeatableInvoiceLines(f.sqlite,f.project.id,id);
+    const hour = frozenLines.find((item) => item.sourceType === 'time')!;
+    const extra = frozenLines.find((item) => item.lineId === line.id)!;
+    const ctx = { sqlite:f.sqlite, repository:f.repository, v3:f.v3, principal:finance } as Parameters<typeof quickInvoicePreview>[0];
+    const repeatScope = {projectId:f.project.id,billingRuleId:rule.id, periodStart:'2026-09-01',periodEnd:'2026-09-02',customDates:true,
+      repeatCharges:[{invoiceId:id, revision:1, lineId:hour.lineId,confirmed:true as const,reason:''},
+        {invoiceId:id, revision:1, lineId:extra.lineId,unit:originalDates[0],confirmed:true as const,reason:'x'}]};
+    const repeatPreview = quickInvoicePreview(ctx,repeatScope);
+    expect(repeatPreview).toMatchObject({state:'ready',subtotalMinor:'20000',taxMinor:'850',totalMinor:'20850'});
+    const repeatDraft = quickInvoiceCreate(ctx,{...repeatScope,requestKey:'repeat-one-hour-and-allowance-day',expectedTotalMinor:'20850'});
+    if (!repeatDraft.ok) throw new Error(repeatDraft.reason);
+    const lines = f.sqlite.prepare('SELECT source_type,subtotal_minor,tax_minor FROM invoice_line WHERE invoice_id=? ORDER BY source_type').all(repeatDraft.invoiceId);
+    expect(lines.map((item) => [item.source_type,item.subtotal_minor,Number(item.tax_minor ?? 0)])).toEqual([
+      ['repeat_billing_adjustment',10000,0],['repeat_time',10000,850]]);
     const changed = f.repository.correctIssuedInvoice(owner, id, { expectedRevision: 1, field: 'line', lineId: line.id, quantity: '10' });
     expect(changed.revisionNumber).toBe(2);
+    expect(() => f.repository.approveInvoiceDraft(finance,repeatDraft.invoiceId)).toThrow(/current invoice/);
     const revised = JSON.parse(String(f.sqlite.prepare('SELECT snapshot_json FROM invoice_revision WHERE invoice_id=?').get(id)!.snapshot_json));
     const updated = revised.lines.find((l: Row) => l.id === line.id);
     expect(updated).toMatchObject({ quantity_numerator: 10, quantity_denominator: 1, subtotal_minor: '100000', description: expect.stringContaining('10 days') });

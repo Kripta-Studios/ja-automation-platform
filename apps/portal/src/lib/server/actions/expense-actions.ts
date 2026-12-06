@@ -2112,19 +2112,18 @@ export const expenseActions = withOperationalActionNames({
       !expenseId ||
       !Number.isInteger(version) ||
       version < 1 ||
-      reason.length < 3 ||
       reason.length > 2000
     )
       return actionFail(
         400,
         'problem.expense.crewWithdrawalInvalid',
         {},
-        'Enter a reason of 3 to 2,000 characters and review the current draft version.',
+        'Review the draft version and use up to 2,000 characters for the optional note.',
         {
           code: 'EXPENSE_CREW_WITHDRAWAL_INVALID',
           actionName: 'withdrawCrewExpenseDraft',
           values,
-          ...(reason.length < 3 || reason.length > 2000
+          ...(reason.length > 2000
             ? { fieldErrors: { reason: ['problem.expense.crewWithdrawalInvalid'] } }
             : {}),
           remedies: [{ id: 'correct_fields' }],
@@ -2161,7 +2160,7 @@ export const expenseActions = withOperationalActionNames({
           access
             ? 'You cannot withdraw this crew expense under your current access. Contact the project owner.'
             : invalid
-              ? 'Enter a reason of 3 to 2,000 characters and review the current draft version.'
+              ? 'Review the draft version and use up to 2,000 characters for the optional note.'
               : 'This crew expense changed or has review, allocation, or financial history. Review the current record before withdrawing.',
           {
             code: access

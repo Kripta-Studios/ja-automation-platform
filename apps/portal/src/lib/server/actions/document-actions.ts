@@ -102,7 +102,7 @@ export function documentProblemFor(error: unknown):
       400,
       'DOCUMENT_ARCHIVE_REASON_REQUIRED',
       'problem.document.archiveReasonRequired',
-      'Enter an archive reason of 3 to 500 characters.',
+      'The reason is optional. Use up to 500 characters.',
       'review_documents',
     );
   return undefined;
@@ -372,12 +372,12 @@ export const documentActions = {
         values,
         ['documentId'],
       );
-    if (reason.length < 3 || reason.length > 500)
+    if (reason.length > 500)
       return documentInputFailure(
         400,
         'DOCUMENT_ARCHIVE_REASON_REQUIRED',
         'problem.document.archiveReasonRequired',
-        'Enter an archive reason of 3 to 500 characters.',
+        'The reason is optional. Use up to 500 characters.',
         'archiveDocument',
         values,
         ['reason'],
@@ -431,12 +431,12 @@ export const documentActions = {
         values,
         ['documentId'],
       );
-    if (reason.length < 3 || reason.length > 500)
+    if (reason.length > 500)
       return documentInputFailure(
         400,
         'DOCUMENT_ARCHIVE_REASON_REQUIRED',
         'problem.document.archiveReasonRequired',
-        'Enter a reason of 3 to 500 characters.',
+        'The reason is optional. Use up to 500 characters.',
         'restoreDocument',
         values,
         ['reason'],

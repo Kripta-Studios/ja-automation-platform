@@ -10,6 +10,7 @@ import { externalIncomeServerText } from './external-income-copy';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  receiptCurrency: ['Receipt currency', 'Moneda del recibo', 'Moeda do recibo'],
   classifySelected: ['Set client charges and worker refunds', 'Configurar cobro y reembolso', 'Definir cobrança e reembolso'],
   chargeCustomer: ['Charge the client', 'Cobrar al cliente', 'Cobrar do cliente'],
   refundWorker: ['Refund the worker', 'Reembolsar al trabajador', 'Reembolsar ao trabalhador'],
@@ -92,11 +93,7 @@ const copy = {
   charge: ['Charge to client', 'Cobrar al cliente', 'Cobrar do cliente'],
   chargeYes: ['Charge to client', 'Cobrar al cliente', 'Cobrar do cliente'],
   chargeNo: ['Not charged', 'No se cobra', 'Não cobrado'],
-  reason: [
-    'Reason (saved in the history)',
-    'Motivo (queda en el historial)',
-    'Motivo (fica no histórico)',
-  ],
+  reason: ['Reason (optional)', 'Motivo (opcional)', 'Motivo (opcional)'],
   reasonPlaceholder: ['Why is this changing?', '¿Por qué cambia?', 'Por que está mudando?'],
   save: ['Save changes', 'Guardar cambios', 'Salvar alterações'],
   saveApprove: ['Save and approve', 'Guardar y aprobar', 'Salvar e aprovar'],
@@ -142,11 +139,6 @@ const copy = {
   approvedDone: ['Saved and approved.', 'Guardado y aprobado.', 'Salvo e aprovado.'],
   reopenedDone: ['Reopened as draft.', 'Reabierto como borrador.', 'Reaberto como rascunho.'],
   saving: ['Saving…', 'Guardando…', 'Salvando…'],
-  reasonRequired: [
-    'Write a reason of at least 3 characters.',
-    'Escribe un motivo de al menos 3 caracteres.',
-    'Escreva um motivo de pelo menos 3 caracteres.',
-  ],
   useQuantity: [
     'Quantity x unit amount',
     'Cantidad x importe por unidad',
@@ -364,6 +356,9 @@ const onInvoiceNoNumber: Triple = [
 
 /** Server sentences (OwnerExpenseControls, its routes, classification) in the viewer's language. */
 export const expenseOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
+  'Choose a supported currency': ['Choose a supported currency', 'Elige una moneda admitida.', 'Escolha uma moeda aceita.'],
+  'Enter the receipt amount in the selected currency': ['Enter the receipt amount in the selected currency', 'Introduce el importe del recibo en la moneda seleccionada.', 'Digite o valor do recibo na moeda selecionada.'],
+  'The note must be 2000 characters or fewer': ['The note must be 2000 characters or fewer', 'Usa hasta 2000 caracteres para la nota.', 'Use até 2000 caracteres na nota.'],
   'This person has no assignment on this project for that day. Extend the assignment first.': [
     'This person has no assignment on this project for that day. Extend the assignment first.',
     'Esta persona no tiene asignación en este proyecto ese día. Amplía primero la asignación.',
@@ -415,11 +410,6 @@ export const expenseOwnerControlsServerCopy: Readonly<Record<string, Triple>> = 
     'Choose a valid category',
     'Elige una categoría válida',
     'Escolha uma categoria válida',
-  ],
-  'A reason between 3 and 2000 characters is required': [
-    'A reason between 3 and 2000 characters is required',
-    'Hace falta un motivo de 3 a 2000 caracteres',
-    'É preciso um motivo de 3 a 2000 caracteres',
   ],
   'Owner administration required': [
     'Owner administration required',

@@ -1,3 +1,4 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, type Principal } from '@ja/domain';
 import { PortalRepository } from '../../repository.ts';
@@ -159,7 +160,7 @@ export type UpdateWorkItemInput = Readonly<{
   proposedSettings?: unknown;
   title?: string;
   description?: string | null;
-  reason: string;
+  reason?: string;
   requestKey: string;
 }>;
 
@@ -818,12 +819,12 @@ export class DigitalWorkersRepository {
   }
   recordCaseReview(
     principal: Principal,
-    input: CaseActionInput & { manifestSha256: string; reason: string },
+    input: CaseActionInput & { manifestSha256: string; reason?: string },
   ): CaseView {
     this.finance(principal);
     const caseId = required(input.caseId, 'Case ID', 200),
       expectedVersion = integer(input.expectedVersion, 'Expected version'),
-      reason = required(input.reason, 'Review reason', 2000),
+      reason = required(storedAuditReason(input.reason), 'Review reason', 2000),
       manifestSha256 = required(input.manifestSha256, 'Manifest SHA-256', 64);
     const payload = { caseId, expectedVersion, reason, manifestSha256 };
     return runImmediateTransaction(this.sqlite, 'DigitalWork', () => {
@@ -1477,7 +1478,7 @@ export class DigitalWorkersRepository {
   updateWorkItem(principal: Principal, input: UpdateWorkItemInput): WorkItemView {
     const id = required(input.id, 'Work item ID', 200),
       expectedVersion = integer(input.expectedVersion, 'Expected version'),
-      reason = required(input.reason, 'Reason', 2000);
+      reason = required(storedAuditReason(input.reason), 'Reason', 2000);
     return runImmediateTransaction(this.sqlite, 'DigitalWork', () => {
       const old = this.itemRow(id);
       this.itemAccess(principal, old, true);

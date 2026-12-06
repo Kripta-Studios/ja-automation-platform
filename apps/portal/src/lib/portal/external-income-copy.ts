@@ -50,16 +50,11 @@ const copy = {
   change: ['Change the amount', 'Cambiar el importe', 'Alterar o valor'],
   remove: ['Remove the amount', 'Quitar el importe', 'Remover o valor'],
   save: ['Save the amount', 'Guardar el importe', 'Salvar o valor'],
-  reason: ['Reason', 'Motivo', 'Motivo'],
+  reason: ['Reason (optional)', 'Motivo (opcional)', 'Motivo (opcional)'],
   invalid: [
     'Enter the amount, more than 0, and the invoice date.',
     'Escribe el importe, mayor que 0, y la fecha de la factura.',
     'Digite o valor, maior que 0, e a data da fatura.',
-  ],
-  reasonRequired: [
-    'Write a reason of at least 3 characters.',
-    'Escribe un motivo de al menos 3 caracteres.',
-    'Escreva um motivo de pelo menos 3 caracteres.',
   ],
   saving: ['Saving…', 'Guardando…', 'Salvando…'],
   saved: ['Saved.', 'Guardado.', 'Salvo.'],

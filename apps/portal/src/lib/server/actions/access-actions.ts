@@ -1919,12 +1919,12 @@ export const accessActions = {
       .toLowerCase();
     const values = { portalUserId: userId, email, role, reason, confirmation };
     const roleAllowed = ['worker', 'project_manager', 'finance_admin'].includes(role);
-    if (!uuidSchema.safeParse(userId).success || confirmation !== email || !reason || !roleAllowed)
+    if (!uuidSchema.safeParse(userId).success || confirmation !== email || !roleAllowed)
       return actionFail(
         400,
         'problem.access.roleChangeFieldsInvalid',
         {},
-        'Select a user and role, enter a reason, and confirm the current email before changing access.',
+        'Select a user and role and confirm the current email before changing access.',
         {
           code: 'ACCESS_ROLE_CHANGE_FIELDS_INVALID',
           actionName: 'changeMailboxRole',
@@ -1936,7 +1936,7 @@ export const accessActions = {
             ...(confirmation !== email
               ? { confirmation: ['problem.access.confirmationMismatch'] }
               : {}),
-            ...(!reason ? { reason: ['problem.access.reasonRequired'] } : {}),
+
             ...(!roleAllowed ? { role: ['Please select an option.'] } : {}),
           },
           remedies: [{ id: 'review_user_access', recordId: userId }],
@@ -1985,12 +1985,12 @@ export const accessActions = {
       .toLowerCase();
     const mailbox = mailboxChoice(form.get('mailbox'));
     const values = { portalUserId: userId, email, reason, confirmation, mailbox };
-    if (!uuidSchema.safeParse(userId).success || confirmation !== email || !reason)
+    if (!uuidSchema.safeParse(userId).success || confirmation !== email)
       return actionFail(
         400,
         'problem.access.offboardFieldsInvalid',
         {},
-        'Select a user, enter a reason, and confirm the current email before removing portal access.',
+        'Select a user and confirm the current email before removing portal access.',
         {
           code: 'ACCESS_OFFBOARD_FIELDS_INVALID',
           actionName: 'deprovisionMailboxUser',
@@ -2002,7 +2002,7 @@ export const accessActions = {
             ...(confirmation !== email
               ? { confirmation: ['problem.access.confirmationMismatch'] }
               : {}),
-            ...(!reason ? { reason: ['problem.access.reasonRequired'] } : {}),
+
           },
           remedies: [{ id: 'review_user_access', recordId: userId }],
           correlationId: event.locals.correlationId,
@@ -2068,7 +2068,6 @@ export const accessActions = {
     if (
       !stalwartAccountId ||
       !password ||
-      !reason ||
       !email ||
       confirmation !== email ||
       idempotencyKey.length < 16
@@ -2081,7 +2080,7 @@ export const accessActions = {
             ? { stalwartAccountId: ['problem.access.mailboxAccountInvalid'] }
             : {}),
           ...(!password ? { password: ['action.access.mailbox.invalidPassword'] } : {}),
-          ...(!reason ? { reason: ['problem.access.reasonRequired'] } : {}),
+
           ...(!email ? { email: ['problem.access.emailInvalid'] } : {}),
           ...(confirmation !== email
             ? { confirmation: ['problem.access.mailboxConfirmationInvalid'] }
@@ -2128,7 +2127,7 @@ export const accessActions = {
     const values = { stalwartAccountId, email, confirmation, reason, idempotencyKey };
     const authorizationFailure = directoryOwnerFailure(event, 'destroyMailboxAccount', values);
     if (authorizationFailure) return authorizationFailure;
-    if (!stalwartAccountId || !email || !confirmation || !reason || idempotencyKey.length < 16)
+    if (!stalwartAccountId || !email || !confirmation || idempotencyKey.length < 16)
       return directoryInputFailure(
         'destroyMailboxAccount',
         values,
@@ -2140,7 +2139,7 @@ export const accessActions = {
           ...(!confirmation
             ? { confirmation: ['problem.access.mailboxDestroyConfirmationInvalid'] }
             : {}),
-          ...(!reason ? { reason: ['problem.access.reasonRequired'] } : {}),
+
           ...(idempotencyKey.length < 16
             ? { idempotencyKey: ['problem.access.mailboxRequestKeyInvalid'] }
             : {}),

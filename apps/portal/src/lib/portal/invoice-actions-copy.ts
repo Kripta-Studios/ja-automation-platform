@@ -38,6 +38,18 @@ const copy = {
     'Clique em um valor sublinhado ou em uma linha da fatura para corrigi-lo.',
   ],
   cancel: ['Cancel and make a new one', 'Anular y hacer una nueva', 'Cancelar e fazer uma nova'],
+  cancelOnly: ['Cancel invoice', 'Anular factura', 'Cancelar fatura'],
+  deleteDraft: ['Delete draft', 'Eliminar borrador', 'Excluir rascunho'],
+  cancelFinance: [
+    'Finance and Money subtract this invoice from the billed total and the amount the client owes. Its number and history remain available. Worker pay and expense reimbursements are separate.',
+    'Finanzas y Dinero descuentan esta factura de los ingresos facturados y del saldo que debe el cliente. Se conservan el número y el historial. Los pagos y reembolsos a trabajadores se gestionan por separado.',
+    'Finanças e Dinheiro descontam esta fatura da receita faturada e do saldo que o cliente deve. O número e o histórico são preservados. Os pagamentos e reembolsos aos trabalhadores são tratados separadamente.',
+  ],
+  draftFinance: [
+    'Deleting this draft releases its hours and expenses for billing again. The billed total and the amount the client owes stay the same.',
+    'Al eliminar este borrador, sus horas y gastos vuelven a estar disponibles para facturar. Un borrador no genera ingresos facturados ni deuda del cliente.',
+    'Excluir este rascunho libera suas horas e despesas para faturamento. Um rascunho não gera receita faturada nem dívida do cliente.',
+  ],
   cancelHelp: [
     'For wrong hours, people or period. Frees its records; the new invoice gets the next number.',
     'Para horas, personas o periodo incorrectos. Libera sus registros; la nueva factura lleva el número siguiente.',
@@ -69,16 +81,11 @@ const copy = {
     'Esta factura se envió a {name}. Avísale de que se sustituye.',
     'Esta fatura foi enviada para {name}. Avise que ela foi substituída.',
   ],
-  cancelReason: ['Reason', 'Motivo', 'Motivo'],
+  cancelReason: ['Reason (optional)', 'Motivo (opcional)', 'Motivo (opcional)'],
   cancelReasonDefault: [
     'Replaced by a new invoice',
     'Sustituida por una factura nueva',
     'Substituída por uma fatura nova',
-  ],
-  cancelReasonEmpty: [
-    'Type a reason of at least 3 characters.',
-    'Escribe un motivo de al menos 3 caracteres.',
-    'Digite um motivo com pelo menos 3 caracteres.',
   ],
   cancelYes: ['Cancel the invoice', 'Anular la factura', 'Cancelar a fatura'],
   cancelNo: ['Keep the invoice', 'Conservar la factura', 'Manter a fatura'],
@@ -134,7 +141,6 @@ const copy = {
     'Esta fatura tem uma nota de crédito. Cancele a partir da nota de crédito.',
   ],
   blockCreditFix: ['Open credit note', 'Abrir abono', 'Abrir nota de crédito'],
-  deleteDraft: ['Delete draft', 'Eliminar borrador', 'Excluir rascunho'],
   deleteDraftConfirm: [
     'Delete this draft? Its hours and expenses stay ready to invoice.',
     '¿Eliminar este borrador? Sus horas y gastos siguen listos para facturar.',

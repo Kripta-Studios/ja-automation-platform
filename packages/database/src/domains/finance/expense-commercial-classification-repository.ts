@@ -1,3 +1,4 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { canManageBilling, type Principal } from '@ja/domain';
 import { add, applyBasisPoints, isCurrency, money, type Currency } from '@ja/money';
@@ -37,7 +38,7 @@ export type ExpenseCommercialClassificationInput = Readonly<{
     | 'informational';
   markupBps: number;
   taxBps: number;
-  reason: string;
+  reason?: string;
   idempotencyKey: string;
   overrideExpensePolicy?: boolean;
   /** Explicit finance decision about the receipt, independent of client recovery. */
@@ -167,7 +168,7 @@ export class ExpenseCommercialClassificationRepository {
 
   private normalizeInput(
     input: ExpenseCommercialClassificationInput,
-  ): ExpenseCommercialClassificationInput {
+  ): ExpenseCommercialClassificationInput & { reason: string } {
     const markupBps = input.markupBps ?? 0;
     const taxBps = input.taxBps ?? 0;
     if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1)
@@ -213,7 +214,7 @@ export class ExpenseCommercialClassificationRepository {
       billingTreatment: input.billingTreatment,
       markupBps,
       taxBps,
-      reason: this.text(input.reason, 'Reason', 2000),
+      reason: this.text(storedAuditReason(input.reason), 'Reason', 2000),
       idempotencyKey: this.text(input.idempotencyKey, 'Idempotency key', 240),
       overrideExpensePolicy: input.overrideExpensePolicy === true,
       reimburseWorker: input.reimburseWorker,
@@ -491,8 +492,6 @@ export class ExpenseCommercialClassificationRepository {
           normalized.markupBps === policy.markupBps;
         if (!policyMatchesInput && !normalized.overrideExpensePolicy)
           return this.failValidation('Expense classification conflicts with the assignment policy');
-        if (!policyMatchesInput && normalized.reason.length < 10)
-          return this.failValidation('Expense policy override requires a reason');
         // Plan 02 section 10: a claim the owner chose to cover by the per diem is not refunded;
         // "Pay the claim instead" refunds it whatever the per diem would have paid.
         const coverChoice =

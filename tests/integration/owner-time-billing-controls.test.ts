@@ -137,7 +137,7 @@ describe('Invoiced outside the system', () => {
     ).toThrow(ConflictError);
   });
 
-  it('can be undone with a reason, making the hours billable again', () => {
+  it('can be undone without a note, making the hours billable again', () => {
     const { f, controls, approvedTime, row, billableMinutes, audits } = setup();
     const id = approvedTime('2026-11-07', 630);
     controls.markInvoicedExternally(f.owner, {
@@ -146,22 +146,16 @@ describe('Invoiced outside the system', () => {
       reason: 'Invoiced outside',
     });
     expect(isExternallyInvoiced(f.sqlite, id)).toBe(true);
-    expect(() =>
-      controls.revertInvoicedExternally(f.owner, {
-        timeEntryId: id,
-        version: row(id).version,
-        reason: '',
-      }),
-    ).toThrow(ValidationError);
     controls.revertInvoicedExternally(f.finance, {
       timeEntryId: id,
       version: row(id).version,
-      reason: 'Marked by mistake',
+      reason: '',
     });
     expect(row(id).billability_state).toBe('billable');
     expect(isExternallyInvoiced(f.sqlite, id)).toBe(false);
     expect(billableMinutes()).toBe(630);
-    expect(audits(id, 'time.external_invoice_revert')[0]?.reason).toBe('Marked by mistake');
+    expect(audits(id, 'time.external_invoice_revert')).toHaveLength(1);
+    expect(audits(id, 'time.external_invoice_revert')[0]?.reason || '').toBe('');
     expect(controls.status(f.owner, id)).toMatchObject({
       externalInvoice: null,
       canMarkExternal: true,
@@ -188,7 +182,7 @@ describe('Invoiced outside the system', () => {
     expect(row(id)).toMatchObject({ billability_state: 'pending', finance_approved_at: null });
   });
 
-  it('refuses other roles, missing reasons, stale versions and invoiced hours', () => {
+  it('keeps role, note length, version and invoiced-hour guards', () => {
     const { f, controls, approvedTime, row } = setup();
     const id = approvedTime('2026-11-07', 480);
     const version = row(id).version;
@@ -200,7 +194,7 @@ describe('Invoiced outside the system', () => {
     ).toThrow(AccessDeniedError);
     expect(() => controls.status(f.worker, id)).toThrow(AccessDeniedError);
     expect(() =>
-      controls.markInvoicedExternally(f.owner, { timeEntryId: id, version, reason: 'x' }),
+      controls.markInvoicedExternally(f.owner, { timeEntryId: id, version, reason: 'x'.repeat(2001) }),
     ).toThrow(ValidationError);
     expect(() =>
       controls.markInvoicedExternally(f.owner, {

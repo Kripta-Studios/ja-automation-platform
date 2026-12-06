@@ -1,3 +1,4 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { canManageBilling, newId, type Principal } from '@ja/domain';
 import { canonicalJson, sha256 } from '../../core/canonical-json.ts';
@@ -761,7 +762,7 @@ export class CustomerConformityRepository {
       expectedPeriodReportId: string;
       conformityId: string;
       signatureDocumentId: string;
-      reason: string;
+      reason?: string;
     }>,
   ): CustomerConformity {
     this.assertFinanceWriter(principal);
@@ -772,11 +773,9 @@ export class CustomerConformityRepository {
     if (typeof input.signatureDocumentId !== 'string' || !input.signatureDocumentId.trim())
       return this.deps.errors.validation('Verified signed PDF evidence is required');
     if (
-      typeof input.reason !== 'string' ||
-      !input.reason.trim() ||
-      input.reason.trim().length > 2000
+      (input.reason ?? '').trim().length > 2000
     )
-      return this.deps.errors.validation('Evidence attachment reason is required');
+      return this.deps.errors.validation('Evidence attachment reason is too long');
     return this.deps.transaction(() => {
       const row = this.selectRow(input.conformityId);
       if (!row) return this.deps.errors.validation('Customer conformity not found');
@@ -860,7 +859,7 @@ export class CustomerConformityRepository {
                id,conformity_id,signature_document_id,attached_by,attached_at,reason
              ) VALUES(?,?,?,?,?,?)`,
           )
-          .run(id, row.id, document.id, principal.userId, attachedAt, input.reason.trim());
+          .run(id, row.id, document.id, principal.userId, attachedAt, storedAuditReason(input.reason));
       } catch (error) {
         if (
           error instanceof Error &&
@@ -884,7 +883,7 @@ export class CustomerConformityRepository {
           signatureDocumentSha256: document.sha256,
           evidenceVerifiedAt: attachedAt,
           evidenceVerifiedBy: principal.userId,
-          reason: input.reason.trim(),
+          reason: (input.reason ?? '').trim(),
         },
       );
       const attached = this.selectRow(row.id);
@@ -949,14 +948,12 @@ export class CustomerConformityRepository {
 
   invalidateCustomerConformity(
     principal: Principal,
-    input: Readonly<{ conformityId: string; reason: string }>,
+    input: Readonly<{ conformityId: string; reason?: string }>,
   ): CustomerConformityInvalidation {
     this.assertFinanceWriter(principal);
     if (typeof input.conformityId !== 'string' || !input.conformityId.trim())
       return this.deps.errors.validation('Customer conformity id is required');
-    if (typeof input.reason !== 'string' || !input.reason.trim())
-      return this.deps.errors.validation('Invalidation reason is required');
-    if (input.reason.trim().length > 2000)
+    if ((input.reason ?? '').trim().length > 2000)
       return this.deps.errors.validation('Invalidation reason is too long');
     return this.deps.transaction(() => {
       const row = this.selectRow(input.conformityId);
@@ -973,7 +970,7 @@ export class CustomerConformityRepository {
                id,conformity_id,reason,actor_id,occurred_at
              ) VALUES(?,?,?,?,?)`,
           )
-          .run(id, row.id, input.reason.trim(), principal.userId, occurredAt);
+          .run(id, row.id, storedAuditReason(input.reason), principal.userId, occurredAt);
       } catch (error) {
         if (error instanceof Error && /invalidation|unique|constraint/iu.test(error.message))
           return this.deps.errors.conflict('Customer conformity invalidation already exists');
@@ -987,10 +984,10 @@ export class CustomerConformityRepository {
         {
           projectId: row.project_id,
           conformityId: row.id,
-          reason: input.reason.trim(),
+          reason: (input.reason ?? '').trim(),
         },
       );
-      return { conformityId: row.id, reason: input.reason.trim(), invalidatedAt: occurredAt };
+      return { conformityId: row.id, reason: (input.reason ?? '').trim(), invalidatedAt: occurredAt };
     });
   }
 }

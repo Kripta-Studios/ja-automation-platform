@@ -216,17 +216,20 @@ describe('per-assignment expense policy', () => {
       effectiveFrom: '2026-08-01',
       workerReimbursement: 'none' as const,
       clientRecovery: 'non_billable' as const,
-      reason: 'First fuel terms',
+      reason: '',
     };
     const first = value.policy.create(value.finance, base);
     expect(() => value.policy.create(value.finance, base)).toThrow(ConflictError);
     const successor = value.policy.create(value.finance, {
       ...base,
       effectiveFrom: '2026-09-01',
-      reason: 'Future fuel terms',
+      reason: 'x',
       workerReimbursement: 'at_cost',
       clientRecovery: 'at_cost',
     });
+    const savedReason = (id: string) => value.sqlite.prepare('SELECT reason FROM assignment_expense_policy WHERE id=?').get(id)?.reason;
+    expect(savedReason(first.id)).toBe('No reason provided.');
+    expect(savedReason(successor.id)).toBe('Note: x');
     expect(value.policy.preview(value.finance, expense.id).policy?.id).toBe(first.id);
     expect(
       value.policy.resolve({

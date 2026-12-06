@@ -44,13 +44,12 @@
   );
 
   let dialog = $state<HTMLDialogElement>();
-  let reasonInput = $state<HTMLTextAreaElement>();
+
   let expanded = $state(false);
   let unticked = $state<Record<string, true>>({});
   let previews = $state<Preview[] | null>(null);
   let loadFailed = $state(false);
   let reason = $state('');
-  let reasonError = $state(false);
   let busy = $state(false);
   let failure = $state('');
   let result = $state('');
@@ -73,7 +72,6 @@
     previews = null;
     loadFailed = false;
     reason = '';
-    reasonError = false;
     failure = '';
     requestKey = costRecalcRequestKey('recalc-bulk');
     dialog?.showModal();
@@ -94,11 +92,6 @@
   async function confirm(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (busy || eligible.length === 0) return;
-    if (!reason.trim()) {
-      reasonError = true;
-      reasonInput?.focus();
-      return;
-    }
     busy = true;
     failure = '';
     try {
@@ -200,18 +193,14 @@
           <label class="cost-recalc-dialog__field">
             <span>{t('reason')}</span>
             <textarea
-              bind:this={reasonInput}
               bind:value={reason}
               name="reason"
               rows="2"
               maxlength="500"
-              required
-              aria-invalid={reasonError}
-              oninput={() => (reasonError = false)}
               data-cost-recalc-bulk-reason
             ></textarea>
           </label>
-          {#if reasonError}<p class="cost-recalc-dialog__error" role="alert">{t('reasonEmpty')}</p>{/if}
+
         {/if}
       {/if}
       {#if failure}<p class="cost-recalc-dialog__error" role="alert">{failure}</p>{/if}

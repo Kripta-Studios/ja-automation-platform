@@ -1303,6 +1303,7 @@ export {
 } from './domains/billing/invoice-line-labels.ts';
 export * from './v3-repository.ts';
 export { recordAuditEvent } from './core/audit.ts';
+export { storedAuditReason } from './core/optional-audit-reason.ts';
 export { isDatabaseBusyError, logDatabaseBusyRetry } from './core/busy-retry.ts';
 export { assertActiveAccount, assertLiveSession } from './core/authorization.ts';
 export * from './domains/localized-artifacts/index.ts';
@@ -1538,3 +1539,5 @@ export * from './domains/finance/finance-engine-schema.ts';
 export * from './domains/finance/pay-terms-adapter.ts';
 export * from './domains/finance/finance-cost-freeze.ts';
 export * from './domains/finance/finance-cost-recalc.ts';
+export { canonicalJson } from './core/canonical-json.ts';
+export { repeatableInvoiceLines, resolveRepeatCharges, type RepeatCharge } from './domains/billing/invoice-repeat-charges.ts';

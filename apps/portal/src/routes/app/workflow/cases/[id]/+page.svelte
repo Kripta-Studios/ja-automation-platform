@@ -396,12 +396,11 @@
             name="lang"
             value={locale}
           />
-          <Field id="case-review-reason" label={t('Review reason')} required>
+          <Field id="case-review-reason" label={t('Review reason')}>
             <textarea
               id="case-review-reason"
               name="reason"
               rows="3"
-              required
               maxlength="2000"
               placeholder={t('Explain the evidence or reason for this status change.')}
               >{value('reason')}</textarea

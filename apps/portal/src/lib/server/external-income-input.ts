@@ -16,7 +16,7 @@ export const externalIncomeBody = z
 
 /** The edit of the amount on hours or an expense already marked (null removes it). */
 export const externalIncomeEdit = {
-  reason: z.string().trim().min(3).max(2000),
+  reason: z.string().trim().max(2000).default(''),
   income: externalIncomeBody.nullable(),
   incomeVersion: z.number().int().min(1).nullable(),
 };

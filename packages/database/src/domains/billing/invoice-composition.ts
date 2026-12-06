@@ -1,3 +1,4 @@
+import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-external-mark.ts';
 import { datedPolicyTable } from '../commercial/policy-dates.ts';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
@@ -36,6 +37,7 @@ export type InvoiceCompositionSource = InvoiceCompositionSourceRef &
     date: string;
     summary: string;
     category?: string;
+    invoicedOutside?: boolean;
     minutes?: number;
     amountMinor?: string;
     remainingAmountMinor?: string;
@@ -209,6 +211,7 @@ export class InvoiceCompositionService {
     return this.sqlite
       .prepare(
         `SELECT r.*,u.name worker_name,r.${date} date,
+      ${time ? `EXISTS(SELECT 1 FROM time_entry t WHERE t.id=r.id AND ${EXTERNALLY_INVOICED_TIME_SQL})` : '0'} invoiced_outside,
       ${time ? 'r.activity_summary' : 'r.description'} summary,${time ? 'p.currency' : 'r.currency'} currency
       FROM ${table} r JOIN user u ON u.id=r.worker_id JOIN project p ON p.id=r.project_id
       WHERE r.project_id=? ${where}
@@ -226,7 +229,8 @@ export class InvoiceCompositionService {
       .prepare(
         `SELECT invoice.id,invoice.state,invoice.invoice_number,invoice.version FROM invoice WHERE invoice.project_id=? AND invoice.state NOT IN ('void','cancelled','superseded')
       AND (EXISTS(SELECT 1 FROM invoice_source source WHERE source.invoice_id=invoice.id AND source.source_type=? AND source.source_id=?)
-        OR EXISTS(SELECT 1 FROM invoice_commercial_source_manifest manifest WHERE manifest.invoice_id=invoice.id AND manifest.source_type=? AND manifest.source_id=?))
+        OR EXISTS(SELECT 1 FROM invoice_commercial_source_manifest manifest WHERE manifest.invoice_id=invoice.id AND manifest.source_type=? AND manifest.source_id=?
+          AND manifest.disposition IN ('included','partially_included','legacy_unknown')))
       ORDER BY CASE WHEN invoice.state IN ('draft','approved') THEN 0 ELSE 1 END,invoice.created_at DESC,invoice.rowid DESC LIMIT 1`,
       )
       .get(row.project_id, type, row.id, type, row.id);
@@ -268,7 +272,8 @@ export class InvoiceCompositionService {
         .prepare(
           `SELECT 1 FROM invoice WHERE invoice.project_id=? AND invoice.state IN ('draft','approved')
       AND (EXISTS(SELECT 1 FROM invoice_source source WHERE source.invoice_id=invoice.id AND source.source_type=? AND source.source_id=?)
-        OR EXISTS(SELECT 1 FROM invoice_commercial_source_manifest manifest WHERE manifest.invoice_id=invoice.id AND manifest.source_type=? AND manifest.source_id=?)) LIMIT 1`,
+        OR EXISTS(SELECT 1 FROM invoice_commercial_source_manifest manifest WHERE manifest.invoice_id=invoice.id AND manifest.source_type=? AND manifest.source_id=?
+          AND manifest.disposition IN ('included','partially_included','legacy_unknown'))) LIMIT 1`,
         )
         .get(row.project_id, type, row.id, type, row.id)
     )
@@ -411,7 +416,7 @@ export class InvoiceCompositionService {
       workerName: row.worker_name,
       date: row.date,
       summary: row.summary,
-      ...(type === 'time' ? {category: String(row.category)} : {}),
+      ...(type === 'time' ? {category: String(row.category), invoicedOutside: Boolean(row.invoiced_outside)} : {}),
       currency:
         type === 'expense' &&
         (row.billing_amount_minor !== null || row.project_currency_amount_minor !== null)

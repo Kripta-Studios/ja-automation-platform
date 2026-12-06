@@ -75,6 +75,7 @@ const copy = {
     'Ainda não há horas neste projeto.',
   ],
   // R2 follow-up (plan 06 §10.2 point 4): edit a row in place, without leaving the tab.
+  editReceiptSource: ['Edit receipt', 'Editar recibo', 'Editar recibo'],
   editSheetTitle: ['Edit {name} · {date}', 'Editar {name} · {date}', 'Editar {name} · {date}'],
   editSheetLoading: ['Loading…', 'Cargando…', 'Carregando…'],
   editSheetFailed: [

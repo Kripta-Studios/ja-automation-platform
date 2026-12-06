@@ -421,11 +421,10 @@
                         {/each}
                       </select>
                     </Field>
-                    <Field id={`worker-reason-${item.id}`} label={t('Review reason')} required>
+                    <Field id={`worker-reason-${item.id}`} label={t('Review reason')}>
                       <input
                         id={`worker-reason-${item.id}`}
                         name="reason"
-                        required
                         maxlength="2000"
                         placeholder={t('Explain the evidence or reason for this status change.')}
                       />
@@ -756,11 +755,10 @@
                       ></Field
                     >
                   {/if}
-                  <Field id={`manager-reason-${item.id}`} label={t('Review reason')} required
+                  <Field id={`manager-reason-${item.id}`} label={t('Review reason')}
                     ><input
                       id={`manager-reason-${item.id}`}
                       name="reason"
-                      required
                       maxlength="2000"
                       placeholder={t('Explain the evidence or reason for this status change.')}
                     /></Field
@@ -1278,11 +1276,9 @@
                       >{/if}<Field
                       id={`finance-reason-${item.id}`}
                       label={t('Review reason')}
-                      required
                       ><input
                         id={`finance-reason-${item.id}`}
                         name="reason"
-                        required
                         maxlength="2000"
                         placeholder={t('Explain the evidence or reason for this status change.')}
                       /></Field

@@ -267,7 +267,8 @@ const managementMessages: Record<string, `action.${string}`> = {
   'Reports with committed attachments require a versioned correction.':
     'action.management.committedAttachments',
   'This record is already a draft': 'action.management.alreadyDraft',
-  'A reason between 3 and 2000 characters is required': 'action.management.reason',
+  'The reason is limited to 2000 characters': 'action.management.reason',
+  'The note must be 2000 characters or fewer': 'action.management.reason',
   'End must follow start': 'action.management.windowOrder',
   'Active worker required': 'action.management.activeWorker',
   'Worker assignment must cover the planning window': 'action.management.assignmentWindow',

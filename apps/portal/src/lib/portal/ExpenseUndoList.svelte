@@ -75,7 +75,7 @@
         <form onsubmit={(e) => restore(e, item.id, item.version)}>
           <label
             >{c('reason')}
-            <input bind:value={reason} minlength="3" maxlength="2000" required /></label
+            <input bind:value={reason} maxlength="2000" /></label
           >
           <button type="submit" disabled={busy}>{c('undoDelete')}</button>
         </form>

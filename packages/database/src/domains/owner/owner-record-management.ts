@@ -233,9 +233,9 @@ export class OwnerRecordManagement {
         input.version < 1
       )
         throw new ValidationError('Invalid management operation');
-      const reason = input.reason.trim();
-      if (reason.length < 3 || reason.length > 2000)
-        throw new ValidationError('A reason between 3 and 2000 characters is required');
+      const reason = String(input.reason ?? '').trim();
+      if (reason.length > 2000)
+        throw new ValidationError('The note must be 2000 characters or fewer');
       const before = this.sqlite.prepare(`SELECT * FROM ${table} WHERE id=?`).get(input.id) as
         | Row
         | undefined;

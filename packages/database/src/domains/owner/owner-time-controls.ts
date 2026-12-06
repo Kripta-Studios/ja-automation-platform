@@ -397,8 +397,8 @@ const fail = (message: string): never => {
 
 function cleanReason(value: string): string {
   const reason = String(value ?? '').trim();
-  if (reason.length < 3 || reason.length > 2000)
-    throw new ValidationError('A reason between 3 and 2000 characters is required');
+  if (reason.length > 2000)
+    throw new ValidationError('The note must be 2000 characters or fewer');
   return reason;
 }
 

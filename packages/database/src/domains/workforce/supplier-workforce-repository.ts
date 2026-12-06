@@ -977,7 +977,8 @@ export class SupplierWorkforceRepository {
    */
   revokeProject(principal: Principal, input: { id: string; reason?: string }) {
     this.assertOwner(principal);
-    const reason = requiredText(input.reason ?? '', 'Reason', 2000);
+    const reason = String(input.reason ?? '').trim();
+    if (reason.length > 2000) throw new ValidationError('The note is limited to 2000 characters');
     return this.transaction(() => {
       const grant = this.sqlite
         .prepare(
@@ -1790,7 +1791,6 @@ export class SupplierWorkforceRepository {
    */
   sendBackTime(principal: Principal, input: { id: string; version: number; reason: string }) {
     const reason = String(input.reason ?? '').trim();
-    if (reason.length < 3) throw new ValidationError('Say what needs to change (at least 3 characters)');
     if (reason.length > 2000) throw new ValidationError('The note is limited to 2000 characters');
     if (!Number.isInteger(input.version) || input.version < 1)
       throw new ValidationError('Refresh these hours before sending them back');
@@ -1859,7 +1859,6 @@ export class SupplierWorkforceRepository {
     // Form fields first: a missing request or reason reveals nothing about the record.
     if (!String(input.requestId ?? '').trim())
       throw new ValidationError('Correction request is required');
-    if (!String(input.reason ?? '').trim()) throw new ValidationError('Correction reason is required');
     this.assertSupplierTimeEntryScope(principal, input.originalId);
     if (input.patch?.category !== undefined) {
       const category = canonicalSupplierTimeCategory(String(input.patch.category));

@@ -81,11 +81,6 @@
     if (busy) return;
     invalid = false;
     failed = false;
-    if (reason.trim().length < 3) {
-      failed = true;
-      message = ei('reasonRequired');
-      return;
-    }
     if (!remove && (!/^\d{1,12}(?:[.,]\d{1,2})?$/u.test(amount.trim()) || !date)) {
       failed = true;
       invalid = true;
@@ -186,8 +181,6 @@
         <input
           name="incomeReason"
           maxlength="2000"
-          minlength="3"
-          required
           autocomplete="off"
           bind:value={reason}
           data-external-income-reason

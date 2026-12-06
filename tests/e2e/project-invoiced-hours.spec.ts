@@ -2,8 +2,134 @@ import { expect, test } from '@playwright/test';
 import { AssignmentExtrasRepository, OwnerTimeControls } from '@ja/database';
 import { portal, signIn } from './auth.js';
 import { seedInvoiceProject } from './support/invoice-browser-project.js';
+import { quickInvoiceSetExpenseTreatment } from '../../apps/portal/src/lib/server/billing-quick-invoice-fixes.ts';
 
 const viewports = ['phone-360', 'phone-390', 'tablet-768', 'desktop'];
+
+test('quick invoice reselects its only receipt from an empty preview and respects another draft', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'desktop');
+  const { db, repo, v3, project, rule, workers, owner, finance } = seedInvoiceProject(
+    info,
+    'DIRECTEXP',
+    8,
+  );
+  try {
+    const addReceipt = (date: string, amount: bigint) => {
+      const expense = repo.createExpense(workers[0], {
+        projectId: project.id,
+        spentOn: date,
+        vendor: 'Acceptance receipts',
+        category: 'hotel',
+        description: 'Crew lodging',
+        currency: 'EUR',
+        amountMinor: amount,
+        whoPaid: 'worker',
+        receiptRequired: false,
+      });
+      repo.submitExpense(workers[0], expense.id, expense.version);
+      const version = Number(
+        db.sqlite.prepare('select version from expense where id=?').get(expense.id)!.version,
+      );
+      quickInvoiceSetExpenseTreatment(
+        { sqlite: db.sqlite, repository: repo, v3, principal: owner },
+        {
+          projectId: project.id,
+          source: { type: 'expense', id: expense.id, version },
+          treatment: 'reimbursable',
+          markupBps: 0,
+          requestKey: 'qa-receipt-' + expense.id,
+        },
+      );
+      repo.operationalApproveExpense(owner, expense.id, 'approved');
+      if (
+        !db.sqlite.prepare('select finance_approved_at from expense where id=?').get(expense.id)!
+          .finance_approved_at
+      )
+        repo.financeApproveExpense(finance, expense.id);
+      return expense.id;
+    };
+    const first = '2026-10-12',
+      second = '2026-10-13';
+    const heldId = addReceipt(first, 2000n),
+      receiptId = addReceipt(second, 10000n);
+    const wizard = (day: string) =>
+      portal(
+        '/billing?' +
+          new URLSearchParams({
+            newInvoice: '1',
+            project: project.id,
+            billingRuleId: rule.id,
+            periodStart: day,
+            periodEnd: day,
+            lang: 'en',
+          }),
+      );
+    await signIn(page, 'owner');
+    await page.goto(wizard(first));
+    await page.locator('[data-quick-invoice-create]').click();
+    await expect(page).toHaveURL(/billing\/invoices\/[^/?]+/);
+    const heldInvoice = new URL(page.url()).pathname.split('/').pop()!;
+    await page.goto(wizard(second));
+    const charges = page.locator('[data-quick-invoice-project-charges]');
+    const row = (id: string) => charges.locator('[data-picker-expense="' + id + '"]');
+    await expect(row(heldId).getByRole('checkbox')).toBeDisabled();
+    await expect(
+      row(heldId)
+        .getByRole('link')
+        .filter({ hasText: /invoice|draft/i })
+        .first(),
+    ).toHaveAttribute('href', new RegExp(heldInvoice));
+    const selected = row(receiptId).getByRole('checkbox');
+    await expect(selected).toBeChecked();
+    await expect(page.locator('[data-quick-invoice-shown-total="10000"]')).toBeVisible();
+    await selected.click();
+    await expect(selected).not.toBeChecked();
+    await expect(page.locator('[data-quick-invoice-create]:enabled')).toHaveCount(0);
+    const addTab = page.waitForEvent('popup');
+    await charges.getByRole('link', {name:'Add a project expense'}).click();
+    const addPage = await addTab;
+    const entry = addPage.locator('[data-expense-entry-surface]');
+    await expect(entry).toBeVisible();
+    await expect(entry.locator('[name=projectId]')).toHaveValue(project.id);
+    // Exercise the real record endpoint with the original invoice still open.
+    await entry.locator('[name=workerId]').selectOption(workers[0].userId);
+    await entry.locator('[name=spentOn]').fill(second);
+    await entry.locator('[name=amount]').fill('8.75');
+    await entry.locator('[data-expense-save-draft]').click();
+    await expect(entry).toBeHidden();
+    await addPage.close();
+    await page.bringToFront();
+    await expect(selected).not.toBeChecked();
+    const editTab = page.waitForEvent('popup');
+    await row(receiptId).getByRole('link',{name:'Edit expense'}).click();
+    const editPage = await editTab;
+    await expect(editPage).toHaveURL(new RegExp('/expenses/'+receiptId));
+    await expect(editPage.locator('[data-owner-expense-edit]')).toBeVisible();
+    await editPage.close();
+    await page.bringToFront();
+    await expect(page.locator('[data-quick-invoice-from]')).toHaveValue(second);
+    await expect(page.locator('[data-quick-invoice-to]')).toHaveValue(second);
+    await expect(selected).not.toBeChecked();
+    await selected.click();
+    await expect(page.locator('[data-quick-invoice-shown-total="10000"]')).toBeVisible();
+    await page.locator('[data-quick-invoice-create]').click();
+    await expect(page).toHaveURL(/billing\/invoices\/[^/?]+/);
+    const invoice = new URL(page.url()).pathname.split('/').pop()!;
+    expect(
+      db.sqlite
+        .prepare(
+          'SELECT i.period_start, i.period_end, i.total_minor, s.source_id FROM invoice i JOIN invoice_source s ON s.invoice_id=i.id WHERE i.id=?',
+        )
+        .all(invoice),
+    ).toEqual([
+      { period_start: second, period_end: second, total_minor: 10000, source_id: receiptId },
+    ]);
+  } finally {
+    db.sqlite.close();
+  }
+});
 
 test('project hour tiles open the matching records and only selected hours reach the invoice draft', async ({
   page,
@@ -95,6 +221,32 @@ test('project hour tiles open the matching records and only selected hours reach
   }
 });
 
+test('quick invoice edits the recorded hours and description then opens the dated rate for that record', async ({page},info) => {
+  test.skip(info.project.name !== 'desktop');
+  const {db,project,rule,workers,day} = seedInvoiceProject(info,'HOURROW',12);
+  try {
+    const row = db.sqlite.prepare('SELECT id FROM time_entry WHERE project_id=? AND worker_id=? AND work_date=? LIMIT 1').get(project.id,workers[0].userId,day)!;
+    await signIn(page,'owner');
+    await page.goto(portal('/billing?' + new URLSearchParams({newInvoice:'1',project:project.id,billingRuleId:rule.id,periodStart:day,periodEnd:day,lang:'en'})));
+    const section = page.locator('[data-invoice-hour-records]');
+    await section.locator('summary').first().click();
+    const actions = section.locator('[data-invoice-hour-actions="' + row.id + '"]');
+    await actions.getByRole('button',{name:'Edit hours and description'}).click();
+    const edit = page.locator('[data-owner-time-edit]:visible');
+    await edit.locator('[name=hours]').fill('2');
+    await edit.locator('[name=summary]').fill('Updated on invoice preview');
+    await edit.locator('[name=reason]').fill('Actual work checked by supervisor');
+    await edit.locator('[data-owner-time-edit-submit]').click();
+    await expect.poll(() => db.sqlite.prepare('SELECT activity_summary FROM time_entry WHERE id=?').get(row.id!)!.activity_summary).toBe('Updated on invoice preview');
+    await expect(section).toContainText('Updated on invoice preview');
+    await actions.getByRole('button',{name:'Edit rate for this work'}).click();
+    const rates = section.locator('[data-invoice-worker-rates]:visible');
+    await expect(rates.locator('[name=effectiveFrom]')).toHaveValue(day);
+    await expect(rates.locator('[name=rateEntry] option:checked')).toContainText(day);
+    expect(db.sqlite.prepare('SELECT minutes FROM time_entry WHERE id=?').get(row.id!)!.minutes).toBe(120);
+  } finally {db.sqlite.close();}
+});
+
 test('individual record picker can draft only hours outside the invoice dates', async ({
   page,
 }, info) => {
@@ -179,6 +331,40 @@ test('individual record picker can draft only hours outside the invoice dates', 
   }
 });
 
+test('person rates corrects an invalid assignment date and keeps the entered pay and basis', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'desktop');
+  const { db, project, day, workers } = seedInvoiceProject(info, 'PERSONRATES', 6);
+  try {
+    await signIn(page, 'owner');
+    await page.goto(portal('/finance?view=commercial&lang=en'));
+    const section = page.locator('[data-rates-by-person]');
+    await section.locator('[name=ratePerson]').selectOption(workers[0].userId);
+    await section.locator('[name=rateDate]').fill(day);
+    await section.getByRole('button', { name: 'Show rates' }).click();
+    const projectName = String(db.sqlite.prepare('select name from project where id=?').get(project.id)!.name);
+    const heading = section.getByRole('heading').filter({ hasText: projectName });
+    const controls = heading.locator('xpath=following-sibling::div[1]');
+    await controls.getByRole('button', { name: /pay/i }).click();
+    const form = section
+      .locator('[data-rate-form]')
+      .filter({ has: page.locator('input[name=projectId][value="' + project.id + '"]') });
+    await form.locator('[name=amount]').fill('30');
+    await form.locator('[name=basis]').selectOption('daily');
+    await form.locator('[name=effectiveFrom]').fill('2025-12-31');
+    await form.locator('[data-rate-save]').click();
+    const help = form.locator('[data-rate-assignment-help]');
+    await expect(help.getByRole('alert')).toBeVisible();
+    await help.getByRole('button').click();
+    await expect(form.locator('[name=effectiveFrom]')).toHaveValue('2026-01-01');
+    await expect(form.locator('[name=amount]')).toHaveValue('30');
+    await expect(form.locator('[name=basis]')).toHaveValue('daily');
+  } finally {
+    db.sqlite.close();
+  }
+});
+
 test('quick invoice can include an approved allowance day outside its dates', async ({
   page,
 }, info) => {
@@ -207,7 +393,6 @@ test('quick invoice can include an approved allowance day outside its dates', as
       lang: 'en',
     });
     await page.goto(portal('/billing?' + scope));
-    const picker = page.locator('[data-project-extra-picker]');
     const terms = page.locator('[data-invoice-assignment-extras]:visible');
     await terms.locator('summary').click();
     await terms.locator('select').first().selectOption(String(member.id));
@@ -244,19 +429,23 @@ test('quick invoice can include an approved allowance day outside its dates', as
         }),
       ]),
     });
-    const inventory = page.waitForResponse(
-      (response) => new URL(response.url()).searchParams.get('inventory') === 'extras',
-    );
-    await picker.locator('summary').click();
-    expect((await inventory).ok()).toBe(true);
-    await picker.locator('select').first().selectOption(String(member.id));
-    const extraDay = picker.getByRole('checkbox', { name: new RegExp(travelDay) });
+    const dates = page.locator('[data-project-allowances]');
+    const unit = (date: string) =>
+      dates.locator(
+        '[data-worker-id="' +
+          workers[0].userId +
+          '"][data-item-key="per_diem"][data-unit="' +
+          date +
+          '"] input',
+      );
+    const extraDay = unit(travelDay);
     await expect(extraDay).not.toBeChecked();
-    await extraDay.check();
-    const reason = picker.getByRole('textbox', { name: 'Why? (not printed)' });
-    await reason.fill('Include agreed travel allowance');
-    await picker.getByRole('button', { name: 'Apply', exact: true }).click();
-    await expect(reason).toHaveValue('');
+    await extraDay.click();
+    await expect(extraDay).toBeChecked();
+    await expect(unit(day)).toBeChecked();
+    await unit(day).click();
+    await expect(unit(day)).not.toBeChecked();
+    await expect(extraDay).toBeChecked();
     const total = page.locator('[data-quick-invoice-total]:visible');
     await total.getByRole('button', { name: 'How is this total calculated?' }).click();
     const explanation = total.getByRole('note');
@@ -278,8 +467,8 @@ test('quick invoice can include an approved allowance day outside its dates', as
     expect(adjustments).toContainEqual(
       expect.objectContaining({
         extraKind: 'per_diem',
-        extraUnits: [day, travelDay],
-        amountMinor: 12000,
+        extraUnits: [travelDay],
+        amountMinor: 6000,
       }),
     );
   } finally {

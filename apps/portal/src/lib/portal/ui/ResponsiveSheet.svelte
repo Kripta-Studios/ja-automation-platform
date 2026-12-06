@@ -250,7 +250,7 @@
 
     if (event.key === 'Escape') {
       // The browser dismisses the active popover first. Keep its parent sheet open.
-      if (panel?.querySelector(':popover-open')) return;
+      if (typeof HTMLElement.prototype.showPopover === 'function' && panel?.querySelector(':popover-open')) return;
       event.preventDefault();
       requestClose();
       return;

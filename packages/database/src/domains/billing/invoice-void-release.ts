@@ -1,5 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+export function liveCreditNote(sqlite: DatabaseSync, invoiceId: string) {
+  return sqlite
+    .prepare(
+      `SELECT a.adjustment_invoice_id id,credit.invoice_number number
+         FROM invoice_adjustment a JOIN invoice credit ON credit.id=a.adjustment_invoice_id
+        WHERE a.original_invoice_id=? AND a.adjustment_type='credit'
+          AND credit.state NOT IN ('void','cancelled','superseded')
+        ORDER BY a.created_at LIMIT 1`,
+    )
+    .get(invoiceId) as { id: string; number: string | null } | undefined;
+}
+
 type SourceLink = {
   source_link_id: string;
   invoice_id: string;
@@ -180,7 +192,7 @@ export function releaseVoidInvoiceSources(
     const shared = sqlite
       .prepare(
         `SELECT 1 FROM invoice WHERE id<>? AND project_id=? AND stream_type=? AND period_start=? AND period_end=?
-           AND state NOT IN ('void','superseded') LIMIT 1`,
+           AND state NOT IN ('void','cancelled','superseded') LIMIT 1`,
       )
       .get(
         invoice.id,

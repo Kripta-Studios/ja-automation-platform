@@ -127,7 +127,7 @@ const copy = {
   ],
   untick: ['Untick these', 'Desmarcar estos', 'Desmarcar estes'],
   selectedEntries: ['Selected entries', 'Entradas seleccionadas', 'Entradas selecionadas'],
-  why: ['Why', 'Motivo', 'Motivo'],
+  why: ['Reason (optional)', 'Motivo (opcional)', 'Motivo (opcional)'],
   presetMarkOutside: [
     'Invoiced to the client outside the platform',
     'Facturado al cliente fuera de la plataforma',
@@ -161,15 +161,11 @@ const copy = {
   presetOther: ['Other', 'Otro', 'Outro'],
   otherLabel: ['Describe the reason', 'Describe el motivo', 'Descreva o motivo'],
   otherHint: [
-    'Between 3 and 2000 characters.',
-    'Entre 3 y 2000 caracteres.',
-    'Entre 3 e 2000 caracteres.',
+    'Up to 2000 characters.',
+    'Hasta 2000 caracteres.',
+    'Até 2000 caracteres.',
   ],
-  reasonMissing: [
-    'Choose a reason or describe it (at least 3 characters).',
-    'Elige un motivo o descríbelo (al menos 3 caracteres).',
-    'Escolha um motivo ou descreva-o (pelo menos 3 caracteres).',
-  ],
+  reasonMissing: ['Use up to 2,000 characters.', 'Usa hasta 2000 caracteres.', 'Use até 2000 caracteres.'],
   reference: [
     'External invoice number (optional)',
     'Número de la factura externa (opcional)',

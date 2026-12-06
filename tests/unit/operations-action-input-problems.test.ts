@@ -134,13 +134,13 @@ describe('operations action direct input problems', () => {
     });
   });
 
-  it('requires a reason before a time correction draft', async () => {
+  it('limits the length of an optional time correction note', async () => {
     const result = await reportActions.createCorrectionDraft(
       event('time', 'createCorrectionDraft', {
         recordType: 'time_entry',
         originalId: '11111111-1111-4111-8111-111111111111',
         requestId: '22222222-2222-4222-8222-222222222222',
-        reason: '',
+        reason: 'a'.repeat(2001),
       }),
     );
     expect(result.data).toMatchObject({

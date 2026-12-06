@@ -167,8 +167,6 @@ export class TechnicalChangeRepository {
     decision: TechnicalChangeDecision,
     reason?: string,
   ): void {
-    if (decision !== 'approved' && !reason?.trim())
-      throw this.deps.errors.validation('A review reason is required');
     this.deps.transaction(() => {
       this.deps.assertActive(principal);
       const row = this.deps.sqlite

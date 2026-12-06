@@ -451,48 +451,40 @@ describe('approval action exception audit', () => {
     expect(repository.financeApproveExpense).not.toHaveBeenCalled();
   });
 
-  it('retains an operational reason and reports a missing one beside the field', async () => {
+  it.each(['', 'ok'])('records the operational decision with optional note %j', async (reason) => {
     const result = await submit('approveRecord', {
       id: timeId,
       type: 'time',
       decision: 'rejected',
-      reason: '',
+      reason,
+    });
+    expect(result).toMatchObject({ success: true });
+    expect(repository.operationalApproveTime).toHaveBeenCalledWith(
+      expect.anything(),
+      timeId,
+      'rejected',
+      reason,
+    );
+  });
+
+  it('reports an overlong reason without dropping the text or recording a decision', async () => {
+    const reason = 'x'.repeat(2001);
+    const result = await submit('approveRecord', {
+      id: expenseId,
+      type: 'expense',
+      decision: 'needs_changes',
+      reason,
     });
     expect(result).toMatchObject({
       status: 400,
       data: {
-        code: 'APPROVAL_REASON_REQUIRED',
-        actionName: 'approveRecord',
-        values: { decision: 'rejected', reason: '' },
-        fieldErrors: { reason: ['problem.approval.reasonRequired'] },
-        remedies: [{ id: 'enter_reason' }],
+        code: 'APPROVAL_REASON_INVALID',
+        values: { reason },
+        fieldErrors: { reason: ['problem.approval.reasonInvalid'] },
       },
     });
-    expect(repository.operationalApproveTime).not.toHaveBeenCalled();
+    expect(repository.operationalApproveExpense).not.toHaveBeenCalled();
   });
-
-  it.each([
-    ['too short', 'ok'],
-    ['overlong', 'x'.repeat(2001)],
-  ])(
-    'reports a %s reason (shared 3 to 2,000 rule) without dropping the text',
-    async (_label, reason) => {
-      const result = await submit('approveRecord', {
-        id: expenseId,
-        type: 'expense',
-        decision: 'needs_changes',
-        reason,
-      });
-      expect(result).toMatchObject({
-        status: 400,
-        data: {
-          code: 'APPROVAL_REASON_INVALID',
-          values: { reason },
-          fieldErrors: { reason: ['problem.approval.reasonInvalid'] },
-        },
-      });
-    },
-  );
 
   it('requires an explicit Finance treatment for approved time', async () => {
     const result = await submit('financeApprove', { id: timeId, type: 'time' });

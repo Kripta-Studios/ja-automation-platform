@@ -79,9 +79,8 @@ describe('Client Essential payment billing action boundary', () => {
       idempotencyKey: 'reversal-retry-123',
     };
     expect(paymentReversalInputSchema.safeParse(validReversal).success).toBe(true);
-    expect(paymentReversalInputSchema.safeParse({ ...validReversal, reason: '' }).success).toBe(
-      false,
-    );
+    for (const reason of [undefined, '', '  ', 'x', 'OK'])
+      expect(paymentReversalInputSchema.safeParse({ ...validReversal, reason }).success).toBe(true);
     expect(
       paymentReversalInputSchema.safeParse({ ...validReversal, reasonCode: 'free_form' }).success,
     ).toBe(false);

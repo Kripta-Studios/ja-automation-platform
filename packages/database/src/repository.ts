@@ -1,3 +1,5 @@
+import { storedAuditReason } from './core/optional-audit-reason.ts';
+import { resolveRepeatCharges, type RepeatCharge } from './domains/billing/invoice-repeat-charges.ts';
 import { invoiceHoursTax, taxableInvoiceHours } from './domains/billing/invoice-hours-tax.ts';
 import { historicalOvertimePreview, recordHistoricalOvertime, type HistoricalOvertimeInput } from './domains/commercial/historical-overtime.ts';
 import { datedPolicyTable } from './domains/commercial/policy-dates.ts';
@@ -7,7 +9,7 @@ import {
   projectSiteSettings,
   type ProjectSiteInput,
 } from './domains/projects/project-site-settings.ts';
-import { releaseVoidInvoiceSources } from './domains/billing/invoice-void-release.ts';
+import { liveCreditNote, releaseVoidInvoiceSources } from './domains/billing/invoice-void-release.ts';
 import { backOfficeProposalDetails, isBackOfficeProposal, pendingBackOfficeProposals } from './core/back-office-proposal.ts';
 import { assertNotBackOffice, readBackOffice } from './core/back-office-read.ts';
 import {
@@ -974,6 +976,29 @@ export class PortalRepository {
    * supplied by the caller and persisted on the draft; otherwise inherited from the draft
    * being rebuilt). Read by the rate, billed-hours, tax and PO steps of the engine.
    */
+  private repeatChargeScope: readonly RepeatCharge[] | null = null;
+
+  withRepeatCharges<T>(charges: readonly RepeatCharge[] | undefined, callback: () => T): T {
+    const previous = this.repeatChargeScope;
+    this.repeatChargeScope = charges ?? null;
+    try { return callback(); } finally { this.repeatChargeScope = previous; }
+  }
+
+  repeatChargesForStream(projectId: string, billingRuleId: string, start: string, end: string,
+    charges = this.repeatChargeScope, invoiceId?: string) {
+    if (!charges?.length) return [];
+    const rule = this.sqlite.prepare('SELECT stream_type,currency,legal_entity_id,include_expenses FROM billing_rule WHERE id=? AND project_id=?').get(billingRuleId,projectId);
+    if (!rule) throw new ValidationError('Billing stream not found.');
+    return resolveRepeatCharges(this.sqlite,projectId,charges).filter((line) => {
+      const carrier = line.sourceType === 'time' ? rule.stream_type === 'labor'
+        : line.sourceType === 'expense' ? rule.stream_type === 'expense' || rule.stream_type === 'labor' && rule.include_expenses === 1
+        : this.extrasCarrier(projectId,String(rule.stream_type),start,end,invoiceId);
+      if (carrier && (line.currency !== rule.currency || line.issuerId !== rule.legal_entity_id))
+        throw new ValidationError('The repeated charge must use the same issuer and currency as the original invoice.');
+      return carrier;
+    });
+  }
+
   private invoiceOverrideScope: { value: ResolvedInvoiceOverrides; explicit: boolean } | null =
     null;
   /**
@@ -1276,7 +1301,7 @@ export class PortalRepository {
         fromState,
         toState,
         principal.userId,
-        reason ?? null,
+        reason?.trim() ? storedAuditReason(reason, 3) : null,
         versionBefore,
         versionBefore + 1,
         now(),
@@ -2234,8 +2259,6 @@ export class PortalRepository {
     decision: 'approved' | 'rejected',
     reason?: string,
   ): void {
-    if (decision === 'rejected' && !reason?.trim())
-      throw new ValidationError('A rejection reason is required');
     this.transaction(() => {
       this.assertActive(principal);
       const row = this.sqlite
@@ -2913,10 +2936,7 @@ export class PortalRepository {
     if (input.cells.length > 300) throw new ValidationError('Too many timesheet cells');
     const weekEnd = shiftIsoDate(input.weekStart, 6);
     const workerId = input.workerId || principal.userId;
-    const reason =
-      input.correctionReason?.trim() && input.correctionReason.trim().length >= 3
-        ? input.correctionReason.trim().slice(0, 2000)
-        : 'Hours corrected after reviewer request';
+    const reason = input.correctionReason?.trim().slice(0, 2000) ?? '';
     const withCell = <T>(
       cell: Readonly<{ projectId: string; workDate: string; category: string }>,
       work: () => T,
@@ -4219,7 +4239,8 @@ export class PortalRepository {
         : inputOrId;
     const clientId = input.clientId ?? input.id;
     if (!clientId) throw new ValidationError('Client id is required');
-    const reason = assertText(input.reason ?? '', 'Transition reason', 2000);
+    const reason = (input.reason ?? '').trim();
+    if (reason.length > 2000) throw new ValidationError('Transition reason is too long');
     return this.transaction(() => {
       const current = this.sqlite
         .prepare('SELECT status,version FROM client WHERE id=?')
@@ -4283,7 +4304,8 @@ export class PortalRepository {
         : inputOrId;
     const projectId = input.projectId ?? input.id;
     if (!projectId) throw new ValidationError('Project id is required');
-    const reason = assertText(input.reason ?? '', 'Transition reason', 2000);
+    const reason = (input.reason ?? '').trim();
+    if (reason.length > 2000) throw new ValidationError('Transition reason is too long');
     return this.transaction(() => {
       const current = this.sqlite
         .prepare('SELECT client_id,status,version,actual_end_date FROM project WHERE id=?')
@@ -4495,12 +4517,11 @@ export class PortalRepository {
   ): { id: string; version: number; alreadyWithdrawn: boolean } {
     this.assertActive(principal);
     this.assertLiveSession(principal);
-    const reason = input.reason.trim();
+    const reason = String(input.reason ?? '').trim();
     if (
       !input.expenseId ||
       !Number.isInteger(input.version) ||
       input.version < 1 ||
-      reason.length < 3 ||
       reason.length > 2000
     )
       throw new ValidationError('Crew expense withdrawal is invalid');
@@ -4706,8 +4727,8 @@ export class PortalRepository {
     const table = tables[input.recordType];
     if (!table || !input.correctionId || !Number.isSafeInteger(input.version))
       throw new ValidationError('Correction withdrawal is invalid');
-    const reason = assertText(input.reason, 'Withdrawal reason', 2000);
-    if (reason.length < 3) throw new ValidationError('Withdrawal reason is required');
+    const reason = String(input.reason ?? '').trim();
+    if (reason.length > 2000) throw new ValidationError('The note must be 2000 characters or fewer');
     return this.transaction(() => {
       const link = this.sqlite
         .prepare(
@@ -4829,9 +4850,8 @@ export class PortalRepository {
     const table = tables[input.recordType];
     if (!table || !input.originalId || !input.requestId)
       throw new ValidationError('Correction payload is invalid');
-    const reason = assertText(input.reason, 'Correction reason', 2000);
-    if (reason.length < 3)
-      throw new ValidationError('Correction reason must contain at least 3 characters');
+    const reason = String(input.reason ?? '').trim();
+    if (reason.length > 2000) throw new ValidationError('The note must be 2000 characters or fewer');
     if (
       principal.role === 'project_manager' &&
       input.recordType === 'expense' &&
@@ -5088,6 +5108,7 @@ export class PortalRepository {
           'occurred_time_local',
           'time_entry_id',
           'amount_minor',
+          'currency',
           'vendor',
           'category',
           'description',
@@ -5143,6 +5164,7 @@ export class PortalRepository {
           input.recordType === 'expense' &&
           [
             'amount_minor',
+            'currency',
             'receipt_document_id',
             'payment_method',
             'quantity',
@@ -5150,6 +5172,8 @@ export class PortalRepository {
           ].includes(column)
         )
           throw new AccessDeniedError('Private expense fields require worker or owner access');
+        if (column === 'currency' && (!isCurrency(patch[key]) || (patch[key] !== original.currency && patch.amount_minor === undefined && patch.amountMinor === undefined)))
+          throw new ValidationError('Enter the receipt amount in the selected currency');
         if (!allowedPatchColumns[input.recordType].has(column))
           throw new ValidationError('Correction field is not allowed');
         if (
@@ -5510,7 +5534,7 @@ export class PortalRepository {
           storedRequestId,
           payloadHash,
           principal.userId,
-          reason,
+          storedAuditReason(reason, 3),
           timestamp,
           principal.correlationId ?? newId(),
         );
@@ -5615,8 +5639,6 @@ export class PortalRepository {
     const table = type === 'daily' ? 'daily_report' : 'technical_report';
     const ownerColumn = type === 'daily' ? 'worker_id' : 'author_id';
     const reviewReason = reason?.trim() || undefined;
-    if (decision === 'needs_changes' && !reviewReason)
-      throw new ValidationError('A reason is required');
     this.transaction(() => {
       this.assertActive(principal);
       const row = this.sqlite
@@ -6724,7 +6746,6 @@ export class PortalRepository {
   ): { ownerClassification: OwnerApprovalClassificationOutcome | null } {
     this.assertActive(principal);
     const reviewReason = reason?.trim() || undefined;
-    if (decision !== 'approved' && !reviewReason) throw new ValidationError('A reason is required');
     if (
       (options.confirmation || options.claimCover) &&
       (principal.role !== 'owner_admin' || decision !== 'approved')
@@ -9654,8 +9675,8 @@ export class PortalRepository {
     if (!['owner_admin', 'finance_admin'].includes(principal.role))
       throw new AccessDeniedError('Owner or Finance required');
     this.assertLiveSession(principal);
-    const reason = assertText(input.reason, 'Reason', 2000);
-    if (reason.length < 3) throw new ValidationError('Give a reason for the split');
+    const reason = String(input.reason ?? '').trim();
+    if (reason.length > 2000) throw new ValidationError('The note must be 2000 characters or fewer');
     if (!/^[A-Za-z0-9:._-]{8,200}$/u.test(input.requestKey))
       throw new ValidationError('A valid request key is required');
     if (!Number.isSafeInteger(input.overtimeMinutes) || input.overtimeMinutes < 1)
@@ -9902,9 +9923,10 @@ export class PortalRepository {
     if (input.source?.type !== 'time') throw new ValidationError('A time entry is required');
     if (!Number.isSafeInteger(input.minutes) || input.minutes < 1 || input.minutes > 24 * 60)
       throw new ValidationError('Hours must be more than 0 and at most 24 per entry');
-    const reason = assertText(input.reason, 'Correction reason', 2000);
-    if (reason.length < 10)
-      throw new ValidationError('Explain the correction (at least 10 characters)');
+    const note = input.reason?.trim() ?? '';
+    if (note.length > 2000) throw new ValidationError('Use at most 2000 characters.');
+    const reason = note.length >= 10 ? note : `Hours corrected during invoice preparation${note ? ': ' + note : ''}`;
+
     if (!/^[A-Za-z0-9:._-]{8,200}$/u.test(input.requestKey))
       throw new ValidationError('A valid request key is required');
     return this.transaction(() => {
@@ -10647,6 +10669,8 @@ export class PortalRepository {
           )?.snapshot_json
         : null;
       const keptDraft = invoicePresentationObject(keptSnapshot);
+      const repeated = this.repeatChargesForStream(String(this.sqlite.prepare('SELECT project_id FROM billing_rule WHERE id=?').get(billingRuleId)?.project_id),
+        billingRuleId, periodStart, periodEnd, this.repeatChargeScope ?? (keptDraft.repeatCharges as RepeatCharge[] | undefined) ?? null, existing?.id);
       const keptPricing = (keptDraft.linePricing ?? {}) as Record<string, { quantity?: string; rateMinor?: string }>;
       const keptLineGrouping = keptSnapshot ? invoiceLineGroupingOf(keptSnapshot) : null;
       // R2: the draft's title and recipients (snapshot only) survive its rebuild too.
@@ -11223,6 +11247,21 @@ export class PortalRepository {
           );
         }
       }
+      if (capRemaining !== null && repeated.length && subtotal.minorUnits + repeated.reduce((sum,c) => sum + BigInt(c.amount),0n) > capRemaining)
+        throw new ValidationError('The repeated charges exceed the remaining project cap.');
+      for (const charge of repeated) {
+        const unit = charge.reference.unit;
+        const description = unit ? `${charge.description.split(' · ').slice(0,-1).join(' · ') || charge.description} · ${unit}` : charge.description;
+        this.insertInvoiceLine(id, description, unit ? 1 : charge.quantityNumerator, unit ? 1 : charge.quantityDenominator,
+          safeInteger(BigInt(unit ? charge.amount : charge.unitPriceMinor)), BigInt(charge.amount),
+          `repeat_${charge.sourceType}`, charge.id, {
+            repeatedFrom: { ...charge.reference, sourceType: charge.sourceType, sourceId: charge.sourceId, invoiceNumber: charge.invoiceNumber,
+              calculationHash: charge.hash, amountMinor: charge.amount, currency: charge.currency },
+            confirmedBy: keptDraft.repeatConfirmedBy ?? principal?.userId, originalDescription: charge.description,
+            workDate: periodEnd, originalPurchaseNo: charge.purchaseNo,
+          });
+        subtotal = add(subtotal, money(rule.currency, BigInt(charge.amount)));
+      }
       if (rule.billing_model === 'capped_tm')
         subtotal = money(
           rule.currency,
@@ -11384,9 +11423,11 @@ export class PortalRepository {
         .get(rule.project_id);
       // Everyone on this invoice shares one assignment PO: that PO is printed (owner decision
       // 2026-11-17). An invoice-only PO still wins; otherwise the stream/project PO applies.
+      const repeatPurchaseNo = repeated.length && repeated.every((row) => row.purchaseNo === repeated[0]!.purchaseNo) &&
+        !this.sqlite.prepare("SELECT 1 FROM invoice_line WHERE invoice_id=? AND source_type NOT LIKE 'repeat_%' LIMIT 1").get(id)
+          ? repeated[0]!.purchaseNo : null;
       const assignmentPurchaseNo = overrides?.purchaseNo
-        ? null
-        : new InvoiceLineLabels(this.sqlite, rule.project_id).sharedPurchaseOrder(id);
+        ? null : new InvoiceLineLabels(this.sqlite, rule.project_id).sharedPurchaseOrder(id) ?? repeatPurchaseNo;
       this.sqlite
         .prepare(
           'UPDATE invoice SET subtotal_minor=?,tax_minor=?,total_minor=?,snapshot_json=?,planned_issue_on=?,updated_at=? WHERE id=?',
@@ -11413,6 +11454,7 @@ export class PortalRepository {
             lineGrouping: keptLineGrouping ?? (keptSnapshot || rule.stream_type !== 'labor' ? 'worker' :
               this.newInvoiceLineGrouping(rule.project_id, rule.grouping_mode, periodStart, periodEnd)),
             ...this.extrasPlacementSnapshot(rule.project_id, rule.stream_type, periodStart, periodEnd),
+            ...(repeated.length ? { repeatCharges: repeated.map((charge) => charge.reference), repeatConfirmedBy: keptDraft.repeatConfirmedBy ?? principal?.userId } : {}),
             ...keptPresentation,
             ...keptBillTo,
             ...(Object.keys(keptPricing).length ? { linePricing: keptPricing } : {}),
@@ -11435,6 +11477,9 @@ export class PortalRepository {
           timestamp,
           id,
         );
+      if (principal && repeated.length)
+        this.audit(principal,'invoice.draft_details_update','invoice',id,{ field: 'repeat_charge_confirmation', projectId: rule.project_id,
+          lines: repeated.map((charge) => ({ ...charge.reference, amountMinor: charge.amount, calculationHash: charge.hash, currency: charge.currency })) });
       if (principal)
         this.audit(principal, 'invoice.draft_create', 'invoice', id, {
           billingRuleId,
@@ -11465,8 +11510,7 @@ export class PortalRepository {
     this.assertLiveSession(principal);
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1)
       throw new ValidationError('Current invoice version is required');
-    const auditReason = assertText(reason, 'Recalculation reason', 2000);
-    if (auditReason.length < 3) throw new ValidationError('Recalculation reason is too short');
+    const auditReason = assertText(storedAuditReason(reason, 3), 'Recalculation reason', 2000);
     return this.transaction(() => {
       const priorRecovery = this.sqlite
         .prepare(
@@ -11611,7 +11655,7 @@ export class PortalRepository {
       originalInvoiceId: string;
       adjustmentType: 'credit' | 'debit' | 'correction';
       amountMinor: bigint;
-      reason: string;
+      reason?: string;
       idempotencyKey?: string;
     }>,
   ) {
@@ -11619,7 +11663,7 @@ export class PortalRepository {
     if (!canManageBilling(principal)) throw new AccessDeniedError('Finance role required');
     this.assertLiveSession(principal);
     if (input.amountMinor === 0n) throw new ValidationError('Adjustment amount must be non-zero');
-    const reason = assertText(input.reason, 'Adjustment reason', 2000);
+    const reason = assertText(storedAuditReason(input.reason), 'Adjustment reason', 2000);
     const idempotencyKey =
       input.idempotencyKey?.trim() ||
       `adjustment-v1:${createHash('sha256')
@@ -11648,7 +11692,7 @@ export class PortalRepository {
             original_invoice_id: string;
             adjustment_invoice_id: string;
             adjustment_type: string;
-            reason: string;
+            reason?: string;
             subtotal_minor: number;
           }
         | undefined;
@@ -12754,6 +12798,14 @@ export class PortalRepository {
         createdAt,
       );
     }
+    // Repeat charges are invoice-only commercial adjustments. Their manifest binds the
+    // original document reference without reserving the operational source a second time.
+    for (const line of lines.filter((candidate) => candidate.source_type.startsWith('repeat_'))) {
+      const hash = createHash('sha256').update(JSON.stringify({sourceType:'adjustment', sourceId:line.source_id,
+        sourceVersion:1, snapshots:[line.snapshot_json]})).digest('hex');
+      insert.run(newId(),invoiceId,'adjustment',line.source_id,1,'included',line.subtotal_minor,line.subtotal_minor,0,
+        'confirmed_repeat_charge',hash,createdAt);
+    }
     for (const line of lines.filter((candidate) => candidate.source_type === 'fixed_price')) {
       const allocation = bySource.get(`${line.source_type}\u0000${line.source_id}`);
       if (!allocation) continue;
@@ -12988,6 +13040,11 @@ export class PortalRepository {
     },
     principal: Principal,
   ): void {
+    const frozenReasons = invoicePresentationObject(invoice.snapshot_json).repeatCharges as RepeatCharge[] | undefined;
+    if (frozenReasons?.length) {
+      const projectId = this.sqlite.prepare('SELECT project_id FROM invoice WHERE id=?').get(invoice.id)?.project_id;
+      resolveRepeatCharges(this.sqlite, String(projectId), frozenReasons);
+    }
     // Signed adjustments use the original invoice as their authority and do
     // not rerate labor or expenses through a billing rule.
     if (invoice.stream_type === 'adjustment') return;
@@ -13938,6 +13995,7 @@ export class PortalRepository {
         .prepare(
           `SELECT source_type,source_id FROM invoice_commercial_source_manifest
             WHERE invoice_id=? AND source_type IN ('time','expense','milestone')
+              AND disposition <> 'excluded'
               AND NOT EXISTS(
                 SELECT 1 FROM invoice_source reserved
                  WHERE reserved.invoice_id=?
@@ -14137,7 +14195,8 @@ export class PortalRepository {
   ): void {
     const snapshotsBySource = new Map<string, string[]>();
     for (const line of lines) {
-      const key = `${line.source_type}\u0000${line.source_id}`;
+      const type = line.source_type.startsWith('repeat_') ? 'adjustment' : line.source_type;
+      const key = `${type}\u0000${line.source_id}`;
       const snapshots = snapshotsBySource.get(key) ?? [];
       snapshots.push(line.snapshot_json);
       snapshotsBySource.set(key, snapshots);
@@ -14348,21 +14407,23 @@ export class PortalRepository {
     if (idempotencyKey.trim().length < 8)
       throw new ValidationError('Void idempotency key is required');
     this.transaction(() => {
+      const cleanReason = assertText(storedAuditReason(reason), 'Void reason');
+      const existing = this.sqlite
+        .prepare('SELECT invoice_id,event_type,reason FROM invoice_event WHERE idempotency_key=?')
+        .get(idempotencyKey) as { invoice_id: string; event_type: string; reason: string } | undefined;
+      if (existing) {
+        if (existing.invoice_id !== invoiceId || existing.event_type !== 'void' || existing.reason !== cleanReason)
+          throw new ConflictError('Void idempotency key was already used');
+        return;
+      }
       const invoice = this.sqlite
         .prepare(
           "SELECT 1 ok FROM invoice WHERE id=? AND state IN ('issued','sent','partially_paid','paid','overdue')",
         )
         .get(invoiceId);
       if (!invoice) throw new ValidationError('Issued invoice required');
-      const existing = this.sqlite
-        .prepare('SELECT invoice_id,event_type FROM invoice_event WHERE idempotency_key=?')
-        .get(idempotencyKey) as { invoice_id: string; event_type: string } | undefined;
-      if (existing) {
-        if (existing.invoice_id !== invoiceId || existing.event_type !== 'void')
-          throw new ConflictError('Void idempotency key was already used');
-        return;
-      }
-      const cleanReason = assertText(reason, 'Void reason');
+      if (liveCreditNote(this.sqlite, invoiceId))
+        throw new ValidationError('Cancel the linked credit note before voiding this invoice');
       const paid = (
         this.sqlite
           .prepare('SELECT CAST(amount_minor AS TEXT) amount FROM payment WHERE invoice_id=?')
@@ -18358,14 +18419,13 @@ export class PortalRepository {
     }>,
   ): { timeId: string; expenseId: string; alreadyWithdrawn: boolean } {
     this.assertActive(principal);
-    const reason = input.reason.trim();
+    const reason = String(input.reason ?? '').trim();
     if (
       !input.expenseId ||
       !Number.isInteger(input.expenseVersion) ||
       input.expenseVersion < 1 ||
       !Number.isInteger(input.timeVersion) ||
       input.timeVersion < 1 ||
-      reason.length < 3 ||
       reason.length > 2000
     )
       throw new ValidationError('Linked draft withdrawal is invalid');

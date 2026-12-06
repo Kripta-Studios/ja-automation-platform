@@ -3,7 +3,7 @@ import { money, type Currency } from '@ja/money';
 
 type TaxLine = { id: string; source_type: string; source_id: string; subtotal_minor: string };
 export function taxableInvoiceHours(line: { source_type: string; source_id: string }): boolean {
-  return line.source_type === 'time' || (line.source_type === 'billing_adjustment' && line.source_id.endsWith(':daily-minimum'));
+  return line.source_type === 'time' || line.source_type === 'repeat_time' || (line.source_type === 'billing_adjustment' && line.source_id.endsWith(':daily-minimum'));
 }
 
 /** Allocate the rounded profile tax by largest remainder in stable invoice row order. */

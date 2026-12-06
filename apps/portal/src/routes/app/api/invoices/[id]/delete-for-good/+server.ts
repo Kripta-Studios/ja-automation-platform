@@ -15,7 +15,7 @@ import { OWNER_ROLES, deny, gate, headers, idSchema, readJson, withContext } fro
  */
 const bodySchema = z
   .object({
-    reason: z.string().trim().min(3).max(2000),
+    reason: z.string().trim().max(2000).optional(),
     expectedVersion: z.number().int().min(1).optional(),
     confirmation: z.string().trim().min(1).max(200).optional(),
     fingerprint: z.string().regex(/^[0-9a-f]{64}$/u).optional(),

@@ -223,7 +223,6 @@ describe('Client Essential canonical project legal-entity authority', () => {
       { countryCode: '' },
       { baseCurrency: '' as 'EUR' },
       { timezone: '' },
-      { reason: '' },
       { idempotencyKey: '' },
     ];
 
@@ -253,11 +252,12 @@ describe('Client Essential canonical project legal-entity authority', () => {
     });
   });
 
-  it('allows an issuer revision with a blank optional tax identifier', () => {
+  it('allows an issuer revision with a blank optional tax identifier and reason', () => {
     const value = fixture();
     const owner = steppedUp(value, value.owner, 'optional-tax-id');
     const result = createRevision(value, owner, {
       taxIdentifier: '',
+      reason: '   ',
       idempotencyKey: 'wp03:canonical:optional-tax-id',
     });
     expect(

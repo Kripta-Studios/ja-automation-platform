@@ -93,7 +93,7 @@ const overridesSchema = z
       .nullable()
       .optional(),
     purchaseNo: z.string().trim().max(200).nullable().optional(),
-    /** R3: per diem / allowance days added to or removed from this invoice, reason required. */
+    /** R3: per diem / allowance days added to or removed from this invoice, optional note. */
     extras: z
       .array(
         z
@@ -161,7 +161,12 @@ function hoursToMinutes(text: string): number {
   return Math.floor((hundredths * 60 + 50) / 100);
 }
 
+const repeatChargesSchema = z.array(z.object({
+  invoiceId: idSchema, revision: z.number().int().positive(), lineId: idSchema,
+  unit: extraUnit.optional(), confirmed: z.literal(true), reason: z.string().trim().max(500).default(''),
+}).strict()).max(200);
 const scopeFields = {
+  repeatCharges: repeatChargesSchema.optional(),
   customDates: z.boolean().optional(),
   projectId: z.string().min(1).max(200),
   periodStart: z.iso.date(),
@@ -333,7 +338,7 @@ const operationSchema = z.discriminatedUnion('operation', [
       ...scopeFields,
       source: refSchema,
       hours: decimal,
-      reason: z.string().trim().min(10).max(2000),
+      reason: z.string().trim().max(2000).optional().default(''),
       requestKey,
     })
     .strict(),
@@ -437,6 +442,16 @@ export const GET: RequestHandler = async ({ locals, url }) => {
       return json({ success: true, projects: quickInvoiceProjects(context) }, { headers });
     const raw: Record<string, string> = Object.fromEntries(url.searchParams);
     if (!raw.billingRuleId) delete raw.billingRuleId;
+    let repeatCharges: z.infer<typeof repeatChargesSchema> = [];
+    if (raw.repeatCharges !== undefined) {
+      if (raw.repeatCharges.length > 20000) return denied(413, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
+      try {
+        repeatCharges = repeatChargesSchema.parse(JSON.parse(raw.repeatCharges));
+      } catch {
+        return denied(400, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
+      }
+      delete raw.repeatCharges;
+    }
     let overrides: ReturnType<typeof engineOverrides> = null;
     if (raw.overrides) {
       if (raw.overrides.length > 20_000) return denied(413, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
@@ -489,7 +504,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
     }
     const preview = await runBillingPreview(context, (current) => {
       const quote = quickInvoicePreview(current, {
-        ...parsed.data, overrides, excludedExpenseIds: excluded, includedExpenseIds: included, leaveOut,
+        ...parsed.data, repeatCharges, overrides, excludedExpenseIds: excluded, includedExpenseIds: included, leaveOut,
       });
       return { ...quote, billTo: quickInvoiceBillTo(current, parsed.data.projectId, quote.stream?.id ?? null) };
     });
@@ -537,6 +552,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
       overrides: engineOverrides(command.overrides),
       excludedExpenseIds: command.excludedExpenseIds ?? [],
       includedExpenseIds: command.includedExpenseIds ?? [],
+      repeatCharges: command.repeatCharges ?? [],
       leaveOut: command.leaveOut ?? null,
     };
     context = openPortalRepository(locals);

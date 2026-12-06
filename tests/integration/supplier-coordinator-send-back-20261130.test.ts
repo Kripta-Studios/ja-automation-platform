@@ -96,12 +96,12 @@ describe('supplier coordinator sends technician hours back (2026-11-30)', () => 
     const { fixture, suppliers, coordinator, entry, version, state } = setup();
     expect(state()).toBe('submitted');
     expect(() =>
-      suppliers.sendBackTime(coordinator, { id: entry.id, version: version(), reason: ' ' }),
+      suppliers.sendBackTime(coordinator, { id: entry.id, version: version(), reason: 'x'.repeat(2001) }),
     ).toThrow(ValidationError);
     suppliers.sendBackTime(coordinator, {
       id: entry.id,
       version: version(),
-      reason: 'Split the travel time',
+      reason: 'ok',
     });
     expect(state()).toBe('needs_changes');
     expect(
@@ -110,12 +110,12 @@ describe('supplier coordinator sends technician hours back (2026-11-30)', () => 
           "SELECT actor_id actor,reason FROM approval_event WHERE entity_type='time' AND entity_id=? AND to_state='needs_changes'",
         )
         .get(entry.id),
-    ).toEqual({ actor: coordinator.userId, reason: 'Split the travel time' });
+    ).toEqual({ actor: coordinator.userId, reason: 'ok' });
     // The technician's report shows the note, and the coordinator can correct it.
     const listed = suppliers
       .listTime(coordinator, { projectId: fixture.project.id, from: today, to: today })
       .find((row) => row.id === entry.id);
-    expect(listed).toMatchObject({ state: 'needs_changes', reviewNote: 'Split the travel time' });
+    expect(listed).toMatchObject({ state: 'needs_changes', reviewNote: 'ok' });
     // Twice is refused: only hours waiting for review can be sent back.
     expect(() =>
       suppliers.sendBackTime(coordinator, { id: entry.id, version: version(), reason: 'Again' }),

@@ -402,14 +402,13 @@ export type MailboxSignInOutcome =
 export async function setMailboxSignInBlocked(
   sqlite: DatabaseSync,
   principal: Principal,
-  input: { stalwartAccountId: string; email: string; blocked: boolean; reason: string },
+  input: { stalwartAccountId: string; email: string; blocked: boolean; reason?: string },
   dependencies?: MailDirectoryDependencies,
 ): Promise<'blocked' | 'unblocked' | 'already_blocked' | 'already_unblocked'> {
   const repository = new MailIdentityRepository(sqlite);
   repository.assertCanonicalOwner(principal);
   const email = input.email.trim().toLowerCase();
-  const reason = input.reason.trim();
-  if (!reason) throw new Error('MAILBOX_CHANGE_REASON_REQUIRED');
+  const reason = input.reason?.trim() ?? '';
   if (!input.stalwartAccountId.trim() || input.stalwartAccountId.length > 254)
     throw new Error('STALWART_ACCOUNT_ID_INVALID');
   if (email === CANONICAL_OWNER_EMAIL) throw new Error('CANONICAL_OWNER_MAILBOX_PROTECTED');
@@ -601,7 +600,7 @@ export async function updateMailboxPassword(
   input: {
     stalwartAccountId: string;
     password: string;
-    reason: string;
+    reason?: string;
     email: string;
     confirmation: string;
     idempotencyKey: string;
@@ -611,7 +610,6 @@ export async function updateMailboxPassword(
   const repository = new MailIdentityRepository(sqlite);
   repository.assertCanonicalOwner(principal);
   validatePassword(input.password);
-  if (!input.reason.trim()) throw new Error('MAILBOX_CHANGE_REASON_REQUIRED');
   const email = input.email.trim().toLowerCase();
   if (!email || input.confirmation.trim().toLowerCase() !== email)
     throw new Error('MAILBOX_PASSWORD_CONFIRMATION_INVALID');
@@ -635,7 +633,7 @@ export async function updateMailboxPassword(
     // One password per person: the linked portal login takes the same new
     // password, and finalizePasswordUpdate signs the person out everywhere.
     await refreshLinkedPortalHash(sqlite, input.stalwartAccountId, input.password);
-    repository.finalizePasswordUpdate(principal, input.stalwartAccountId, input.reason.trim());
+    repository.finalizePasswordUpdate(principal, input.stalwartAccountId, input.reason?.trim() ?? '');
   } catch {
     throw new MailboxSagaPartialFailureError('password_updated', input.stalwartAccountId);
   }
@@ -649,7 +647,7 @@ export async function destroyMailboxAccount(
     stalwartAccountId: string;
     email: string;
     confirmation: string;
-    reason: string;
+    reason?: string;
     idempotencyKey: string;
   },
   dependencies?: MailDirectoryDependencies,
@@ -657,7 +655,6 @@ export async function destroyMailboxAccount(
   const repository = new MailIdentityRepository(sqlite);
   repository.assertCanonicalOwner(principal);
   const submittedEmail = input.email.trim().toLowerCase();
-  if (!input.reason.trim()) throw new Error('MAILBOX_CHANGE_REASON_REQUIRED');
   if (input.confirmation.trim().toLowerCase() !== `delete ${submittedEmail}`)
     throw new Error('MAILBOX_DESTROY_CONFIRMATION_INVALID');
   const replay = beginExternalCommand(
@@ -695,7 +692,7 @@ export async function destroyMailboxAccount(
       principal,
       input.stalwartAccountId,
       targetEmail,
-      input.reason.trim(),
+      input.reason?.trim() ?? '',
     );
   } catch {
     throw new MailboxSagaPartialFailureError('destroyed', input.stalwartAccountId);

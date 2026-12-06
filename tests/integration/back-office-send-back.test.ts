@@ -72,7 +72,7 @@ function setup() {
 }
 
 describe('back office "Send back"', () => {
-  it('plain finance still cannot send back; the back office can, with a reason', () => {
+  it('requires the back-office grant to send hours back with or without a note', () => {
     const { f, financeSession, submittedTime, grant, backOffice, state } = setup();
     const first = submittedTime('2026-11-16');
     expect(() =>
@@ -81,9 +81,9 @@ describe('back office "Send back"', () => {
     expect(state('time_entry', first)).toBe('submitted');
 
     grant();
-    expect(() => f.repository.operationalApproveTime(backOffice(), first, 'needs_changes')).toThrow(
-      /reason/i,
-    );
+    const withoutNote = submittedTime('2026-11-17');
+    f.repository.operationalApproveTime(backOffice(), withoutNote, 'needs_changes');
+    expect(state('time_entry', withoutNote)).toBe('needs_changes');
     f.repository.operationalApproveTime(backOffice(), first, 'needs_changes', 'Wrong day');
     expect(state('time_entry', first)).toBe('needs_changes');
     const event = f.sqlite

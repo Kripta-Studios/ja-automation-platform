@@ -1,3 +1,4 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Principal } from '@ja/domain';
 import { AccessDeniedError, ValidationError } from '../../repository.ts';
@@ -156,7 +157,7 @@ export function deleteInvoiceForGood(
   principal: Principal,
   invoiceId: string,
   input: Readonly<{
-    reason: string;
+    reason?: string;
     expectedVersion?: number;
     /** Issued only: the typed invoice number. */
     confirmation?: string;
@@ -166,9 +167,8 @@ export function deleteInvoiceForGood(
   }>,
 ): DeleteForGoodResult {
   assertOwner(sqlite, principal);
-  const reason = String(input.reason ?? '').trim();
-  if (reason.length < 3 || reason.length > 2000)
-    throw new ValidationError('A reason between 3 and 2000 characters is required');
+  const reason = storedAuditReason(input.reason);
+  if (reason.length > 2000) throw new ValidationError('Use a note of at most 2000 characters.');
   const row = invoiceRow(sqlite, invoiceId);
   if (input.expectedVersion !== undefined && Number(row.version) !== input.expectedVersion)
     throw new InvoiceLifecycleBlockedError(

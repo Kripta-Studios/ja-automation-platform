@@ -43,7 +43,7 @@ const copy = {
   viewInvoice: ['View invoice', 'Ver factura', 'Ver fatura'],
   editDraft: ['Edit draft', 'Editar borrador', 'Editar rascunho'],
   discardDraft: ['Discard draft', 'Eliminar borrador', 'Eliminar rascunho'],
-  discardReason: ['Reason for discarding', 'Motivo de la eliminación', 'Motivo da eliminação'],
+  discardReason: ['Note (optional)', 'Nota (opcional)', 'Nota (opcional)'],
   discardExplanation: [
     'Discarding this unissued draft releases its records so you can invoice them again. Issued invoices are retained.',
     'Eliminar este borrador sin emitir libera sus registros para que puedas volver a facturarlos. Las facturas emitidas se conservan.',
@@ -143,7 +143,7 @@ const copy = {
     'Atribuir o emissor revisado',
   ],
   revision: ['Reviewed issuing company', 'Emisor revisado', 'Emissor revisado'],
-  reason: ['Reason', 'Motivo', 'Motivo'],
+  reason: ['Note (optional)', 'Nota (opcional)', 'Nota (opcional)'],
   assign: ['Save issuing authority', 'Guardar emisor del proyecto', 'Salvar emissor do projeto'],
   noRevision: [
     'There is no reviewed revision for this issuing company and period. Register its verified legal details in Finance.',

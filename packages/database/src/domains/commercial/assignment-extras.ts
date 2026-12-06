@@ -518,7 +518,7 @@ function billedUnits(
         WHERE invoice.project_id=? AND invoice.id<>? AND invoice.state NOT IN ('void','cancelled','superseded')
           AND line.source_type='billing_adjustment'
           AND json_extract(line.snapshot_json,'$.extraKind') IS NOT NULL
-          AND json_extract(line.snapshot_json,'$.workerId')=?`,
+          AND COALESCE(json_extract(line.snapshot_json,'$.workerId'),json_extract(line.snapshot_json,'$.worker_id'))=?`,
     )
     .all(projectId, invoiceId, workerId) as BilledRow[];
   const map = new Map<string, Set<string>>();

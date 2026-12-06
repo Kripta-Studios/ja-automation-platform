@@ -396,7 +396,7 @@
         />
         <label
           >{t('Correction reason')}
-          <textarea name="reason" rows="2" minlength="3" maxlength="2000" required
+          <textarea name="reason" rows="2" maxlength="2000"
             >{submittedValue('reason', '')}</textarea
           >
         </label>

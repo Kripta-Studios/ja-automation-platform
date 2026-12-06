@@ -315,14 +315,13 @@ export class MailIdentityRepository {
     userId: string,
     emailInput: string,
     role: Exclude<Role, 'owner_admin'>,
-    reason: string,
+    reason = '',
   ): void {
     requireCanonicalOwner(this.sqlite, principal);
     if (!['worker', 'project_manager', 'finance_admin'].includes(role))
       throw new Error('MAILBOX_ROLE_INVALID');
     const email = normalizeEmail(emailInput);
     if (email === designatedOwnerEmail(this.sqlite)) throw new Error('CANONICAL_OWNER_PROTECTED');
-    if (!reason.trim()) throw new Error('MAILBOX_CHANGE_REASON_REQUIRED');
     transaction(this.sqlite, () => {
       const target = this.sqlite
         .prepare(
@@ -353,12 +352,11 @@ export class MailIdentityRepository {
     principal: Principal,
     userId: string,
     emailInput: string,
-    reason: string,
+    reason = '',
   ): void {
     requireCanonicalOwner(this.sqlite, principal);
     const email = normalizeEmail(emailInput);
     if (email === designatedOwnerEmail(this.sqlite)) throw new Error('CANONICAL_OWNER_PROTECTED');
-    if (!reason.trim()) throw new Error('MAILBOX_CHANGE_REASON_REQUIRED');
     transaction(this.sqlite, () => {
       const target = this.sqlite
         .prepare(
@@ -458,7 +456,7 @@ export class MailIdentityRepository {
     principal: Principal,
     stalwartAccountId: string,
     email: string,
-    reason: string,
+    reason = '',
   ): void {
     requireCanonicalOwner(this.sqlite, principal);
     transaction(this.sqlite, () => {

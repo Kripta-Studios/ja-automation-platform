@@ -148,7 +148,7 @@ const financeInputProblems: Readonly<Record<string, FinanceInputProblem>> = {
     code: 'FINANCE_UNUSED_ISSUER_REPLACEMENT_FIELDS_INVALID',
     key: 'problem.finance.input.unusedIssuerReplacement',
     message:
-      'Choose a reviewed replacement revision and enter a reason of at least five characters.',
+      'Choose a reviewed replacement revision.',
   },
   classifyExpenseCommercially: {
     code: 'FINANCE_EXPENSE_CLASSIFICATION_FIELDS_INVALID',
@@ -1582,7 +1582,7 @@ const canonicalLegalEntityRevisionForm = z.object({
     .trim()
     .regex(/^[A-Za-z]{3}$/u),
   timezone: z.string().trim().min(1).max(100),
-  reason: z.string().trim().min(5).max(2000),
+  reason: z.string().trim().max(2000).default(''),
   idempotencyKey: z.string().trim().min(16).max(240),
 });
 
@@ -1617,7 +1617,7 @@ const assignmentExpensePolicyForm = z.object({
     .union([z.literal(''), z.coerce.number().int().min(1).max(10_000)])
     .optional()
     .transform((value) => (value === '' ? undefined : value)),
-  reason: z.string().trim().min(3).max(2000),
+  reason: z.string().trim().max(2000).default(''),
 });
 
 const reimbursementModeForm = z.enum(['inherit', 'at_cost', 'none']);
@@ -1626,14 +1626,14 @@ const projectReimbursementForm = z.object({
   expectedVersion: z.coerce.number().int().positive(),
   mode: reimbursementModeForm,
   effectiveFrom: z.iso.date(),
-  reason: z.string().trim().min(3).max(2000),
+  reason: z.string().trim().max(2000).default(''),
 });
 const workerReimbursementForm = z.object({
   projectMemberId: z.string().trim().min(1).max(200),
   expectedVersion: z.coerce.number().int().positive(),
   mode: reimbursementModeForm,
   effectiveFrom: z.iso.date(),
-  reason: z.string().trim().min(3).max(2000),
+  reason: z.string().trim().max(2000).default(''),
 });
 
 const rawFinanceActions = {

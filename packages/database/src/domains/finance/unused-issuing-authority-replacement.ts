@@ -1,3 +1,4 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
 import type { Principal } from '@ja/domain';
 import { recordAuditEvent } from '../../core/audit.ts';
 import { canonicalJson, sha256 } from '../../core/canonical-json.ts';
@@ -11,7 +12,7 @@ import type {
 export type UnusedIssuingAuthorityReplacementInput = Readonly<{
   originalAssignmentId: string;
   legalEntityRevisionId: string;
-  reason: string;
+  reason?: string;
   idempotencyKey: string;
 }>;
 
@@ -45,7 +46,7 @@ export function replaceUnusedIssuingAuthority(
   };
   const originalAssignmentId = text(input.originalAssignmentId, 'Original assignment', 1, 200);
   const revisionId = text(input.legalEntityRevisionId, 'Legal entity revision', 1, 200);
-  const reason = text(input.reason, 'Reason', 5, 2000);
+  const reason = text(storedAuditReason(input.reason, 5), 'Reason', 5, 2000);
   const token = text(input.idempotencyKey, 'Idempotency key', 8, 240);
   return deps.transaction(() => {
     const deployment = deps.sqlite
@@ -90,7 +91,7 @@ export function replaceUnusedIssuingAuthority(
           replacement_id: string;
           replacement_assignment_id: string;
           replacement_revision_id: string;
-          reason: string;
+          reason?: string;
           command_id: string;
         }
       | undefined;

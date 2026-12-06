@@ -565,7 +565,7 @@ describe('Client Essential approval lifecycle', () => {
     ).toEqual({ approval_state: 'approved' });
   });
 
-  it('requires a trimmed nonblank reason in schemas and repository boundaries', () => {
+  it('records review decisions with omitted, blank and short notes at both boundaries', () => {
     const value = fixture();
     const timeId = submittedTime(value);
     const expenseId = submittedExpense(value);
@@ -577,37 +577,36 @@ describe('Client Essential approval lifecycle', () => {
         id: timeId,
         type: 'time',
         decision: 'rejected',
-        reason: '   ',
+        reason: ' ',
       }).success,
-    ).toBe(false);
+    ).toBe(true);
     expect(
       reportDecisionSchema.safeParse({
         id: dailyId,
         type: 'daily',
         decision: 'needs_changes',
-        reason: '   ',
       }).success,
-    ).toBe(false);
+    ).toBe(true);
 
     expect(() =>
       value.repository.operationalApproveTime(value.manager, timeId, 'rejected', '   '),
-    ).toThrow(ValidationError);
+    ).not.toThrow();
     expect(() =>
       value.repository.operationalApproveExpense(value.manager, expenseId, 'needs_changes', ' '),
-    ).toThrow(ValidationError);
+    ).not.toThrow();
     expect(() =>
-      value.repository.reviewReport(value.manager, 'daily', dailyId, 'needs_changes', ' '),
-    ).toThrow(ValidationError);
+      value.repository.reviewReport(value.manager, 'daily', dailyId, 'needs_changes', 'x'),
+    ).not.toThrow();
     expect(() =>
-      value.repository.reviewReport(value.manager, 'technical', technicalId, 'needs_changes', ' '),
-    ).toThrow(ValidationError);
+      value.repository.reviewReport(value.manager, 'technical', technicalId, 'needs_changes', 'ok'),
+    ).not.toThrow();
 
     expect(
       value.sqlite.prepare('SELECT approval_state FROM time_entry WHERE id=?').get(timeId),
-    ).toEqual({ approval_state: 'submitted' });
+    ).toEqual({ approval_state: 'rejected' });
     expect(
       value.sqlite.prepare('SELECT approval_state FROM expense WHERE id=?').get(expenseId),
-    ).toEqual({ approval_state: 'submitted' });
+    ).toEqual({ approval_state: 'needs_changes' });
   });
 
   it('stores the reason and exposes the native technical report date in operational reads', () => {

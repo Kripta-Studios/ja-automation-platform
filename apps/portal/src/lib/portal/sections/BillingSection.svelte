@@ -4,6 +4,7 @@
   import { round2Text } from '../ux-round2-copy';
   import ProjectInvoiceComposer from './ProjectInvoiceComposer.svelte';
   import InvoiceQuickCreate, { type AdvancedScope } from './InvoiceQuickCreate.svelte';
+  import { invoiceActionsText } from '../invoice-actions-copy';
   import { quickInvoiceText } from '../billing-quick-invoice-copy';
   import { journeyText } from '../project-invoice-journey';
   import { useAssistantSurfaceRequest } from '../assistant/surface-request.svelte';
@@ -7490,6 +7491,12 @@
                         class="secondary-button"
                         onclick={() => openInvoice(invoice)}>{translate(canManageBilling ? 'Manage' : 'View')}</button
                       >
+                      {#if canManageBilling && ((invoiceStateValue === 'approved' && draftPreview && data.user.role === 'owner_admin') || (invoiceStateValue === 'draft' && draftPreview && !(data.user.role === 'finance_admin' && financeDraftHasKnownLinkedLines(invoice))) || (!isCreditNoteInvoice(invoice) && rowValue(invoice, 'stream_type', 'streamType') !== 'adjustment' && ['issued', 'sent', 'partially_paid', 'paid', 'overdue'].includes(invoiceStateValue)))}
+                        <a class="billing-section__project-line" href={`${base}/app/billing/invoices/${encodeURIComponent(invoiceId)}?lang=${locale}#invoice-remove`}>
+                          {invoiceActionsText(locale, draftPreview ? 'deleteDraft' : 'cancelOnly')}
+                          <span class="sr-only">{rowValue(invoice, 'invoice_number', 'invoiceNumber')}</span>
+                        </a>
+                      {/if}
                     </td>
                   </tr>
                 {/each}
@@ -7991,7 +7998,6 @@
                                 aria-describedby={reversalError('reasonCode', paymentId)
                                   ? `billing-reversal-${paymentId}-reasonCode-error`
                                   : undefined}
-                                required
                                 ><option value="bank_return">{translate('Bank return')}</option
                                 ><option value="duplicate">{translate('Duplicate')}</option><option
                                   value="entry_correction">{translate('Entry correction')}</option
@@ -8013,7 +8019,6 @@
                                 aria-describedby={reversalError('reason', paymentId)
                                   ? `billing-reversal-${paymentId}-reason-error`
                                   : undefined}
-                                required
                               />{#if reversalError('reason', paymentId)}<small
                                   id={`billing-reversal-${paymentId}-reason-error`}
                                   data-field-error-for={`billing-reversal-${paymentId}-reason`}
@@ -8291,9 +8296,7 @@
                       <label
                         >{translate('Correction reason')}<input
                           name="reason"
-                          minlength="3"
                           maxlength="2000"
-                          required
                         /></label
                       >
                       <button type="submit" class="danger">{translate('Discard draft')}</button>
@@ -8321,9 +8324,7 @@
                       <label
                         >{translate('Recalculation reason')}<input
                           name="reason"
-                          minlength="3"
                           maxlength="2000"
-                          required
                         /></label
                       >
                       <button type="submit">{translate('Recalculate and review draft')}</button>
@@ -8355,9 +8356,7 @@
                         <label
                           >{translate('Correction reason')}<input
                             name="reason"
-                            minlength="3"
                             maxlength="2000"
-                            required
                           /></label
                         >
                         <button class="danger">{translate('Discard draft')}</button>
@@ -8626,7 +8625,6 @@
                         <label
                           ><span>{translate('Adjustment reason')}</span><input
                             name="reason"
-                            required
                           /></label
                         >
                         <button type="submit">{translate('Create adjustment')}</button>
@@ -8699,7 +8697,6 @@
                             <label
                               ><span>{translate('Void reason')}</span><input
                                 name="reason"
-                                required
                               /></label
                             >
                             <button type="submit" class="danger">{translate('Void')}</button>

@@ -1,3 +1,4 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
 import { assertLiveSession } from '../../core/authorization.ts';
 import {
   assertOperationalProject,
@@ -877,9 +878,8 @@ export class TimeEntryRepository {
   createCorrectionDraft(principal: Principal, input: TimeEntryCorrectionInput) {
     this.deps.assertActive(principal);
     const requestId = this.deps.assertText(input.requestId, 'Correction request', 200);
-    const reason = this.deps.assertText(input.reason, 'Correction reason', 2000);
-    if (reason.length < 3)
-      throw this.deps.errors.validation('Correction reason must contain at least 3 characters');
+    const reason = String(input.reason ?? '').trim();
+    if (reason.length > 2000) throw this.deps.errors.validation('The note must be 2000 characters or fewer');
     const patch = input.patch ?? {};
     const allowedFields = new Set([
       'workDate',
@@ -1156,7 +1156,7 @@ export class TimeEntryRepository {
           requestId,
           payloadHash,
           principal.userId,
-          reason,
+          storedAuditReason(reason, 3),
           timestamp,
           principal.correlationId ?? newId(),
         );
@@ -1292,8 +1292,6 @@ export class TimeEntryRepository {
   ) {
     this.deps.assertActive(principal);
     const reviewReason = reason?.trim() || undefined;
-    if (decision !== 'approved' && !reviewReason)
-      throw this.deps.errors.validation('A reason is required');
     this.deps.transaction(() => {
       // The project/state/version read must occur after BEGIN IMMEDIATE. A
       // separate SQLite connection can otherwise change a submitted row in

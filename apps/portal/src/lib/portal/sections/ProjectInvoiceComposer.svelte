@@ -5,6 +5,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { moneyText } from '../money-copy';
   import InvoiceAssignmentExtrasEditor from './InvoiceAssignmentExtrasEditor.svelte';
+  import InvoiceHourActions from './InvoiceHourActions.svelte';
   import InvoiceWorkerRates from './InvoiceWorkerRates.svelte';
   import { SectionCard } from '../ui';
   import ProblemNotice from '../ui/ProblemNotice.svelte';
@@ -15,6 +16,8 @@
   import { journeyText, journeyReason, journeyMoney } from '../project-invoice-journey';
   import { localeDecimalHoursFromMinutes } from '../minute-hours';
   import { intervalCopy, intervalLabel, periodRange } from '../interval-copy';
+  import ProjectRecordEditSheet from './ProjectRecordEditSheet.svelte';
+  import { projectRecordsText } from '../project-records-copy';
   import { expenseInvoiceText } from '../expense-invoice-copy';
   import type { InvoiceCompositionSource, InvoiceCompositionSourceRef } from '@ja/database';
 
@@ -161,6 +164,7 @@
     ),
   );
   let inventory = $state<Inventory | null>(null);
+  let sourceEditor = $state<InvoiceCompositionSource | null>(null);
   let selected = $state<string[]>([]);
   let preview = $state<Preview | null>(null);
   let invoice = $state<Invoice | null>(null);
@@ -693,13 +697,19 @@
     if (busy || formBusy || loadedScope !== currentScope) return;
     const element = event.currentTarget as HTMLFormElement;
     if (!element.reportValidity()) return;
+    const fields = new FormData(element);
+    if (fields.has('reason')) {
+      const note = String(fields.get('reason') ?? '').trim();
+      const label = action.endsWith('deleteInvoice') ? 'Invoice draft discarded' : 'Invoice issuer assigned';
+      if (note.length < 5) fields.set('reason', label + (note ? ' · ' + note : ''));
+    }
     formBusy = true;
     feedback = null;
     try {
       const response = await fetch(action, {
         method: 'POST',
         headers: { 'x-sveltekit-action': 'true' },
-        body: new FormData(element),
+        body: fields,
       });
       const result = deserialize(await response.text());
       if (result.type === 'success') {
@@ -1235,9 +1245,7 @@
                       <label
                         >{text('discardReason')}<input
                           name="reason"
-                          minlength="3"
                           maxlength="2000"
-                          required
                           disabled={busy || formBusy || uncertainCreate}
                         /></label
                       >
@@ -1332,6 +1340,21 @@
                   ><span>{source.summary}</span></span
                 ></label
               >
+              {#if source.type === 'time'}
+                <InvoiceHourActions projectId={currentProjectId} {source} {locale} {role}
+                  disabled={busy || formBusy || rateSaving || uncertainCreate || Boolean(invoice)}
+                  onSaving={value => rateSaving = value}
+                  onSaved={async () => {
+                    if (selected.length) await refreshAfterRateSave();
+                    else await loadRecords(true,false);
+                  }} />
+              {/if}
+              {#if source.type === 'expense' && role === 'owner_admin' && !source.containingInvoice && !reserved(source)}
+                <button type="button" class="text-button" disabled={busy || formBusy || !!invoice || !!uncertainCreate}
+                  data-composer-edit-source={source.id} onclick={() => sourceEditor = source}>
+                  {projectRecordsText(locale,'editReceiptSource')}
+                </button>
+              {/if}
               {#if source.selectedDependencies.length > 1}<small>{text('group')}</small>{/if}
               {#if source.type === 'time' && source.selectedDependencies.some((id) => !inventory!.sources.some((row) => row.type === 'time' && row.id === id))}<p
                   class="composer-blocker"
@@ -1629,10 +1652,8 @@
                   ><label
                     >{text('reason')}<input
                       name="reason"
-                      minlength="5"
                       maxlength="500"
                       bind:value={assignmentReason}
-                      required
                     /></label
                   >
                   <button type="submit" class="secondary-button" disabled={formBusy || busy}
@@ -1710,6 +1731,13 @@
     {/if}
   </SectionCard>
 </div>
+
+{#if sourceEditor}
+  <ProjectRecordEditSheet kind="expenses"
+    target={{id:sourceEditor.id,workerName:sourceEditor.workerName,date:sourceEditor.date}}
+    {role} {locale} onclose={() => sourceEditor = null}
+    onchanged={async () => { sourceEditor = null; if (selected.length) await refreshAfterRateSave(); else await loadRecords(true,false); }} />
+{/if}
 
 <style>
   [data-invoice-composer] {

@@ -170,6 +170,35 @@ const pick = (row: Record<string, unknown> | undefined) => ({
 });
 
 describe('Owner expense edit and R1 quantity x unit (migration 0102)', () => {
+  it('changes an approved receipt currency and clears the old conversion and financial amounts', () => {
+    const f = setup();
+    const id = f.approved(12000);
+    f.controls.editExpense(f.owner,editOf(f,id,{currency:'GBP',amountMinor:12000,reason:'x'}));
+    f.repository.classifyExpenseCommercially(f.finance,{
+      expenseId:id,expectedVersion:f.version(id),clientTreatment:'reimbursable',
+      billingTreatment:'reimbursable_at_cost',markupBps:0,taxBps:0,
+      conversion:{projectCurrencyAmountMinor:14400,rate:'1.2',rateBps:12000},
+      reason:'Verify original GBP receipt in EUR',idempotencyKey:'receipt:gbp:verification',
+    });
+    expect(f.row(id)).toMatchObject({currency:'GBP',project_currency_amount_minor:14400,fx_rate_bps:12000});
+    const edit = editOf(f,id,{currency:'USD',amountMinor:12000,vendor:'New vendor',description:'Taxi receipt',reason:''});
+    expect(() => f.controls.editExpense(f.worker,edit)).toThrow();
+    expect(() => f.controls.editExpense(f.owner,{...edit,currency:'???'})).toThrow();
+    const saved = f.controls.editExpense(f.owner,edit);
+    expect(saved.changedFields).toContain('currency');
+    expect(f.row(id)).toMatchObject({
+      currency:'USD',amount_minor:12000,vendor:'New vendor',description:'Taxi receipt',
+      commercial_classification_state:'unclassified',finance_approved_at:null,
+      project_currency_amount_minor:null,fx_rate_bps:null,billing_amount_minor:null,tax_amount_minor:null,
+    });
+    expect(() => f.controls.editExpense(f.owner,edit)).toThrow();
+    const review = f.audits('expense.owner_edit').at(-1)!;
+    const metadata = JSON.parse(review.metadata_json);
+    expect(metadata.before.currency).toBe('GBP');
+    expect(metadata.after.currency).toBe('USD');
+    expect(metadata.classificationReset).toBe(true);
+  });
+
   it('refuses a bare new total on a quantity expense and changes nothing', () => {
     const f = setup();
     const id = f.approved(12_000, QTY);

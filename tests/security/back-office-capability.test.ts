@@ -423,14 +423,11 @@ describe('the removal list is enforced on the server (B1, B9, B10, B15)', () => 
 });
 
 describe('back-office edits of hours (B2-B8)', () => {
-  it('edits waiting hours in place with a reason; the state stays and the audit names the back office', () => {
+  it('edits waiting hours without a note while retaining the approval state and audit actor', () => {
     const { f, grant, backOffice, changes, submittedTime, timeRow, edit } = setup();
     grant();
     const id = submittedTime('2026-11-04', 480);
-    expect(() => changes.editTime(backOffice(), edit(id, { minutes: 540, reason: ' ' }))).toThrow(
-      ValidationError,
-    );
-    const result = changes.editTime(backOffice(), edit(id, { minutes: 540 }));
+    const result = changes.editTime(backOffice(), edit(id, { minutes: 540, reason: ' ' }));
     expect(result).toMatchObject({ outcome: 'saved', changedFields: ['minutes'] });
     expect(timeRow(id)).toMatchObject({ approval_state: 'submitted', minutes: 540 });
     const audit = f.sqlite

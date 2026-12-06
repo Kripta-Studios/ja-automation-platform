@@ -1071,12 +1071,12 @@ const exact: Record<string, readonly [string, string]> = {
     'Digite exatamente o e-mail atual para confirmar esta alteração.',
   ],
   'problem.access.roleChangeFieldsInvalid': [
-    'Selecciona un usuario y un rol, indica un motivo y confirma el correo actual antes de cambiar el acceso.',
-    'Selecione um usuário e uma função, informe um motivo e confirme o e-mail atual antes de alterar o acesso.',
+    'Selecciona un usuario y un rol y confirma el correo actual antes de cambiar el acceso.',
+    'Selecione um usuário e uma função e confirme o e-mail atual antes de alterar o acesso.',
   ],
   'problem.access.offboardFieldsInvalid': [
-    'Selecciona un usuario, indica un motivo y confirma el correo actual antes de quitar el acceso al portal.',
-    'Selecione um usuário, informe um motivo e confirme o e-mail atual antes de remover o acesso ao portal.',
+    'Selecciona un usuario y confirma el correo actual antes de quitar el acceso al portal.',
+    'Selecione um usuário e confirme o e-mail atual antes de remover o acesso ao portal.',
   ],
   'problem.billing.planningDatesInvalid': [
     'Revisa la fecha prevista de emisión, la fecha de cobro y la versión del registro antes de guardar.',
@@ -2647,8 +2647,8 @@ const exact: Record<string, readonly [string, string]> = {
     'O PDF da fatura emitida não está pronto, excede o limite de tamanho do e-mail ou falhou na verificação de integridade. Revise o status do arquivo antes de solicitar o envio.',
   ],
   'problem.billing.deleteReasonInvalid': [
-    'Indica un motivo de eliminación de 3 a 2.000 caracteres antes de descartar esta factura.',
-    'Informe um motivo de exclusão de 3 a 2.000 caracteres antes de descartar esta fatura.',
+    'El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'O motivo é opcional. Use até 2000 caracteres.',
   ],
   'problem.billing.deleteInvoiceIssued': [
     'Esta factura tiene historial de emisión o bloqueo y no se puede descartar. Revísala y usa un proceso autorizado de anulación o ajuste cuando corresponda.',
@@ -3057,8 +3057,8 @@ const exact: Record<string, readonly [string, string]> = {
     'Esta revisão de encerramento não está mais disponível. Revise o encerramento atual.',
   ],
   'problem.closeout.reopenReasonRequired': [
-    'Introduce un motivo de entre 1 y 2000 caracteres antes de reabrir.',
-    'Informe um motivo de 1 a 2000 caracteres antes de reabrir.',
+    'El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'O motivo é opcional. Use até 2000 caracteres.',
   ],
   'problem.closeout.documentSelectionInvalid': [
     'Los documentos seleccionados para el cliente contienen duplicados o superan el número permitido. Revisa la selección.',
@@ -4135,8 +4135,8 @@ const exact: Record<string, readonly [string, string]> = {
     'A solicitação de correção entra em conflito com uma tentativa anterior.',
   ],
   'problem.supplier.timeCorrectionReason': [
-    'El motivo de la corrección debe tener al menos 3 caracteres.',
-    'O motivo da correção deve ter pelo menos 3 caracteres.',
+    'El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'O motivo é opcional. Use até 2000 caracteres.',
   ],
   'problem.supplier.timeCorrectionEmpty': [
     'Cambia al menos un campo operativo antes de crear una corrección.',
@@ -4892,8 +4892,8 @@ const exact: Record<string, readonly [string, string]> = {
     'O documento mudou enquanto este formulário estava aberto. Revise o estado atual antes de tentar outra ação.',
   ],
   'problem.document.archiveReasonRequired': [
-    'Introduce un motivo de archivo de 3 a 500 caracteres.',
-    'Informe um motivo de arquivamento de 3 a 500 caracteres.',
+    'El motivo es opcional. Puedes usar hasta 500 caracteres.',
+    'O motivo é opcional. Use até 500 caracteres.',
   ],
   'problem.document.archiveRequiresCurrentCommitted': [
     'Este documento ya no es un documento vigente y confirmado. Revisa su estado actual antes de archivarlo.',
@@ -5049,8 +5049,8 @@ const exact: Record<string, readonly [string, string]> = {
     'Esta refeição pertence a um par vinculado de rascunhos de horas e refeição. Retire os dois juntos.',
   ],
   'problem.linkedDraft.withdrawInvalid': [
-    'Escribe un motivo de 3 a 2.000 caracteres y revisa las versiones de ambos borradores.',
-    'Informe um motivo de 3 a 2.000 caracteres e revise as versões dos dois rascunhos.',
+    'Revisa la versión actual del borrador. El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'Confira a versão atual do rascunho. O motivo é opcional. Use até 2000 caracteres.',
   ],
   'problem.linkedDraft.withdrawAccessRequired': [
     'No puedes retirar este par vinculado con tu acceso actual.',
@@ -5133,8 +5133,8 @@ const exact: Record<string, readonly [string, string]> = {
     'Nada mudou: edite um campo (data, horas, categoria…) antes de salvar.',
   ],
   'problem.time.correctionReasonInvalid': [
-    'Explica la corrección con entre 3 y 2.000 caracteres.',
-    'Explique a correção com 3 a 2.000 caracteres.',
+    'El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'O motivo é opcional. Use até 2000 caracteres.',
   ],
   'problem.time.correctionRecordUnavailable': [
     'Este registro de horas ya no está disponible. Revisa el registro de horas actual antes de crear una corrección.',
@@ -5318,8 +5318,8 @@ const exact: Record<string, readonly [string, string]> = {
   ],
   'problem.expenseDetail.retainedReason': ['Motivo introducido', 'Motivo informado'],
   'problem.expenseDetail.correctionReasonInvalid': [
-    'Explica la corrección con al menos tres caracteres.',
-    'Explique a correção com pelo menos três caracteres.',
+    'El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'O motivo é opcional. Use até 2000 caracteres.',
   ],
   'problem.expenseDetail.correctionAlreadyExists': [
     'Ya existe un borrador corregido para este gasto. Revisa la corrección existente.',
@@ -5500,8 +5500,8 @@ const exact: Record<string, readonly [string, string]> = {
     'O PDF assinado salvo não pode ser usado nesta versão do relatório. Revise o relatório atual e selecione uma cópia assinada se a aprovação ainda for necessária.',
   ],
   'problem.period.invalidationReasonRequired': [
-    'Escribe un motivo antes de invalidar esta conformidad del cliente.',
-    'Informe um motivo antes de invalidar esta aprovação do cliente.',
+    'Revisa la conformidad seleccionada. El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'Confira a aprovação selecionada. O motivo é opcional. Use até 2000 caracteres.',
   ],
   'problem.period.refreshFieldsInvalid': [
     'Revisa el proyecto, las fechas del período y el idioma antes de recalcular.',
@@ -5672,8 +5672,8 @@ const exact: Record<string, readonly [string, string]> = {
     'Só é possível excluir um rascunho de despesa que nunca foi enviado. Revise o registro ou solicite uma correção.',
   ],
   'problem.expense.crewWithdrawalInvalid': [
-    'Indica un motivo de entre 3 y 2.000 caracteres y revisa la versión actual del borrador.',
-    'Informe um motivo de 3 a 2.000 caracteres e revise a versão atual do rascunho.',
+    'Revisa la versión actual del borrador. El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'Confira a versão atual do rascunho. O motivo é opcional. Use até 2000 caracteres.',
   ],
   'problem.expense.crewWithdrawalAccess': [
     'No puedes retirar este gasto de cuadrilla con tu acceso actual. Contacta con el propietario del proyecto.',
@@ -6198,8 +6198,8 @@ const exact: Record<string, readonly [string, string]> = {
     'Escolha se as horas aprovadas são faturáveis ou não antes de registrar a revisão financeira.',
   ],
   'problem.approval.reasonInvalid': [
-    'Escribe un motivo de revisión de 3 a 2000 caracteres.',
-    'Escreva um motivo de revisão de 3 a 2.000 caracteres.',
+    'El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'O motivo é opcional. Use até 2000 caracteres.',
   ],
   'problem.approval.projectNotActive': [
     'Este proyecto ya no está activo, por lo que no se puede registrar la revisión. Consulta al responsable del proyecto para revisar su estado.',
@@ -6218,8 +6218,8 @@ const exact: Record<string, readonly [string, string]> = {
     'Revise os campos do registro e da decisão antes de registrar esta revisão.',
   ],
   'problem.approval.reviewReasonInvalid': [
-    'Escribe un motivo de revisión de 3 a 2000 caracteres.',
-    'Escreva um motivo de revisão de 3 a 2.000 caracteres.',
+    'El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'O motivo é opcional. Use até 2000 caracteres.',
   ],
   'problem.remedy.returnForCorrection': [
     'Devolver el cambio para corregirlo',
@@ -8434,8 +8434,8 @@ const actionExact: Record<string, readonly [string, string]> = {
     'Este registro já é um rascunho. Abra o registro para editá-lo diretamente.',
   ],
   'action.management.reason': [
-    'Introduce un motivo de corrección de entre 3 y 2000 caracteres.',
-    'Informe um motivo de correção com 3 a 2000 caracteres.',
+    'El motivo es opcional. Puedes usar hasta 2000 caracteres.',
+    'O motivo é opcional. Use até 2000 caracteres.',
   ],
   'action.management.windowOrder': [
     'El final debe ser posterior al inicio. Cambia la fecha y hora de inicio o fin.',
@@ -8849,8 +8849,8 @@ const actionExact: Record<string, readonly [string, string]> = {
   'action.documents.archived': ['Documento archivado.', 'Documento arquivado.'],
   'action.documents.restored': ['Documento restaurado.', 'Documento restaurado.'],
   'action.validation.documentArchive': [
-    'Escribe un motivo de archivo de 3 a 500 caracteres.',
-    'Informe um motivo de arquivamento de 3 a 500 caracteres.',
+    'El motivo es opcional. Puedes usar hasta 500 caracteres.',
+    'O motivo é opcional. Use até 500 caracteres.',
   ],
   'action.documents.uploaded': ['Documento cargado.', 'Documento enviado.'],
   'action.expense.draftSaved': ['Borrador de gasto guardado.', 'Rascunho de despesa salvo.'],
@@ -9390,7 +9390,7 @@ function englishActionMessage(key: string): string {
       'This report has committed attachments. Open the report and use a versioned correction.',
     'action.management.alreadyDraft':
       'This record is already a draft. Open the record to edit it directly.',
-    'action.management.reason': 'Enter a correction reason between 3 and 2000 characters.',
+    'action.management.reason': 'The reason is optional. Use up to 2,000 characters.',
     'action.management.windowOrder':
       'The end must be after the start. Change the start or end date and time.',
     'action.management.activeWorker': 'Select an active worker or project manager.',
@@ -9503,7 +9503,7 @@ function englishActionMessage(key: string): string {
     'action.documents.replaced': 'Corrected version registered.',
     'action.documents.archived': 'Document archived.',
     'action.documents.restored': 'Document restored.',
-    'action.validation.documentArchive': 'Enter an archive reason of 3–500 characters.',
+    'action.validation.documentArchive': 'The reason is optional. Use up to 500 characters.',
     'action.validation.expenseFields': 'Check expense fields.',
     'action.validation.receiptTypeOrSize': 'Receipt must be JPG, PNG or PDF under 10 MB.',
     'action.validation.receiptContent':
@@ -10269,7 +10269,7 @@ const problemEnglish: Record<string, string> = {
   'problem.billing.emailPdfUnavailable':
     'The issued invoice PDF is not ready, exceeds the email size limit, or failed integrity verification. Review its artifact status before requesting email delivery.',
   'problem.billing.deleteReasonInvalid':
-    'Enter a deletion reason of 3 to 2,000 characters before discarding this invoice.',
+    'The reason is optional. Use up to 2,000 characters.',
   'problem.billing.deleteInvoiceIssued':
     'This invoice has issued or locked history and cannot be discarded. Review it and use an authorized void or adjustment workflow where permitted.',
   'problem.billing.deleteVersionedPdf':
@@ -10402,7 +10402,7 @@ const problemEnglish: Record<string, string> = {
   'problem.closeout.revisionNotFound':
     'This closeout revision is no longer available. Review the current closeout.',
   'problem.closeout.reopenReasonRequired':
-    'Enter a reason of 1 to 2000 characters before reopening.',
+    'The reason is optional. Use up to 2,000 characters.',
   'problem.closeout.documentSelectionInvalid':
     'The selected customer attachments contain duplicates or exceed the allowed document count. Review the selection.',
   'problem.closeout.documentUnavailable':
@@ -10815,7 +10815,7 @@ const problemEnglish: Record<string, string> = {
   'problem.supplier.timeFinanceLocked':
     'This time has financial history and cannot be changed here. Contact an Owner about an explicit adjustment.',
   'problem.supplier.timeCorrectionReplay': 'Correction request conflicts with prior replay',
-  'problem.supplier.timeCorrectionReason': 'Correction reason must contain at least 3 characters',
+  'problem.supplier.timeCorrectionReason': 'The reason is optional. Use up to 2,000 characters.',
   'problem.supplier.timeCorrectionEmpty':
     'Change at least one operational field before creating a correction',
   'problem.supplier.statusInvalid': 'Invalid supplier status',
@@ -10937,9 +10937,9 @@ const problemEnglish: Record<string, string> = {
   'problem.access.roleRequired': 'Choose a role before saving.',
   'problem.access.confirmationMismatch': 'Type the current email exactly to confirm this change.',
   'problem.access.roleChangeFieldsInvalid':
-    'Select a user and role, enter a reason, and confirm the current email before changing access.',
+    'Select a user and role and confirm the current email before changing access.',
   'problem.access.offboardFieldsInvalid':
-    'Select a user, enter a reason, and confirm the current email before removing portal access.',
+    'Select a user and confirm the current email before removing portal access.',
   'problem.billing.planningDatesInvalid':
     'Check the planned issue date, collection date, and record version before saving.',
   'problem.billing.streamFieldsInvalid':
@@ -11737,7 +11737,7 @@ const problemEnglish: Record<string, string> = {
     'This document is part of traceable history. Archive or supersede it through the permitted workflow.',
   'problem.document.changed':
     'The document changed while this form was open. Review its current state before trying another action.',
-  'problem.document.archiveReasonRequired': 'Enter an archive reason of 3 to 500 characters.',
+  'problem.document.archiveReasonRequired': 'The reason is optional. Use up to 500 characters.',
   'problem.document.archiveRequiresCurrentCommitted':
     'This document is no longer a current committed document. Review its current state before archiving.',
   'problem.document.sessionExpired':
@@ -11795,7 +11795,7 @@ const problemEnglish: Record<string, string> = {
   'problem.linkedDraft.deleteTogether':
     'This meal belongs to a linked time and meal draft pair. Withdraw both drafts together.',
   'problem.linkedDraft.withdrawInvalid':
-    'Enter a reason of 3 to 2,000 characters and review both draft versions.',
+    'Review the current draft version. The reason is optional. Use up to 2,000 characters.',
   'problem.linkedDraft.withdrawAccessRequired':
     'You cannot withdraw this linked pair under your current access.',
   'problem.linkedDraft.pairUnavailable': 'This linked pair is unavailable. Review both records.',
@@ -11830,7 +11830,7 @@ const problemEnglish: Record<string, string> = {
     'The returned correction changed before the new draft was created. Review the current correction before trying again.',
   'problem.time.correctionAccessRequired':
     'You can no longer create a correction for this time entry under your current access. Contact the project owner to review access.',
-  'problem.time.correctionReasonInvalid': 'Explain the correction in 3 to 2,000 characters.',
+  'problem.time.correctionReasonInvalid': 'The reason is optional. Use up to 2,000 characters.',
   'problem.access.invitationNotOpen':
     'This invitation was already used or revoked. The list has been refreshed.',
   'problem.time.correctionNoChanges':
@@ -11922,7 +11922,7 @@ const problemEnglish: Record<string, string> = {
   'problem.expenseDetail.submitFieldsInvalid': 'Review this expense before submitting it.',
   'problem.expenseDetail.retainedReason': 'Reason entered',
   'problem.expenseDetail.correctionReasonInvalid':
-    'Explain the correction in at least three characters.',
+    'The reason is optional. Use up to 2,000 characters.',
   'problem.expenseDetail.correctionAlreadyExists':
     'A corrected draft already exists for this expense. Review the existing correction.',
   'problem.expenseDetail.correctionStateBlocked':
@@ -12009,7 +12009,7 @@ const problemEnglish: Record<string, string> = {
   'problem.period.signoffRetryUnavailable':
     'The saved signed PDF cannot be used for this report version. Review the current report and select a signed copy if sign-off is still needed.',
   'problem.period.invalidationReasonRequired':
-    'Enter a reason before invalidating this customer sign-off.',
+    'Review the selected sign-off. The reason is optional. Use up to 2,000 characters.',
   'problem.period.refreshFieldsInvalid':
     'Review the project, reporting dates, and language before recalculating.',
   'problem.period.refreshChanged':
@@ -12090,7 +12090,7 @@ const problemEnglish: Record<string, string> = {
   'problem.expense.deleteDraftOnly':
     'Only an expense draft that has never been submitted can be deleted. Review the record or request a correction.',
   'problem.expense.crewWithdrawalInvalid':
-    'Enter a reason of 3 to 2,000 characters and review the current draft version.',
+    'Review the current draft version. The reason is optional. Use up to 2,000 characters.',
   'problem.expense.crewWithdrawalAccess':
     'You cannot withdraw this crew expense under your current access. Contact the project owner.',
   'problem.expense.crewWithdrawalChanged':
@@ -12341,7 +12341,7 @@ const problemEnglish: Record<string, string> = {
     'Choose a valid record and Finance treatment before recording the review.',
   'problem.approval.financeTreatmentRequired':
     'Choose billable or non-billable treatment for approved time before recording Finance review.',
-  'problem.approval.reasonInvalid': 'Write a review reason of 3 to 2,000 characters.',
+  'problem.approval.reasonInvalid': 'The reason is optional. Use up to 2,000 characters.',
   'problem.approval.projectNotActive':
     'This project is no longer Active, so its review cannot be recorded. Contact the project owner to review its status.',
   'problem.approval.safetyEvidenceRequired':
@@ -12350,7 +12350,7 @@ const problemEnglish: Record<string, string> = {
     'Milestones can only be approved or rejected. Choose one of those decisions.',
   'problem.approval.reviewFieldsInvalid':
     'Review the record and decision fields before recording this review.',
-  'problem.approval.reviewReasonInvalid': 'Write a review reason of 3 to 2,000 characters.',
+  'problem.approval.reviewReasonInvalid': 'The reason is optional. Use up to 2,000 characters.',
   'problem.remedy.returnForCorrection': 'Return the change for correction',
   'problem.remedy.reviewApprovalQueue': 'Refresh approval queue',
   'problem.approval.expenseClassificationRequired':

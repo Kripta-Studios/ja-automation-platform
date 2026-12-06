@@ -131,6 +131,7 @@
     {:else if panel?.kind === 'hours' && target}
       <TimeOwnerControls
         id={target.id}
+        startEditing
         version={panel.record.version}
         status={panel.status}
         {role}
@@ -146,6 +147,7 @@
         status={panel.status}
         {role}
         {locale}
+        startEditing
         workerName={panel.workerName}
         record={panel.record}
         onchanged={changed}

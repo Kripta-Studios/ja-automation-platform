@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { externalIncomeEdit } from '../../apps/portal/src/lib/server/external-income-input';
 import {
   AccessDeniedError,
   ConflictError,
@@ -20,6 +21,16 @@ import {
   createFinanceEngineFixture,
   type FinanceEngineFixture,
 } from '../fixtures/finance-engine-fixture.ts';
+
+describe('external income edit request', () => {
+  it.each([undefined, '', ' ', 'x', 'ab'])('accepts an optional reason (%j)', (reason) => {
+    expect(externalIncomeEdit.reason.parse(reason)).toBe(reason?.trim() ?? '');
+  });
+
+  it('limits the length of an optional reason', () => {
+    expect(externalIncomeEdit.reason.safeParse('x'.repeat(2001)).success).toBe(false);
+  });
+});
 
 /**
  * Open point 26 (Álvaro, 2026-12-05): hours or an expense invoiced outside the system stay out

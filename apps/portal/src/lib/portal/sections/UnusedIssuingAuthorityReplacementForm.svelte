@@ -132,10 +132,9 @@
         id={`${prefix}-reason`}
         label={t('Reason')}
         error={fieldError('reason')}
-        required
         data-field="reason"
       >
-        <textarea id={`${prefix}-reason`} name="reason" minlength="5" maxlength="2000" required
+        <textarea id={`${prefix}-reason`} name="reason" maxlength="2000"
           >{retained('reason')}</textarea
         >
       </Field>

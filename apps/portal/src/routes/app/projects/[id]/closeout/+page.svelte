@@ -550,7 +550,6 @@
               <input type="hidden" name="revisionId" value={String(revision.id)} /><Field
                 id="reopen-reason"
                 label={t.reason}
-                required
                 ><input
                   id="reopen-reason"
                   name="reason"
@@ -558,7 +557,6 @@
                   closeoutForm.values?.revisionId === String(revision.id)
                     ? (closeoutForm.values.reason ?? '')
                     : ''}
-                  required
                   maxlength="2000"
                 /></Field
               ><button type="submit">{t.reopen}</button>

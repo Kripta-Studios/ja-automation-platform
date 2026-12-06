@@ -22,7 +22,7 @@ const bodySchema = z
   .object({
     enabled: z.boolean(),
     effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
-    reason: z.string().trim().min(1).max(500),
+    reason: z.string().trim().max(500).default(''),
   })
   .strict();
 

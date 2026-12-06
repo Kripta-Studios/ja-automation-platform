@@ -1870,7 +1870,6 @@ export const reportActions = withOperationalActionNames({
       expenseVersion < 1 ||
       !Number.isInteger(timeVersion) ||
       timeVersion < 1 ||
-      reason.length < 3 ||
       reason.length > 2000
     )
       return actionFail(
@@ -1883,7 +1882,7 @@ export const reportActions = withOperationalActionNames({
           actionName: 'withdrawLinkedDrafts',
           values: { expenseId, reason },
           fieldErrors:
-            reason.length < 3 || reason.length > 2000
+            reason.length > 2000
               ? { reason: ['problem.linkedDraft.withdrawInvalid'] }
               : {},
           remedies: [{ id: 'review_expense' }],
@@ -1953,12 +1952,12 @@ export const reportActions = withOperationalActionNames({
       return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');
     const requestId = String(object.requestId ?? '');
     const reason = String(object.reason ?? '').trim();
-    if (recordType === 'time_entry' && (reason.length < 3 || reason.length > 2000))
+    if (recordType === 'time_entry' && reason.length > 2000)
       return actionFail(
         400,
         'problem.time.correctionReasonInvalid',
         {},
-        'Explain the correction in 3 to 2,000 characters.',
+        'The reason is optional. Use up to 2,000 characters.',
         {
           code: 'TIME_CORRECTION_REASON_INVALID',
           actionName: 'createCorrectionDraft',
@@ -1970,47 +1969,32 @@ export const reportActions = withOperationalActionNames({
     if (
       !['time_entry', 'expense', 'daily_report', 'technical_report'].includes(recordType) ||
       !originalId ||
-      !requestId ||
-      !reason
+      !requestId
     )
       return recordType === 'expense'
         ? actionFail(
             400,
-            !reason
-              ? 'problem.expenseDetail.correctionReasonInvalid'
-              : 'problem.expenseDetail.correctionFieldsInvalid',
+            'problem.expenseDetail.correctionFieldsInvalid',
             {},
-            !reason
-              ? 'Explain the correction in at least three characters.'
-              : 'Review the correction fields and reason before creating a draft.',
+            'Review the correction fields before creating a draft.',
             {
-              code: !reason
-                ? 'EXPENSE_CORRECTION_REASON_INVALID'
-                : 'EXPENSE_CORRECTION_FIELDS_INVALID',
+              code: 'EXPENSE_CORRECTION_FIELDS_INVALID',
               actionName: 'createCorrectionDraft',
               values: safeExpenseCorrectionValues(object),
-              ...(!reason
-                ? { fields: { reason: ['problem.expenseDetail.correctionReasonInvalid'] } }
-                : {}),
-              remedies: [{ id: !reason ? 'enter_reason' : 'review_expense_fields' }],
+              remedies: [{ id: 'review_expense_fields' }],
             },
           )
         : correctionInputFailure(
             'createCorrectionDraft',
             recordType,
-            !reason ? 'problem.correction.reasonRequired' : 'problem.correction.requestInvalid',
-            !reason ? 'CORRECTION_REASON_REQUIRED' : 'CORRECTION_REQUEST_INVALID',
-            !reason
-              ? 'Explain why the corrected draft is needed.'
-              : 'Select a record and provide a new correction request ID.',
+            'problem.correction.requestInvalid',
+            'CORRECTION_REQUEST_INVALID',
+            'Select a record and provide a new correction request ID.',
             object,
             [
-              ...(!['time_entry', 'daily_report', 'technical_report'].includes(recordType)
-                ? ['recordType']
-                : []),
+              ...(!['time_entry', 'daily_report', 'technical_report'].includes(recordType) ? ['recordType'] : []),
               ...(!originalId ? ['originalId'] : []),
               ...(!requestId ? ['requestId'] : []),
-              ...(!reason ? ['reason'] : []),
             ],
           );
     let patch: Record<string, unknown> | undefined;
@@ -2250,45 +2234,28 @@ export const reportActions = withOperationalActionNames({
       !['time_entry', 'expense', 'daily_report', 'technical_report'].includes(recordType) ||
       !correctionId ||
       !Number.isSafeInteger(version) ||
-      reason.length < 3 ||
       (!['time', 'expenses', 'reports'].includes(params.section ?? '') &&
         params.id !== correctionId)
     )
       return recordType === 'expense'
         ? actionFail(
             400,
-            reason.length < 3
-              ? 'problem.expenseDetail.withdrawReasonInvalid'
-              : 'problem.expenseDetail.withdrawFieldsInvalid',
+            'problem.expenseDetail.withdrawFieldsInvalid',
             {},
-            reason.length < 3
-              ? 'Enter at least three characters explaining why you are withdrawing this draft.'
-              : 'Review the correction draft details before withdrawing it.',
+            'Review the correction draft details before withdrawing it.',
             {
-              code:
-                reason.length < 3
-                  ? 'EXPENSE_CORRECTION_WITHDRAW_REASON_INVALID'
-                  : 'EXPENSE_CORRECTION_WITHDRAW_FIELDS_INVALID',
+              code: 'EXPENSE_CORRECTION_WITHDRAW_FIELDS_INVALID',
               actionName: 'withdrawCorrectionDraft',
               values: safeExpenseCorrectionValues(object),
-              ...(reason.length < 3
-                ? { fields: { reason: ['problem.expenseDetail.withdrawReasonInvalid'] } }
-                : {}),
-              remedies: [{ id: reason.length < 3 ? 'enter_reason' : 'review_expense' }],
+              remedies: [{ id: 'review_expense' }],
             },
           )
         : correctionInputFailure(
             'withdrawCorrectionDraft',
             recordType,
-            reason.length < 3
-              ? 'problem.correction.withdrawReasonInvalid'
-              : 'problem.correction.withdrawRequestInvalid',
-            reason.length < 3
-              ? 'CORRECTION_WITHDRAW_REASON_INVALID'
-              : 'CORRECTION_WITHDRAW_REQUEST_INVALID',
-            reason.length < 3
-              ? 'Explain the withdrawal in at least three characters.'
-              : 'Select a corrected draft with its current version before withdrawing it.',
+            'problem.correction.withdrawRequestInvalid',
+            'CORRECTION_WITHDRAW_REQUEST_INVALID',
+            'Select a corrected draft with its current version before withdrawing it.',
             object,
             [
               ...(!['time_entry', 'daily_report', 'technical_report'].includes(recordType)
@@ -2296,7 +2263,6 @@ export const reportActions = withOperationalActionNames({
                 : []),
               ...(!correctionId ? ['correctionId'] : []),
               ...(!Number.isSafeInteger(version) ? ['version'] : []),
-              ...(reason.length < 3 ? ['reason'] : []),
             ],
           );
     const context = openPortalRepository(locals);

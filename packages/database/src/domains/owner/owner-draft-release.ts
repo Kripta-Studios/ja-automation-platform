@@ -159,8 +159,8 @@ export function releaseFromDraftInvoices(
   if (!['edit', 'reopen', 'delete', 'mark_external'].includes(input.cause))
     throw new ValidationError('Invalid release cause');
   const reason = String(input.reason ?? '').trim();
-  if (reason.length < 3 || reason.length > 2000)
-    throw new ValidationError('A reason between 3 and 2000 characters is required');
+  if (reason.length > 2000)
+    throw new ValidationError('The note must be 2000 characters or fewer');
   const holders = draftHolders(sqlite, input.sourceType, input.sourceIds);
   // 2. Refuse before any write.
   for (const holder of holders.values())

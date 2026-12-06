@@ -155,30 +155,18 @@ describe('project action input problems', () => {
   });
 
   it.each([
-    [
-      'transitionClient',
-      { clientId: 'client-1', status: 'closed', version: '1' },
-      'CLIENT_TRANSITION_REASON_REQUIRED',
-      'reason',
-    ],
-    [
-      'transitionProject',
-      { projectId: 'project-1', status: 'closed', version: '1' },
-      'PROJECT_TRANSITION_REASON_REQUIRED',
-      'reason',
-    ],
-    [
-      'archiveClient',
-      { clientId: 'client-1', version: '1' },
-      'CLIENT_TRANSITION_REASON_REQUIRED',
-      'reason',
-    ],
-    [
-      'removeAssignment',
-      { assignmentId: 'assignment-1', version: '1' },
-      'ASSIGNMENT_REMOVAL_REASON_REQUIRED',
-      'reason',
-    ],
+    ['transitionClient', { clientId: 'client-1', status: 'closed', version: '1' }],
+    ['transitionProject', { projectId: 'project-1', status: 'closed', version: '1' }],
+    ['archiveClient', { clientId: 'client-1', version: '1' }],
+    ['removeAssignment', { assignmentId: 'assignment-1', version: '1' }],
+  ] as const)('checks the actual record for %s when a note is omitted', async (action, values) => {
+    fixture();
+    const result = await projectActions[action](event(values));
+    expect(openPortalRepository).toHaveBeenCalled();
+    expect(result.data?.fieldErrors ?? {}).not.toHaveProperty('reason');
+  });
+
+  it.each([
     [
       'updateAssignment',
       { assignmentId: 'assignment-1', version: '' },

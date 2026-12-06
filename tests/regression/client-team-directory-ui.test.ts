@@ -51,10 +51,16 @@ describe('Client Essential client and team directory surfaces', () => {
     expect(source).toContain('data-invitation-result');
     expect(source).toContain('value="offboarded"');
     // T33: offboarding asks once in a styled confirm with the open-work
-    // checklist and a reason for the audit, and offers the mailbox choice inline.
+    // checklist, an optional audit note and the mailbox choice inline.
     expect(source).not.toContain("confirm(mc('removeAccessConfirm'))");
     expect(source).toContain('offboardChecklistBlock');
-    expect(source).toMatch(/name="reason" required/u);
+    const offboardNotes = [...source.matchAll(/\{tc\('statusReason'\)\}(<textarea\b[^>]*>)/gu)];
+    expect(offboardNotes).toHaveLength(2);
+    for (const [, field] of offboardNotes) {
+      expect(field).toContain('name="reason"');
+      expect(field).toContain('maxlength="2000"');
+      expect(field).not.toMatch(/\brequired\b/u);
+    }
     expect(source).toContain('data-offboard-mailbox-choice');
     for (const forbidden of ['client_rate', 'internal_cost', 'compensation', 'amount_minor']) {
       expect(source).not.toContain(forbidden);

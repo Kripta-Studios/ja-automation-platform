@@ -72,7 +72,7 @@
   const word = $derived(
     plan?.confirmation === 'DELETE' ? (locale === 'es' ? 'ELIMINAR' : locale === 'pt' ? 'EXCLUIR' : 'DELETE') : (plan?.confirmation ?? ''),
   );
-  const canDelete = $derived(Boolean(plan && !plan.blockers.length && accepted && reason.trim().length >= 3 && !deleting));
+  const canDelete = $derived(Boolean(plan && !plan.blockers.length && accepted && !deleting));
 
   function money(minor: string, currency: string): string {
     try {

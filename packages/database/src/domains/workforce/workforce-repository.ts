@@ -1295,7 +1295,8 @@ export class WorkforceRepository {
         existing,
         input.endsOn,
       );
-      const reason = this.deps.assertText(input.reason, 'Removal reason', 2000);
+      const reason = String(input.reason ?? '').trim();
+      if (reason.length > 2000) this.deps.errors.validation('Removal reason is too long');
       const resolvedLaterTime = input.resolveLaterTime
         ? this.resolveTimeAfterEnd(
             principal,
@@ -1594,7 +1595,7 @@ export class WorkforceRepository {
           throw this.deps.errors.conflict('Assignment has recorded work and can only be ended');
       }
       this.removeAssignment(principal, id, {
-        reason: input.reason?.trim() || 'Removed by an authorized administrator',
+        reason: input.reason?.trim() ?? '',
         version: input.version,
       });
     });

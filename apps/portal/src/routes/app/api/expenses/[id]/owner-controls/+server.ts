@@ -32,7 +32,7 @@ import { externalIncomeBody, externalIncomeEdit } from '$lib/server/external-inc
  */
 const headers = { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' };
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,199}$/u);
-const reason = z.string().trim().min(3).max(2000);
+const reason = z.string().trim().max(2000).default('');
 const version = z.number().int().min(1);
 const releaseDraft = z.boolean().optional();
 const draftInvoiceId = id.optional();
@@ -43,6 +43,7 @@ const editFields = {
   category: z.string().trim().min(1).max(80),
   vendor: z.string().trim().max(200),
   description: z.string().trim().max(5000),
+  currency: z.string().length(3).optional(),
   amountMinor: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
   // R1 quantity x unit (migration 0102): both numbers, or both null for a plain amount.
   quantity: z.number().int().min(1).max(999).nullable().optional(),
@@ -161,6 +162,7 @@ export const POST: RequestHandler = async ({ locals, request, url, params }) => 
         vendor: input.vendor,
         description: input.description,
         amountMinor: input.amountMinor,
+        currency: input.currency,
         quantity: input.quantity,
         unitAmountMinor: input.unitAmountMinor,
         assignmentExtraItemId: input.assignmentExtraItemId,

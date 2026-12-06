@@ -610,7 +610,7 @@
             <input type="hidden" name="timeVersion" value={data.ownDraft.version} />
             <label
               ><span>{t('Why withdraw both drafts?')}</span>
-              <input name="reason" required minlength="3" maxlength="2000" />
+              <input name="reason" maxlength="2000" />
             </label>
             <button type="submit" class="destructive-button"
               >{t('Withdraw time and meal drafts')}</button
@@ -627,7 +627,7 @@
           <input type="hidden" name="timeVersion" value={data.linkedPair.timeVersion} />
           <label
             ><span>{t('Why withdraw both drafts?')}</span>
-            <input name="reason" required minlength="3" maxlength="2000" />
+            <input name="reason" maxlength="2000" />
           </label>
           <button type="submit" class="destructive-button"
             >{t('Withdraw time and meal drafts')}</button
@@ -685,9 +685,7 @@
                 id="time-withdraw-reason"
                 name="reason"
                 value={withdrawProblem ? String(formValues.reason ?? '') : ''}
-                minlength="3"
                 maxlength="2000"
-                required
               /></label
             >
             <button type="submit" class="destructive-button"

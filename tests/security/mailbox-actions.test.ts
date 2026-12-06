@@ -123,7 +123,6 @@ describe('mailbox privileged operations', () => {
     const command = {
       stalwartAccountId: workerMailbox.id,
       password: 'LongPassword!23',
-      reason: 'Owner requested rotation',
       email: workerMailbox.email,
       confirmation: workerMailbox.email,
       idempotencyKey: '22222222-2222-4222-8222-222222222222',

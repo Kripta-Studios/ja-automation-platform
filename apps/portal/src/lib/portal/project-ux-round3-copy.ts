@@ -174,9 +174,9 @@ const copy = {
     'Volta para Ativo: é possível lançar horas e despesas de novo.',
   ],
   reactivateReason: [
-    'Why reactivate? (required)',
-    '¿Por qué reactivar? (obligatorio)',
-    'Por que reativar? (obrigatório)',
+    'Why reactivate? (optional)',
+    '¿Por qué reactivar? (opcional)',
+    'Por que reativar? (opcional)',
   ],
   closeDate: ['Close date', 'Fecha de cierre', 'Data de encerramento'],
   // Plan 04-invoicing.md section 2: the save skipped the invoice part (no company in the currency).
@@ -235,7 +235,7 @@ const copy = {
   ],
   archivedOn: ['Archived {date} by {name}', 'Archivado el {date} por {name}', 'Arquivado em {date} por {name}'],
   restoreDocument: ['Restore document', 'Restaurar documento', 'Restaurar documento'],
-  restoreReason: ['Why restore? (required)', '¿Por qué restaurar? (obligatorio)', 'Por que restaurar? (obrigatório)'],
+  restoreReason: ['Why restore? (optional)', '¿Por qué restaurar? (opcional)', 'Por que restaurar? (opcional)'],
   // Permanent deletion
   dangerTitle: ['Delete permanently', 'Eliminar definitivamente', 'Excluir definitivamente'],
   dangerProjectBody: [

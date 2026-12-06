@@ -138,6 +138,16 @@ function issueLabor(env: ReturnType<typeof setup>, key: string) {
   return issued;
 }
 
+it('links a recorded hour to the invoice that holds it and preserves the actual description', () => {
+  const env = setup();
+  const id = env.time(period.periodStart,60);
+  const scope = {projectId:env.f.project.id,...period};
+  const get = () => quickInvoicePreview(env.context(env.owner),scope).hourRecords?.find(row => row.id === id);
+  expect(get()).toMatchObject({workerId:env.worker.userId,category:'regular',financeAccepted:true,containingInvoice:null,invoicedOutside:false});
+  const issued = issueLabor(env,'hour-row-issued');
+  expect(get()).toMatchObject({id,category:'regular',summary:'Final billing labor',containingInvoice:{id:issued.invoiceId,state:'issued'}});
+});
+
 describe('F1 expense terms after issued labor invoices', () => {
   it('classifies an expense dated inside an issued labor-only period, from the earliest un-invoiced expense', () => {
     const env = setup();
@@ -427,7 +437,7 @@ describe('R3 F1 client conversion never rewrites the worker reimbursement (invar
 });
 
 describe('R3 F2 drafts and returned expenses are not on the invoice', () => {
-  it('lists and decides only sent expenses; a worker draft is refused, the owner may decide his own', () => {
+  it('lists worker drafts without selecting or deciding them, and allows the owner to decide their own draft', () => {
     const env = setup();
     const { f, finance, owner, expense, sent, context, version } = env;
     const rule = f.repository.createBillingRule(finance, {
@@ -443,7 +453,9 @@ describe('R3 F2 drafts and returned expenses are not on the invoice', () => {
     const preview = quickInvoicePreview(context(owner), { projectId: f.project.id, ...period, billingRuleId: rule.id });
     const listed = preview.expenseRows.map((row) => row.ref.id);
     expect(listed).toContain(ready.id);
-    expect(listed).not.toContain(draft.id);
+    expect(preview.expenseRows.find((row) => row.ref.id === draft.id)).toMatchObject({
+      approvalState: 'draft', selected: false,
+    });
     expect(preview.expenseRowsTotal).toBe(listed.length);
     const decide = preview.attention.find((item) => item.kind === 'expenseTreatment');
     expect(decide?.expenseIds ?? []).not.toContain(draft.id);

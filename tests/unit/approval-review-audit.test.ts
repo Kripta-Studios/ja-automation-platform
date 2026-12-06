@@ -138,7 +138,7 @@ describe('approval review action audit', () => {
     });
   });
 
-  it('reports a missing report reason beside the field', async () => {
+  it('records a report sent back for changes without a note', async () => {
     const result = await submit('reviewReport', {
       type: 'technical',
       id: reportId,
@@ -146,15 +146,16 @@ describe('approval review action audit', () => {
       reason: '',
     });
     expect(result).toMatchObject({
-      status: 400,
-      data: {
-        code: 'APPROVAL_REVIEW_REASON_REQUIRED',
-        values: { reason: '' },
-        fieldErrors: { reason: ['problem.approval.reasonRequired'] },
-        remedies: [{ id: 'enter_reason' }],
-      },
+      success: true,
+      messageKey: 'action.approvals.reportReviewRecorded',
     });
-    expect(repository.reviewReport).not.toHaveBeenCalled();
+    expect(repository.reviewReport).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'project_manager' }),
+      'technical',
+      reportId,
+      'needs_changes',
+      undefined,
+    );
   });
 
   it.each([

@@ -70,6 +70,7 @@
     record,
     approved = true,
     waiting = false,
+    startEditing = false,
     onchanged,
   }: {
     id: string;
@@ -90,6 +91,7 @@
     approved?: boolean;
     /** R2: waiting hours (Owner): the edit form also offers "Save and approve". */
     waiting?: boolean;
+    startEditing?: boolean;
     /**
      * R2 follow-up: the panel inside the project tab's edit sheet. Called after every saved
      * change instead of leaving the page (delete, reopen); the sheet reloads the list.
@@ -234,10 +236,6 @@
     const form = formKey(operation);
     done = null;
     extend = null;
-    if (reason.trim().length < 3) {
-      fail(form, c('reasonRequired'), 'reason');
-      return;
-    }
     busy = operation;
     activeForm = form;
     invalidField = null;
@@ -448,11 +446,11 @@
     message = '';
   }
   const reasonFixed = (form: FormKey) => (event: Event & { currentTarget: HTMLInputElement }) =>
-    fieldFixed(form, 'reason', event.currentTarget.value.trim().length >= 3);
+    fieldFixed(form, 'reason', event.currentTarget.value.trim().length <= 2000);
   const hoursFixed = () =>
     fieldFixed('edit', editUseTimes ? 'times' : 'hours', editMinutes !== null);
   function submitManage(operation: 'reopen' | 'delete') {
-    if (operation === 'delete' && manageReason.trim().length >= 3 && !confirm(c('deleteConfirm')))
+    if (operation === 'delete' && !confirm(c('deleteConfirm')))
       return;
     void send(operation, {}, manageReason);
   }
@@ -575,8 +573,7 @@
                     name="reason"
                     maxlength="2000"
                     autocomplete="off"
-                    required
-                    minlength="3"
+                    
                     placeholder={c('reasonPlaceholder')}
                     aria-invalid={bad('revert_external', 'reason') || undefined}
                     aria-describedby={bad('revert_external', 'reason')
@@ -639,8 +636,7 @@
                     name="reason"
                     maxlength="2000"
                     autocomplete="off"
-                    required
-                    minlength="3"
+                    
                     placeholder={c('reasonPlaceholder')}
                     aria-invalid={bad('mark_external', 'reason') || undefined}
                     aria-describedby={bad('mark_external', 'reason')
@@ -678,7 +674,7 @@
       {/if}
 
       {#if isOwner || status.backOffice}
-        <details class="otc-block" open={waiting || activeForm === 'edit'}>
+        <details class="otc-block" open={startEditing || waiting || activeForm === 'edit'}>
           <summary>{waiting ? c('actEditApprove') : c('editTitle')}</summary>
           <div class="otc-body">
             <p class="otc-help">{waiting ? c('helpEditApprove') : c('editIntro')}</p>
@@ -781,8 +777,7 @@
                     name="reason"
                     maxlength="2000"
                     autocomplete="off"
-                    required
-                    minlength="3"
+                    
                     placeholder={c('reasonPlaceholder')}
                     aria-invalid={bad('edit', 'reason') || undefined}
                     aria-describedby={bad('edit', 'reason') ? messageId('edit') : undefined}
@@ -858,8 +853,7 @@
                     name="reason"
                     maxlength="2000"
                     autocomplete="off"
-                    required
-                    minlength="3"
+                    
                     placeholder={c('reasonPlaceholder')}
                     aria-invalid={bad('manage', 'reason') || undefined}
                     aria-describedby={bad('manage', 'reason') ? messageId('manage') : undefined}

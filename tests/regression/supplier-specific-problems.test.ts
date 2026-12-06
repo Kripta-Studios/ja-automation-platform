@@ -120,7 +120,7 @@ describe('supplier action specific problems', () => {
     });
   });
 
-  it('points to supplier selection and correction request fields', async () => {
+  it('requires supplier selection and a correction request, and checks session access when the note is omitted', async () => {
     const { fixture } = setup();
     expect(
       await submit('addTechnician', {
@@ -159,11 +159,8 @@ describe('supplier action specific problems', () => {
         durationHours: '1',
       }),
     ).toMatchObject({
-      status: 400,
-      data: {
-        code: 'SUPPLIER_CORRECTION_REASON_REQUIRED',
-        fieldErrors: { reason: ['problem.supplier.correctionReasonRequired'] },
-      },
+      status: 403,
+      data: { code: 'SUPPLIER_SESSION_EXPIRED', fieldErrors: {} },
     });
   });
 

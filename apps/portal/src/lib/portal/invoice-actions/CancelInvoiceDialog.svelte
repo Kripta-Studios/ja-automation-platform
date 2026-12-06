@@ -29,6 +29,7 @@
     sentTo = null,
     paymentsHref,
     creditNoteHref,
+    openReplacement = true,
     open = $bindable(false),
     ondone,
   }: {
@@ -40,6 +41,7 @@
     sentTo?: string | null;
     paymentsHref: string;
     creditNoteHref: string;
+    openReplacement?: boolean;
     open?: boolean;
     ondone?: (message: string) => void;
   } = $props();
@@ -49,14 +51,14 @@
   const api = $derived(`${base}/app/api/invoices/${encodeURIComponent(invoiceId)}/cancel-and-replace`);
 
   let dialog = $state<HTMLDialogElement>();
-  let reasonInput = $state<HTMLTextAreaElement>();
+
   let reason = $state('');
   let released = $state<ReleasedCounts | null>(null);
   let previewSentTo = $state<string | null>(null);
   let busy = $state(false);
   let block = $state<CancelBlock | null>(null);
   let failure = $state('');
-  let reasonError = $state(false);
+
   let idempotencyKey = '';
 
   const body = $derived(cancelBodyText(locale, released));
@@ -65,10 +67,10 @@
   $effect(() => {
     if (!dialog) return;
     if (open && !dialog.open) {
-      reason = t('cancelReasonDefault');
+      reason = openReplacement ? t('cancelReasonDefault') : '';
       block = null;
       failure = '';
-      reasonError = false;
+
       released = null;
       previewSentTo = null;
       idempotencyKey = cancelIdempotencyKey(invoiceId, version);
@@ -108,11 +110,6 @@
   async function confirm(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (busy) return;
-    if (reason.trim().length < 3) {
-      reasonError = true;
-      reasonInput?.focus();
-      return;
-    }
     busy = true;
     failure = '';
     block = null;
@@ -142,7 +139,7 @@
       const message = t('cancelledDone', { number: result.cancelledNumber || invoiceNumber });
       ondone?.(message);
       open = false;
-      if (result.newInvoice) await goto(replacementHref(base, locale, result.newInvoice));
+      if (openReplacement && result.newInvoice) await goto(replacementHref(base, locale, result.newInvoice));
       else await invalidateAll();
     } catch {
       failure = t('cancelFailed');
@@ -156,13 +153,14 @@
   bind:this={dialog}
   class="cancel-invoice-dialog no-print"
   aria-labelledby="cancel-invoice-title"
-  aria-describedby="cancel-invoice-body"
+  aria-describedby="cancel-invoice-body cancel-invoice-finance"
   onclose={() => (open = false)}
   data-invoice-cancel-dialog
 >
   <form method="dialog" onsubmit={confirm} novalidate>
     <h2 id="cancel-invoice-title">{t('cancelConfirm', { number: invoiceNumber })}</h2>
     <p id="cancel-invoice-body" data-invoice-cancel-body>{body ?? t('cancelHelp')}</p>
+    <p id="cancel-invoice-finance">{t('cancelFinance')}</p>
     {#if recipient}
       <p class="cancel-invoice-dialog__warning" data-invoice-cancel-sent>
         {t('cancelSent', { name: recipient })}
@@ -171,23 +169,14 @@
     <label class="cancel-invoice-dialog__field">
       <span>{t('cancelReason')}</span>
       <textarea
-        bind:this={reasonInput}
         bind:value={reason}
         name="reason"
         rows="2"
         maxlength="2000"
-        required
-        aria-invalid={reasonError}
-        aria-describedby={reasonError ? 'cancel-invoice-reason-error' : undefined}
-        oninput={() => (reasonError = false)}
         data-invoice-cancel-reason
       ></textarea>
     </label>
-    {#if reasonError}
-      <p id="cancel-invoice-reason-error" class="cancel-invoice-dialog__error" role="alert">
-        {t('cancelReasonEmpty')}
-      </p>
-    {/if}
+
     {#if block}
       <div class="cancel-invoice-dialog__block" role="alert" data-invoice-cancel-block={block.code}>
         <p>{block.message}</p>

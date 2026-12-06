@@ -727,7 +727,7 @@ export const actions: Actions = {
     const attachment = z
       .object({
         conformityId: z.string().trim().min(1).max(200),
-        reason: z.string().trim().min(1).max(2000),
+        reason: z.string().trim().max(2000).default(''),
       })
       .strict()
       .safeParse({
@@ -752,7 +752,7 @@ export const actions: Actions = {
         400,
         'PERIOD_SIGNOFF_FIELDS_INVALID',
         'problem.period.signoffFieldsInvalid',
-        'Review the signer details, signature date, and attachment reason. Reattach the signed PDF if it was selected.',
+        'Review the signer details and signature date. Reattach the signed PDF if it was selected.',
         'sign',
         values,
         'reattach_signed_pdf',
@@ -934,7 +934,7 @@ export const actions: Actions = {
             400,
             'PERIOD_SIGNOFF_FIELDS_INVALID',
             'problem.period.signoffFieldsInvalid',
-            'Review the signer details, signature date, and attachment reason. Reattach the signed PDF if it was selected.',
+            'Review the signer details and signature date. Reattach the signed PDF if it was selected.',
             'sign',
             values,
             'reattach_signed_pdf',
@@ -1048,20 +1048,22 @@ export const actions: Actions = {
     const parsed = z
       .object({
         conformityId: z.string().trim().min(1).max(200),
-        reason: z.string().trim().min(1).max(2000),
+        reason: z.string().trim().max(2000).default(''),
       })
       .strict()
       .safeParse(object);
     if (!parsed.success)
       return periodProblem(
         400,
-        'PERIOD_SIGNOFF_INVALIDATION_REASON_REQUIRED',
-        'problem.period.invalidationReasonRequired',
-        'Enter a reason before invalidating this customer sign-off.',
+        'PERIOD_SIGNOFF_FIELDS_INVALID',
+        'problem.period.signoffFieldsInvalid',
+        'Review the selected sign-off and keep any note within 2000 characters.',
         'invalidateSignoff',
         values,
         'review_signoff',
-        { reason: ['Please complete this field.'] },
+        Object.fromEntries(parsed.error.issues.map(issue => [String(issue.path[0]), [
+          issue.path[0] === 'reason' ? 'The note is limited to 2000 characters.' : 'Choose a sign-off.',
+        ]])),
       );
     const opened = openPeriodContext(locals, 'invalidateSignoff', values);
     if (opened.failure) return opened.failure;

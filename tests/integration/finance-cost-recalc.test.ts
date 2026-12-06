@@ -241,12 +241,9 @@ describe('recalculate cost with today\'s rules', () => {
     expect(revisionRows(f, invoiceId).map((row) => row.cost_revision)).toEqual([1]);
   });
 
-  it('needs a reason and refuses a back office with pay hidden, the auditor and project managers', () => {
+  it('accepts an omitted note and enforces pay visibility and role restrictions', () => {
     const f = khs();
     const invoiceId = issuedBeforeR4(f);
-    expect(() =>
-      recalculateInvoiceCost(f.sqlite, f.owner, { invoiceId, reason: '  ', requestKey: 'recalc-request-0006' }),
-    ).toThrow(/why/u);
     const access = new BackOfficeAccess(f.sqlite);
     const grant = (seesWorkerPay: boolean) =>
       access.set(f.owner, {
@@ -277,7 +274,7 @@ describe('recalculate cost with today\'s rules', () => {
     // With "sees worker pay" on, the back office may.
     grant(true);
     expect(
-      recalculateInvoiceCost(f.sqlite, backOffice(), { invoiceId, reason: 'x', requestKey: 'recalc-request-0009' })
+      recalculateInvoiceCost(f.sqlite, backOffice(), { invoiceId, requestKey: 'recalc-request-0009' })
         .costRevision,
     ).toBe(2);
   });

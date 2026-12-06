@@ -182,7 +182,7 @@ describe('Client Essential CORE-02 clients, projects and assignments', () => {
       clientId: value.client.id,
       status: 'archived',
       version: current.version,
-      reason: 'Client account closed for the test lifecycle',
+      reason: 'x',
     });
     expect(archived.status).toBe('archived');
     expect(value.repository.listClients(value.owner)).toEqual(
@@ -204,7 +204,7 @@ describe('Client Essential CORE-02 clients, projects and assignments', () => {
       clientId: value.client.id,
       status: 'restore',
       version: archived.version,
-      reason: 'Client account reopened',
+      reason: '',
     });
     expect(restored.status).toBe('active');
     expect(
@@ -215,8 +215,8 @@ describe('Client Essential CORE-02 clients, projects and assignments', () => {
         .all(value.client.id),
     ).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ from_state: 'active', to_state: 'archived' }),
-        expect.objectContaining({ from_state: 'archived', to_state: 'active' }),
+        expect.objectContaining({ from_state: 'active', to_state: 'archived', reason: 'Note: x' }),
+        expect.objectContaining({ from_state: 'archived', to_state: 'active', reason: null }),
       ]),
     );
   });
@@ -654,31 +654,29 @@ describe('Client Essential CORE-02 clients, projects and assignments', () => {
     expect(row.actual_end_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it('requires nonblank reasons for material lifecycle transitions', () => {
+  it('records client and project transitions without an operator note', () => {
     const value = fixture();
-    const client = value.sqlite
-      .prepare('SELECT version FROM client WHERE id=?')
-      .get(value.client.id) as { version: number };
-    expect(() =>
-      value.repository.transitionClient(value.owner, {
-        clientId: value.client.id,
-        status: 'archived',
-        version: client.version,
-        reason: '   ',
-      }),
-    ).toThrow(ValidationError);
+    const version = (table: 'client' | 'project', id: string) =>
+      Number(value.sqlite.prepare(`SELECT version FROM ${table} WHERE id=?`).get(id)!.version);
+    const project = value.repository.transitionProject(value.owner, {
+      projectId: value.project.id,
+      status: 'closing',
+      version: version('project', value.project.id),
+    });
+    const client = value.repository.transitionClient(value.owner, {
+      clientId: value.client.id,
+      status: 'archived',
+      version: version('client', value.client.id),
+      reason: '   ',
+    });
+    expect(project.status).toBe('closing');
+    expect(client.status).toBe('archived');
+    for (const [type, id, status] of [['project', value.project.id, 'closing'], ['client', value.client.id, 'archived']] as const) {
+      expect(value.sqlite.prepare(
+        'SELECT actor_user_id,reason FROM entity_lifecycle_event WHERE entity_type=? AND entity_id=? AND to_state=?',
+      ).get(type, id, status)).toEqual({ actor_user_id: value.owner.userId, reason: null });
+    }
 
-    const project = value.sqlite
-      .prepare('SELECT version FROM project WHERE id=?')
-      .get(value.project.id) as { version: number };
-    expect(() =>
-      value.repository.transitionProject(value.owner, {
-        projectId: value.project.id,
-        status: 'closing',
-        version: project.version,
-        reason: '',
-      }),
-    ).toThrow(ValidationError);
   });
 
   it('protects client bill-to truth when a sole billing contact is demoted or deleted', () => {

@@ -120,7 +120,7 @@ export type CostRecalcResult = Readonly<{
 
 export type CostRecalcInput = Readonly<{
   invoiceId: string;
-  reason: string;
+  reason?: string;
   /** Idempotency key chosen by the client for this click (8-120 safe characters). */
   requestKey: string;
   /** The revision the preview showed; a different current revision answers 409. */
@@ -129,7 +129,7 @@ export type CostRecalcInput = Readonly<{
 
 export type CostRecalcBulkInput = Readonly<{
   invoiceIds: readonly string[];
-  reason: string;
+  reason?: string;
   requestKey: string;
 }>;
 
@@ -371,7 +371,6 @@ function uniqueIds(invoiceIds: readonly string[]): string[] {
 
 function cleanReason(reason: unknown): string {
   const text = typeof reason === 'string' ? reason.trim() : '';
-  if (!text) throw new ValidationError('Write why you recalculate the cost');
   if (text.length > 500) throw new ValidationError('The reason is too long (500 characters at most)');
   return text;
 }
@@ -471,7 +470,7 @@ function recalculateOne(
     noPayCount,
     unconvertedCount,
     lineCount,
-    reason: input.reason,
+    reason: input.reason || null,
     actorRole: principal.role,
     requestKey: input.requestKey,
     payloadHash,

@@ -139,14 +139,14 @@ function closeoutFailure(
       'problem.closeout.revisionNotFound',
       'This closeout revision is no longer available. Review the current closeout.',
     );
-  if (message === 'Reopen reason is required')
+  if (message === 'Reopen reason is too long')
     return make(
       400,
-      'CLOSEOUT_REOPEN_REASON_REQUIRED',
+      'CLOSEOUT_REOPEN_REASON_TOO_LONG',
       'problem.closeout.reopenReasonRequired',
-      'Enter a reason of 1 to 2000 characters before reopening.',
+      'The reopen note is optional. Use up to 2000 characters.',
       { reason: ['problem.closeout.reopenReasonRequired'] },
-      [{ id: 'enter_reason', projectId }],
+      [{ id: 'review_closeout', projectId }],
     );
   if (message === 'Customer attachment selection is invalid')
     return make(

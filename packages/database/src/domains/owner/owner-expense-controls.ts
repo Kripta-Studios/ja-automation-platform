@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { isStrictIsoCalendarDate } from '@ja/billing-engine';
+import { isCurrency, isStrictIsoCalendarDate } from '@ja/billing-engine';
 import { newId, type Principal } from '@ja/domain';
 import { AccessDeniedError, ConflictError, ValidationError } from '../../repository.ts';
 import { assertLiveSession } from '../../core/authorization.ts';
@@ -262,6 +262,7 @@ export type OwnerExpenseEditInput = Readonly<{
    * computed) or both are cleared with null for a plain amount.
    */
   amountMinor?: number;
+  currency?: string;
   /** R1 quantity x unit: undefined keeps both, null clears both (plain amount). */
   quantity?: number | null;
   unitAmountMinor?: number | null;
@@ -396,8 +397,8 @@ function chunks<T>(values: ReadonlyArray<T>): T[][] {
 
 function cleanReason(value: string): string {
   const reason = String(value ?? '').trim();
-  if (reason.length < 3 || reason.length > 2000)
-    throw new ValidationError('A reason between 3 and 2000 characters is required');
+  if (reason.length > 2000)
+    throw new ValidationError('The note must be 2000 characters or fewer');
   return reason;
 }
 
@@ -1636,6 +1637,7 @@ export class OwnerExpenseControls {
       category: string;
       vendor: string;
       description: string;
+      currency?: string;
       amountMinor?: number;
       quantity?: number | null;
       unitAmountMinor?: number | null;
@@ -1665,6 +1667,10 @@ export class OwnerExpenseControls {
     const description = String(values.description ?? '').trim();
     if (description.length > 5000)
       throw new ValidationError('Enter a description of up to 5000 characters');
+    const currency = values.currency ?? row.currency;
+    if (!isCurrency(currency)) throw new ValidationError('Choose a supported currency');
+    if (currency !== row.currency && values.amountMinor === undefined && values.unitAmountMinor == null)
+      throw new ValidationError('Enter the receipt amount in the selected currency');
     const amounts = this.editAmounts(row, values);
     const before = {
       spent_on: row.spent_on,
@@ -1672,6 +1678,7 @@ export class OwnerExpenseControls {
       vendor: row.vendor ?? '',
       description: row.description ?? '',
       amount_minor: Number(row.amount_minor),
+      currency: row.currency,
       quantity: row.quantity == null ? null : Number(row.quantity),
       unit_amount_minor: row.unit_amount_minor == null ? null : Number(row.unit_amount_minor),
       assignment_extra_item_id: (row.assignment_extra_item_id as string | null) ?? null,
@@ -1683,6 +1690,7 @@ export class OwnerExpenseControls {
       vendor,
       description,
       amount_minor: amounts.amountMinor,
+      currency,
       quantity: amounts.quantity,
       unit_amount_minor: amounts.unitAmountMinor,
       assignment_extra_item_id: amounts.assignmentExtraItemId,
@@ -1715,6 +1723,7 @@ export class OwnerExpenseControls {
     // change is a money change like the total.
     const moneyOrDate = changedFields.some(
       (field) =>
+        field === 'currency' ||
         field === 'amount_minor' ||
         field === 'spent_on' ||
         field === 'quantity' ||
@@ -1741,7 +1750,8 @@ export class OwnerExpenseControls {
     const classified = CLASSIFIED.includes(row.commercial_classification_state);
     // A new amount or date makes the stored conversion and billing amounts wrong: they are
     // cleared and the expense goes back to classification and Finance review (section 9.4).
-    const resetClassification = moneyOrDate && classified;
+    const currencyChanged = after.currency !== before.currency;
+    const resetClassification = (moneyOrDate && classified) || currencyChanged;
     const treatmentChanged = after.client_treatment !== before.client_treatment;
     // The Extras item link is a product of the classification: a reset clears it unless the
     // Owner chose the item in this edit.
@@ -1750,13 +1760,14 @@ export class OwnerExpenseControls {
     const timestamp = new Date().toISOString();
     const result = this.sqlite
       .prepare(
-        `UPDATE expense SET spent_on=?,category=?,vendor=?,description=?,amount_minor=?,
+        `UPDATE expense SET spent_on=?,category=?,vendor=?,description=?,amount_minor=?,currency=?,
             quantity=?,unit_amount_minor=?,assignment_extra_item_id=?,
             client_treatment=CASE WHEN ?=1 THEN ? ELSE client_treatment END,
             reimbursement_amount_minor=CASE
               WHEN ?=0 THEN reimbursement_amount_minor
               WHEN reimbursement_override=1 THEN ?
               WHEN reimbursement_override=0 THEN 0
+              WHEN ?=1 THEN CASE WHEN who_paid='worker' AND expense_policy_required=0 AND ?=(SELECT currency FROM project WHERE id=expense.project_id) THEN ? ELSE NULL END
               WHEN expense_policy_required=1 THEN reimbursement_amount_minor
               WHEN who_paid='worker'
                 AND currency=(SELECT currency FROM project WHERE id=expense.project_id)
@@ -1780,12 +1791,16 @@ export class OwnerExpenseControls {
         after.vendor,
         after.description,
         after.amount_minor,
+        after.currency,
         after.quantity,
         after.unit_amount_minor,
         after.assignment_extra_item_id,
         treatmentChanged && !classified ? 1 : 0,
         after.client_treatment,
-        after.amount_minor !== before.amount_minor ? 1 : 0,
+        after.amount_minor !== before.amount_minor || currencyChanged ? 1 : 0,
+        after.amount_minor,
+        currencyChanged ? 1 : 0,
+        after.currency,
         after.amount_minor,
         after.amount_minor,
         resetClassification ? 1 : 0,

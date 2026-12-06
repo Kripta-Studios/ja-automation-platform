@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CURRENCIES } from '@ja/money';
   import { base } from '$app/paths';
   import { goto, invalidateAll } from '$app/navigation';
   import type { PortalLocale } from '$lib/portal-i18n';
@@ -73,9 +74,11 @@
     locale,
     workerName,
     record,
+    startEditing = false,
     onchanged,
   }: {
     id: string;
+    startEditing?: boolean;
     status: Status;
     role: string;
     locale: PortalLocale;
@@ -151,6 +154,7 @@
   let editVendor = $state('');
   let editDescription = $state('');
   let editAmount = $state('');
+  let editCurrency = $state('');
   let editUsesQuantity = $state(false);
   let editQuantity = $state('');
   let editUnit = $state('');
@@ -169,13 +173,15 @@
     editCategory = record.category;
     editVendor = record.vendor;
     editDescription = record.description;
-    editAmount = minorToInputText(record.amount_minor, record.currency);
+    editCurrency = record.currency;
+    const savedAmount = minorToInputText(record.amount_minor, record.currency);
+    editAmount = savedAmount;
     editUsesQuantity = record.quantity != null && record.unit_amount_minor != null;
     editQuantity = record.quantity != null ? String(record.quantity) : '1';
     editUnit =
       record.unit_amount_minor != null
         ? minorToInputText(record.unit_amount_minor, record.currency)
-        : editAmount;
+        : savedAmount;
     chargeTouched = false;
     editReimburseWorker = '';
     editCharge = status.approvalState === 'approved' && status.classificationState === 'unclassified' ? '' : record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable';
@@ -199,11 +205,6 @@
     fix = null;
     pending = null;
     extend = null;
-    if (reason.trim().length < 3) {
-      failed = true;
-      message = c('reasonRequired');
-      return;
-    }
     busy = operation;
     failed = false;
     message = c('saving');
@@ -359,7 +360,7 @@
   /** Quantity and unit of the form, or null when either is not valid. */
   function quantityValues(): { quantity: number; unitAmountMinor: number } | null {
     const quantity = Number(editQuantity.trim());
-    const unit = inputTextToMinor(editUnit, record.currency);
+    const unit = inputTextToMinor(editUnit, editCurrency);
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) return null;
     if (unit === null || unit <= 0n) return null;
     return { quantity, unitAmountMinor: Number(unit) };
@@ -386,7 +387,7 @@
       }
       amounts = values;
     } else {
-      const minor = inputTextToMinor(editAmount, record.currency);
+      const minor = inputTextToMinor(editAmount, editCurrency);
       if (minor === null || minor <= 0n) {
         form = 'edit';
         failed = true;
@@ -406,6 +407,7 @@
         vendor: editVendor.trim(),
         description: editDescription.trim(),
         ...amounts,
+        currency: editCurrency,
         ...(editReimburseWorker ? { reimburseWorker: editReimburseWorker === 'yes' } : {}),
         ...(editCharge && (chargeTouched || editCharge !==
         (record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable'))
@@ -419,7 +421,6 @@
   function manage(operation: 'reopen' | 'delete') {
     if (
       operation === 'delete' &&
-      manageReason.trim().length >= 3 &&
       !confirm(
         c('deleteConfirmExpense', {
           amount: paymentMoney(
@@ -585,8 +586,7 @@
           <label
             >{c('reason')}<input
               bind:value={returnReason}
-              required
-              minlength="3"
+              
               maxlength="2000"
             /></label
           >
@@ -655,8 +655,7 @@
               ><span>{c('reason')}</span><input
                 maxlength="2000"
                 autocomplete="off"
-                required
-                minlength="3"
+                
                 placeholder={c('reasonPlaceholder')}
                 bind:value={outsideReason}
               /></label
@@ -678,7 +677,7 @@
   {/if}
 
   {#if isOwner || status.backOffice}
-    <details id="owner-expense-edit" class="eoc-block" open={waiting || form === 'edit'}>
+    <details id="owner-expense-edit" class="eoc-block" open={startEditing || waiting || form === 'edit'}>
       <summary>{waiting ? c('actEditApprove') : c('actEdit')}</summary>
       <div class="eoc-body">
         <p class="eoc-help" data-back-office-proposes={proposes ? '' : undefined}>
@@ -704,6 +703,12 @@
               <label
                 ><span>{c('date')}</span><input type="date" required bind:value={editDate} /></label
               >
+              <label>
+                <span>{c('receiptCurrency')}</span>
+                <select bind:value={editCurrency} data-owner-expense-currency>
+                  {#each CURRENCIES as currency}<option value={currency}>{currency}</option>{/each}
+                </select>
+              </label>
               {#if editUsesQuantity}
                 <label
                   ><span
@@ -721,7 +726,7 @@
                   /></label
                 >
                 <label
-                  ><span>{c('unitAmount', { currency: record.currency })}</span><input
+                  ><span>{c('unitAmount', { currency: editCurrency })}</span><input
                     inputmode="decimal"
                     autocomplete="off"
                     required
@@ -731,10 +736,11 @@
                 >
               {:else}
                 <label
-                  ><span>{c('amount', { currency: record.currency })}</span><input
+                  ><span>{c('amount', { currency: editCurrency })}</span><input
                     inputmode="decimal"
                     autocomplete="off"
                     required
+                    data-owner-expense-amount
                     bind:value={editAmount}
                   /></label
                 >
@@ -742,12 +748,12 @@
               <label
                 ><span>{c('category')}</span><input
                   maxlength="80"
-                  required
+                  required data-owner-expense-category
                   bind:value={editCategory}
                 /></label
               >
               <label
-                ><span>{c('vendor')}</span><input maxlength="200" bind:value={editVendor} /></label
+                ><span>{c('vendor')}</span><input maxlength="200" data-owner-expense-vendor bind:value={editVendor} /></label
               >
             </div>
             <label class="eoc-check"
@@ -762,7 +768,7 @@
                 {c('quantityTotal', {
                   amount: paymentMoney(
                     quantityTotal,
-                    record.currency,
+                    editCurrency,
                     locale === 'pt' ? 'pt-BR' : locale,
                   ),
                 })}
@@ -771,7 +777,7 @@
             <label
               ><span>{c('description')}</span><textarea
                 rows="2"
-                maxlength="5000"
+                maxlength="5000" data-owner-expense-description
                 bind:value={editDescription}
               ></textarea></label
             >
@@ -794,8 +800,7 @@
               ><span>{c('reason')}</span><input
                 maxlength="2000"
                 autocomplete="off"
-                required
-                minlength="3"
+                
                 placeholder={c('reasonPlaceholder')}
                 bind:value={editReason}
               /></label
@@ -838,8 +843,7 @@
               ><span>{c('reason')}</span><input
                 maxlength="2000"
                 autocomplete="off"
-                required
-                minlength="3"
+                
                 placeholder={c('reasonPlaceholder')}
                 bind:value={manageReason}
               /></label

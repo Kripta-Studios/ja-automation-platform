@@ -1557,7 +1557,7 @@
         </fieldset>
       {/if}
       <label
-        >{tc('statusReason')}<textarea name="reason" required maxlength="2000"></textarea></label
+        >{tc('statusReason')}<textarea name="reason" maxlength="2000"></textarea></label
       >
       <button type="submit" class="team-directory__action team-directory__action--danger-outline"
         >{tc('offboardConfirm')}</button
@@ -2159,7 +2159,7 @@
                                 value="suspended"
                               />
                               <label
-                                >{tc('statusReason')}<textarea name="reason" required maxlength="2000"
+                                >{tc('statusReason')}<textarea name="reason" maxlength="2000"
                                 ></textarea></label
                               >
                               <button type="submit" class="team-directory__action"
@@ -3189,8 +3189,6 @@
                               'reason',
                             )}
                             rows="2"
-                            minlength="5"
-                            required
                           ></textarea>
                           <label for={`owner-mailbox-password-confirm-${fieldKey}`}
                             >{translate('Type the exact email to confirm')}</label
@@ -3305,8 +3303,6 @@
                           name="reason"
                           value={failedMailboxValue('changeMailboxRole', mailbox, 'reason')}
                           rows="2"
-                          minlength="5"
-                          required
                         ></textarea><label for={`mailbox-role-confirm-${fieldKey}`}
                           >{translate('Type the exact email to confirm')}</label
                         ><input
@@ -3424,8 +3420,6 @@
                           name="reason"
                           value={failedMailboxValue('deprovisionMailboxUser', mailbox, 'reason')}
                           rows="2"
-                          minlength="5"
-                          required
                         ></textarea><label for={`mailbox-offboard-confirm-${fieldKey}`}
                           >{translate('Type the exact email to confirm')}</label
                         ><input
@@ -3487,8 +3481,6 @@
                           name="reason"
                           value={failedExternalValue('updateMailboxPassword', accountId, 'reason')}
                           rows="2"
-                          minlength="5"
-                          required
                         ></textarea><label for={`mailbox-password-confirm-${fieldKey}`}
                           >{translate('Type the exact email to confirm')}</label
                         ><input
@@ -3542,8 +3534,6 @@
                           name="reason"
                           value={failedExternalValue('destroyMailboxAccount', accountId, 'reason')}
                           rows="2"
-                          minlength="5"
-                          required
                         ></textarea><label for={`mailbox-delete-confirm-${fieldKey}`}
                           >{translate(
                             'Type DELETE, followed by a space and the exact email shown below, to confirm deletion',

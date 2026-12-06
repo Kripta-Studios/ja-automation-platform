@@ -1,3 +1,4 @@
+import { storedAuditReason } from '../../core/optional-audit-reason.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { canManageBilling, type Principal } from '@ja/domain';
 import { recordAuditEvent } from '../../core/audit.ts';
@@ -31,7 +32,7 @@ export type CanonicalLegalEntityInput = Readonly<{
   countryCode: string;
   baseCurrency: string;
   timezone: string;
-  reason: string;
+  reason?: string;
   idempotencyKey: string;
 }>;
 
@@ -40,7 +41,7 @@ export type ProjectLegalEntityAssignmentInput = Readonly<{
   legalEntityRevisionId: string;
   effectiveFrom: string;
   effectiveTo?: string;
-  reason: string;
+  reason?: string;
   idempotencyKey: string;
 }>;
 
@@ -258,7 +259,7 @@ export class CanonicalProjectLegalEntityRepository {
       countryCode: this.assertCountry(input.countryCode),
       baseCurrency: this.assertCurrency(input.baseCurrency),
       timezone: this.assertTimezone(input.timezone),
-      reason: this.assertText(input.reason, 'Reason', 2000),
+      reason: this.assertText(storedAuditReason(input.reason), 'Reason', 2000),
       idempotencyKey: this.assertText(input.idempotencyKey, 'Idempotency key', 240),
     };
   }
@@ -282,7 +283,7 @@ export class CanonicalProjectLegalEntityRepository {
       ),
       effectiveFrom,
       effectiveTo,
-      reason: this.assertText(input.reason, 'Reason', 2000),
+      reason: this.assertText(storedAuditReason(input.reason), 'Reason', 2000),
       idempotencyKey: this.assertText(input.idempotencyKey, 'Idempotency key', 240),
     };
   }

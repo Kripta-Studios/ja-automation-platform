@@ -19,6 +19,6 @@ The checks used Chromium on a local build with a disposable database and English
 
 In **Approvals → Expenses**, the desktop owner pressed Enter on a submitted EUR 17.50 receipt and opened its detail. The stored approval state was still submitted after navigation.
 
-The first 360 px run reached the same filtered USD receipt and completed bulk classification. The next editor was still loading when the five-second assertion expired. The first worker run reached the draft detail through the native link before JavaScript handled the click. The link now targets the capture editor for an editable worker draft even during page startup.
+The same owner overview workflow passed at 360 px, including editing and deleting the eligible receipt. On desktop, a worker opened their own draft from the amount, changed and saved its description, then opened an approved receipt and saw its detail without owner controls. All four scheduled Chromium checks passed. The worker and approval-queue checks ran on desktop only. Eleven overview unit tests passed, including a mixed-currency, mixed-status intersection.
 
 No authenticated production session, translated interface, screen reader, crew-chief or auditor account was exercised in this check. The download link carried the selected currency. File contents and review-queue reimbursement and client-charge links were not exercised.

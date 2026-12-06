@@ -2148,7 +2148,7 @@
   </a>
   {/snippet}
   {#if fieldWorker}
-    <details class="quick-older">
+    <details class="quick-older" data-worker-report-register open={$page.url.hash.startsWith('#report-panel-') || visibleTabs.some((tab) => tab.id === $page.url.searchParams.get('view'))}>
       <summary>{q('olderReports')}</summary>
       {@render registerBlock()}
     </details>

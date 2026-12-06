@@ -517,7 +517,7 @@
                 {#each domain.counts as item}
                   <div>
                     <dt>{#if catalogSources[item.table]}<a href={catalogSourceHref(catalogSources[item.table]!)}>{t(sourceLabels[item.table]!)}</a>{:else}{t(sourceLabels[item.table]!)}{/if}</dt>
-                    <dd>{item.count}</dd>
+                    <dd>{#if catalogSources[item.table]}<a data-management-source-count href={catalogSourceHref(catalogSources[item.table]!)} aria-label={t(sourceLabels[item.table]!) + ' · ' + item.count}>{item.count}</a>{:else}{item.count}{/if}</dd>
                   </div>
                 {/each}
               </dl>

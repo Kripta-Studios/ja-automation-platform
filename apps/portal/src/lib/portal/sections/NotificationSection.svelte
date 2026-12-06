@@ -398,7 +398,7 @@
 >
   <div class="panel-title">
     <h2 id="notification-inbox-title">{translate('Activity inbox')}</h2>
-    <span class="inbox-total"><b>{allCount}</b>{translate(allCount === 1 ? 'record' : 'records')}</span>
+    <a class="inbox-total" data-inbox-all-records href={filterHref(false)}><b>{allCount}</b>{translate(allCount === 1 ? 'record' : 'records')}</a>
   </div>
   {#if serverPage}
     <p class="inbox-description" data-inbox-scope>

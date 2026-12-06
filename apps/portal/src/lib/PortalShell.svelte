@@ -1,4 +1,9 @@
 <script lang="ts">
+  const accountSecurityFacts = {
+    en: { noDevices: 'No passkeys are registered for this account.', enabled: 'This account uses its authenticator app as a second sign-in step.', disabled: 'This account has no active authenticator app for sign-in.' },
+    es: { noDevices: 'Esta cuenta no tiene llaves de acceso registradas.', enabled: 'Esta cuenta usa la aplicación de autenticación como segundo paso para iniciar sesión.', disabled: 'Esta cuenta no tiene una aplicación de autenticación activa para iniciar sesión.' },
+    pt: { noDevices: 'Esta conta não tem chaves de acesso registadas.', enabled: 'Esta conta usa a aplicação de autenticação como segundo passo para iniciar sessão.', disabled: 'Esta conta não tem uma aplicação de autenticação ativa para iniciar sessão.' },
+  } as const;
   import { canReviewTime, timeRangeHref } from '$lib/portal/review-links';
   import { shownExpenseDescription } from '$lib/portal/expense-description';
   import { intervalCopy, payIntervalWithSource, periodRange } from '$lib/portal/interval-copy';
@@ -367,7 +372,7 @@
     )
       navigation.cancel();
   });
-  let documentPage = $state<Row[]>([]);
+  const documentPage = $derived(data.documents ?? []);
   // Clients card list on Projects (scale): render a first batch; the Clients directory pages.
   const CLIENT_CARD_STEP = 10;
   let clientCardLimit = $state(CLIENT_CARD_STEP);
@@ -426,6 +431,7 @@
   let mfaCode = $state('');
   let mfaSetupUri = $state('');
   let mfaBackupCodes = $state<string[]>([]);
+  let passkeysLoaded = $state(false);
   let passkeys = $state<Array<{ id: string; name?: string | null; createdAt?: Date | string }>>([]);
   let stopOfflineController: (() => void) | null = null;
   const authClient = createAuthClient({
@@ -3563,7 +3569,10 @@
     if (!navigator.onLine) return;
     try {
       const result = await authClient.passkey.listUserPasskeys();
-      if (result.data) passkeys = result.data;
+      if (result.data) {
+        passkeys = result.data;
+        passkeysLoaded = true;
+      }
     } catch {
       // This background read can race with a network transition. Keep the
       // last known list and refresh it when the account page is opened online.
@@ -4482,7 +4491,6 @@
             </form>
             <RecordBrowser
               rows={data.documents ?? []}
-              bind:visible={documentPage}
               controlled
               filtersEnabled={false}
               showEmpty={false}
@@ -4511,7 +4519,7 @@
               }}
             />
           {/if}
-          {#each (data.documents?.length ?? 0) > 0 ? documentPage : [] as document}<article
+          {#each documentPage as document}<article
               class="invoice-row document-entry"
             >
               <div>
@@ -4673,11 +4681,14 @@
                 {#each data.archivedDocuments ?? [] as document (String(document.id))}
                   <article class="invoice-row document-entry" data-archived-document={String(document.id)}>
                     <div>
-                      <strong
-                        >{String(
-                          document.safe_filename ?? document.original_filename ?? translate('Document'),
-                        )}</strong
-                      >
+                      <details data-document-facts data-archive-file-details>
+                        <summary>{String(document.safe_filename ?? document.original_filename ?? translate('Document'))}</summary>
+                        <dl>
+                          <dt>{documentDetailText('fileType', locale)}</dt><dd>{documentKindText(document.artifact_type, locale)}</dd>
+                          <dt>{documentDetailText('size', locale)}</dt><dd>{humanFileSize(document.byte_length, locale)}</dd>
+                          <dt>{translate('Sensitivity')}</dt><dd>{documentSensitivityText(document.sensitivity, locale)}</dd>
+                        </dl>
+                      </details>
                       <small
                         >{document.project_number
                           ? String(document.project_number)
@@ -7526,7 +7537,7 @@
                   aria-label={translate('Previous week')}>‹</a
                 >
               {/if}
-              <span
+              <a class="planning-record-heading" data-planning-page-count href="#planning-filter-results"
                 ><strong
                   >{list.period === 'all'
                     ? translate('All dates')
@@ -7537,7 +7548,7 @@
                   : translate('Showing {from}–{to} of {total}')
                       .replace('{from}', String((list.page - 1) * list.pageSize + 1))
                       .replace('{to}', String(Math.min(list.total, list.page * list.pageSize)))
-                      .replace('{total}', String(list.total))}</span
+                      .replace('{total}', String(list.total))}</a
               >
               {#if list.period !== 'all'}
                 <a
@@ -7549,7 +7560,7 @@
               {/if}
             </div>
           {/if}
-          <ul class="planning-rows">
+          <ul id="planning-filter-results" class="planning-rows" tabindex="-1">
             {#each data.records ?? [] as row (row.id)}
               <li
                 id={`planning-assignment-${row.id}`}
@@ -8397,7 +8408,26 @@
                 <span class="portal-kicker">{translate('PHISHING-RESISTANT ACCESS')}</span>
                 <h3>{translate('Passkeys')}</h3>
               </div>
-              <span class="state-tag">{passkeys.length} {translate('registered')}</span>
+              <details class="account-security-fact" data-security-passkeys>
+                <summary>{passkeysLoaded ? passkeys.length + ' ' + translate('registered') : translate('Passkeys')}</summary>
+                {#if passkeys.length}
+                  <ul class="security-list">
+                    {#each passkeys as passkey}
+                      <li>
+                        <span>
+                          <strong>{passkey.name || translate('Unnamed device')}</strong>
+                          <small>{passkey.createdAt ? new Date(passkey.createdAt).toLocaleDateString() : translate('Registered device')}</small>
+                        </span>
+                        <button type="button" class="text-button danger" onclick={() => revokePasskey(passkey.id)}>{translate('Revoke')}</button>
+                      </li>
+                    {/each}
+                  </ul>
+                {:else if passkeysLoaded}
+                  <p>{accountSecurityFacts[locale].noDevices}</p>
+                {:else}
+                  <button type="button" class="secondary-button" onclick={refreshPasskeys}>{translate('Retry')}</button>
+                {/if}
+              </details>
             </div>
             <p class="form-help">
               {translate(
@@ -8414,21 +8444,7 @@
                 /></label
               ><button type="submit">{translate('Register passkey')}</button>
             </form>
-            {#if passkeys.length}<ul class="security-list">
-                {#each passkeys as passkey}<li>
-                    <span
-                      ><strong>{passkey.name || translate('Unnamed device')}</strong><small
-                        >{passkey.createdAt
-                          ? new Date(passkey.createdAt).toLocaleDateString()
-                          : translate('Registered device')}</small
-                      ></span
-                    ><button
-                      type="button"
-                      class="text-button danger"
-                      onclick={() => revokePasskey(passkey.id)}>{translate('Revoke')}</button
-                    >
-                  </li>{/each}
-              </ul>{/if}
+
           </div>
           <div id="account-mfa" class="security-methods">
             <div class="security-method-heading">
@@ -8436,13 +8452,10 @@
                 <span class="portal-kicker">{translate('ACCOUNT MFA')}</span>
                 <h3>{translate('Authenticator app')}</h3>
               </div>
-              <span class="state-tag"
-                >{mfaNeedsReview
-                  ? mfaCopy.statusUnverified
-                  : mfaEnrolled
-                    ? translate('Enabled')
-                    : translate('Not enabled')}</span
-              >
+              <details class="account-security-fact" data-security-mfa>
+                <summary>{mfaNeedsReview ? mfaCopy.statusUnverified : mfaEnrolled ? translate('Enabled') : translate('Not enabled')}</summary>
+                <p>{mfaNeedsReview ? mfaCopy.reviewMfaStatus : mfaEnrolled ? accountSecurityFacts[locale].enabled : accountSecurityFacts[locale].disabled}</p>
+              </details>
             </div>
             <p class="form-help">
               {translate(
@@ -8911,7 +8924,7 @@
     justify-content: center;
     flex: 0 0 auto;
   }
-  .planning-scope > span {
+  .planning-scope > [data-planning-page-count] {
     flex: 1 1 0;
     min-width: 0;
   }

@@ -6,6 +6,7 @@
   import { invalidateAll } from '$app/navigation';
   import { onMount, tick } from 'svelte';
   import { standaloneActionMessage } from '../../../standalone-locale';
+  import { formatPortalMoney } from '$lib/i18n/format';
   import { portalText } from '$lib/portal-i18n';
   import { translateControlledValue } from '$lib/i18n/controlled-values';
   import { Field, SectionCard, formValidation } from '$lib/portal/ui';
@@ -195,7 +196,10 @@
     return value === null || value === undefined || value === '' ? '—' : String(value);
   }
   function money(row: Record<string, unknown>, amount = 'total_minor'): string {
-    return `${text(row.currency)} ${text(row[amount])} ${portalText(locale, 'minor units')}`;
+    const minor = String(row[amount] ?? '');
+    const currency = String(row.currency ?? '');
+    if (!/^-?\d+$/u.test(minor) || !/^[A-Z]{3}$/u.test(currency)) return '—';
+    return formatPortalMoney(BigInt(minor), locale, currency);
   }
   const internalSnapshot = $derived(draft ? snapshot(draft.internal_snapshot_json) : {});
   const clientSnapshot = $derived(draft ? snapshot(draft.client_snapshot_json) : {});
@@ -332,30 +336,36 @@
           </ul>
           <h4>{t.invoices}</h4>
           <ul>
-            {#each rows(internalSnapshot.invoiceRegister) as invoice}<li>
-                {text(invoice.invoice_number)} · {money(invoice)} · {translateControlledValue(
-                  locale,
-                  'status',
-                  text(invoice.state),
-                )}
-              </li>{:else}<li>{t.noItems}</li>{/each}
+            {#each rows(internalSnapshot.invoiceRegister) as invoice}
+              <li>
+                {#if invoice.id}
+                  <a data-closeout-invoice href={base + '/app/billing/invoices/' + encodeURIComponent(String(invoice.id)) + '?lang=' + locale}>{money(invoice)}</a>
+                {:else}{money(invoice)}{/if}
+                · {text(invoice.invoice_number)} · {translateControlledValue(locale, 'status', text(invoice.state))}
+              </li>
+            {:else}<li>{t.noItems}</li>{/each}
           </ul>
           <h4>{t.payments}</h4>
           <ul>
-            {#each rows(internalSnapshot.paymentCollectionStatus) as payment}<li>
-                {text(payment.reference)} · {money(payment, 'amount_minor')} · {text(
-                  payment.received_at,
-                )}
-              </li>{:else}<li>{t.noItems}</li>{/each}
+            {#each rows(internalSnapshot.paymentCollectionStatus) as payment}
+              <li>
+                {#if payment.invoice_id}
+                  <a data-closeout-payment href={base + '/app/billing/invoices/' + encodeURIComponent(String(payment.invoice_id)) + '?lang=' + locale + '#invoice-payment-history'}>{money(payment, 'amount_minor')}</a>
+                {:else}{money(payment, 'amount_minor')}{/if}
+                · {text(payment.reference)} · {text(payment.received_at)}
+              </li>
+            {:else}<li>{t.noItems}</li>{/each}
           </ul>
           <h4>{t.expenses}</h4>
           <ul>
-            {#each rows((internalSnapshot.expenseSummary as Record<string, unknown>)?.entries) as expense}<li
-              >
-                {money(expense, 'amount_minor')} · {text(expense.spent_on)} · {text(
-                  expense.description,
-                )}
-              </li>{:else}<li>{t.noItems}</li>{/each}
+            {#each rows((internalSnapshot.expenseSummary as Record<string, unknown>)?.entries) as expense}
+              <li>
+                {#if expense.id}
+                  <a data-closeout-expense href={base + '/app/expenses/' + encodeURIComponent(String(expense.id)) + '?lang=' + locale}>{money(expense, 'amount_minor')}</a>
+                {:else}{money(expense, 'amount_minor')}{/if}
+                · {text(expense.spent_on)} · {text(expense.description)}
+              </li>
+            {:else}<li>{t.noItems}</li>{/each}
           </ul>
           <h4>{t.documents}</h4>
           <ul>

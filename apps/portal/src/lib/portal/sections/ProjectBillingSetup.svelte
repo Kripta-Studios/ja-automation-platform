@@ -115,7 +115,7 @@
     canEditProject: boolean;
     /** Owner only: "Add EUR to J&A Automation LLC" (existing add-currency path). */
     canAddIssuerCurrency?: boolean;
-    onEditProject: () => void;
+    onEditProject: (field?: string) => void;
     form?: unknown;
     t: (key: string) => string;
     locale: string;
@@ -1393,10 +1393,10 @@
           <p class="hint">
             {t('Current commercial model')}: <strong>{commercialModelLabel}</strong> · {t(
               'Current PO cap',
-            )}: <strong>{poCap}</strong>. {#if canEditProject}<button
+            )}: {#if canEditProject}<button type="button" class="text-button" data-commercial-cap onclick={() => onEditProject('poCapMinor')}>{poCap}</button>{:else}<strong>{poCap}</strong>{/if}. {#if canEditProject}<button
                 type="button"
                 class="text-button"
-                onclick={onEditProject}>{t('Edit project commercial model or cap')}</button
+                onclick={() => onEditProject()}>{t('Edit project commercial model or cap')}</button
               >{/if}
           </p>
           {#if commercialModel === 'all_in' && expenseInvoice?.mode === 'separate'}
@@ -1989,7 +1989,7 @@
                     >
                   {/if}
                   <p class="hint">
-                    {t('Current customer rate')}: {person.customerRate ?? t('Missing')} · {t(
+                    {t('Current customer rate')}: {#if canEdit}<button type="button" class="text-button" data-current-customer-rate={person.id} onclick={() => focusPersonControl(person.id, 'customerHourlyRate')}>{person.customerRate ?? t('Missing')}</button>{:else}{person.customerRate ?? t('Missing')}{/if} · {t(
                       'Worker pay',
                     )}: {person.payConfigured ? t('Configured') : t('Missing')} · {t(
                       'Expense policy',

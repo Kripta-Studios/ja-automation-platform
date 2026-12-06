@@ -2616,8 +2616,20 @@
           {/if}
           <dl class="invoice-calculation">
             <dt>{ia('lineQuantity')}</dt><dd>{pricing.quantity}</dd>
-            <dt>{ia('lineUnitPrice')}</dt><dd>{paymentFormat(pricing.unitPriceMinor, String(invoice.currency))}</dd>
-            <dt>{ia('lineSubtotal')}</dt><dd>{paymentFormat(pricing.subtotalMinor, String(invoice.currency))}</dd>
+            <dt>{ia('lineUnitPrice')}</dt><dd>{#if (canEditDraft || canCorrectIssued) && editableLines.length && line.id}
+              <button type="button" class="link-button" data-line-price-drilldown="unitPriceMinor" data-invoice-line-id={String(line.id)}
+                data-invoice-line-key={String(line.line_key ?? '')} aria-label={ia('lineUnitPrice') + ' · ' + String(line.description ?? t('Invoice line'))}
+                onclick={(event) => void openPreviewField('line', event.currentTarget)}>{paymentFormat(pricing.unitPriceMinor, String(invoice.currency))}</button>
+            {:else}
+              <details><summary>{paymentFormat(pricing.unitPriceMinor, String(invoice.currency))}</summary><p>{String(line.description ?? t('Invoice line'))} · {ia('lineQuantity')} {pricing.quantity} · {ia('lineUnitPrice')} {paymentFormat(pricing.unitPriceMinor, String(invoice.currency))} · {ia('lineSubtotal')} {paymentFormat(pricing.subtotalMinor, String(invoice.currency))}</p></details>
+            {/if}</dd>
+            <dt>{ia('lineSubtotal')}</dt><dd>{#if (canEditDraft || canCorrectIssued) && editableLines.length && line.id}
+              <button type="button" class="link-button" data-line-price-drilldown="subtotalMinor" data-invoice-line-id={String(line.id)}
+                data-invoice-line-key={String(line.line_key ?? '')} aria-label={ia('lineSubtotal') + ' · ' + String(line.description ?? t('Invoice line'))}
+                onclick={(event) => void openPreviewField('line', event.currentTarget)}>{paymentFormat(pricing.subtotalMinor, String(invoice.currency))}</button>
+            {:else}
+              <details><summary>{paymentFormat(pricing.subtotalMinor, String(invoice.currency))}</summary><p>{String(line.description ?? t('Invoice line'))} · {ia('lineQuantity')} {pricing.quantity} · {ia('lineUnitPrice')} {paymentFormat(pricing.unitPriceMinor, String(invoice.currency))} · {ia('lineSubtotal')} {paymentFormat(pricing.subtotalMinor, String(invoice.currency))}</p></details>
+            {/if}</dd>
           </dl>
           {#if canManageInvoice && line.source_id && ['time','time_entry','expense'].includes(String(line.source_type))}
             <a href={`${base}/app/${line.source_type === 'expense' ? 'expenses' : 'time'}/${encodeURIComponent(String(line.source_id))}?lang=${locale}`}>{t('Open source record')}</a>
@@ -2631,10 +2643,18 @@
       </dl>
     {:else}
     <dl class="invoice-calculation" data-invoice-calculation-totals>
-      <dt>{q('subtotal')}</dt><dd>{paymentFormat(invoice.subtotal_minor, String(invoice.currency))}</dd>
+      <dt>{q('subtotal')}</dt><dd><details data-saved-invoice-amount="subtotal"><summary>{paymentFormat(invoice.subtotal_minor, String(invoice.currency))}</summary>
+        <ul>{#each documentLines as row}<li>{String(row.description ?? t('Invoice line'))} · {paymentFormat(invoiceLineEditPricing(row).subtotalMinor, String(invoice.currency))}</li>{:else}<li>{q('subtotal')} · {paymentFormat(invoice.subtotal_minor, String(invoice.currency))}</li>{/each}</ul>
+      </details></dd>
       {#if Number(invoice.discount_minor)}<dt>{ia('discountAmount')}</dt><dd>− {paymentFormat(invoice.discount_minor, String(invoice.currency))}</dd>{/if}
-      <dt>{q('tax')}</dt><dd>{paymentFormat(invoice.tax_minor, String(invoice.currency))}</dd>
-      <dt>{q('total')}</dt><dd>{invoiceTotalText}</dd>
+      <dt>{q('tax')}</dt><dd><details data-saved-invoice-amount="tax"><summary>{paymentFormat(invoice.tax_minor, String(invoice.currency))}</summary>
+        <ul>{#each documentLines.filter((row) => row.tax_minor != null) as row}<li>{String(row.description ?? t('Invoice line'))} · {paymentFormat(row.tax_minor, String(invoice.currency))}</li>{:else}<li>{q('tax')} · {paymentFormat(invoice.tax_minor, String(invoice.currency))}</li>{/each}</ul>
+      </details></dd>
+      <dt>{q('total')}</dt><dd><details data-saved-invoice-amount="total"><summary>{invoiceTotalText}</summary><dl>
+        <dt>{q('subtotal')}</dt><dd>{paymentFormat(invoice.subtotal_minor, String(invoice.currency))}</dd>
+        {#if Number(invoice.discount_minor)}<dt>{ia('discountAmount')}</dt><dd>− {paymentFormat(invoice.discount_minor, String(invoice.currency))}</dd>{/if}
+        <dt>{q('tax')}</dt><dd>{paymentFormat(invoice.tax_minor, String(invoice.currency))}</dd>
+      </dl></details></dd>
     </dl>
     {/if}
   </details>

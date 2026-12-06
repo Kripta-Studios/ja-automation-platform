@@ -218,6 +218,7 @@
     <ul class="audit-log__list">
       {#each rows as row (String(row.id))}
         {@const detail = auditDetailLines(row.display_details ?? row.details_json, locale)}
+        {@const recordHistory = row.entity_id ? hrefWith({ find: String(row.entity_id), actor: null, type: null, from: null, to: null, range: 'all', view: 'all', page: null }) : null}
         <li>
           <details class="audit-log__row audit-event">
             <summary
@@ -249,7 +250,7 @@
                       <dd>
                         {#if line.before !== undefined}<span class="audit-log__old"
                             >{line.before}</span
-                          > → {/if}{line.value}
+                          > → {/if}{#if line.money && recordHistory}<a data-audit-money-history href={recordHistory} title={auditDetailText(locale, 'recordHistory')}>{line.value}</a>{:else}{line.value}{/if}
                       </dd>
                     </div>
                   {/each}
@@ -261,8 +262,8 @@
                 {/if}
               {/if}
               <div class="audit-log__links">
-                {#if row.entity_id}
-                  <a href={hrefWith({ find: String(row.entity_id), actor: null, type: null, from: null, to: null, range: 'all', view: 'all', page: null })}
+                {#if recordHistory}
+                  <a href={recordHistory}
                     data-audit-record-history>{auditDetailText(locale, 'recordHistory')}</a>
                 {/if}
                 {#if row.actor_id && actors.some(actor => actor.id === row.actor_id)}

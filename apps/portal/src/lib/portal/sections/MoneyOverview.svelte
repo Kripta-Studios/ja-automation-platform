@@ -125,6 +125,7 @@
   const big = (value: string | null | undefined) => BigInt(value ?? '0');
   const periodHref = (key: string) =>
     `${base}/app/finance?view=overview&period=${key}${includeArchived ? '&includeArchived=1' : ''}&${lang}`;
+  const draftRegisterHref = (id: string) => base + '/app/billing?' + new URLSearchParams({project: id, stage: 'drafts', lang: locale});
   const projectHref = (id: string) => `${base}/app/projects/${encodeURIComponent(id)}?${lang}`;
   const invoiceHref = (id: string) =>
     `${base}/app/billing?project=${encodeURIComponent(id)}&assistantSurface=invoice-create&mode=whole-period&${lang}`;
@@ -451,11 +452,18 @@
               <small>{t('readyToInvoiceHelp')}</small>
               {#if waitingNote}<small data-money-expenses-waiting>+ {waitingNote}</small>{/if}
             {/if}
-            {#if big(row.inDraftMinor) > 0n}<small data-money-in-draft
-                >{t('inDraft', { amount: money(row.inDraftMinor, row.currency) })}</small
-              >{/if}
             <span class="ready-link">{readyDetailCopy[locale].link}</span>
           </a>
+          {#if big(row.inDraftMinor) > 0n}
+            <details data-money-in-draft>
+              <summary>{t('inDraft', { amount: money(row.inDraftMinor, row.currency) })}</summary>
+              <ul>
+                {#each overview.projects.filter(project => project.currency === row.currency && big(project.inDraftMinor) !== 0n) as project}
+                  <li><a href={draftRegisterHref(project.projectId)}>{project.projectName} · {money(project.inDraftMinor, row.currency)}</a></li>
+                {/each}
+              </ul>
+            </details>
+          {/if}
           </article>
         {/if}
       </div>
@@ -588,17 +596,13 @@
                 >
                 {/if}
                 <td class="num" data-label={t('readyToInvoice')}
-                  >{#if big(project.readyToInvoiceMinor) > 0n}<a
-                      class="money__ready-link"
+                  ><a class="money__ready-link"
                       href={readyDetailHref(base, locale, {project:project.projectId})}
-                      data-money-ready-sources={project.projectId}>{money(project.readyToInvoiceMinor, project.currency)}</a
-                    >{:else}{money(project.readyToInvoiceMinor, project.currency)}{/if}
+                      data-money-ready-sources={project.projectId}>{money(project.readyToInvoiceMinor, project.currency)}</a>
                   <small><a href={readyToInvoiceHoursHref(base,project.projectId,locale)} data-money-ready-hours={project.projectId}>{t('reviewHours')}</a></small>
-                  {#if big(project.inDraftMinor) > 0n}<small class="money__draft"
-                      >{t('inDraft', {
-                        amount: money(project.inDraftMinor, project.currency),
-                      })}</small
-                    >{/if}{#if project.expensesWaiting.count > 0}<small
+                  {#if big(project.inDraftMinor) > 0n}<small class="money__draft">
+                    <a data-project-draft-amount={project.projectId} href={draftRegisterHref(project.projectId)}>{t('inDraft', {amount: money(project.inDraftMinor, project.currency)})}</a>
+                  </small>{/if}{#if project.expensesWaiting.count > 0}<small
                       class="money__draft"
                       data-money-expenses-waiting>+ {projectExpensesNote(project)}</small
                     >{/if}</td

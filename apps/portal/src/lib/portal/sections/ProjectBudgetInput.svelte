@@ -44,6 +44,7 @@
 <label>
   {label}{currency ? ` (${currency})` : ''}
   <input
+    data-budget-field={name}
     inputmode="decimal"
     pattern={kind === 'money' ? projectAmountPattern(currency || 'USD') : HOURS_INPUT_PATTERN}
     placeholder={kind === 'money' ? minorToProjectAmount('0', currency || 'USD') : '0'}

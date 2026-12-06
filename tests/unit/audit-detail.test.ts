@@ -54,7 +54,7 @@ describe('audit event detail (Z2: human field-level diff)', () => {
     expect(
       auditDetailLines('{"amountMinor":"148500","currency":"USD"}', 'en').lines,
     ).toEqual([
-      { label: 'Amount', value: '$1,485.00' },
+      { label: 'Amount', value: '$1,485.00', money: true },
       { label: 'Currency', value: 'USD' },
     ]);
     const change = auditDetailLines(
@@ -68,7 +68,7 @@ describe('audit event detail (Z2: human field-level diff)', () => {
       'en',
     );
     expect(change.kind).toBe('changes');
-    expect(change.lines).toContainEqual({ label: 'Rate', before: '$55.00', value: '$56.00' });
+    expect(change.lines).toContainEqual({ label: 'Rate', before: '$55.00', value: '$56.00', money: true });
     expect(change.lines).toContainEqual({ label: 'Rate basis', value: 'per hour' });
     // Without a currency the raw integer stays (never guessed).
     expect(auditDetailLines('{"amountMinor":"40000"}', 'en').lines[0]!.value).toBe('40000');
@@ -153,7 +153,7 @@ describe('audit events read by what happened (T17)', () => {
     ]);
     expect(result.get('a1')!.subject_label).toBe('Gabriel Lamoglia · C-0020-P-001');
     const lines = auditDetailLines(result.get('a1')!.display_details, 'en').lines;
-    expect(lines).toContainEqual({ label: 'Rate', before: '$55.00', value: '$56.00' });
+    expect(lines).toContainEqual({ label: 'Rate', before: '$55.00', value: '$56.00', money: true });
     expect(lines).toContainEqual({ label: 'Person', value: 'Gabriel Lamoglia' });
     expect(lines).toContainEqual({ label: 'Project', value: 'C-0020-P-001 · BBS Mexico' });
     expect(lines).toContainEqual({ label: 'Effective from', value: '2026-12-01' });
@@ -163,6 +163,7 @@ describe('audit events read by what happened (T17)', () => {
     expect(auditDetailLines(result.get('a4')!.display_details, 'en').lines).toContainEqual({
       label: 'Amount',
       value: '$35.50',
+      money: true,
     });
     db.close();
   });

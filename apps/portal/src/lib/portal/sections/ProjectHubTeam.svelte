@@ -1178,7 +1178,9 @@
                 <!-- D3: management and coordinator scopes record no billable client hours. -->
                 <span class="hub-missing-text" data-hub-not-billed>{h('notBilledRole')}</span>
               {:else if rate?.customerRate !== null && rate}
-                <strong>{rateMoney(rate.customerRateAmount)}/{rate.customerRateBasis === 'hourly' ? 'h' : rate.customerRateBasis}</strong>
+                {#if canSetRates}
+                  <a data-team-customer-rate={row.workerId} href={`${projectHref}?tab=settings&group=billing&billingStep=people&billingPerson=${encodeURIComponent(row.workerId)}&lang=${locale}#person-terms-${encodeURIComponent(row.workerId)}-customerHourlyRate`}>{rateMoney(rate.customerRateAmount)}/{rate.customerRateBasis === 'hourly' ? 'h' : rate.customerRateBasis}</a>
+                {:else}<strong>{rateMoney(rate.customerRateAmount)}/{rate.customerRateBasis === 'hourly' ? 'h' : rate.customerRateBasis}</strong>{/if}
               {:else if canSetRates}
                 <button
                   type="button"

@@ -777,11 +777,10 @@
                     />
                   </label>
                 {/if}
-                <p class="otc-total" data-owner-time-edit-total>
-                  {c('total', {
-                    hours: editMinutes === null ? '—' : clockHoursFromMinutes(editMinutes),
-                  })}
-                </p>
+                <details class="otc-total" data-owner-time-edit-total>
+                  <summary>{c('total', { hours: editMinutes === null ? '—' : clockHoursFromMinutes(editMinutes) })}</summary>
+                  <p>{editUseTimes ? c('clockCalculation', {start: editStart || '—', end: editEnd || '—', pause: editBreakMinutes === null ? '—' : clockHoursFromMinutes(editBreakMinutes)}) : c('enteredDuration', {duration: editHours || '—'})}</p>
+                </details>
                 <label>
                   <span>{c('summary')}</span>
                   <textarea name="summary" rows="2" maxlength="5000" bind:value={editSummary}

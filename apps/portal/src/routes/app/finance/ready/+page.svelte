@@ -161,8 +161,8 @@
                     {/if}
                     {#if row.type === 'time' || row.type === 'minimum_top_up'}
                       {#each row.rates as rate}
-                        <small
-                          >{#if rate.category}{translateControlledValue(
+                        {@const rateHref = href ?? base + '/app/projects/' + encodeURIComponent(id) + '/calculation?' + new URLSearchParams({ periodStart: row.day, periodEnd: row.day, ...(row.workerId ? { person: row.workerId } : {}), lang: locale }) + '#daily-minimum-adjustments'}
+                        <small><a data-ready-rate={row.id} href={rateHref}>{#if rate.category}{translateControlledValue(
                               locale,
                               'timeCategory',
                               rate.category,
@@ -175,7 +175,7 @@
                                 ? copy.weekly
                                 : rate.rateBasis === 'hourly'
                                   ? copy.hourly
-                                  : ''}{/if}</small
+                                  : ''}{/if}</a></small
                         >
                       {:else}
                         {#if row.minutes !== null}<small
@@ -284,11 +284,12 @@
     </p>
   {/if}
   {#if data.kind === 'project'}
-    <h2>{copy.total} · {fmt(data.total, data.currency)}</h2>
+    <h2><button class="ready-amount" type="button" aria-controls={'ready-items-' + data.projectId} onclick={() => showItems(data.projectId)}>{copy.total} · {fmt(data.total, data.currency)}</button></h2>
     {@render projectRows(data.projectId, data.name, data.currency, data.total, data.sources, true)}
   {:else}
     {#each data.groups as group (group.currency)}
-      <h2>{group.currency} · {fmt(group.total, group.currency)}</h2>
+      <h2><a data-ready-currency-total href={'#ready-currency-' + group.currency}>{group.currency} · {fmt(group.total, group.currency)}</a></h2>
+      <div id={'ready-currency-' + group.currency} tabindex="-1">
       {#each group.projects as project (project.id)}
         {@render projectRows(
           project.id,
@@ -299,6 +300,7 @@
           group.projects.length === 1,
         )}
       {/each}
+      </div>
     {:else}<p>{copy.empty}</p>{/each}
   {/if}
 </main>

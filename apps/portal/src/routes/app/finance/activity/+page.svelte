@@ -33,6 +33,7 @@
   <a href={back}>{t('moneyTitle')}</a>
   <h1>{title} · {data.currency}</h1>
   <p>{periodBound ? data.period.from + ' – ' + data.period.to : data.today}</p>
+  <div id="activity-contributions" tabindex="-1">
   {#if data.rows.length}
     <ul>
       {#each data.rows as row}
@@ -62,8 +63,9 @@
       {/each}
     </ul>
   {:else}<p>{t('nothingYet')}</p>{/if}
+  </div>
   <p class="total" data-money-activity-total={data.totalMinor}>
-    {t('total')} · {money(data.totalMinor)}
+    <a href="#activity-contributions">{t('total')} · {money(data.totalMinor)}</a>
   </p>
 </section>
 

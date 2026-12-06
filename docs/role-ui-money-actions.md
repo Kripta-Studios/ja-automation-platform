@@ -39,6 +39,12 @@ The desktop period-report fixture displayed 72 approved hours and opened the sav
 | Expense conversions | Receipt value opens the receipt. Converted value opens that receipt’s conversion form. |
 | Subcontractors | Settlement totals open worker contributions. Individual expense and time amounts link to the source records. |
 
-The focused unit regressions check overdue balances after credits, the credit-only subset, and signed operands from saved financial reports. Browser coverage lives in `tests/e2e/finance-source-audit.spec.ts`. The conversion and supplier links received source-level review.
+The focused unit regressions check overdue balances after credits, the credit-only subset, and signed operands from saved financial reports. Browser coverage lives in `tests/e2e/finance-source-audit.spec.ts`. The conversion and supplier amounts were subsequently exercised on the production adapter.
 
 The desktop production-adapter run issued a €12.50 synthetic credit, opened the credit-only subset, followed the original invoice’s applied credit to the credit document, opened the dated report entry, and reconciled the saved cost, contribution, bill candidate and invoiced totals against their visible signed components. The first local browser attempt exposed a click before the Payments handlers mounted. The controls now enable when mounting finishes. Four focused finance and snapshot unit checks also passed. [Production-adapter browser result](https://github.com/Kripta-Studios/ja-automation-platform/actions/runs/47658814153)
+
+## Conversion and supplier source evidence
+
+The owner selected the €10.00 conversion on a $12.50 synthetic receipt, read the conversion form for that receipt, then opened its original dollar amount. On the supplier’s weekly settlement the owner selected €36.00, followed the worker’s contribution to the underlying 90-minute time record, and opened the €8.50 deduction and receipt line. The first test run searched for an undefined project name from a fixture creation response. The corrected test searches the recorded vendor and checks source IDs. [Desktop production-adapter result](https://github.com/Kripta-Studios/ja-automation-platform/actions/runs/47659993689)
+
+The owner then approved that settlement. **Still to pay** showed €36.00 and opened the saved compensation settlement. **Net to pay** showed €27.50 and linked its €36.00 balance and €8.50 deduction. The grouping also distinguishes deductions already recorded, open recovery and expenses on a supplier invoice. The browser test exercises the pending deduction and approved balance in this scenario. [Approved settlement browser result](https://github.com/Kripta-Studios/ja-automation-platform/actions/runs/47660187264)

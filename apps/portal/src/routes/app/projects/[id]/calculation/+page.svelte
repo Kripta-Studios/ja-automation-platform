@@ -188,14 +188,14 @@
   let expandedIssueGroups = $state<Record<string, boolean>>({});
   const issueMessage = (code: string) => t(issueMessages[code] ?? code.replaceAll('_', ' '));
   /** Link that opens (or pages) one person's source rows; keeps period and language. */
-  function personHref(workerId: string | null, rows?: number): string {
+  function personHref(workerId: string | null, rows?: number, kind?: 'time' | 'expense'): string {
     const query = new URLSearchParams($page.url.searchParams);
     query.delete('person');
     query.delete('rows');
     if (workerId) query.set('person', workerId);
     if (workerId && rows) query.set('rows', String(rows));
     const anchor = workerId
-      ? `#person-${encodeURIComponent(workerId)}`
+      ? `#person-${encodeURIComponent(workerId)}${kind ? '-' + kind : ''}`
       : '#people-calculation-title';
     return `${base}/app/projects/${encodeURIComponent(project.id)}/calculation?${query.toString()}${anchor}`;
   }
@@ -761,14 +761,12 @@
       </details>
     </section>
     {#if explanation.totals.canonicalCandidateDiffFromOperationalMinor !== '0'}
-      <p class="fixed-note">
-        {t(
-          'The project billing model changes the customer candidate from operational source revenue by',
-        )}
-        {money(explanation.totals.canonicalCandidateDiffFromOperationalMinor)}{t(
-          '. This is expected for a configured fixed or all-in commercial model.',
-        )}
-      </p>
+      <details class="fixed-note" data-commercial-model-difference>
+        <summary>{t('The project billing model changes the customer candidate from operational source revenue by')} {money(explanation.totals.canonicalCandidateDiffFromOperationalMinor)}</summary>
+        <p>{t('Commercial model')}: {translateControlledValue(locale, 'billingModel', project.billingModel)}</p>
+        <p>{money(explanation.totals.revenueCandidateMinor)} − {money(explanation.totals.operationalRevenueCandidateMinor)} = {money(explanation.totals.canonicalCandidateDiffFromOperationalMinor)}</p>
+        <a href="#calculation-reconciliation">{t('Reconciliation')}</a>
+      </details>
     {/if}
 
     <section class="notice" data-calculation-canonical-note>
@@ -898,19 +896,15 @@
             </summary>
             <div class="person-body">
               <div class="person-totals">
-                <span
-                  >{t('Worker compensation')}
-                  <strong>{money(person.workerCompensationMinor)}</strong></span
-                >
-                <span
-                  >{t('Internal labor cost')}
-                  <strong>{money(person.internalCostMinor)}</strong></span
-                >
-                <span
-                  >{t('Expense recovery')}
-                  <strong>{money(person.expenseRevenueMinor)}</strong></span
-                >
-                <span>{t('Expense cost')} <strong>{money(person.expenseCostMinor)}</strong></span>
+                {#each [
+                  {label:t('Worker compensation'), value:person.workerCompensationMinor, kind:'time' as const},
+                  {label:t('Internal labor cost'), value:person.internalCostMinor, kind:'time' as const},
+                  {label:t('Expense recovery'), value:person.expenseRevenueMinor, kind:'expense' as const},
+                  {label:t('Expense cost'), value:person.expenseCostMinor, kind:'expense' as const},
+                ] as metric}
+                  <span>{metric.label} <a data-person-source-amount={metric.kind} aria-label={metric.label + ' · ' + money(metric.value)}
+                    href={personHref(person.workerId, undefined, metric.kind)}>{money(metric.value)}</a></span>
+                {/each}
               </div>
               <div class="source-counts" aria-label={`Source state for ${person.workerName}`}>
                 <span>{person.approvedOperationalSources} {t('approved operational')}</span><span
@@ -938,6 +932,7 @@
                   <p class="muted">{t('No time or expense source exists in this period.')}</p>
                 {/if}
               {:else}
+                <div id={`person-${person.workerId}-time`}>
                 {#if person.timeCount}
                   <h4>{t('Recorded time')} · {person.time.length} / {person.timeCount}</h4>
                   <div class="source-list" data-calculation-time-rows>
@@ -963,7 +958,11 @@
                       </article>
                     {/each}
                   </div>
+                {:else}
+                  <p>{t('Recorded time')}: 0</p>
                 {/if}
+                </div>
+                <div id={`person-${person.workerId}-expense`}>
                 {#if person.expenseCount}
                   <h4>{t('Expenses')} · {person.expenses.length} / {person.expenseCount}</h4>
                   <div class="source-list" data-calculation-expense-rows>
@@ -994,7 +993,10 @@
                       </article>
                     {/each}
                   </div>
+                {:else}
+                  <p>{t('Expenses')}: 0</p>
                 {/if}
+                </div>
                 <div class="source-actions">
                   {#if person.time.length < person.timeCount || person.expenses.length < person.expenseCount}
                     <a
@@ -1423,7 +1425,7 @@
     padding: 0.7rem;
     border-radius: 8px;
   }
-  .person-totals strong {
+  .person-totals a {
     display: block;
     color: #172033;
     margin-top: 0.2rem;

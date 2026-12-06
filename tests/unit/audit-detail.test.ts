@@ -163,6 +163,7 @@ describe('audit events read by what happened (T17)', () => {
     expect(auditDetailLines(result.get('a4')!.display_details, 'en').lines).toContainEqual({
       label: 'Amount',
       value: '$35.50',
+      money: true,
     });
     db.close();
   });

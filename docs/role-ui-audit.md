@@ -10,6 +10,8 @@ On the production host, an isolated instance ran the deployed portal image again
 
 The tested image digest was `sha256:0725c4e5ff694631496d249b5eac4a72d8800f974323ed17c196f6bfc1c17fb4`. Authenticated owner, worker and chief menu coverage on the canonical public domain remains unverified.
 
+The protected QA workflow attempted a normal worker sign-in on the public domain. The portal returned HTTP 401 before establishing a session. The run visited zero authenticated routes. Only the worker credential pair is configured in the protected environment. [Public worker run](https://github.com/Kripta-Studios/ja-automation-platform/actions/runs/47642571150)
+
 No production customer expense, invoice, payment or role assignment was changed for this audit.
 
 ## Synthetic Chromium walkthroughs

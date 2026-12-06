@@ -5,6 +5,9 @@ import { emailConfirmLiteralOverrides } from './email-confirm-literals';
 
 /** Natural translations for literals whose source wording is sentence-like. */
 export const explicitCoverageLiteralOverrides: Record<string, readonly [string, string]> = {
+  'Project team': ['Equipo del proyecto', 'Equipe do projeto'],
+  'All time': ['Todo el período', 'Todo o período'],
+  'Break minutes': ['Minutos de descanso', 'Minutos de intervalo'],
   'Log hours for your team': ['Registra las horas de tu equipo', 'Registre as horas da sua equipe'],
   'Pick the day, enter the hours and send. Your own hours go in Time as usual.': [
     'Elige el día, escribe las horas y envía. Tus propias horas van en Horas, como siempre.',
@@ -15,6 +18,12 @@ export const explicitCoverageLiteralOverrides: Record<string, readonly [string, 
     'Todos están seleccionados. Desmarca a quien no trabajó y escribe las horas.',
     'Todos estão selecionados. Desmarque quem não trabalhou e digite as horas.',
   ],
+  'Submitted, sent back, approved or locked': ['Enviadas, devueltas, aprobadas o bloqueadas','Enviadas, devolvidas, aprovadas ou bloqueadas'],
+  'Draft, submitted, sent back, approved or locked': ['Borrador, enviadas, devueltas, aprobadas o bloqueadas','Rascunho, enviadas, devolvidas, aprovadas ou bloqueadas'],
+  Invitations: ['Invitaciones', 'Convites'],
+  Technicians: ['Técnicos', 'Técnicos'],
+  'Planning assignments': ['Asignaciones planificadas', 'Atribuições planeadas'],
+  'Worker skills': ['Competencias de los trabajadores', 'Competências dos trabalhadores'],
   'Send for approval now': ['Enviar ahora para aprobación', 'Enviar agora para aprovação'],
   'Untick it to keep the hours as a draft and send them later.': [
     'Desmárcalo para guardar las horas como borrador y enviarlas más tarde.',

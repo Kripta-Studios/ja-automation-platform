@@ -2556,14 +2556,16 @@
       !requested ||
       requested !== selectedInvoiceId ||
       !selectedInvoice ||
-      $page.url.hash !== '#invoice-collections' ||
-      reviewedInvoiceHashId === requested
+      !['#invoice-collections', '#invoice-profit'].includes($page.url.hash) ||
+      reviewedInvoiceHashId === requested + $page.url.hash
     )
       return;
-    reviewedInvoiceHashId = requested;
+    const target = $page.url.hash.slice(1);
+    reviewedInvoiceHashId = requested + $page.url.hash;
+    if (target === 'invoice-profit' && showInvoiceFinance) invoiceCalculationOpen = requested;
     void tick().then(() =>
       requestAnimationFrame(() => {
-        const heading = document.getElementById('invoice-collections');
+        const heading = document.getElementById(target);
         heading?.scrollIntoView({ block: 'start', inline: 'nearest' });
         heading?.focus({ preventScroll: true });
       }),
@@ -2630,6 +2632,12 @@
     invoicePage.map((invoice) => {
       const id = rowValue(invoice, 'id');
       const secondaryActions: TableCardAction[] = [];
+      const documentHref = `${base}/app/billing/invoices/${encodeURIComponent(id)}?lang=${locale}`;
+      secondaryActions.push({href: documentHref + '#invoice-calculation', label: invoiceActionsText(locale, 'invoiceCalculation')});
+      if (ledgerForInvoice(id) && ['issued','sent','partially_paid','overdue','paid'].includes(invoiceState(invoice)))
+        secondaryActions.push({href: documentHref + '#invoice-balance', label: invoiceActionsText(locale, 'balanceCalculation')});
+      if (showInvoiceFinance && invoiceFinance(id).kind !== 'none')
+        secondaryActions.push({href: `${base}/app/billing?view=invoices&invoice=${encodeURIComponent(id)}&lang=${locale}#invoice-profit`, label: moneyText(locale, 'seeCalc')});
       const projectHref = invoiceProjectHref(invoice);
       if (projectHref) {
         secondaryActions.push({
@@ -7448,6 +7456,9 @@
                   {@const draftPreview = hasDraftPreview(invoice)}
                   {@const finance = invoiceFinance(invoiceId)}
                   {@const financeCurrency = invoiceCurrency(invoice)}
+                  {@const documentHref = `${base}/app/billing/invoices/${encodeURIComponent(invoiceId)}?lang=${locale}`}
+                  {@const projectHref = invoiceProjectHref(invoice)}
+                  {@const showBalance = ledger && ['issued','sent','partially_paid','overdue','paid'].includes(invoiceStateValue)}
                   <tr
                     data-invoice-row={invoiceId}
                     data-invoice-state={invoiceStateValue}
@@ -7463,17 +7474,18 @@
                     </td>
                     <td>
                       <span class="billing-section__client">{invoiceClientName(invoice)}</span>
-                      <small class="billing-section__project-line"
->{invoiceProjectLine(invoice)}</small
-                      >
+                      {#if projectHref}<a class="billing-section__project-line" href={projectHref}>{invoiceProjectLine(invoice)}</a>
+                      {:else}<small class="billing-section__project-line">{invoiceProjectLine(invoice)}</small>{/if}
                     </td>
                     <td>{invoiceServicePeriod(invoice)}</td>
-                    <td class="billing-section__num">{invoiceTotal(invoice)}</td>
+                    <td class="billing-section__num"><a href={`${base}/app/billing/invoices/${encodeURIComponent(invoiceId)}?lang=${locale}#invoice-calculation`}
+                      aria-label={`${invoiceActionsText(locale, 'invoiceCalculation')} · ${invoiceTitle(invoice)} · ${invoiceTotal(invoice)}`}>{invoiceTotal(invoice)}</a></td>
                     {#if showInvoiceFinance}
                     <td class="billing-section__num" data-invoice-cost={finance.kind}>
-                      {#if finance.kind === 'known'}{formatMoney(finance.costMinor, financeCurrency)}
-                      {:else if finance.kind === 'incomplete'}<small class="billing-section__finance-warn"
-                          >{moneyText(locale, 'costIncomplete', { count: finance.missing })}</small
+                      {#if finance.kind === 'known'}<button type="button" class="billing-section__profit-link" onclick={() => openInvoiceProfit(invoice)}
+                        aria-label={`${moneyText(locale, 'seeCalc')} · ${invoiceTitle(invoice)} · ${formatMoney(finance.costMinor, financeCurrency)}`}>{formatMoney(finance.costMinor, financeCurrency)}</button>
+                      {:else if finance.kind === 'incomplete'}<button type="button" class="billing-section__profit-link billing-section__finance-warn" onclick={() => openInvoiceProfit(invoice)}
+                          >{moneyText(locale, 'costIncomplete', { count: finance.missing })}</button
                         >
                       {:else}—{/if}
                       {#if finance.kind !== 'none' && finance.oldRule}<small
@@ -7496,20 +7508,17 @@
                           >{/if}{:else}—{/if}
                     </td>
                     <td class="billing-section__num">
-                      {finance.kind === 'known' ? financePercent(locale, finance.marginBps) : '—'}
+                      {#if finance.kind === 'known'}<button type="button" class="billing-section__profit-link" onclick={() => openInvoiceProfit(invoice)}
+                        aria-label={`${moneyText(locale, 'seeCalc')} · ${invoiceTitle(invoice)} · ${financePercent(locale, finance.marginBps)}`}>{financePercent(locale, finance.marginBps)}</button>{:else}—{/if}
                     </td>
                     {/if}
                     <td>
-                      <StatusBadge
-                        variant={statusVariant(invoiceStateValue)}
-                        text={invoiceStatusText(invoice)}
-                        data-invoice-status={invoiceStateValue}
-                        aria-label={invoiceStatus(invoice)}
-                      />
-                      {#if ['issued', 'sent', 'partially_paid', 'overdue'].includes(invoiceStateValue) && ledger}
-                        <small class="billing-section__project-line"
-                          >{balanceDisplay(invoice, ledger)}</small
-                        >
+                      <a href={documentHref + (showBalance ? '#invoice-balance' : '')}>
+                        <StatusBadge variant={statusVariant(invoiceStateValue)} text={invoiceStatusText(invoice)}
+                          data-invoice-status={invoiceStateValue} aria-label={invoiceStatus(invoice)} />
+                      </a>
+                      {#if showBalance}
+                        <a class="billing-section__project-line" href={documentHref + '#invoice-balance'}>{balanceDisplay(invoice, ledger)}</a>
                       {/if}
                       <span hidden data-invoice-pdf-status={pdfStatus}
                         data-invoice-pdf-preview={draftPreview ? 'preview' : undefined}></span>
@@ -8887,32 +8896,13 @@
 
   .billing-section .billing-section__invoice-list .billing-section__invoice-register {
     width: 100%;
-    table-layout: fixed;
+    table-layout: auto;
     min-width: 62rem;
   }
   .billing-section__invoice-register th,
   .billing-section__invoice-register td {
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-  /* 7 columns: Invoice · Client/Project · Service period · Total · Status · Due · Actions */
-  .billing-section__invoice-register th:nth-child(1) {
-    width: 15%;
-  }
-  .billing-section__invoice-register th:nth-child(3) {
-    width: 17%;
-  }
-  .billing-section__invoice-register th:nth-child(4) {
-    width: 11%;
-  }
-  .billing-section__invoice-register th:nth-child(5) {
-    width: 10%;
-  }
-  .billing-section__invoice-register th:nth-child(6) {
-    width: 9%;
-  }
-  .billing-section__invoice-register th:nth-child(7) {
-    width: 8%;
   }
   .billing-section__invoice-register td:nth-child(5),
   .billing-section__invoice-register td:nth-child(6) {
@@ -10695,8 +10685,7 @@
   }
   .billing-section__invoice-register td:nth-child(2),
   .billing-section__invoice-register th:nth-child(2) {
-    min-width: 16rem;
-    width: 30%;
+    min-width: 12rem;
   }
   .billing-section__invoice-register td:first-child {
     white-space: nowrap;

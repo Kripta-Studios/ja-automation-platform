@@ -48,6 +48,13 @@
         return type;
     }
   }
+  function showItems(id: string) {
+    const details = document.getElementById('ready-items-' + id);
+    if (details instanceof HTMLDetailsElement) {
+      details.open = true;
+      details.querySelector('summary')?.focus();
+    }
+  }
   const recordHref = (type: string, id: string) =>
     type === 'time' || type === 'expense'
       ? `${base}/app/${type === 'expense' ? 'expenses' : 'time'}/${encodeURIComponent(id)}?lang=${locale}`
@@ -77,9 +84,9 @@
       <h3 id={`ready-heading-${id}`}>
         <a href={`${base}/app/projects/${encodeURIComponent(id)}?lang=${locale}`}>{name}</a>
       </h3>
-      <strong>{fmt(amount, currency)}</strong>
+      <strong><button class="ready-amount" type="button" aria-controls={'ready-items-' + id} onclick={() => showItems(id)}>{fmt(amount, currency)}</button></strong>
     </header>
-    <details open={expanded}>
+    <details id={'ready-items-' + id} open={expanded}>
       <summary>{copy.items} ({rows.length})</summary>
       {#if rows.length}
         {#if data.canCreateInvoice}
@@ -208,7 +215,7 @@
                     {/if}
                   </td>
                   <td>{row.worker}</td>
-                  <td>{fmt(row.amount, currency)}</td>
+                  <td>{#if href}<a href={href}>{fmt(row.amount, currency)}</a>{:else}{fmt(row.amount, currency)}{/if}</td>
                 </tr>
               {/each}
             </tbody>
@@ -281,6 +288,7 @@
 {/if}
 
 <style>
+  .ready-amount { color:inherit; font:inherit; border:0; background:none; cursor:pointer; text-decoration:underline; text-underline-offset:.2em; }
   .ready-check {
     display: inline-flex;
     align-items: center;

@@ -344,6 +344,18 @@
   );
 </script>
 
+{#snippet recordedDuration()}
+  <details data-time-duration-detail>
+    <summary>{hours(record.minutes)}</summary>
+    <p>{locale === 'es' ? 'Duración registrada' : locale === 'pt' ? 'Duração registrada' : 'Recorded duration'} · {new Intl.NumberFormat(locale, { style: 'unit', unit: 'minute', unitDisplay: 'short' }).format(Number(record.minutes))} = {hours(record.minutes)}</p>
+    {#if record.start_time && record.end_time}
+      <p>{String(record.start_time)} – {String(record.end_time)}
+        {#if Number(record.break_minutes) > 0}{' · '}{t('Break minutes')} {record.break_minutes}{/if}</p>
+    {/if}
+  </details>
+{/snippet}
+
+
 <svelte:head><title>{t('Time entry')} | {record.project_number}</title></svelte:head>
 {#if data.reviewOnly}
   <main class="record-detail-page" data-review-only="time">
@@ -390,7 +402,7 @@
         </div>
         <div>
           <dt>{t('Actual hours')}</dt>
-          <dd>{hours(record.minutes)}</dd>
+          <dd>{@render recordedDuration()}</dd>
         </div>
         <div>
           <dt>{t('Operational category')}</dt>
@@ -476,7 +488,7 @@
       </section>
     {/if}
     <section class="record-detail-grid">
-      <article><span>{t('ACTUAL TIME')}</span><strong>{hours(record.minutes)}</strong></article>
+      <article><span>{t('ACTUAL TIME')}</span>{@render recordedDuration()}</article>
       <article>
         <span>{t('CATEGORY')}</span><strong>{categoryText(record.category)}</strong>
       </article>

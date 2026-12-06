@@ -33,7 +33,7 @@ export type ToastItem = {
   closeLabel?: string;
 };
 export type TableMobileMode = 'cards' | 'scroll';
-export type TableCardCell = { label: string; value: string };
+export type TableCardCell = { label: string; value: string; href?: string; ariaLabel?: string };
 export type TableCardAction = { href: string; label: string; ariaLabel?: string };
 export type TableCardRow = {
   id?: string;

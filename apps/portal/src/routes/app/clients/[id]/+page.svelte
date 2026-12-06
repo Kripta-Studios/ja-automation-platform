@@ -296,11 +296,11 @@
       <small>{projects.length} · {h('total')}</small>
     </div>
     <div class="client-figure">
-      <span>{h('figHoursMonth')}</span><strong>{formatDecimalHours(monthMinutes)}</strong>
+      <span>{h('figHoursMonth')}</span><strong><a href="#client-projects-title">{formatDecimalHours(monthMinutes)}</a></strong>
       <small
-        >{h('figHoursTotal', {
+        ><a href="#client-projects-title">{h('figHoursTotal', {
           hours: formatDecimalHours(projects.reduce((sum, row) => sum + row.totalMinutes, 0)),
-        })}</small
+        })}</a></small
       >
     </div>
     {#if data.financeVisible}
@@ -530,11 +530,9 @@
               ><strong>{projectPickLabel({ project_number: project.project_number, name: project.name })}</strong></a
             >
             <span class="client-muted"
-              >{text(project, 'site_name') || h('noSite')} · {h('hoursMonthShort', {
+              >{text(project, 'site_name') || h('noSite')} · <a href={base+'/app/projects/'+encodeURIComponent(text(project,'id'))+'?tab=hours&lang='+locale+'&hourDetail=client_month#hour-sources'}>{h('hoursMonthShort', {
                 hours: formatDecimalHours(project.monthMinutes),
-              })} · {formatDecimalHours(project.totalMinutes)} {h('total').toLowerCase()}{project.waitingMinutes
-                ? ` · ${h('waiting')}: ${formatDecimalHours(project.waitingMinutes)}`
-                : ''}</span
+              })}</a> · <a href={base+'/app/projects/'+encodeURIComponent(text(project,'id'))+'?tab=hours&lang='+locale+'&hourDetail=client_all#hour-sources'}>{formatDecimalHours(project.totalMinutes)} {h('total').toLowerCase()}</a>{#if project.waitingMinutes}{' · '}<a href={base+'/app/projects/'+encodeURIComponent(text(project,'id'))+'?tab=hours&lang='+locale+'&hourDetail=client_waiting#hour-sources'}>{h('waiting')}: {formatDecimalHours(project.waitingMinutes)}</a>{/if}</span
             >
             <span class="client-badge" data-state={text(project, 'status')}>{status(project.status)}</span>
           </li>

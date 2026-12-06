@@ -26,6 +26,31 @@
   /** Z3: "1 record" / "5 records". */
   const domainTotal = (domain: { counts: ReadonlyArray<{ count: number }> }) =>
     domain.counts.reduce((sum, value) => sum + value.count, 0);
+  const sourceLabels: Readonly<Record<string, string>> = {
+    client:'Clients', client_contact:'Contacts', project:'Projects', project_member:'Assignments',
+    project_milestone:'Milestones', schedule:'Schedules', user:'Users', invitation:'Invitations',
+    supplier:'Suppliers', supplier_user_profile:'Technicians', supplier_project_grant:'Project access',
+    planning_assignment:'Planning assignments', skill:'Skills', worker_skill:'Worker skills',
+    worker_availability:'Availability', time_entry:'Time entries', daily_report:'Daily reports',
+    technical_report:'Technical reports', technical_change:'Technical changes', period_report:'Period reports',
+    document:'Documents'
+  };
+  const catalogSources: Readonly<Record<string,string>> = {
+    project_milestone:'project_milestone', planning_assignment:'planning_assignment',
+    worker_availability:'worker_availability', technical_change:'technical_change', document:'document'
+  };
+  function catalogSourceHref(area: string) {
+    // Domain totals span all projects allowed by the active history filters.
+    return managementHref({area, project:'', type:'', page:'', state:''});
+  }
+  function domainHref(route: string): string {
+    const target = new URL(base + '/app/' + route, $page.url);
+    for (const key of ['lang','includeArchived','includeInactive']) {
+      const current = $page.url.searchParams.get(key);
+      if (current) target.searchParams.set(key,current);
+    }
+    return target.pathname + target.search;
+  }
   const controlled = (domain: 'status' | 'availability' | 'expenseCategory', value: unknown) =>
     translateControlledValue(normalizePortalLocale(data.locale), domain, String(value ?? ''));
   function managementHref(changes: Record<string, string>): string {
@@ -308,7 +333,9 @@
           label="Records"
         />
         {#each catalogPage as row}
-          <article>
+          {@const recordAnchor = 'manage-record-' + String(row.id)}
+          {@const editorHref = managementHref({focus:String(row.id)}) + '#' + encodeURIComponent(recordAnchor)}
+          <article id={recordAnchor}>
             <h2>
               {String(
                 row.name ??
@@ -320,18 +347,18 @@
               )}
             </h2>
             <p>
-              {row.archived_at ? t('Archived') : String(row.starts_at ?? row.due_on ?? '')} · {controlled(
+              <a href={editorHref} aria-label={t('Edit') + ' · ' + String(row.name ?? row.component ?? row.id)}>{row.archived_at ? t('Archived') : String(row.starts_at ?? row.due_on ?? '')} · {controlled(
                 row.status || row.approval_state ? 'status' : 'availability',
                 row.status ?? row.approval_state ?? row.availability,
-              )}{#if data.area === 'project_milestone' && row.amount_minor != null && row.currency}
-                {' '}· <strong data-milestone-amount
+              )}</a>{#if data.area === 'project_milestone' && row.amount_minor != null && row.currency}
+                {' '}· <a href={editorHref}><strong data-milestone-amount
                   >{formatPortalMoney(
                     BigInt(String(row.amount_minor)),
                     normalizePortalLocale(data.locale),
                     String(row.currency),
                   )}</strong
-                >{/if}{#if data.area === 'planning_assignment' && row.planned_minutes != null}
-                {' '}· {t('Planned hours (optional)')}: {localeDecimalHoursFromMinutes(row.planned_minutes, normalizePortalLocale(data.locale))} h{/if}
+                ></a>{/if}{#if data.area === 'planning_assignment' && row.planned_minutes != null}
+                {' '}· {t('Planned hours (optional)')}: <a href={editorHref}>{localeDecimalHoursFromMinutes(row.planned_minutes, normalizePortalLocale(data.locale))} h</a>{/if}
             </p>
             <details
               open={data.focusId === row.id ||
@@ -480,15 +507,29 @@
   {/if}
   <SectionCard title={t('All management areas')}>
     <div class="management-domains">
-      {#each data.domains as domain}<a
-          class="management-domain"
-          href={`${base}/app/${domain.route}`}
-        >
-          <span class="domain-title">{t(domain.title)} <DirectionIcon /></span>
-          <span class="domain-count"
-            >{domainTotal(domain)} {t(domainTotal(domain) === 1 ? 'record' : 'records')}</span
-          >
-        </a>{/each}
+      {#each data.domains as domain}
+        {#if domain.counts.every((item) => sourceLabels[item.table])}
+          <div class="management-domain">
+            <a class="domain-title" href={domainHref(domain.route)}>{t(domain.title)} <DirectionIcon /></a>
+            <details class="domain-breakdown">
+              <summary>{domainTotal(domain)} {t(domainTotal(domain) === 1 ? 'record' : 'records')}</summary>
+              <dl>
+                {#each domain.counts as item}
+                  <div>
+                    <dt>{#if catalogSources[item.table]}<a href={catalogSourceHref(catalogSources[item.table]!)}>{t(sourceLabels[item.table]!)}</a>{:else}{t(sourceLabels[item.table]!)}{/if}</dt>
+                    <dd>{item.count}</dd>
+                  </div>
+                {/each}
+              </dl>
+            </details>
+          </div>
+        {:else}
+          <a class="management-domain" href={domainHref(domain.route)}>
+            <span class="domain-title">{t(domain.title)} <DirectionIcon /></span>
+            <span class="domain-count">{domainTotal(domain)} {t(domainTotal(domain) === 1 ? 'record' : 'records')}</span>
+          </a>
+        {/if}
+      {/each}
     </div>
   </SectionCard>
 </div>
@@ -845,6 +886,14 @@
     gap: 12px;
     font-weight: 700;
   }
+  .domain-breakdown summary {
+    cursor: pointer;
+    color: var(--ja-primary);
+    min-height: 32px;
+  }
+  .domain-breakdown dl { margin: .25rem 0 0; }
+  .domain-breakdown dl div { display: flex; justify-content: space-between; gap: .75rem; }
+  .domain-breakdown dd { margin: 0; font-variant-numeric: tabular-nums; }
   .domain-count {
     color: var(--ja-text-secondary);
     font-size: 0.9rem;

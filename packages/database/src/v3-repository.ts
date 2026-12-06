@@ -6474,6 +6474,7 @@ export class V3Repository {
       budgetConsumedBps: budgetConsumedBps === null ? null : budgetConsumedBps.toString(),
       costBudgetConsumedBps:
         costBudgetConsumedBps === null ? null : costBudgetConsumedBps.toString(),
+      laborBudgetMinutes: project.labor_budget_minutes,
       hoursConsumedBps: hoursConsumedBps === null ? null : hoursConsumedBps.toString(),
       travelBudgetMinor:
         project.travel_budget_minor === null ? null : String(project.travel_budget_minor),

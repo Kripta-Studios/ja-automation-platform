@@ -1086,6 +1086,13 @@ type InvoiceColumn = Readonly<{
   render: (line: Readonly<Record<string, unknown>>) => string;
 }>;
 
+const inspection = Symbol('portal invoice calculation');
+type InspectedLine = Readonly<Record<string, unknown>> & { [inspection]?: { ids: string[]; editable: boolean } };
+const inspectionIds = (lines: readonly InspectedLine[]) => lines.flatMap(line => line[inspection]?.ids ?? []);
+function calculationButton(value: string, ids: string[] | undefined, label: string) {
+  return ids === undefined ? value : `<button type="button" class="invoice-calculation-target" data-invoice-inspect="${escape(JSON.stringify(ids))}" aria-label="${escape(label)} · ${value}">${value}</button>`;
+}
+
 const table = (
   columns: readonly InvoiceColumn[],
   lines: readonly Readonly<Record<string, unknown>>[],
@@ -1100,14 +1107,19 @@ const table = (
   const body = lines.length
     ? lines
         .map(
-          (line) =>
-            `<tr data-invoice-source-type="${escape(line.source_type ?? line.sourceType ?? '')}" data-invoice-source-id="${escape(line.source_id ?? line.sourceId ?? '')}"${line.id && line.line_key !== undefined ? ` data-invoice-line-id="${escape(line.id)}" data-invoice-line-key="${escape(line.line_key)}"` : ''}>${columns.map((column) => cell(column, column.render(line), 'td')).join('')}</tr>`,
+          (line: InspectedLine) => {
+            const target = line[inspection];
+            const inspectRow = target?.ids.length && !(target.editable && line.id && line.line_key !== undefined)
+              ? ` data-invoice-inspect="${escape(JSON.stringify(target.ids))}" role="button" tabindex="0" class="invoice-calculation-target"` : '';
+            return `<tr${inspectRow} data-invoice-source-type="${escape(line.source_type ?? line.sourceType ?? '')}" data-invoice-source-id="${escape(line.source_id ?? line.sourceId ?? '')}"${line.id && line.line_key !== undefined ? ` data-invoice-line-id="${escape(line.id)}" data-invoice-line-key="${escape(line.line_key)}"` : ''}>${columns.map((column) => cell(column, column.render(line), 'td')).join('')}</tr>`;
+          },
         )
         .join('')
     : `<tr><td colspan="${columns.length}" class="muted">${escape(localized.noInvoiceLines)}</td></tr>`;
+  const includedIds = totalAmountText ? inspectionIds(lines) : [];
   const footer =
     totalQtyText || totalAmountText
-      ? `<tfoot><tr class="qty-total-row"><td><strong>${escape(localized.total)}</strong></td><td class="amount qty-total-cell"><strong>${escape(totalQtyText ?? '—')}</strong></td><td></td><td class="amount total-amount-cell"><strong>${escape(totalAmountText ?? '')}</strong></td></tr></tfoot>`
+      ? `<tfoot><tr class="qty-total-row"><td><strong>${escape(localized.total)}</strong></td><td class="amount qty-total-cell"><strong>${escape(totalQtyText ?? '—')}</strong></td><td></td><td class="amount total-amount-cell"><strong>${calculationButton(escape(totalAmountText ?? ''), includedIds.length ? includedIds : undefined, localized.total)}</strong></td></tr></tfoot>`
       : '';
   return `<table class="invoice-lines"><thead><tr>${headers}</tr></thead><tbody>${body}</tbody>${footer}</table>`;
 };
@@ -1533,6 +1545,7 @@ const renderTotals = (
   snapshot: InvoiceTemplateSnapshot,
   localized: InvoiceCopy,
   locale: InvoiceLanguage,
+  interactive: boolean,
 ): string => {
   const calculation = snapshot.calculation;
   const currency = calculationCurrency(snapshot);
@@ -1555,6 +1568,8 @@ const renderTotals = (
       : subtotalMinor;
   const totalMinor =
     calculation?.totalMinor ?? calculation?.total_minor ?? subtotalLessDiscountMinor;
+  const amount = (minor: unknown, label: string) => calculationButton(
+    moneyOrDash(currency, minor, locale, localized), interactive && exactMinorUnits(minor) !== undefined ? [] : undefined, label);
   const terms = resolveTerms(snapshot);
 
   // Empty optional fields are left off the client document (audit T11: no "Not provided").
@@ -1585,11 +1600,11 @@ const renderTotals = (
     ${notice}
   </div>
   <div class="invoice-total">
-    <div class="total-row"><span>${escape(localized.subtotal)}</span><span>${moneyOrDash(currency, subtotalMinor, locale, localized)}</span></div>
-    <div class="total-row"><span>${escape(localized.discount)}</span><span>${moneyOrDash(currency, discountMinor, locale, localized)}</span></div>
-    <div class="total-row"><span>${escape(localized.subtotalLessDiscount)}</span><span>${moneyOrDash(currency, subtotalLessDiscountMinor, locale, localized)}</span></div>
-    ${tax.hoursSubtotal !== undefined ? `<div class="total-row"><span>${escape(localized.hoursSubtotal)}</span><span>${moneyOrDash(currency, tax.hoursSubtotal, locale, localized)}</span></div>` : ''}${showTax ? `<div class="total-row"><span>${escape(tax.label)}</span><span>${moneyOrDash(currency, taxMinor, locale, localized)}</span></div>` : ''}
-    <div class="total-row grand-total"><strong>${escape(localized.total)}</strong><strong>${moneyOrDash(currency, totalMinor, locale, localized)}</strong></div>
+    <div class="total-row"><span>${escape(localized.subtotal)}</span><span>${amount(subtotalMinor, localized.subtotal)}</span></div>
+    <div class="total-row"><span>${escape(localized.discount)}</span><span>${amount(discountMinor, localized.discount)}</span></div>
+    <div class="total-row"><span>${escape(localized.subtotalLessDiscount)}</span><span>${amount(subtotalLessDiscountMinor, localized.subtotalLessDiscount)}</span></div>
+    ${tax.hoursSubtotal !== undefined ? `<div class="total-row"><span>${escape(localized.hoursSubtotal)}</span><span>${amount(tax.hoursSubtotal, localized.hoursSubtotal)}</span></div>` : ''}${showTax ? `<div class="total-row"><span>${escape(tax.label)}</span><span>${amount(taxMinor, tax.label)}</span></div>` : ''}
+    <div class="total-row grand-total"><strong>${escape(localized.total)}</strong><strong>${amount(totalMinor, localized.total)}</strong></div>
   </div>
 </div>`;
 };
@@ -1797,13 +1812,16 @@ function groupInvoiceTimeLines(
       subtotal_minor: subtotal.toString(),
       customerBillingUnit: group.kind === 'time' ? group.unit : undefined,
       ...(layout === 'worker' ? { worker_id: worker } : { hoursLabel: group.hoursLabel }),
+      ...((first as InspectedLine)[inspection] ? { [inspection]: { ids: inspectionIds(group.members), editable: false } } : {}),
       groupedLineCount: group.members.length,
     };
   });
 }
 
 /** Render the selected registry contract without recalculating source values. */
-export function renderInvoiceTemplate(snapshot: InvoiceTemplateSnapshot): RenderedInvoiceTemplate {
+export function renderInvoiceTemplate(snapshot: InvoiceTemplateSnapshot, inspectionMode?: 'read' | 'edit'): RenderedInvoiceTemplate {
+  if (inspectionMode && snapshot.lines) snapshot = { ...snapshot, lines: snapshot.lines.map(line =>
+    line.id ? { ...line, [inspection]: { ids: [String(line.id)], editable: inspectionMode === 'edit' } } : line) };
   const definition = resolveInvoiceTemplate(snapshot.template);
   const locale = normalizeInvoiceLocale(snapshot.locale);
   const localized = copy[locale];
@@ -1831,9 +1849,9 @@ export function renderInvoiceTemplate(snapshot: InvoiceTemplateSnapshot): Render
   const currency = calculationCurrency(snapshot);
   const combinedBody = combined
     ? `${(definition.id === 'labor-summary' ? renderLaborSummary : renderLaborDetailed)({ ...snapshot, lines: shownLabor }, localized, locale)}
-       <div class="invoice-section-subtotal"><strong>${escape(localized.laborSubtotal)}</strong> ${escape(formatMinorUnits(currency, lineSubtotalMinorSum(laborLines, snapshot), locale))}</div>
+       <div class="invoice-section-subtotal"><strong>${escape(localized.laborSubtotal)}</strong> ${calculationButton(escape(formatMinorUnits(currency, lineSubtotalMinorSum(laborLines, snapshot), locale)), inspectionMode ? inspectionIds(laborLines) : undefined, localized.laborSubtotal)}</div>
        ${renderExpensesDetailed({ ...snapshot, lines: expenseLines }, localized, locale)}
-       <div class="invoice-section-subtotal"><strong>${escape(localized.expenseSubtotal)}</strong> ${escape(formatMinorUnits(currency, lineSubtotalMinorSum(expenseLines, snapshot), locale))}</div>`
+       <div class="invoice-section-subtotal"><strong>${escape(localized.expenseSubtotal)}</strong> ${calculationButton(escape(formatMinorUnits(currency, lineSubtotalMinorSum(expenseLines, snapshot), locale)), inspectionMode ? inspectionIds(expenseLines) : undefined, localized.expenseSubtotal)}</div>`
     : renderers[definition.id](
         groupLines && laborLines.length
           ? { ...snapshot, lines: groupLines(lines, locale) }
@@ -1847,9 +1865,9 @@ export function renderInvoiceTemplate(snapshot: InvoiceTemplateSnapshot): Render
     title: titleFor(definition.id, localized),
     subtitle,
     titleLine: renderInvoiceTitleLine(snapshot),
-    body: `${renderCommon(snapshot, localized)}${combinedBody}${actualTimeNote(laborLines, locale)}${renderTotals(snapshot, localized, locale)}`,
+    body: `${renderCommon(snapshot, localized)}${combinedBody}${actualTimeNote(laborLines, locale)}${renderTotals(snapshot, localized, locale, Boolean(inspectionMode))}`,
     lineBody: `${combinedBody}${actualTimeNote(laborLines, locale)}`,
-    totalsBody: renderTotals(snapshot, localized, locale),
+    totalsBody: renderTotals(snapshot, localized, locale, Boolean(inspectionMode)),
   };
 }
 

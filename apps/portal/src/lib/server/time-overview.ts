@@ -252,6 +252,7 @@ function matchesStatus(
   billing: OverviewBillingSets | undefined,
 ): boolean {
   if (!status) return true;
+  if (status === 'logged') return row.approval_state === 'submitted' || settled(row.approval_state);
   const id = String(row.id);
   if (status === 'unbilled') {
     if (!settled(row.approval_state) || hasInvoice(row)) return false;
@@ -422,8 +423,9 @@ export function buildTimeOverview(input: {
       a === '*' || (a === OTHERS_ROW ? !shownRows.has(keyA(entry)) : keyA(entry) === a);
     const matchB = (entry: OverviewEntry) =>
       b === '*' || (b === OTHER_KEY ? !shownColumns.has(keyB(entry)) : keyB(entry) === b);
+    const cellStatus = params.get('cellStatus');
     const matching = entries
-      .filter((entry) => matchA(entry) && matchB(entry))
+      .filter((entry) => matchA(entry) && matchB(entry) && (!cellStatus || statusOf(entry.approval_state) === cellStatus))
       .sort(
         (x, y) =>
           x.work_date.localeCompare(y.work_date) ||

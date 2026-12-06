@@ -260,6 +260,16 @@
                   </p>
                 {/if}
               {/if}
+              <div class="audit-log__links">
+                {#if row.entity_id}
+                  <a href={hrefWith({ find: String(row.entity_id), actor: null, type: null, from: null, to: null, range: 'all', view: 'all', page: null })}
+                    data-audit-record-history>{auditDetailText(locale, 'recordHistory')}</a>
+                {/if}
+                {#if row.actor_id && actors.some(actor => actor.id === row.actor_id)}
+                  <a href={hrefWith({ find: null, actor: String(row.actor_id), type: null, from: null, to: null, range: 'all', view: 'all', page: null })}
+                    data-audit-actor-history>{auditDetailText(locale, 'actorHistory')}</a>
+                {/if}
+              </div>
               <details class="audit-log__technical">
                 <summary>{auditDetailText(locale, 'technical')}</summary>
                 <p>
@@ -392,6 +402,12 @@
   .audit-log__time,
   .audit-log__entity {
     color: #526779;
+  }
+  .audit-log__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    margin-block: 0.5rem;
   }
   .audit-log__detail {
     padding: 0.5rem 0.75rem 0.75rem;

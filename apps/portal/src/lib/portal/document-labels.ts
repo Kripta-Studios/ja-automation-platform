@@ -26,6 +26,19 @@ const SENSITIVITY: Record<string, Tuple> = {
   public: ['Public', 'Público', 'Público'],
 };
 const OTHER: Tuple = ['File', 'Archivo', 'Arquivo'];
+const DETAILS = {
+  fileType: ['File type', 'Tipo de archivo', 'Tipo de arquivo'],
+  size: ['File size', 'Tamaño del archivo', 'Tamanho do arquivo'],
+  access: [
+    'Your account permissions are checked when you view or download this file.',
+    'Se comprueban los permisos de tu cuenta cuando ves o descargas este archivo.',
+    'As permissões da sua conta são verificadas ao visualizar ou baixar este arquivo.',
+  ],
+} satisfies Record<string, Tuple>;
+
+export function documentDetailText(key: keyof typeof DETAILS, locale: PortalLocale) {
+  return DETAILS[key][index(locale)];
+}
 
 export function documentKindText(kind: unknown, locale: PortalLocale): string {
   const raw = String(kind ?? '').trim();

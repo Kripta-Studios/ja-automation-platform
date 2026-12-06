@@ -9,6 +9,7 @@ import {
 import type { Principal } from '@ja/domain';
 import { personDisplayName } from '../portal/display-name';
 import { isStrictIsoCalendarDate, weeklyPeriod } from '@ja/billing-engine';
+import { cashBucket } from '../portal/cash-metric';
 import { withNetOutstanding } from './invoice-balance';
 
 export type CashMovement = {
@@ -375,10 +376,7 @@ export function groupCashMovements(
       ids: [],
     };
     const amount = BigInt(item.amountMinor);
-    if (item.basis === 'actual') group.actualNetMinor += amount;
-    else if (item.basis === 'needs_confirmation') group.unconfirmedMinor += amount;
-    else if (amount >= 0n) group.expectedInMinor += amount;
-    else group.expectedOutMinor += amount;
+    group[cashBucket(item)] += amount;
     group.ids.push(item.id);
     groups.set(key, group);
   }

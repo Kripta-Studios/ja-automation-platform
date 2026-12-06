@@ -1119,8 +1119,18 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
               : {}),
             approvalState: String(row.approval_state),
           }));
-        const payExpenses = context.repository
-          .listWorkerStatementExpenses(context.principal, periodStart, periodEnd)
+        const statementExpenses = context.repository.listWorkerStatementExpenses(context.principal, periodStart, periodEnd);
+        const focus = url.searchParams.get('payFocus');
+        const currency = url.searchParams.get('refundCurrency');
+        const payExpenses = statementExpenses
+          .filter((row) => {
+            if (focus !== 'refunds' && focus !== 'recoverable') return true;
+            if (row.currency !== currency) return false;
+            const balance = workerPayOutstanding([], [row])[0];
+            return focus === 'refunds'
+              ? Boolean(balance && balance.reimbursementMinor !== '0')
+              : Boolean(balance?.recoverableMinor);
+          })
           .map((row) => ({
             id: row.id,
             projectNumber: row.projectNumber,
@@ -1128,7 +1138,6 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
             vendor: row.vendor,
             description: row.description,
             category: row.category,
-            settlementCorrection: row.settlementCorrection,
             reimbursementAmountMinor: row.reimbursementAmountMinor,
             currency: row.currency,
             approvalState: row.approvalState,
@@ -1148,7 +1157,7 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           payActivities,
           payExpenses,
           // Own refunds only: settlements carry no amount for this person (item 3).
-          payOutstanding: workerPayOutstanding(settlements, payExpenses).map(
+          payOutstanding: workerPayOutstanding(settlements, statementExpenses).map(
             ({ currency, reimbursementMinor, recoverableMinor }) => ({ currency, reimbursementMinor, recoverableMinor }),
           ),
           // Review 2026-11-29 item 29: Paid / Scheduled per pay period, no amounts.

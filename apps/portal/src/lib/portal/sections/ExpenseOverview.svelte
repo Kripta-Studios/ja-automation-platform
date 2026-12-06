@@ -107,6 +107,7 @@
     if (overview.project) params.set('project', overview.project);
     if (overview.worker) params.set('worker', overview.worker);
     if (overview.category) params.set('category', overview.category);
+    if (overview.currency) params.set('currency', overview.currency);
     if (overview.receipt === 'missing') params.set('receipt', 'missing');
     if (overview.find) params.set('q', overview.find);
     if (overview.status && !['reimbursed', 'withdrawn'].includes(overview.status))
@@ -123,7 +124,7 @@
   let selection = $state<Record<string, ExpenseSelectable>>({});
   let selectedScope = $state('');
   const scope = $derived(JSON.stringify([overview.from, overview.to, overview.project, overview.worker,
-    overview.status, overview.category, overview.receipt, overview.find, overview.group,
+    overview.status, overview.category, overview.currency, overview.receipt, overview.find, overview.group,
     $page.url.searchParams.get('includeArchived')]));
   const chosen = $derived(selectedScope === scope ? selection : {});
   const available = $derived(new Map(open?.bulk?.rows.map(row => [row.id, row]) ?? []));
@@ -153,6 +154,7 @@
         overview.worker ||
         overview.status ||
         overview.category ||
+        overview.currency ||
         overview.receipt ||
         overview.find,
     ),
@@ -185,6 +187,10 @@
   <form method="GET" action={`${base}/app/expenses`} class="ov-form" data-sveltekit-noscroll data-sveltekit-keepfocus>
     <input type="hidden" name="view" value="overview" />
     <input type="hidden" name="period" value={overview.period} />
+    {#if overview.currency}
+      <input type="hidden" name="currency" value={overview.currency} />
+      <a href={href({ ...reset, currency: null })} data-expense-clear-currency>{c('currency')} · {overview.currency} · {c('clear')}</a>
+    {/if}
     {#if overview.group === 'project'}<input type="hidden" name="group" value="project" />{/if}
     {#if overview.receipt}<input type="hidden" name="receipt" value="missing" />{/if}
     {#each ['lang', 'includeArchived'] as key (key)}
@@ -260,7 +266,7 @@
       <div class="ov-form-actions">
         <button type="submit" class="secondary-button">{c('ovSearchButton')}</button>
         {#if hasFilters}
-          <a href={href({ ...reset, project: null, worker: null, status: null, category: null, receipt: null, find: null })}
+          <a href={href({ ...reset, project: null, worker: null, status: null, category: null, currency: null, receipt: null, find: null })}
             >{c('clear')}</a
           >
         {/if}
@@ -295,17 +301,21 @@
       <span class="ov-muted"
         >{c('periodTotal')} · {dateLabel(overview.from)} – {dateLabel(overview.to)} <MetricExplanation {...expenseExplanation(locale, 'totals')} /></span
       >
-      <strong class="ov-big"
-        >{#each format(overview.sums) as line, index (line)}<span>{index ? ' · ' : ''}{line}</span>{/each}</strong
-      >
+      <strong class="ov-big">
+        {#each overview.sums as [currency, minor], index (currency)}
+          {index ? ' · ' : ''}<a data-expense-total-currency={currency} href={href({ ...reset, currency })} aria-label={`${c('periodTotal')} · ${currency} · ${money(minor, currency, tag)}`}>{money(minor, currency, tag)}</a>
+        {:else}—{/each}
+      </strong>
       <span class="ov-muted" data-expense-overview-count>{c('items', { n: overview.count })}</span>
     </div>
     <div class="ov-badges">
       {#each overview.breakdown as item (item.status)}
+        <a data-expense-status-filter={item.status} href={href({ ...reset, status: overview.status === item.status ? null : item.status })} aria-current={overview.status === item.status ? 'true' : undefined}>
         <StatusBadge
           variant={expenseStatusVariant[item.status]}
           text={`${c(expenseStatusLabel[item.status])} · ${item.count}`}
         />
+        </a>
       {/each}
       {#if overview.breakdown.length}<MetricExplanation {...expenseExplanation(locale, 'review')} />{/if}
     </div>
@@ -403,6 +413,7 @@
                         </span>
                       </span>
                       <span class="ov-item-side">
+                        <a class="ov-source-fact" data-expense-row-amount={text(row,'id')} href={detailHref(row)} onclick={(event)=>onopen(event,row)}>
                         <strong class="ov-amount"
                           >{money(
                             text(row, 'amount_minor'),
@@ -414,6 +425,7 @@
                           variant={expenseStatusVariant[status]}
                           text={c(expenseStatusLabel[status])}
                         />
+                        </a>
                         {#if expenseReceiptState(row) === 'attached'}
                           <a href={receiptHref(row)} target="_blank" rel="noopener"
                             >{c('receiptLink')}</a
@@ -510,6 +522,8 @@
 <style>
   .ov-decisions { position:relative; z-index:1; grid-column:1 / -1; flex-basis:100%; min-width:0; }
   .ov-items li { position: relative; }
+  .ov-source-fact, .ov-big a, .ov-badges a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
+  .ov-source-fact { position: relative; z-index: 1; display: inline-flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
   .ov-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
   .ov-open:focus-visible::after { outline: 2px solid currentColor; outline-offset: -2px; }
   .ov-items input[type='checkbox'], .ov-muted a, .ov-item-side a { position: relative; z-index: 1; }

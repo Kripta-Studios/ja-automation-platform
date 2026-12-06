@@ -4,7 +4,7 @@
   import { normalizePortalLocale, portalText } from '$lib/portal-i18n';
 
   export type TableMobileMode = 'cards' | 'scroll';
-  export type TableCardCell = { label: string; value: string };
+  export type TableCardCell = { label: string; value: string; href?: string; ariaLabel?: string };
   export type TableCardAction = { href: string; label: string; ariaLabel?: string };
   export type TableCardRow = {
     id?: string;
@@ -123,6 +123,8 @@
           }
           return {
             label: normalizedLabel,
+            href: cell.href,
+            ariaLabel: cell.ariaLabel,
             value: typeof cell.value === 'string' ? cell.value : String(cell.value ?? ''),
           };
         }),
@@ -285,7 +287,11 @@
               <span id={labelId} class="ui-table-region-card-label" data-card-semantic-label>
                 {cell.label}
               </span>
-              <span class="ui-table-region-card-value">{cell.value}</span>
+              {#if cell.href}
+                <a class="ui-table-region-card-value" href={cell.href} aria-label={cell.ariaLabel}>{cell.value}</a>
+              {:else}
+                <span class="ui-table-region-card-value">{cell.value}</span>
+              {/if}
             </div>
           {/each}
           {#if row.href}

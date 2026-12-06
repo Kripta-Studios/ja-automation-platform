@@ -44,6 +44,26 @@ test('technical report detail displays the recorded work date after reload', asy
   await expect(record).toContainText(displayedDate);
   await record.click();
   await expect(page.locator('.record-detail-header')).toContainText(workDate);
+  const history = page.locator('details.report-history-fold');
+  await history.evaluate((node: HTMLDetailsElement) => { node.open = false; });
+  await page.locator('[data-report-status-link]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(url => url.hash === '#change-history-title');
+  await expect(history).toHaveAttribute('open', '');
+  const projectLink = page.locator('[data-report-context-project]');
+  if (await projectLink.count()) {
+    await projectLink.click();
+    await expect(page).toHaveURL(url => url.pathname.endsWith('/projects/' + projectId));
+    await page.goBack();
+  } else {
+    await expect(page.getByRole('link', {name:'Open project',exact:true})).toHaveCount(0);
+  }
   await page.reload({ waitUntil: 'networkidle' });
   await expect(page.locator('.record-detail-header')).toContainText(workDate);
+  const reportUrl = page.url();
+  await page.context().clearCookies();
+  await signIn(page, 'owner');
+  await page.goto(reportUrl);
+  await page.locator('[data-report-context-project]').click();
+  await expect(page).toHaveURL(url => url.pathname.endsWith('/projects/' + projectId));
 });

@@ -152,5 +152,9 @@ export function financeRecordHref(base: string, locale: string, line: FinanceLin
     ? `${base}/app/time/${encodeURIComponent(line.source.id)}?lang=${locale}`
     : line.source.kind === 'expense'
       ? `${base}/app/expenses/${encodeURIComponent(line.source.id)}?lang=${locale}`
-      : null;
+      : line.invoiceId
+        ? `${base}/app/billing/invoices/${encodeURIComponent(line.invoiceId)}?lang=${locale}#invoice-line-items`
+        : line.source.kind==='extra' && line.workerId
+          ? `${base}/app/projects/${encodeURIComponent(line.projectId)}?tab=team&lang=${locale}`
+          : null;
 }

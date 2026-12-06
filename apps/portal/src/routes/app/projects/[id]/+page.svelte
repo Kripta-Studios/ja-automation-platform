@@ -200,6 +200,12 @@
     const submitted = form as DetailForm | null | undefined;
     return submitted?.success === false && submitted.actionName === action;
   }
+  async function editDetailField(name: string) {
+    if (!canEditProjectDetails || commercialOnlyEdit) return;
+    editOpen = true;
+    await tick();
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`#assistant-project-edit [name="${name}"]`)?.focus());
+  }
   let editOpen = $state(initiallyFailed('updateProject'));
   let invoiceOpen = $state(initiallyFailed('createInvoiceDraft'));
   let saving = $state(false);
@@ -288,6 +294,37 @@
       value === null || value === undefined ? null : String(value),
     );
   const overview = $derived(data.overview as ProjectOverview);
+  function projectShiftHref(plan: Row): string {
+    const id = encodeURIComponent(String(plan.id));
+    const projectId = encodeURIComponent(String(overview.project.id));
+    if (data.user.role === 'owner_admin')
+      return `${base}/app/manage?area=planning_assignment&project=${projectId}&focus=${id}&lang=${locale}`;
+    const date = utcToZonedLocal(String(plan.starts_at), String(overview.project.timezone ?? 'UTC')).slice(0, 10);
+    const anchor = data.user.role === 'project_manager' ? 'planning-assignment-' + id : 'planning-shift-detail';
+    return `${base}/app/planning?project=${projectId}&date=${date}&focus=${id}&lang=${locale}#${anchor}`;
+  }
+  const shiftsByWeekday = $derived.by(() => {
+    const days: Row[][] = Array.from({ length: 7 }, () => []);
+    const schedule = overview.schedule;
+    if (!schedule) return days;
+    const zone = String(schedule.timezone ?? overview.project.timezone ?? 'UTC');
+    const dayAt = (instant: string) => utcToZonedLocal(instant, zone).slice(0, 10);
+    for (const shift of overview.planning) {
+      if (shift.status === 'cancelled' || !shift.starts_at) continue;
+      const start = dayAt(String(shift.starts_at));
+      const endMs = shift.ends_at ? Date.parse(String(shift.ends_at)) : NaN;
+      const end = Number.isFinite(endMs) ? dayAt(new Date(endMs - 1).toISOString()) : start;
+      const first = start < String(schedule.effective_from ?? '') ? String(schedule.effective_from) : start;
+      const last = schedule.effective_to && end > String(schedule.effective_to) ? String(schedule.effective_to) : end;
+      const date = Date.parse(first + 'T00:00:00Z');
+      const lastDate = Date.parse(last + 'T00:00:00Z');
+      const startWeekday = (new Date(date).getUTCDay() + 6) % 7;
+      for (let offset = 0; offset < 7 && date + offset * 86_400_000 <= lastDate; offset++) {
+        days[(startWeekday + offset) % 7]!.push(shift);
+      }
+    }
+    return days;
+  });
   const scheduleWeekdays = $derived([
     { label: projectUx2('monday'), minutes: overview.schedule?.monday_minutes },
     { label: projectUx2('tuesday'), minutes: overview.schedule?.tuesday_minutes },
@@ -557,6 +594,12 @@
     ...(isWorker ? [] : [{ id: 'settings' as const, label: h('tabSettings') }]),
   ] satisfies Array<{ id: TabId; label: string }>);
   const hub = $derived(data.hub as ProjectHubData);
+  function hourSourcesHref(range: string, person = '', pageNum = 1) {
+    const params = new URLSearchParams({tab:'hours',lang:locale,hourDetail:range});
+    if (person) params.set('hourPerson',person);
+    if (pageNum>1) params.set('hourPage',String(pageNum));
+    return base+'/app/projects/'+encodeURIComponent(String(project.id))+'?'+params+'#hour-sources';
+  }
   const hubSentBack = $derived(hub.hours.people.some((row) => (row.sentBackMinutes ?? 0) > 0));
   const rawTabParam = $derived(page.url.searchParams.get('tab') ?? '');
   const settingsGroup = $derived(
@@ -1432,6 +1475,12 @@
   });
 </script>
 
+{#snippet editableProjectFact(field: string, label: string, value: string)}
+  {#if canEditProjectDetails && !commercialOnlyEdit}
+    <button class="project-fact-edit" type="button" disabled={!mounted} aria-label={h('editDetails') + ' · ' + label + ' · ' + value} onclick={() => editDetailField(field)}>{value}</button>
+  {:else}{value}{/if}
+{/snippet}
+
 <svelte:window onclickcapture={confirmProjectRecovery} />
 
 <svelte:head>
@@ -1749,9 +1798,10 @@
                   >
                 </h2>
               </div>
-              <span class="surface-count planning-assignment-count"
+              <a class="surface-count planning-assignment-count" data-project-planning-count
+                href={`${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${encodeURIComponent(locale)}`}
                 >{overview.planning.length}
-                {t(overview.planning.length === 1 ? 'field assignment' : 'field assignments')}</span
+                {t(overview.planning.length === 1 ? 'field assignment' : 'field assignments')}</a
               >
             </div>
             {#if overview.schedule}
@@ -1771,8 +1821,16 @@
                     {#if scheduleWeekdays.every((day) => !Number(day.minutes))}
                       <span data-no-expected-hours>{pc('noExpectation')}</span>
                     {:else}
-                      {#each scheduleWeekdays as day}
-                        <span><strong>{day.label}</strong> {hours(day.minutes)}</span>
+                      {#each scheduleWeekdays as day, index}
+                        <details data-project-weekday={index}>
+                          <summary><strong>{day.label}</strong> {hours(day.minutes)}</summary>
+                          <p>{pc('weekdayRule', {hours: hours(day.minutes), date: formatProjectDate(overview.schedule.effective_from), zone: display(overview.schedule.timezone)})}</p>
+                          {#if shiftsByWeekday[index]?.length}
+                            <ul>{#each shiftsByWeekday[index] as shift (shift.id)}
+                              <li><a href={projectShiftHref(shift)}>{display(shift.worker_name)} · {utcToZonedLocal(String(shift.starts_at), String(overview.schedule.timezone ?? 'UTC')).replace('T', ' ')}{shift.planned_minutes == null ? '' : ' · ' + hours(shift.planned_minutes)}</a></li>
+                            {/each}</ul>
+                          {:else}<p>{pc('noWeekdayAssignments')}</p>{/if}
+                        </details>
                       {/each}
                     {/if}
                   </dd>
@@ -1807,10 +1865,7 @@
                   plan.ends_at == null
                     ? undefined
                     : utcToZonedLocal(String(plan.ends_at), String(project.timezone ?? 'UTC')),
-                href:
-                  data.user.role === 'owner_admin'
-                    ? `${base}/app/manage?area=planning_assignment&project=${encodeURIComponent(String(project.id))}&focus=${encodeURIComponent(String(plan.id))}&lang=${encodeURIComponent(locale)}`
-                    : `${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${encodeURIComponent(locale)}`,
+                href: projectShiftHref(plan),
               }))}
             />
             {#if selectedPlanningDate}
@@ -2029,6 +2084,27 @@
             <h2 id="hub-hours-title">{h('tabHours')}</h2>
             <a class="primary-button" href={hoursOverviewHref()}>{h('openHoursOverview')}</a>
           </div>
+          <p>
+            <a href={hourSourcesHref('project_month')}>{h('thisMonth')}: {hours(hub.hours.monthMinutes)}</a>
+            {' · '}<a href={hourSourcesHref('project_all')}>{h('total')}: {hours(hub.hours.totalMinutes)}</a>
+          </p>
+          {#if data.hourSources}
+            {@const source=data.hourSources}
+            <section id="hour-sources" class="project-surface" aria-labelledby="hour-sources-heading">
+              <h3 id="hour-sources-heading">{t('Time entries')} · {hours(source.minutes)}</h3>
+              <p>{source.from ? source.from + ' → ' + source.to : t('All time')} · {source.state ? status(source.state) : source.excludesDrafts ? t('Submitted, sent back, approved or locked') : t('Draft, submitted, sent back, approved or locked')} · {source.count} {t('records')}</p>
+              <ul>
+                {#each source.rows as row}
+                  <li><a href={base+'/app/time/'+encodeURIComponent(row.id)+'?lang='+locale}>{row.date} · {row.person} · {controlled('timeCategory',row.category)} · {status(row.state)} · {hours(row.minutes)}</a></li>
+                {/each}
+              </ul>
+              {#if source.pages>1}
+                <p>{#if source.page>1}<a href={hourSourcesHref(source.range,source.person,source.page-1)}>{t('Previous')}</a>{/if}
+                  {source.page} / {source.pages}
+                  {#if source.page<source.pages}<a href={hourSourcesHref(source.range,source.person,source.page+1)}>{t('Next')}</a>{/if}</p>
+              {/if}
+            </section>
+          {/if}
           {#if data.records}
             <ProjectRecordsTab
               records={data.records}
@@ -2079,19 +2155,19 @@
                       <th scope="row"
                         ><a href={hoursOverviewHref(row.workerId)}>{row.name}</a></th
                       >
-                      <td data-label={h('thisMonth')}>{hours(row.monthMinutes)}</td>
-                      <td data-label={h('total')}>{hours(row.totalMinutes)}</td>
+                      <td data-label={h('thisMonth')}><a href={hourSourcesHref('project_month',row.workerId)}>{hours(row.monthMinutes)}</a></td>
+                      <td data-label={h('total')}><a href={hourSourcesHref('project_all',row.workerId)}>{hours(row.totalMinutes)}</a></td>
                       <td data-label={h('waiting')} class:hub-warn={row.waitingMinutes > 0}
-                        >{row.waitingMinutes ? hours(row.waitingMinutes) : '—'}</td
+                        >{#if row.waitingMinutes}<a href={hourSourcesHref('project_waiting',row.workerId)}>{hours(row.waitingMinutes)}</a>{:else}—{/if}</td
                       >
                       {#if hubSentBack}
                         <!-- #44: sent-back hours are the worker's to fix, not "Waiting". -->
                         <td data-label={h('sentBack')} data-hub-sent-back
-                          >{row.sentBackMinutes ? hours(row.sentBackMinutes) : '—'}</td
+                          >{#if row.sentBackMinutes}<a href={hourSourcesHref('project_sent_back',row.workerId)}>{hours(row.sentBackMinutes)}</a>{:else}—{/if}</td
                         >
                       {/if}
                       <td data-label={h('drafts')}
-                        >{row.draftMinutes ? hours(row.draftMinutes) : '—'}</td
+                        >{#if row.draftMinutes}<a href={hourSourcesHref('project_draft',row.workerId)}>{hours(row.draftMinutes)}</a>{:else}—{/if}</td
                       >
                     </tr>
                   {/each}
@@ -2099,18 +2175,18 @@
                 <tfoot>
                   <tr>
                     <th scope="row">{h('total')}</th>
-                    <td data-label={h('thisMonth')}>{hours(hub.hours.monthMinutes)}</td>
-                    <td data-label={h('total')}>{hours(hub.hours.totalMinutes)}</td>
+                    <td data-label={h('thisMonth')}><a href={hourSourcesHref('project_month')}>{hours(hub.hours.monthMinutes)}</a></td>
+                    <td data-label={h('total')}><a href={hourSourcesHref('project_all')}>{hours(hub.hours.totalMinutes)}</a></td>
                     <td data-label={h('waiting')}
-                      >{hours(hub.hours.people.reduce((sum, row) => sum + row.waitingMinutes, 0))}</td
+                      ><a href={hourSourcesHref('project_waiting')}>{hours(hub.hours.people.reduce((sum, row) => sum + row.waitingMinutes, 0))}</a></td
                     >
                     {#if hubSentBack}
                       <td data-label={h('sentBack')}
-                        >{hours(hub.hours.people.reduce((sum, row) => sum + row.sentBackMinutes, 0))}</td
+                        ><a href={hourSourcesHref('project_sent_back')}>{hours(hub.hours.people.reduce((sum, row) => sum + row.sentBackMinutes, 0))}</a></td
                       >
                     {/if}
                     <td data-label={h('drafts')}
-                      >{hours(hub.hours.people.reduce((sum, row) => sum + row.draftMinutes, 0))}</td
+                      ><a href={hourSourcesHref('project_draft')}>{hours(hub.hours.people.reduce((sum, row) => sum + row.draftMinutes, 0))}</a></td
                     >
                   </tr>
                 </tfoot>
@@ -2156,7 +2232,25 @@
             <dl class="expense-totals" data-project-expense-totals>
               <div data-expense-total-client>
                 <dt>{expenseCopy(locale, 'totalClient')}</dt>
-                <dd>{money(totals.clientMinor, totals.currency)}</dd>
+                <dd>
+                  <details data-project-client-expense-breakdown>
+                    <summary>{money(totals.clientMinor, totals.currency)}</summary>
+                    {#if totals.clientReceipts.length}
+                      <ul>
+                        {#each totals.clientReceipts as receipt (receipt.id)}
+                          <li>
+                            <a href={`${base}/app/expenses/${encodeURIComponent(receipt.id)}?lang=${locale}`}>
+                              {receipt.date} · {controlled('expenseCategory', receipt.category)} · {money(receipt.amountMinor, receipt.currency)}
+                              {#if receipt.currency !== totals.currency}
+                                → {money(receipt.projectAmountMinor, totals.currency)}
+                              {/if}
+                            </a>
+                          </li>
+                        {/each}
+                      </ul>
+                    {:else}<p>{h('noExpenses')}</p>{/if}
+                  </details>
+                </dd>
               </div>
               <div data-expense-total-worker-only>
                 <dt>{expenseCopy(locale, 'totalWorkerOnly')}</dt>
@@ -2385,11 +2479,9 @@
                           >{status(invoice.state)}</span
                         ></td
                       >
-                      <td data-label={h('total')}>{money(invoice.totalMinor, invoice.currency)}</td>
+                      <td data-label={h('total')}><a href={`${base}/app/billing/invoices/${encodeURIComponent(invoice.id)}?lang=${locale}#invoice-calculation`}>{money(invoice.totalMinor, invoice.currency)}</a></td>
                       <td data-label={h('outstanding')}
-                        >{invoice.outstandingMinor === '0'
-                          ? '—'
-                          : money(invoice.outstandingMinor, invoice.currency)}{invoice.dueAt &&
+                        >{#if invoice.outstandingMinor === '0'}—{:else if isOwner || isFinance || isAuditor}<a href={`${base}/app/billing/invoices/${encodeURIComponent(invoice.id)}?lang=${locale}#invoice-balance`}>{money(invoice.outstandingMinor, invoice.currency)}</a>{:else}{money(invoice.outstandingMinor, invoice.currency)}{/if}{invoice.dueAt &&
                         invoice.outstandingMinor !== '0'
                           ? ` · ${h('due')} ${formatProjectDate(String(invoice.dueAt).slice(0, 10))}`
                           : ''}</td
@@ -2763,27 +2855,27 @@
               </div>
               <div>
                 <dt>{t('Project number')}</dt>
-                <dd>{display(project.project_number)}</dd>
+                <dd>{@render editableProjectFact("projectNumber", t("Project number"), display(project.project_number))}</dd>
               </div>
               <div>
                 <dt>{t('Cost center')}</dt>
-                <dd>{display(project.cost_center_code, t('Not configured'))}</dd>
+                <dd>{@render editableProjectFact("costCenterCode", t("Cost center"), display(project.cost_center_code, t('Not configured')))}</dd>
               </div>
               <div>
                 <dt>{t('PO / reference')}</dt>
-                <dd>{display(project.po_number, t('Not configured'))}</dd>
+                <dd>{@render editableProjectFact("poNumber", t("PO / reference"), display(project.po_number, t('Not configured')))}</dd>
               </div>
               <div>
                 <dt>{t('Site / plant')}</dt>
-                <dd>{display(project.site_name, t('Not configured'))}</dd>
+                <dd>{@render editableProjectFact('siteName', t('Site / plant'), display(project.site_name, t('Not configured')))}</dd>
               </div>
               <div>
                 <dt>{t('Location (optional)')}</dt>
-                <dd>{display(project.site_location, t('Not configured'))}</dd>
+                <dd>{@render editableProjectFact('siteLocation', t('Location (optional)'), display(project.site_location, t('Not configured')))}</dd>
               </div>
               <div>
                 <dt>{t('On-site manager (optional)')}</dt>
-                <dd>{display(project.onsite_manager, t('Not configured'))}</dd>
+                <dd>{@render editableProjectFact('onsiteManager', t('On-site manager (optional)'), display(project.onsite_manager, t('Not configured')))}</dd>
               </div>
               <div>
                 <dt>{t('On-site contact (optional)')}</dt>
@@ -2848,7 +2940,7 @@
               </div>
               <div>
                 <dt>{t('Schedule')}</dt>
-                <dd>{display(project.start_date)} → {display(project.planned_end_date)}</dd>
+                <dd>{@render editableProjectFact('startDate', t('Schedule'), display(project.start_date) + ' → ' + display(project.planned_end_date))}</dd>
               </div>
             </dl>
             {#if display(project.description, '')}<p class="project-description">
@@ -3820,6 +3912,17 @@
 {/if}
 
 <style>
+  .project-fact-edit {
+    border: 0;
+    background: transparent;
+    color: var(--ja-primary);
+    font: inherit;
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: .15em;
+    cursor: pointer;
+    padding: .25rem 0;
+  }
   .ready-action { display: grid; gap: .25rem; color: inherit; text-decoration: none; }
   /* Sheets are siblings of the page, so they need the same surface tokens. */
   .project-detail-page,
@@ -4201,8 +4304,8 @@
     gap: 0.45rem;
   }
 
-  .schedule-weekday-list span {
-    display: grid;
+  .schedule-weekday-list > span,
+  .schedule-weekday-list details {
     min-width: 5.5rem;
     gap: 0.2rem;
     padding: 0.45rem 0.55rem;
@@ -4210,6 +4313,18 @@
     border-radius: 0.45rem;
     background: var(--project-soft);
     font-variant-numeric: tabular-nums;
+  }
+  .schedule-weekday-list details[open] {
+    flex-basis: 100%;
+  }
+  .schedule-weekday-list summary {
+    min-height: 2.75rem;
+    align-content: center;
+    cursor: pointer;
+  }
+  .schedule-weekday-list details p,
+  .schedule-weekday-list details ul {
+    margin: 0.4rem 0;
   }
 
   .schedule-weekday-list strong {

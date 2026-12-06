@@ -66,6 +66,8 @@
   let failed = $state(false);
   let loading = $state(false);
   let openRow = $state<string | null>(null);
+  type Figure = 'income' | 'cost' | 'profit' | 'margin';
+  let figure = $state<Figure | null>(null);
   let pendingRow: string | null = untrack(() => initialRow);
 
   const common = $derived(() => {
@@ -90,21 +92,26 @@
     return body;
   }
 
+  let loadId = 0;
   async function loadTab(next: FinanceBreakdownBy) {
+    const requestId = ++loadId;
     loading = true;
     failed = false;
     openRow = null;
+    figure = null;
     try {
       const query = common();
       query.set('by', next);
       query.set('limit', '100');
-      breakdown = await fetchJson<FinanceBreakdownData>('breakdown', query);
+      const result = await fetchJson<FinanceBreakdownData>('breakdown', query);
+      if (requestId !== loadId) return;
+      breakdown = result;
       if (pendingRow && breakdown.rows.some((row) => row.key === pendingRow)) openRow = pendingRow;
       pendingRow = null;
     } catch (error) {
-      if ((error as Error).name !== 'AbortError') failed = true;
+      if (requestId === loadId && (error as Error).name !== 'AbortError') failed = true;
     } finally {
-      loading = false;
+      if (requestId === loadId) loading = false;
     }
   }
 
@@ -118,14 +125,18 @@
     onTab?.(next);
   }
 
-  function toggleRow(row: FinanceBreakdownRowData) {
-    openRow = openRow === row.key ? null : row.key;
+  function toggleRow(row: FinanceBreakdownRowData, next:Figure|null=null) {
+    openRow = openRow === row.key && figure === next ? null : row.key;
+    figure = next;
   }
 
   const calculationQuery = (rowKey: string) => {
     const query = common();
-    query.set('by', by);
-    query.set('row', rowKey);
+    if (rowKey) {
+      query.set('by', by);
+      query.set('row', rowKey);
+    }
+    if (figure === 'income' || figure === 'cost') query.set('side',figure);
     return query;
   };
 
@@ -199,17 +210,26 @@
                   <small class="breakdown__open">{openRow === row.key ? t('hideCalc') : t('seeCalc')}</small></button
                 >
               </th>
-              <td class="num" data-label={t('income')}>{row.incomeMinor === null ? '—' : money(row.incomeMinor, currency)}</td>
-              <td class="num" data-label={t('costTile')}>{money(row.costMinor, currency)}</td>
-              <td class="num" class:neg={big(row.profitMinor) < 0n} data-label={t('profit')}
-                >{row.profitMinor === null ? '—' : money(row.profitMinor, currency)}
-                {#if row.state === 'estimate'}<small class="tag" title={t('estimateHelp')}>{t('estimate')}</small>{/if}</td
-              >
-              <td class="num" data-label={t('marginPct')}>{percent(row.marginBps)}</td>
+              {#each (['income','cost','profit','margin'] as const) as metric}
+                {@const value = metric === 'income' ? row.incomeMinor : metric === 'cost' ? row.costMinor : metric === 'profit' ? row.profitMinor : row.marginBps}
+                {@const label = t(metric === 'cost' ? 'costTile' : metric === 'margin' ? 'marginPct' : metric)}
+                {@const formatted = metric === 'margin' ? percent(value) : money(value, currency)}
+                <td class="num" class:neg={metric === 'profit' && big(value)<0n} data-label={label}>
+                  {#if value === null}—{:else}
+                    <button class="breakdown__value" type="button" aria-expanded={openRow===row.key && figure===metric}
+                      aria-label={rowName(row)+' · '+label+' · '+formatted} data-finance-value={metric}
+                      onclick={() => toggleRow(row,metric)}>{formatted}</button>
+                  {/if}
+                  {#if metric === 'profit' && row.state === 'estimate'}<small class="tag" title={t('estimateHelp')}>{t('estimate')}</small>{/if}
+                </td>
+              {/each}
             </tr>
             {#if openRow === row.key}
               <tr class="breakdown__calc-row">
                 <td colspan="5">
+                  {#if (figure==='margin' || figure==='profit') && row.incomeMinor!==null && row.profitMinor!==null}
+                    <p data-row-calculation>{t('income')} {money(row.incomeMinor,currency)} − {t('costTile')} {money(row.costMinor,currency)} = {t('profit')} {money(row.profitMinor,currency)}{#if figure==='margin' && row.marginBps!==null}{' · '}{t('marginPct')} {percent(row.marginBps)}{/if}</p>
+                  {/if}
                   <FinanceCalculation query={calculationQuery(row.key)} {locale} {money} id={row.key} />
                 </td>
               </tr>
@@ -219,18 +239,32 @@
         <tfoot>
           <tr>
             <th scope="row">{currency}</th>
-            <td class="num" data-label={t('income')}>{money(breakdown.total.incomeMinor, currency)}</td>
-            <td class="num" data-label={t('costTile')}>{money(breakdown.total.costMinor, currency)}</td>
-            <td class="num" data-label={t('profit')}>{money(breakdown.total.profitMinor, currency)}</td>
-            <td class="num" data-label={t('marginPct')}>{percent(breakdown.total.marginBps)}</td>
+            {#each (['income', 'cost', 'profit', 'margin'] as const) as metric}
+              {@const value = metric === 'income' ? breakdown.total.incomeMinor : metric === 'cost' ? breakdown.total.costMinor : metric === 'profit' ? breakdown.total.profitMinor : breakdown.total.marginBps}
+              {@const label = t(metric === 'cost' ? 'costTile' : metric === 'margin' ? 'marginPct' : metric)}
+              <td class="num" data-label={label}>{#if value === null}—{:else}
+                <button class="breakdown__value" type="button" aria-label={currency + ' · ' + label}
+                  aria-expanded={openRow === '' && figure === metric} data-finance-total={metric}
+                  onclick={() => { openRow = openRow === '' && figure === metric ? null : ''; figure = metric; }}>
+                  {metric === 'margin' ? percent(value) : money(value, currency)}
+                </button>{/if}</td>
+            {/each}
           </tr>
         </tfoot>
       </table>
+      {#if openRow === ''}
+        {#if figure === 'profit' || figure === 'margin'}
+          <p>{t('income')} {money(breakdown.total.incomeMinor, currency)} − {t('costTile')} {money(breakdown.total.costMinor, currency)} = {t('profit')} {money(breakdown.total.profitMinor, currency)}</p>
+          {#if figure === 'margin'}<p>{t('profit')} ÷ {t('income')} × 100 = {percent(breakdown.total.marginBps)}</p>{/if}
+        {/if}
+        <FinanceCalculation query={calculationQuery('')} {locale} {money} id="total" />
+      {/if}
     {/if}
   {/if}
 </section>
 
 <style>
+  .breakdown__value { font:inherit; color:inherit; background:none; border:0; padding:.25rem; cursor:pointer; text-decoration:underline; text-underline-offset:.2em; }
   .breakdown {
     display: grid;
     gap: 0.75rem;

@@ -14,6 +14,7 @@ function seedReady(
   index: number,
   issued: boolean,
   entries: Array<[string, number]>,
+  hourlyRateMinor = 5000n,
 ) {
   const { db, repo, v3, owner, finance, project, day, travelDay, rule } = seedInvoiceProject(
     info,
@@ -57,7 +58,7 @@ function seedReady(
       projectId: project.id,
       workerId,
       currency: 'EUR',
-      hourlyRateMinor: 5000n,
+      hourlyRateMinor,
       rateBasis: 'hourly',
       overtimeMethod: 'BASE_RATE_MULTIPLIER',
       overtimeMultiplierBps: 15000,
@@ -104,6 +105,75 @@ function seedReady(
     db.sqlite.close();
   }
 }
+
+test('Owner Home opens the full Ready amount, one project amount and the matching week of work', async ({page},info) => {
+  test.skip(info.project.name !== 'desktop');
+  test.setTimeout(240_000);
+  const monday = new Date();
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay()+6)%7));
+  const serviceDate = (offset: number) => new Date(monday.valueOf()+offset*86400000).toISOString().slice(0,10);
+  const a = seedReady(info,'HOMEAMOUNT',-15,false,[[serviceDate(0),90]],100000n);
+  const b = seedReady(info,'HOMEOTHER',-16,false,[[serviceDate(0),60]],110000n);
+  const db = createDatabase(readE2EFixturePointer().databasePath);
+  try {
+    const {PortalRepository} = await import('@ja/database');
+    const repo=new PortalRepository(db.sqlite);
+    const workerId=String(db.sqlite.prepare('SELECT worker_id FROM time_entry WHERE id=?').get(a.source)!.worker_id);
+    const worker=liveSessionPrincipal(db.sqlite,repo,workerId);
+    for(const offset of [1,2,-1,-2,-3,-4,-5,-6,-7,-8]){
+      const row=repo.createTimeEntry(worker,{projectId:a.project,workDate:serviceDate(offset),minutes:30,category:'regular',summary:offset===2?'Unsent Home hours':'Submitted Home hours'});
+      if(offset!==2) repo.submitTime(worker,row.id,row.version);
+    }
+    await signIn(page,'owner');
+    const home=portal('/?lang=en');
+    await page.goto(home,{waitUntil:'domcontentloaded'});
+    const headline=page.locator('[data-home-source=ready]');
+    const value=await headline.locator('strong').innerText();
+    await headline.click();
+    await expect(page).toHaveURL(/finance\/ready.*scope=home/);
+    const totals = await page.getByRole('heading',{level:2}).allTextContents();
+    for(const total of value.split(' · ')) expect(totals.join(' ')).toContain(total);
+    for(const [fixture,amount] of [[a,'€1,500.00'],[b,'€1,100.00']] as const){
+      const project=page.locator('[data-ready-project="'+fixture.project+'"]');
+      await expect(project.locator('header strong')).toHaveText(amount);
+    }
+    for(const selector of ['data-home-ready-project-amount','data-home-glance-ready']){
+      await page.goto(home,{waitUntil:'domcontentloaded'});
+      const projectAmount=page.locator('['+selector+'="'+a.project+'"]');
+      await expect(projectAmount).toContainText('€1,500.00');
+      await projectAmount.click();
+      await page.waitForURL(/finance\/ready\?/, { timeout: 30_000 });
+      await expect(page.locator('[data-ready-project]')).toHaveCount(1);
+      await expect(page.locator('[data-ready-source="'+a.source+'"]')).toBeVisible();
+      await expect(page.locator('[data-ready-source="'+b.source+'"]')).toHaveCount(0);
+    }
+    await page.goto(home,{waitUntil:'domcontentloaded'});
+    const held=page.locator('[data-home-glance-draft="'+a.project+'"]');
+    await held.locator('summary').click();
+    await expect(held).toContainText('approved project record amounts');
+    await held.getByRole('link',{name:'View project drafts'}).click();
+    await page.waitForURL(/billing\?.*stage=drafts/, {timeout:30_000});
+    const heldParams=new URL(page.url()).searchParams;
+    expect([heldParams.get('project'),heldParams.get('stage')]).toEqual([a.project,'drafts']);
+    await page.goto(home,{waitUntil:'domcontentloaded'});
+    const week=page.locator('[data-home-project-week="'+a.project+'"]');
+    await expect(week).toContainText('2:00 h');
+    await week.click();
+    await page.waitForURL(/time\?.*status=logged/, {timeout:30_000});
+    const drill=page.getByTestId('ov-drill');
+    await expect(drill.locator('.ov-entry-row')).toHaveCount(2,{timeout:20_000});
+    await expect(drill).toContainText('Submitted');
+    await expect(drill).toContainText('Approved');
+    await expect(page.getByTestId('ov-filters').locator('[name=status]')).toHaveValue('logged');
+    const params=new URL(page.url()).searchParams;
+    expect([params.get('project'),params.get('from'),params.get('to')]).toEqual([a.project,serviceDate(0),serviceDate(6)]);
+    await page.goto(home,{waitUntil:'domcontentloaded'});
+    await page.locator('[data-home-invoice-project="'+a.project+'"]').click();
+    await expect(page).toHaveURL(/billing\?/);
+    expect(new URL(page.url()).searchParams.get('project')).toBe(a.project);
+    await expect(page.getByRole('dialog')).toBeVisible();
+  } finally {db.sqlite.close();}
+});
 
 test('Finance Ready to invoice reconciles the headline, itemizes projects, and opens the scoped invoice editor', async ({
   page,

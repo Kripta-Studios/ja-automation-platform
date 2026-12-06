@@ -239,6 +239,7 @@ export type HomeInbox = {
   /** Item 18: approved expenses waiting for Finance's classification. Owner and Finance only. */
   expensesToClassify?: { count: number };
   projects?: ProjectGlance[];
+  activityWeek?: { from: string; to: string };
 };
 
 export type WorkerWeekStatus = {

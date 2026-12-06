@@ -99,7 +99,8 @@
     href: string;
     active: boolean;
     tone?: 'danger';
-    items?: Array<{ id: string; label: string; value: string; note?: string; href: string }>;
+    sourceHref?: string;
+    items?: Array<{ id: string; label: string; value: string; note?: string; href: string; sourceHref?: string }>;
     moreCount?: number;
     moreHref?: string;
     moreLabel?: string;
@@ -206,6 +207,7 @@
         id: 'ready',
         label: h('readyToInvoice'),
         value: ready.projects ? headline : '—',
+        sourceHref: ready.totals.length ? readyDetailHref(base, locale, { scope: 'home' }) : undefined,
         detail: ready.projects
           ? [
               plural(ready.projects, 'project', 'projects'),
@@ -241,6 +243,7 @@
                 return {
                   id: item.projectId,
                   label: item.label,
+                  sourceHref: priced ? readyDetailHref(base, locale, { project: item.projectId, currency: item.currency, scope: 'home' }) : undefined,
                   value,
                   note:
                     [
@@ -425,10 +428,12 @@
           data-home-inbox={row.id}
         >
           <div class="home-inbox-copy">
-            <span class="home-inbox-label">{row.label}</span>
-            <strong class="home-inbox-value">{row.value}</strong>
-            {#if row.detail}<span class="home-inbox-detail">{row.detail}</span>{/if}
-            {#if row.id === 'ready'}<a href={readyDetailHref(base, locale, { scope: 'home' })}>{readyDetailCopy[locale].link}</a>{/if}
+            <a class="home-inbox-source" href={row.sourceHref ?? row.href} data-home-source={row.id}>
+              <span class="home-inbox-label">{row.label}</span>
+              <strong class="home-inbox-value">{row.value}</strong>
+              {#if row.detail}<span class="home-inbox-detail">{row.detail}</span>{/if}
+              {#if row.sourceHref}<span>{readyDetailCopy[locale].link}</span>{/if}
+            </a>
           </div>
           {#if !row.items}
             <a
@@ -447,7 +452,10 @@
                         >{item.note}</small
                       >{/if}</span
                   >
-                  <strong>{item.value}</strong>
+                  <a class="home-inbox-item-source" href={item.sourceHref ?? item.href}
+                    aria-label={`${item.label} · ${item.value} · ${item.sourceHref ? readyDetailCopy[locale].link : row.action}`} data-home-ready-project-amount={item.id}>
+                    <strong>{item.value}</strong>
+                  </a>
                   <a
                     class="home-inbox-action home-inbox-action--primary"
                     href={item.href}
@@ -485,30 +493,41 @@
       <h2>{h('activeProjects')}</h2>
       <span>{plural(activeProjects.length, 'project', 'projects')}</span>
     </div>
-    {#each boardProjects as project}<a
-        class="project-board-row"
-        href={`${base}/app/projects/${project.id}`}
-        data-home-project={project.id}
-        ><span><b>{project.project_number}</b><strong>{project.name}</strong></span
-        >{#if glance.get(String(project.id))}{@const item = glance.get(String(project.id))!}<span
-            class="project-glance"
-            ><small
-              >{item.weekMinutes > 0
-                ? h('weekHours', { hours: clockHoursFromMinutes(item.weekMinutes) })
-                : h('noHoursWeek')}</small
-            >{#if BigInt(item.readyMinor) > 0n}<small class="project-glance-ready"
-                >{h('readyAmount', { amount: money(item.readyMinor, item.currency) })}</small
-              >{/if}{#if BigInt(item.draftMinor) > 0n}<small
-                >{h('inDraft', { amount: money(item.draftMinor, item.currency) })}</small
-              >{/if}{#if item.pendingApprovals > 0}<small class="project-glance-warn"
-                >{h('pendingCount', { count: item.pendingApprovals })}</small
-              >{/if}{#if item.missingRate}<small class="project-glance-alert"
-                >{h('missingRate')}</small
-              >{/if}{#if item.missingPo}<small class="project-glance-warn">{h('missingPo')}</small
-              >{/if}</span
-          >{:else}<small>{controlledValue('status', project.status)} · {project.timezone}</small
-          >{/if}<i>{h('openProject')}</i></a
-      >{/each}
+    {#each boardProjects as project}
+      {@const id = String(project.id)}
+      {@const projectHref = link('projects/' + id)}
+      {@const item = glance.get(id)}
+      <div class="project-board-row" data-home-project={id}>
+        <a href={projectHref}><b>{project.project_number}</b> <strong>{project.name}</strong></a>
+        {#if item}
+          <div class="project-glance">
+            {#if inbox?.activityWeek}
+              <a href={link('time', { view: 'overview', project: id, period: 'custom',
+                from: inbox.activityWeek.from, to: inbox.activityWeek.to, status: 'logged', cell: '*|*' })}
+                data-home-project-week={id}>{item.weekMinutes > 0
+                  ? h('weekHours', { hours: clockHoursFromMinutes(item.weekMinutes) }) : h('noHoursWeek')}</a>
+            {/if}
+            {#if BigInt(item.readyMinor) > 0n}
+              <a class="project-glance-ready" href={readyDetailHref(base, locale, { project: id, currency: item.currency, scope: 'home' })}
+                data-home-glance-ready={id}>{h('readyAmount', { amount: money(item.readyMinor, item.currency) })}</a>
+            {/if}
+            {#if BigInt(item.draftMinor) > 0n}
+              <details data-home-glance-draft={id}>
+                <summary>{h('inDraft', { amount: money(item.draftMinor, item.currency) })}</summary>
+                <p>{h('heldSourceSum')}</p>
+                <a href={link('billing', { project: id, stage: 'drafts' })}>{h('openProjectDrafts')}</a>
+              </details>
+            {/if}
+            {#if item.pendingApprovals > 0}<a class="project-glance-warn" href={link('approvals',{ project: id })}>{h('pendingCount',{count:item.pendingApprovals})}</a>{/if}
+            {#if item.missingRate}<small class="project-glance-alert">{h('missingRate')}</small>{/if}
+            {#if item.missingPo}<small class="project-glance-warn">{h('missingPo')}</small>{/if}
+          </div>
+        {:else}
+          <small>{controlledValue('status', project.status)} · {project.timezone}</small>
+        {/if}
+        <a href={projectHref}>{h('openProject')}</a>
+      </div>
+    {/each}
     {#if activeProjects.length === 0}
       <!-- Z9: say why the list is empty instead of an empty "Active projects · 0" card. -->
       <p class="project-board-empty" data-home-projects-empty>
@@ -756,7 +775,9 @@
       grid-column: 1 / -1;
     }
   }
-  .project-glance small {
+  .project-glance small,
+  .project-glance summary,
+  .project-glance a {
     padding: 0.15rem 0.5rem;
     border-radius: 999px;
     background: var(--ja-canvas, #f3f3ef);
@@ -818,6 +839,17 @@
   }
   .home-inbox-row--danger {
     border-left-color: var(--ja-red, #b42318);
+  }
+  .home-inbox-source {
+    display: grid;
+    gap: 0.2rem;
+    color: inherit;
+    text-decoration: none;
+  }
+  .home-inbox-source .home-inbox-value,
+  .home-inbox-item-source {
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
   }
   .home-inbox-copy {
     display: grid;

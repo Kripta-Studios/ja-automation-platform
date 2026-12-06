@@ -89,6 +89,7 @@
   import TimeSection from './portal/sections/TimeSection.svelte';
   import ExpenseSection from './portal/sections/ExpenseSection.svelte';
   import ReportSection from './portal/sections/ReportSection.svelte';
+  import { projectUxRound2Text } from './portal/project-ux-round2-copy';
   import ProjectSection, {
     type ProjectLifecycleAction,
   } from './portal/sections/ProjectSection.svelte';
@@ -109,7 +110,7 @@
   import AccountingSection from './portal/sections/AccountingSection.svelte';
   import ClientDirectorySection from './portal/sections/ClientDirectorySection.svelte';
   import AuditLogSection from './portal/sections/AuditLogSection.svelte';
-  import { documentKindText, documentSensitivityText, humanFileSize } from './portal/document-labels';
+  import { documentDetailText, documentKindText, documentSensitivityText, humanFileSize } from './portal/document-labels';
   import ProfilePasswordCard from './portal/sections/ProfilePasswordCard.svelte';
   import TeamDirectorySection, {
     type MailboxDirectoryStatus,
@@ -411,7 +412,9 @@
   function planningRecordHref(row: Row): string {
     const project = encodeURIComponent(String(row.project_id ?? ''));
     const id = encodeURIComponent(String(row.id ?? ''));
-    const date = encodeURIComponent(String(row.starts_at ?? '').slice(0, 10));
+    const date = encodeURIComponent(
+      row.starts_at ? utcToZonedLocal(String(row.starts_at), String(row.project_timezone ?? 'UTC')).slice(0, 10) : '',
+    );
     if (data.user.role === 'owner_admin')
       return `${base}/app/manage?area=planning_assignment&project=${project}&focus=${id}`;
     if (data.user.role === 'project_manager')
@@ -513,6 +516,25 @@
     return typeof localized.message === 'string' ? localized.message : '';
   }
 
+  const payFocus = $derived($page.url.searchParams.get('payFocus') ?? '');
+  const payRefundCurrencies = $derived([...new Set([
+    ...(data.pay?.currencyBreakdown ?? (data.pay ? [data.pay] : [])).map((row) => row.currency),
+    ...(data.payOutstanding ?? []).map((row) => row.currency),
+  ])]);
+  function statementHref(focus: string, anchor: string, currency = '') {
+    const url = new URL($page.url);
+    if (focus) url.searchParams.set('payFocus', focus);
+    else url.searchParams.delete('payFocus');
+    if (currency) url.searchParams.set('refundCurrency', currency);
+    else url.searchParams.delete('refundCurrency');
+    return url.pathname + url.search + '#' + anchor;
+  }
+  const payActivityRows = $derived((data.payActivities ?? []).filter((row) =>
+    payFocus === 'approved' ? ['approved', 'locked'].includes(String(row.approvalState))
+      : payFocus === 'waiting' ? row.approvalState === 'submitted'
+      : payFocus === 'returned' ? row.approvalState === 'needs_changes' : true,
+  ));
+  const payRefundRows = $derived(data.payExpenses ?? []);
   /** T78 (round 2): My Pay dates in the viewer's language, never ISO. */
   const payDay = (value: unknown): string => {
     const day = String(value ?? '');
@@ -4493,10 +4515,17 @@
               class="invoice-row document-entry"
             >
               <div>
-                <strong
+                <a class="document-name" data-document-name
+                  target="_blank" rel="noopener noreferrer"
+                  href={`${base}/app/api/documents/${String(document.id)}?view=1`}
+                  aria-disabled={documentTransferBusy}
+                  onclick={(event) => transferPrivateDocument(event, document, 'view')}
+                  onauxclick={(event) => {
+                    if (event.button === 1) void transferPrivateDocument(event, document, 'view');
+                  }}
                   >{String(
                     document.safe_filename ?? document.original_filename ?? translate('Document'),
-                  )}</strong
+                  )}</a
                 >
                 <small
                   >{document.project_number
@@ -4508,7 +4537,17 @@
                 >
               </div>
               <div class="record-actions">
-                <span class="state-tag">{documentSensitivityText(document.sensitivity, locale)}</span>
+                <details data-document-facts>
+                  <summary class="state-tag">{documentSensitivityText(document.sensitivity, locale)} · {translate('Details')}</summary>
+                  <p>{documentDetailText('access', locale)}</p>
+                  <dl>
+                    <dt>{translate('Project')}</dt><dd>{document.project_number ?? translate('Private')}</dd>
+                    <dt>{documentDetailText('fileType', locale)}</dt><dd>{documentKindText(document.artifact_type, locale)}</dd>
+                    {#if document.byte_length != null}<dt>{documentDetailText('size', locale)}</dt><dd>{humanFileSize(document.byte_length, locale)}</dd>{/if}
+                    {#if document.owner_name}<dt>{translate('Uploader')}</dt><dd>{personDisplayName(document.owner_name)}</dd>{/if}
+                    {#if document.scan_status}<dt>{translate('Scan status')}</dt><dd>{controlledValue('status', document.scan_status)}</dd>{/if}
+                  </dl>
+                </details>
                 <a
                   class="preview-link"
                   target="_blank"
@@ -4770,33 +4809,38 @@
           {#if data.compensationHidden}
             <!-- Owner request 2026-11-29: hours and refunds only, no pay amounts (no rates). -->
             <div class="pay-summary-grid" data-pay-amounts-hidden>
-              <a class="pay-summary-tile is-earned" href="{base}/app/time?lang={locale}">
+              <a class="pay-summary-tile is-earned" href={statementHref('approved', 'pay-activity-title')}>
                 <span>{paySummaryText(locale, 'approvedHours')}</span>
                 <strong>{hoursFromMinutes(data.pay.approvedMinutes)}</strong>
                 <small>{paySummaryText(locale, 'approvedHoursHint')}</small>
               </a>
-              <a class="pay-summary-tile" href="{base}/app/time?mode=week&lang={locale}">
+              <a class="pay-summary-tile" href={statementHref('waiting', 'pay-activity-title')}>
                 <span>{paySummaryText(locale, 'waiting')}</span>
                 <strong>{hoursFromMinutes(data.pay.pendingMinutes)}</strong>
                 <small>{paySummaryText(locale, 'pendingHoursHint')}</small>
-                {#if (data.pay.returnedMinutes ?? 0) > 0}<small data-pay-returned
-                    >{paySummaryText(locale, 'returned', {
-                      hours: hoursFromMinutes(data.pay.returnedMinutes ?? 0),
-                    })}</small
-                  >{/if}
               </a>
-              {#each data.pay.currencyBreakdown ?? [data.pay] as amount (amount.currency)}
-                {@const outstanding = (data.payOutstanding ?? []).find((row) => row.currency === amount.currency)}
+              {#if (data.pay.returnedMinutes ?? 0) > 0}
+                <a class="pay-summary-tile" href={statementHref('returned', 'pay-activity-title')} data-pay-returned>
+                  {paySummaryText(locale, 'returned', { hours: hoursFromMinutes(data.pay.returnedMinutes ?? 0) })}
+                </a>
+              {/if}
+              {#each payRefundCurrencies as currency (currency)}
+                {@const outstanding = (data.payOutstanding ?? []).find((row) => row.currency === currency)}
                 {@const refunds = outstanding?.reimbursementMinor || '0'}
-                <a class="pay-summary-tile" href="{base}/app/expenses?lang={locale}">
+                <a class="pay-summary-tile" href={statementHref('refunds', 'pay-reimbursements-title', currency)}>
                   <span
-                    >{paySummaryText(locale, 'refundsOwed')}{#if (data.pay.currencyBreakdown?.length ?? 1) > 1}
-                      {' '}· {amount.currency}{/if}</span
+                    >{paySummaryText(locale, 'refundsOwed')}{#if payRefundCurrencies.length > 1}
+                      {' '}· {currency}{/if}</span
                   >
-                  <strong>{paymentMoney(refunds, amount.currency, documentLanguage(locale))}</strong>
-                  {#if outstanding?.recoverableMinor}<small>{translate('Reimbursement overpayment')}: {paymentMoney(outstanding.recoverableMinor, amount.currency, documentLanguage(locale))}</small>{/if}
+                  <strong>{paymentMoney(refunds, currency, documentLanguage(locale))}</strong>
                   <small>{paySummaryText(locale, 'refundsHint')}</small>
                 </a>
+                {#if outstanding?.recoverableMinor}
+                  <a class="pay-summary-tile" href={statementHref('recoverable', 'pay-reimbursements-title', currency)}>
+                    <span>{translate('Reimbursement overpayment')}</span>
+                    <strong>{paymentMoney(outstanding.recoverableMinor, currency, documentLanguage(locale))}</strong>
+                  </a>
+                {/if}
               {/each}
             </div>
             {#if (data.pay.extras ?? []).length}
@@ -5134,7 +5178,10 @@
                     )}
               </p>
             </div>
-            <span>{data.payActivities?.length ?? 0} {translate((data.payActivities?.length ?? 0) === 1 ? 'entry' : 'entries')}</span>
+            {#if ['approved', 'waiting', 'returned'].includes(payFocus)}
+              <a href={statementHref('', 'pay-activity-title')}>{paySummaryText(locale, 'allActivities')}</a>
+            {/if}
+            <span>{payActivityRows.length} {translate(payActivityRows.length === 1 ? 'entry' : 'entries')}</span>
           </div>
           <TableRegion
             class="table-wrap worker-pay-table"
@@ -5154,9 +5201,9 @@
                 </tr>
               </thead>
               <tbody>
-                {#each data.payActivities ?? [] as activity}
+                {#each payActivityRows as activity}
                   <tr>
-                    <td>{String(activity.date ?? '—')}</td>
+                    <td><a href={`${base}/app/time/${encodeURIComponent(String(activity.id))}?lang=${locale}`}>{String(activity.date ?? '—')}</a></td>
                     <td
                       >{String(activity.projectNumber ?? '—')} · {String(
                         activity.projectName ?? '',
@@ -5297,7 +5344,10 @@
                     )}
               </p>
             </div>
-            <span>{data.payExpenses?.length ?? 0} {translate((data.payExpenses?.length ?? 0) === 1 ? 'entry' : 'entries')}</span>
+            {#if payFocus === 'refunds' || payFocus === 'recoverable'}
+              <a href={statementHref('', 'pay-reimbursements-title')}>{paySummaryText(locale, 'allRefunds')}</a>
+            {/if}
+            <span>{payRefundRows.length} {translate(payRefundRows.length === 1 ? 'entry' : 'entries')}</span>
           </div>
           <TableRegion
             class="table-wrap worker-pay-table"
@@ -5318,7 +5368,7 @@
                 </tr>
               </thead>
               <tbody>
-                {#each data.payExpenses ?? [] as expense}
+                {#each payRefundRows as expense}
                   <tr>
                     <td>{String(expense.spentOn ?? '—')}</td>
                     <td>{String(expense.projectNumber ?? '—')}</td>
@@ -5342,13 +5392,11 @@
                     >
                     <td>{String(expense.expectedReimbursementOn ?? translate('Not scheduled'))}</td>
                     <td>{expense.reimbursedAt ? String(expense.reimbursedAt).slice(0, 10) : translate('Not reimbursed yet')}</td>
-                    <td
-                      >{paymentMoney(
-                        expense.reimbursementAmountMinor,
-                        String(expense.currency),
-                        documentLanguage(locale),
-                      )}</td
-                    >
+                    <td>
+                      <a href={`${base}/app/expenses/${encodeURIComponent(String(expense.id))}?lang=${locale}`}>
+                        {paymentMoney(expense.reimbursementAmountMinor, String(expense.currency), documentLanguage(locale))}
+                      </a>
+                    </td>
                   </tr>
                 {:else}
                   <tr>
@@ -6441,6 +6489,18 @@
                   </div>
                   <span>{projectCopy(locale, 'open')} <DirectionIcon /></span>
                 </a>
+                {#if data.user.role === 'owner_admin'}
+                  {@const count = data.projectAssignmentCounts?.[String(row.id)]?.workers ?? 0}
+                  {@const projectPath = base + '/app/projects/' + encodeURIComponent(String(row.id)) + '?lang=' + encodeURIComponent(locale)}
+                  <nav class="project-register-facts" aria-label={projectPickLabel(row)}>
+                    <a href={projectPath + '&tab=team'} aria-label={projectUxRound2Text(locale,'activeTeam') + ' · ' + count + ' · ' + projectPickLabel(row)}>
+                      {projectUxRound2Text(locale,'activeTeam')} · {count}
+                    </a>
+                    <a href={projectPath + '&tab=settings&group=details'}>
+                      {translate('Schedule')} · {row.start_date || row.planned_end_date ? [row.start_date, row.planned_end_date].filter(Boolean).join(' → ') : translate('Not scheduled')}
+                    </a>
+                  </nav>
+                {/if}
                 {#if canManageProjects}
                   <details
                     id={`project-register-${row.id}`}
@@ -7500,7 +7560,8 @@
                 data-worker-id={String(row.worker_id)}
               >
                 <div class="planning-row-main">
-                  <strong class="planning-record-heading">{personDisplayName(row.worker_name)}</strong>
+                  <a class="planning-record-heading" data-planning-source-link href={planningRecordHref(row)}
+                    aria-label={personDisplayName(row.worker_name) + ' · ' + row.project_number + ' · ' + planningWhen(row) + ' UTC'}>{personDisplayName(row.worker_name)}</a>
                   <span class="planning-row-project">{row.project_number} · {row.project_name}</span>
                   <small class="planning-record-detail"
                     >{planningWhen(row)} UTC{row.planned_minutes == null
@@ -8754,6 +8815,24 @@
   }
   .document-entry {
     flex-wrap: wrap;
+  }
+  [data-document-facts] {
+    max-width: 32rem;
+  }
+  [data-document-facts] summary {
+    display: list-item;
+    cursor: pointer;
+    min-height: 2.75rem;
+    align-content: center;
+  }
+  [data-document-facts] dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.3rem 0.75rem;
+  }
+  [data-document-facts] dd {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
   .document-download-feedback {
     flex: 1 1 100%;

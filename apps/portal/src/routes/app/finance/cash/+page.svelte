@@ -5,6 +5,7 @@
   import { page } from '$app/stores';
   import { portalText } from '$lib/portal-i18n';
   import { SectionCard, FieldGroup, Field, ProblemNotice } from '$lib/portal/ui';
+  import { contributesToCashMetric } from '$lib/portal/cash-metric';
   import { paymentMoney } from '$lib/portal/payment-money';
   import { ownerFinanceCopy } from '$lib/portal/owner-finance-copy';
   import { cashFilters } from '$lib/portal/owner-finance';
@@ -72,6 +73,10 @@
     if (data.problem && problemContainer) focusCashProblem();
   });
   afterNavigate(() => setTimeout(focusCashProblem, 0));
+  function movementHref(item: {kind:string; basis:string; href:string}) {
+    const invoice = item.kind === 'customer_receipt' || item.kind === 'receipt_reversal';
+    return base + item.href + (invoice ? item.basis === 'actual' ? '#invoice-payment-history' : '#invoice-balance' : '');
+  }
   const metrics = [
     ['expectedInMinor', 'expectedIn'],
     ['expectedOutMinor', 'expectedOut'],
@@ -216,7 +221,16 @@
         <dl class="metrics">
           {#each metrics as [key, label]}<div>
               <dt>{t[label]}</dt>
-              <dd>{paymentMoney(group[key], group.currency, locale)}</dd>
+              <dd>
+                <details data-cash-amount={key} data-total-minor={group[key]}>
+                  <summary aria-label={t[label] + ' · ' + paymentMoney(group[key],group.currency,locale)}>{paymentMoney(group[key],group.currency,locale)}</summary>
+                  <ul>
+                    {#each data.movements.filter(item => group.ids.includes(item.id) && contributesToCashMetric(item,key)) as item}
+                      <li><a href={movementHref(item)} data-source-minor={item.amountMinor}>{item.date ?? t.undated} · {item.party} · {t[item.kind]} · {paymentMoney(item.amountMinor,item.currency,locale)}</a></li>
+                    {:else}<li>{t.none}</li>{/each}
+                  </ul>
+                </details>
+              </dd>
             </div>{/each}
         </dl>
         <details open>
@@ -227,7 +241,7 @@
                 <h3>{t[item.kind]} · {item.party}</h3>
                 <p>{item.project}</p>
                 <p>
-                  <strong>{paymentMoney(item.amountMinor, item.currency, locale)}</strong> · {item.basis ===
+                  <strong><a href={movementHref(item)}>{paymentMoney(item.amountMinor, item.currency, locale)}</a></strong> · {item.basis ===
                   'actual'
                     ? t.actualBasis
                     : item.basis === 'expected'
@@ -265,6 +279,8 @@
 </main>
 
 <style>
+  [data-cash-amount] summary {cursor:pointer;text-decoration:underline;text-underline-offset:.2em}
+  [data-cash-amount] ul {font-size:.875rem;padding-inline-start:1rem}
   .cash-page {
     max-width: 1180px;
     margin: 0 auto;

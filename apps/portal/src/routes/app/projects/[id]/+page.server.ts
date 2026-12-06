@@ -1,3 +1,4 @@
+import { projectHourSources } from '$lib/server/project-hour-sources';
 import { projectRecords } from '$lib/server/project-records';
 import { setAssignmentPurchaseOrder } from '$lib/server/assignment-po';
 import { changeAssignmentBillToClient } from '$lib/server/assignment-bill-to-client';
@@ -293,6 +294,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
         kind: url.searchParams.get('tab') === 'expenses' ? 'expenses' : 'hours',
         filter: url.searchParams.get('state'),
         weekDate: url.searchParams.get('reviewWeek'),
+        hourCategory: url.searchParams.get('hourCategory'),
         person: url.searchParams.get('person'),
         page: Number(url.searchParams.get('page') ?? '1'),
       });
@@ -305,6 +307,8 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
     return {
       user: locals.user,
       records,
+      hourSources: url.searchParams.get('tab') === 'hours' && ['owner_admin','finance_admin','auditor_read_only','project_manager'].includes(context.principal.role)
+        ? projectHourSources(context.sqlite,params.id,String(overview.project.timezone ?? 'UTC'),url.searchParams) : null,
       payHidden,
       periodStart,
       periodEnd,

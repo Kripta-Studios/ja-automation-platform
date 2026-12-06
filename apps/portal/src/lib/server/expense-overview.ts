@@ -172,6 +172,7 @@ export function buildExpenseOverview(
     worker: params.get('worker')?.trim() ?? '',
     status: params.get('status')?.trim() ?? '',
     category: params.get('category')?.trim() ?? '',
+    currency: params.get('currency')?.trim().toUpperCase() ?? '',
     receipt: params.get('receipt') === 'missing' ? 'missing' : '',
     find: (params.get('find') ?? '').trim().slice(0, 100),
   };
@@ -203,6 +204,7 @@ export function buildExpenseOverview(
       (!filters.project || text(row, 'project_id') === filters.project) &&
       (!filters.worker || text(row, 'worker_id') === filters.worker) &&
       (!filters.category || text(row, 'category') === filters.category) &&
+      (!filters.currency || text(row, 'currency') === filters.currency) &&
       matches(row)
     );
   });

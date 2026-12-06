@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { recordCurrencyConversion } from '@ja/database';
+import { projectHubData } from '../../apps/portal/src/lib/server/project-hub';
 import {
   projectExpenseTotals,
   summarizeExpenseTotals,
@@ -8,6 +9,7 @@ import {
   closeB5LifecycleSecurityFixture,
   createB5LifecycleSecurityFixture,
   stepUpB5Principal,
+  liveB5Principal,
   type B5LifecycleSecurityFixture,
 } from '../fixtures/b5-lifecycle-security-fixture';
 
@@ -90,10 +92,20 @@ describe('project expense totals in the project currency', () => {
       currency: 'EUR',
       clientMinor: converted.reduce((sum, value) => sum + value, 0n).toString(),
       clientCount: 3,
+      clientReceipts: expect.arrayContaining(['visa', 'taxi', 'bags'].map((id, i) => expect.objectContaining({
+        id, currency: 'USD', projectAmountMinor: converted[i]!.toString(),
+      }))),
       clientNoRate: { count: 0, amounts: [] },
       workerOnly: [{ currency: 'USD', amountMinor: '12000' }],
       workerOnlyCount: 1,
     });
+    expect(totals.clientReceipts).toHaveLength(3);
+    const worker = liveB5Principal(f.sqlite, f.worker);
+    const operational = projectHubData(
+      { sqlite: f.sqlite, principal: worker } as never, f.project.id,
+      { timezone: 'UTC' }, { financeVisible: false },
+    );
+    expect(operational.expenses.totals).toBeNull();
     // Never the old mixed figure.
     expect(totals.clientMinor).not.toBe('36396');
   });
@@ -120,6 +132,7 @@ describe('project expense totals in the project currency', () => {
     const totals = projectExpenseTotals(f.sqlite, f.project.id);
     expect(totals.clientMinor).toBe((BigInt(visa.targetAmountMinor) + 20000n).toString());
     expect(totals.clientCount).toBe(2);
+    expect(totals.clientReceipts.map(row => row.id).sort()).toEqual(['hotel', 'visa']);
     expect(totals.clientNoRate).toEqual({
       count: 1,
       amounts: [{ currency: 'USD', amountMinor: '5006' }],
@@ -147,6 +160,7 @@ describe('project expense totals in the project currency', () => {
       currency: 'EUR',
       clientMinor: '9007199254741000',
       clientCount: 2,
+      clientReceipts: [],
       clientNoRate: { count: 0, amounts: [] },
       workerOnly: [],
       workerOnlyCount: 0,

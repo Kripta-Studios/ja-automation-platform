@@ -157,9 +157,9 @@ export function invoiceDocumentStateLabel(state: unknown, locale: 'en' | 'es' | 
 /** One browser-safe, escaped presentation contract for the screen and downloaded invoice. */
 export function renderInvoiceDocument(
   snapshot: InvoiceTemplateSnapshot,
-  options: { editable?: boolean; numberingInteractive?: boolean; logoUrl?: string } = {},
+  options: { inspectAmounts?: boolean; editable?: boolean; numberingInteractive?: boolean; logoUrl?: string } = {},
 ) {
-  const rendered = renderInvoiceTemplate(snapshot);
+  const rendered = renderInvoiceTemplate(snapshot, options.inspectAmounts ? (options.editable ? 'edit' : 'read') : undefined);
   const l = labels[rendered.locale];
   const creditNote = snapshot.documentType === 'credit_note';
   const cn = creditNoteLabels[rendered.locale];

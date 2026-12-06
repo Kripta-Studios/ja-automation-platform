@@ -17,6 +17,17 @@
   justify-content: space-between;
   gap: 1rem;
 }
+.project-register-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+}
+.project-register-facts a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--ja-primary);
+}
 .project-list-link--simple small {
   display: flex;
   flex-wrap: wrap;

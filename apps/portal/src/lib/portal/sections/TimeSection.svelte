@@ -1697,7 +1697,8 @@
               <th scope="row" class="col-project">{t('dayTotal')}</th>
               {#each dayTotals as total, index (days[index])}
                 <td class:day-over={dayOver(index)} class:day-long={dayLong(index)}>
-                  {hm(total)}
+                  <a href={sheetHref({ mode: null, week: null, day: days[index]! })} onclick={leaveGuard}
+                    aria-label={`${dayName(days[index]!, 'long')} · ${hm(total)} ${t('hoursUnit')}`}>{hm(total)}</a>
                   {#if dayOver(index)}<small class="cell-error">{t('over24Short')}</small>{/if}
                 </td>
               {/each}
@@ -1840,9 +1841,11 @@
         {#if mode === 'day'}
           <div class="sheet-actions day-actions" data-testid="time-day-actions">
             <p class="week-summary">
-              {pastWeek
-                ? `${t('weekTotal')}: ${hm(weekTotal)} ${t('hoursUnit')}`
-                : t('weekSoFar', { hours: hm(weekTotal) })}
+              <a href={sheetHref({ mode: 'week', day: null, week: weekStart })} onclick={leaveGuard}
+                >{pastWeek
+                  ? `${t('weekTotal')}: ${hm(weekTotal)} ${t('hoursUnit')}`
+                  : t('weekSoFar', { hours: hm(weekTotal) })}</a
+              >
               {#if weekDraftMinutes && !weekEndNear}
                 {' '}· {t('notSubmittedHours', { hours: hm(weekDraftMinutes) })}
               {/if}

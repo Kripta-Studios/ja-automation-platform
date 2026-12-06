@@ -310,7 +310,7 @@
 
     {#if visible}
       {#if kind === 'hours' && records.hourCategory}
-        <p id="project-filtered-hours">{categoryLabel(records.hourCategory)} · {rc('matchedEntries',{count:records.total})} · {rc(stateLabels[records.filter] ?? 'stApproved')} · {records.week ? records.week.weekStart+' → '+records.week.weekEnd : rc('allDates')} · <a href={href({hourCategory:null})}>{rc('clearCategory')}</a></p>
+        <p id="project-filtered-hours">{categoryLabel(records.hourCategory)} · {rc(records.total === 1 ? 'matchedEntriesOne' : 'matchedEntries',{count:records.total})} · {rc(stateLabels[records.filter] ?? 'stApproved')} · {records.week ? records.week.weekStart+' → '+records.week.weekEnd : rc('allDates')} · <a href={href({hourCategory:null})}>{rc('clearCategory')}</a></p>
       {/if}
       {#if kind === 'hours'}<TimeOverviewBulk part="banner" {locale} {selection} />{/if}
       {#if savedNotice}

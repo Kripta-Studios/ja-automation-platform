@@ -2,12 +2,12 @@
   "roles": {
     "owner": {
       "screens": 142,
-      "elements": 32629,
-      "clicked": 1448,
+      "elements": 38231,
+      "clicked": 2122,
       "status": {
-        "unverified": 29661,
-        "pass": 2592,
-        "gap": 376
+        "unverified": 34653,
+        "pass": 3152,
+        "gap": 426
       }
     },
     "worker": {
@@ -32,14 +32,14 @@
     }
   },
   "total": {
-    "unverified": 34723,
-    "pass": 3365,
-    "gap": 392,
-    "clicked": 1943,
+    "unverified": 39715,
+    "pass": 3925,
+    "gap": 442,
+    "clicked": 2617,
     "screens": 175,
     "application screens returning HTTP 200": 175,
     "collector artifacts": 0,
-    "rows": 38480,
-    "monetary or duration": 973
+    "rows": 44082,
+    "monetary or duration": 1037
   }
 }

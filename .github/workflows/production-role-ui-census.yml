@@ -1,0 +1,51 @@
+name: Production read-only role UI census
+
+on:
+  workflow_dispatch:
+    inputs:
+      role:
+        description: Designated QA account
+        type: choice
+        required: true
+        options:
+          - worker
+          - owner
+          - chief
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-readonly-role-ui-census
+  cancel-in-progress: false
+
+jobs:
+  census:
+    if: github.ref == 'refs/heads/main'
+    environment: production-qa
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24.19.0'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Sign in and inventory visible UI
+        env:
+          JA_CENSUS_ROLE: ${{ inputs.role }}
+          JA_CENSUS_EMAIL: ${{ secrets[fromJSON('{"worker":"JA_QA_WORKER_EMAIL","owner":"JA_QA_OWNER_EMAIL","chief":"JA_QA_CREW_CHIEF_EMAIL"}')[inputs.role]] }}
+          JA_CENSUS_PASSWORD: ${{ secrets[fromJSON('{"worker":"JA_QA_WORKER_PASSWORD","owner":"JA_QA_OWNER_PASSWORD","chief":"JA_QA_CREW_CHIEF_PASSWORD"}')[inputs.role]] }}
+        run: node scripts/production-role-ui-census.mjs
+      - name: Save deidentified route and control inventory
+        if: always() && hashFiles('role-ui-census.json') != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: role-ui-census-${{ inputs.role }}
+          path: role-ui-census.json
+          retention-days: 7
+          if-no-files-found: error

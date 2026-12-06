@@ -5479,6 +5479,7 @@
                   documentLanguage(locale),
                 )}</strong
               >
+              {#if outstanding.recoverableMinor}{' · '}{translate('Reimbursement overpayment')}: <strong>{paymentMoney(outstanding.recoverableMinor, outstanding.currency, documentLanguage(locale))}</strong>{/if}
             </p>
           {:else}
             <p>

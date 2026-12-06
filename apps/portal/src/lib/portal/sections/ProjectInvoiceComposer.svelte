@@ -128,7 +128,7 @@
     rules.filter(
       (rule) =>
         String(rule.enabled) === '1' &&
-        ['labor', 'expense'].includes(String(rule.stream_type)) &&
+        (['labor', 'expense'].includes(String(rule.stream_type)) || (readySelection && String(rule.stream_type) === 'milestone')) &&
         (!projectId || String(rule.project_id) === projectId),
     ),
   );
@@ -170,6 +170,7 @@
   );
   let inventory = $state<Inventory | null>(null);
   let sourceEditor = $state<InvoiceCompositionSource | null>(null);
+  let sourceEditorAction = $state<'edit' | 'delete'>('edit');
   let extrasEditor = $state<InvoiceAssignmentExtrasEditor>();
   let selected = $state<string[]>([]);
   let preview = $state<Preview | null>(null);
@@ -182,6 +183,8 @@
   let worker = $state('');
   let stateFilter = $state('all');
   let allProjectRecords = $state(true);
+  let serviceFrom = $state('');
+  let serviceThrough = $state('');
   let preserveSelectionOnReload = $state(false);
   let feedback = $state<Feedback | null>(null);
   let rateSaving = $state(false);
@@ -209,7 +212,7 @@
   );
   const workers = $derived([
     ...new Map(
-      (inventory?.sources ?? []).map((source) => [source.workerId, source.workerName]),
+      (inventory?.sources ?? []).filter(source => source.workerId).map((source) => [source.workerId, source.workerName]),
     ).entries(),
   ]);
   const containingInvoices = $derived([
@@ -244,7 +247,7 @@
   async function refreshReceiptDecision(id: string, chargeClient?: boolean) {
     const hadPreview = Boolean(preview);
     invalidateSelection();
-    if (!(await loadRecords(true, false))) {
+    if (!(await loadRecords(true))) {
       rateReview = moneyText(locale, 'ratePreviewFailed');
       return;
     }
@@ -302,6 +305,7 @@
     (inventory?.sources ?? []).filter(
       (source) =>
         (!readySelection || selected.includes(key(source))) &&
+        (allProjectRecords || (Boolean(source.date) && (!serviceFrom || source.date >= serviceFrom) && (!serviceThrough || source.date <= serviceThrough))) &&
         (!typeFilter || source.type === typeFilter) &&
         (!worker || source.workerId === worker) &&
         (stateFilter === 'all' ||
@@ -313,7 +317,6 @@
   const currentScope = $derived(
     JSON.stringify({
       projectId: currentProjectId,
-      allProjectRecords,
       billingRuleId: ruleId,
       periodStart: start,
       periodEnd: end,
@@ -427,6 +430,7 @@
     if (!period) return;
     start = period.start;
     end = period.end;
+    preserveSelectionOnReload = true;
     preview = null;
     feedback = null;
     notice = '';
@@ -506,6 +510,7 @@
     if (!period) return;
     start = period.start;
     end = period.end;
+    preserveSelectionOnReload = true;
     preview = null;
     feedback = null;
     notice = '';
@@ -524,19 +529,8 @@
     }
     return result;
   }
-  async function loadRecords(preserve = false, align = true, timeRefs: typeof initialTimeRefs = []): Promise<boolean> {
+  async function loadRecords(preserve = false, timeRefs: typeof initialTimeRefs = []): Promise<boolean> {
     if (!rule || busy || uncertainCreate) return false;
-    if (!readySelection && align && !allProjectRecords) {
-      const adjusted = compatibleBillingPeriod(periodStream(rule), { start, end });
-      if (!adjusted) {
-        feedback = { code: 'INVOICE_COMPOSER_SELECTION_INVALID' };
-        return false;
-      }
-      if (adjusted.start !== start || adjusted.end !== end)
-        notice = `${text('changed')} ${adjusted.start} → ${adjusted.end}`;
-      start = adjusted.start;
-      end = adjusted.end;
-    }
     const requestIdentity = loadIdentity();
     const requestScope = currentScope;
     const requestInput = scopeInput();
@@ -545,7 +539,7 @@
     preview = null;
     let loaded = false;
     try {
-      const response = await fetch(`${endpoint}?${new URLSearchParams(allProjectRecords ? { ...requestInput, inventory: 'project' } : requestInput)}`);
+      const response = await fetch(`${endpoint}?${new URLSearchParams({ ...requestInput, inventory: 'project' })}`);
       const result = await readResponse(response, requestIdentity);
       if (loadIdentity() !== requestIdentity) {
         if (preserve) preserveSelectionOnReload = true;
@@ -664,7 +658,7 @@
           schedulePoll();
         } else if (operation === 'approveSources') {
           busy = false;
-          await loadRecords(true, false);
+          await loadRecords(true);
           notice = text('done');
           return;
         }
@@ -706,7 +700,7 @@
       );
       if (result) {
         busy = false;
-        await loadRecords(true, false);
+        await loadRecords(true);
         notice = text('done');
       }
     } catch {
@@ -765,7 +759,7 @@
       });
       const result = deserialize(await response.text());
       if (result.type === 'success') {
-        await loadRecords(true, false);
+        await loadRecords(true);
         notice = successMessage;
       } else if (result.type === 'failure') feedback = result.data as Feedback;
       else feedback = { code: 'INVOICE_COMPOSER_UNAVAILABLE' };
@@ -863,20 +857,7 @@
       throw new Error('The invoice rules changed while the selection was being revalidated.');
     }
 
-    const compatiblePeriod = rule
-      ? compatibleBillingPeriod(periodStream(rule), { start, end })
-      : null;
-    if (!allProjectRecords && (!compatiblePeriod || compatiblePeriod.start !== start || compatiblePeriod.end !== end)) {
-      feedback = {
-        code: 'INVOICE_COMPOSER_SELECTION_INVALID',
-        reasons: [{ code: 'invalid_period' }],
-      };
-      loadedScope = '';
-      preserveSelectionOnReload = true;
-      throw new Error('The saved period is incompatible with the updated stream cadence.');
-    }
-
-    if (!(await loadRecords(true, false))) {
+    if (!(await loadRecords(true))) {
       if (currentScope === scopeBefore && loadIdentity() === loadIdentityBefore) {
         inventory = null;
         loadedScope = '';
@@ -897,7 +878,7 @@
       const separator = value.indexOf(':');
       const type = value.slice(0, separator);
       const id = value.slice(separator + 1);
-      return separator > 0 && id && (type === 'time' || type === 'expense')
+      return separator > 0 && id && (type === 'time' || type === 'expense' || type === 'milestone' || type === 'minimum_top_up')
         ? [{ type, id } as const]
         : [];
     });
@@ -963,17 +944,23 @@
       return true;
 
     scopeSyncing = true;
+    const sameRule = ruleId === next.billingRuleId;
     ruleId = next.billingRuleId;
     start = next.periodStart;
     end = next.periodEnd;
-    selected = [];
+    if (!sameRule) {
+      selected = [];
+      serviceFrom = '';
+      serviceThrough = '';
+      allProjectRecords = true;
+    }
     inventory = null;
     loadedScope = '';
     preserveSelectionOnReload = false;
     invalidateSelection();
     try {
       await tick();
-      await loadRecords(false, false);
+      await loadRecords(sameRule);
       return true;
     } finally {
       scopeSyncing = false;
@@ -1043,7 +1030,7 @@
       invoice = { ...restoreState.invoice, state: 'loading' };
       void refreshInvoice().then(schedulePoll);
     }
-    void loadRecords(Boolean(restoreState), initialTimeRefs.length === 0, restoreState ? [] : initialTimeRefs);
+    void loadRecords(Boolean(restoreState), restoreState ? [] : initialTimeRefs);
     restored = null;
   });
   $effect(() => {
@@ -1092,8 +1079,8 @@
         class="composer-fields"
         onsubmit={(event) => {
           event.preventDefault();
-          const preserve = preserveSelectionOnReload;
-          void loadRecords(preserve, !preserve);
+          const preserve = preserveSelectionOnReload || loadedScope === currentScope;
+          void loadRecords(preserve);
         }}
       >
         <label class="composer-stream-field"
@@ -1158,13 +1145,14 @@
             {/if}
           </p>
         {/if}
+        <strong class="composer-period-title">{text('printedPeriod')}</strong>
         <label
           >{text('start')}<input
             type="date"
             bind:value={start}
             onchange={() => {
               preview = null;
-              preserveSelectionOnReload = allProjectRecords;
+              preserveSelectionOnReload = true;
             }}
             required
             disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
@@ -1176,7 +1164,7 @@
             bind:value={end}
             onchange={() => {
               preview = null;
-              preserveSelectionOnReload = allProjectRecords;
+              preserveSelectionOnReload = true;
             }}
             required
             disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
@@ -1185,10 +1173,15 @@
         <label>
           <input type="checkbox" data-composer-project-inventory checked={allProjectRecords}
             disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
-            onchange={(event) => { allProjectRecords = event.currentTarget.checked; void loadRecords(true, false); }} />
+            onchange={(event) => { allProjectRecords = event.currentTarget.checked; if (!allProjectRecords && !serviceFrom && !serviceThrough) { serviceFrom = start; serviceThrough = end; } }} />
           {text('allProjectRecords')}
         </label>
-        <p class="composer-field-help composer-period-help">{text(allProjectRecords ? 'allProjectPeriodHelp' : 'inclusivePeriodHelp')}</p>
+        {#if !allProjectRecords}
+          <label>{text('serviceFrom')}<input type="date" bind:value={serviceFrom} data-service-from /></label>
+          <label>{text('serviceThrough')}<input type="date" bind:value={serviceThrough} data-service-through /></label>
+          {#if serviceFrom && serviceThrough && serviceFrom > serviceThrough}<p role="alert">{text('serviceDateOrder')}</p>{/if}
+        {/if}
+        <p class="composer-field-help composer-period-help">{text('allProjectPeriodHelp')}</p>
         {#if rule && ['weekly', 'every_14_days', 'semi_monthly', 'monthly'].includes(String(rule.cadence_type))}
           <div class="composer-period-presets" aria-label={text('currentBillingPeriod')}>
             <button
@@ -1347,7 +1340,12 @@
               >{text('type')}<select bind:value={typeFilter} disabled={busy || formBusy}
                 ><option value="">{text('allTypes')}</option><option value="time"
                   >{text('labor')}</option
-                ><option value="expense">{text('expense')}</option></select
+                ><option value="expense">{text('expense')}</option>
+                {#each ['milestone','minimum_top_up'] as type}
+                  {#if inventory.sources.some(source => source.type === type)}
+                    <option value={type}>{type === 'milestone' ? readyDetailCopy[locale].milestone : readyDetailCopy[locale].minimum_top_up}</option>
+                  {/if}
+                {/each}</select
               ></label
             >
           </div>
@@ -1391,13 +1389,14 @@
                     reserved(source) ||
                     uncertainCreate}
                 /><span
-                  ><strong>{source.workerName}</strong><span
-                    >{source.date} · {text(
-                      source.type === 'time' ? 'labor' : 'expense',
-                    )}{source.minutes != null
+                  ><strong>{source.workerName || source.summary}</strong><span
+                    >{source.date || readyDetailCopy[locale].undated} · {readyDetailCopy[locale][source.type]}{source.minutes != null
                       ? ` · ${hoursFromMinutes(source.minutes)}`
                       : ''}</span
-                  ><span>{source.summary}</span></span
+                  >{#if source.workerName}<span>{source.summary}</span>{/if}
+                  {#if source.type === 'minimum_top_up' || source.type === 'milestone'}
+                    <strong>{journeyMoney(source.amountMinor ?? '0', source.currency, locale)}</strong>
+                  {/if}</span
                 ></label
               >
               {#if source.type === 'expense'}
@@ -1433,29 +1432,35 @@
                   onSaving={value => rateSaving = value}
                   onSaved={async () => {
                     if (selected.length) await refreshAfterRateSave();
-                    else await loadRecords(true,false);
+                    else await loadRecords(true);
                   }} />
               {/if}
               {#if source.type === 'expense' && role === 'owner_admin' && !source.containingInvoice && !reserved(source)}
                 <button type="button" class="text-button" disabled={busy || formBusy || !!invoice || !!uncertainCreate}
-                  data-composer-edit-source={source.id} onclick={() => sourceEditor = source}>
+                  data-composer-edit-source={source.id} onclick={() => {sourceEditorAction = 'edit'; sourceEditor = source;}}>
                   {projectRecordsText(locale,'editReceiptSource')}
                 </button>
               {/if}
-              {#if source.selectedDependencies.length > 1}<small>{text('group')}</small>{/if}
+              {#if (source.type === 'time' || source.type === 'expense') && role === 'owner_admin' && !source.containingInvoice && !reserved(source) && !readySelection}
+                <button type="button" class="text-button" disabled={busy || formBusy || rateSaving || !!invoice || !!uncertainCreate}
+                  data-composer-delete-source={source.id} onclick={() => {sourceEditorAction = 'delete'; sourceEditor = source;}}>
+                  {text(source.type === 'time' ? 'deleteHour' : 'deleteReceipt')}
+                </button>
+              {/if}
+              {#if source.type === 'time' && source.selectedDependencies.length > 1}<small>{text('group')}</small>{/if}
               {#if source.type === 'time' && source.selectedDependencies.some((id) => !inventory!.sources.some((row) => row.type === 'time' && row.id === id))}<p
                   class="composer-blocker"
                 >
                   {text('groupMissing')}
                 </p>{/if}
-              {#if source.containingInvoice && ['issued','sent','partially_paid','paid','overdue'].includes(source.containingInvoice.state) && ['owner_admin','finance_admin'].includes(role)}
+              {#if (source.type === 'time' || source.type === 'expense') && source.containingInvoice && ['issued','sent','partially_paid','paid','overdue'].includes(source.containingInvoice.state) && ['owner_admin','finance_admin'].includes(role)}
                 <a class="secondary-button" href={quickRecordHref(source)} target="_blank" rel="noopener"
                   data-composer-quick-record={source.id}>{text('reviewQuickCharge')}</a>
               {/if}
               {#each source.blockers as reason}<p class="composer-blocker">
                   {reasonText(
                     reason.code,
-                  )}{#if reason.code === 'source_already_reserved' && source.containingInvoice}
+                  )}{#if ['source_already_reserved','client_daily_minimum_already_billed'].includes(reason.code) && source.containingInvoice}
                     <a href={containingInvoiceHref(source.containingInvoice.id)}
                       >{text(
                         ['draft', 'approved'].includes(source.containingInvoice.state)
@@ -1534,10 +1539,10 @@
         <div class="composer-summary">
           <strong>{text('selected')}: {selectedSources.length}</strong>
           {#if hiddenSelected}<p>{text('hidden')}: {hiddenSelected}</p>{/if}
-          {#if selectedSources.some((source) => source.selectedDependencies.length > 1)}<p>
+          {#if selectedSources.some((source) => source.type === 'time' && source.selectedDependencies.length > 1)}<p>
               {text('selectionIncludes')}
             </p>{/if}
-          {#each [...new Set(selectedSources.map((source) => source.workerId))] as workerId}<p>
+          {#each [...new Set(selectedSources.filter(source => source.type === 'time' || source.type === 'expense').map((source) => source.workerId))] as workerId}<p>
               {selectedSources.find((source) => source.workerId === workerId)?.workerName} · {text(
                 'labor',
               )}: {hoursFromMinutes(
@@ -1837,10 +1842,10 @@
 </div>
 
 {#if sourceEditor}
-  <ProjectRecordEditSheet kind="expenses"
+  <ProjectRecordEditSheet kind={sourceEditor.type === 'time' ? 'hours' : 'expenses'} action={sourceEditorAction}
     target={{id:sourceEditor.id,workerName:sourceEditor.workerName,date:sourceEditor.date}}
     {role} {locale} onclose={() => sourceEditor = null}
-    onchanged={async () => { sourceEditor = null; if (selected.length) await refreshAfterRateSave(); else await loadRecords(true,false); }} />
+    onchanged={async () => { sourceEditor = null; if (selected.length) await refreshAfterRateSave(); else await loadRecords(true); }} />
 {/if}
 
 <style>
@@ -1984,6 +1989,7 @@
     gap: 0.7rem;
     margin: 1rem 0;
   }
+  .composer-period-title { grid-column: 1 / -1; }
   .composer-receipt-values {
     display: flex;
     flex-wrap: wrap;

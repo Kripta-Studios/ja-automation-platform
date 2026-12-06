@@ -341,6 +341,12 @@ const copy = {
     'Mostrar los registros de todo el proyecto',
     'Mostrar os registros de todo o projeto',
   ],
+  serviceFrom: ['Filter records from service date', 'Filtrar registros desde la fecha de servicio', 'Filtrar registros a partir da data de serviço'],
+  serviceThrough: ['Filter records through service date', 'Filtrar registros hasta la fecha de servicio', 'Filtrar registros até a data de serviço'],
+  serviceDateOrder: ['The service end date must be on or after the service start date.', 'La fecha final del filtro debe ser igual o posterior a la inicial.', 'A data final do filtro deve ser igual ou posterior à inicial.'],
+  printedPeriod: ['Period printed on the invoice', 'Período que aparece en la factura', 'Período que aparece na fatura'],
+  deleteHour: ['Delete time entry', 'Eliminar registro de horas', 'Excluir registro de horas'],
+  deleteReceipt: ['Delete expense', 'Eliminar gasto', 'Excluir despesa'],
   allProjectPeriodHelp: [
     'Both dates appear on the invoice. Each selected record retains its original service date.',
     'Ambas fechas aparecen en la factura. Cada registro seleccionado conserva su fecha de servicio.',

@@ -242,10 +242,9 @@ function readCashMovementSnapshot(context: Context): CashMovement[] {
       Boolean(expense.reimbursement_reference);
     // The queue resolves both policy-based and legacy settlement amounts in
     // receipt currency. Historical FX cost columns must never change cash.
-    const amount = BigInt(String(item.reimbursementAmountMinor));
-    if (amount <= 0n) continue;
+    const amount = BigInt(reimbursed && item.settlementCorrection ? item.settlementCorrection.paidMinor : String(item.reimbursementAmountMinor));
     const projectId = String(item.projectId);
-    movements.push({
+    const movement: CashMovement = {
       id: `reimbursement:${item.id}`,
       sourceId: String(item.id),
       projectId,
@@ -260,7 +259,12 @@ function readCashMovementSnapshot(context: Context): CashMovement[] {
       amountMinor: (-amount).toString(),
       reference: expense.reimbursement_reference ?? '',
       href: `/app/expenses/${encodeURIComponent(String(item.id))}`,
-    });
+    };
+    if (amount > 0n) movements.push(movement);
+    if (reimbursed && item.settlementCorrection) {
+      const remaining = BigInt(item.settlementCorrection.recoverableMinor) - BigInt(item.settlementCorrection.payableMinor);
+      if (remaining !== 0n) movements.push({...movement, id: `reimbursement-balance:${item.id}`, basis:'expected', date:null, amountMinor:remaining.toString(),reference:''});
+    }
   }
   // A full return reopens the current obligation. Keep both bank movements even after the
   // source is later edited, voided or reimbursed again.

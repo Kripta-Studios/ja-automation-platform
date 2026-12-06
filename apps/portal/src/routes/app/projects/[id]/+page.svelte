@@ -3438,6 +3438,7 @@
           <label
             >{t('Client minimum hours')}<input
               name="clientDailyMinimumHours"
+              id="project-client-minimum-hours"
               type="number"
               step="0.0001"
               min="0"

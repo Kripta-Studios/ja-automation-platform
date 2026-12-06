@@ -1,9 +1,16 @@
+import { DatabaseSync } from 'node:sqlite';
+import { projectFingerprints } from '../../apps/portal/src/lib/server/home-project-finance.ts';
+import { recordSettledExpenseEntitlementCorrection } from '../../packages/database/src/domains/expenses/settled-expense-correction.ts';
+import { readCashMovements } from '../../apps/portal/src/lib/server/cash-calendar.ts';
+import { workerPayOutstanding } from '../../apps/portal/src/lib/server/worker-pay-outstanding.ts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { quickInvoiceCreate, quickInvoicePreview } from '../../apps/portal/src/lib/server/billing-quick-invoice.ts';
 import {
+  currentExpenseSql,
   cancelInvoiceAndPrepareReplacement,
   cancelInvoicePreview,
   ExpenseInvoiceSettingsRepository,
+  OwnerExpenseControls,
   financeBreakdown,
   financeLines,
   financeSummary,
@@ -112,6 +119,180 @@ describe('independent expense recovery and worker refunds', () => {
       .toEqual([{invoice_id:original}]);
     expect(totalsJson(totalsOf(f.engine().projectEconomics(f.project.id, '2026-11-01', '2026-11-30', f.finance).lines, 'EUR')))
       .toMatchObject({incomeMinor:'10000', costMinor:'10000', profitMinor:'0'});
+  });
+
+  it('reads legacy receipt amounts before quantity and revision tracking exist', () => {
+    const sqlite = new DatabaseSync(':memory:');
+    try {
+      sqlite.exec(
+        "CREATE TABLE expense(id TEXT,amount_minor INTEGER); INSERT INTO expense VALUES('legacy',10000)",
+      );
+      expect(
+        sqlite.prepare('SELECT amount_minor,quantity FROM ' + currentExpenseSql(sqlite)).get(),
+      ).toEqual({ amount_minor: 10000, quantity: null });
+    } finally {
+      sqlite.close();
+    }
+  });
+  it('replaces issued company receipt costs and preserves the invoiced amount and customer cash', () => {
+    const f = setup();
+    f.setup({});
+    const date = '2026-11-09';
+    const receipt = f.expense(date, 'EUR', 10000n, { classify: 10000n });
+    f.sqlite
+      .prepare("UPDATE expense SET who_paid='company',reimbursement_amount_minor=0 WHERE id=?")
+      .run(receipt);
+    const invoice = f.issue(date, date);
+    f.repository.recordPayment(f.finance, {
+      invoiceId: invoice,
+      amountMinor: 2500n,
+      currency: 'EUR',
+      receivedAt: new Date().toISOString(),
+      reference: 'Customer remittance',
+      idempotencyKey: 'correct-company-cash',
+    });
+    const controls = new OwnerExpenseControls(f.sqlite);
+    const frozen = () =>
+      f.sqlite.prepare('SELECT * FROM invoice_line WHERE invoice_id=? ORDER BY id').all(invoice);
+    const issuedLines = frozen();
+    const before = f.v3.projectFinance(f.finance, f.project.id);
+    function expectCost(amount: number) {
+      const current = f.v3.projectFinance(f.finance, f.project.id);
+      expect(current).toMatchObject({
+        expenseCostMinor: String(amount),
+        paidMinor: '2500',
+        receivableMinor: before.receivableMinor,
+      });
+      const lines = f.engine().projectEconomics(f.project.id, date, date, f.finance).lines;
+      expect(totalsJson(totalsOf(lines, 'EUR'))).toMatchObject({
+        incomeMinor: '10000',
+        costMinor: String(amount),
+      });
+      expect(frozen()).toEqual(issuedLines);
+      return lines;
+    }
+    expectCost(10000);
+    const fingerprint = () => projectFingerprints(f.sqlite).get(f.project.id);
+    const first = fingerprint();
+    const edited = controls.editExpense(f.owner, {
+      expenseId: receipt,
+      version: controls.status(f.owner, receipt).version,
+      spentOn: date,
+      category: 'ground_transport',
+      vendor: 'Vendor',
+      description: 'Reconciled taxi receipt',
+      amountMinor: 12000,
+      quantity: 3,
+      unitAmountMinor: 4000,
+      reason: '',
+    });
+    expect(fingerprint()).not.toBe(first);
+    expect(expectCost(12000)).toContainEqual(
+      expect.objectContaining({
+        kind: 'company_expense',
+        amountMinor: '12000',
+        quantity: '3',
+        unitMinor: '4000',
+      }),
+    );
+    const second = fingerprint();
+    controls.manageExpense(f.owner, {
+      expenseId: receipt,
+      version: edited.version,
+      operation: 'delete',
+      reason: '',
+    });
+    expect(fingerprint()).not.toBe(second);
+    expectCost(0);
+    expect(
+      f.sqlite.prepare('SELECT amount_minor,invoice_id FROM expense WHERE id=?').get(receipt),
+    ).toEqual({ amount_minor: 10000, invoice_id: invoice });
+  });
+
+  it('reconciles an issued receipt correction independently from worker cash and customer collections', () => {
+    const f = setup();
+    f.setup({});
+    const date = '2026-11-09';
+    const receipt = f.expense(date, 'EUR', 10000n, { classify: 10000n });
+    f.sqlite.prepare("UPDATE expense SET commercial_classification_state='classified' WHERE id=?").run(receipt);
+    f.v3.recordReimbursement(f.finance, {expenseId:receipt,reference:'Paid employee transfer'});
+    const invoice = f.issue(date,date);
+    f.repository.recordPayment(f.finance,{invoiceId:invoice,amountMinor:2500n,currency:'EUR',
+      receivedAt:new Date().toISOString(),reference:'Customer remittance',idempotencyKey:'correction-cash'});
+    const before = f.v3.projectFinance(f.finance,f.project.id);
+    const version = Number(f.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(receipt)!.version);
+    const change = (target: string, user=f.owner.userId, expected=version) =>
+      recordSettledExpenseEntitlementCorrection(f.sqlite,{expenseId:receipt,expectedVersion:expected,correctedMinor:target,actorUserId:user});
+    expect(()=>change('5000',f.finance.userId)).toThrow(/owner/i);
+    expect(()=>change('5000',f.owner.userId,version-1)).toThrow(/changed/i);
+    const controls = new OwnerExpenseControls(f.sqlite);
+    for (const [target,payable,recoverable] of [['14000','4000','0'],['7000','0','3000'],['0','0','10000']]) {
+      const prior = controls.status(f.owner,receipt);
+      const input = {expenseId:receipt,version:prior.version,spentOn:date,category:'ground_transport',vendor:'Vendor',
+        description:'Expense 2026-11-09 10000',correctedReimbursementMinor:target,reason:''};
+      expect(controls.editExpense(f.owner,input)).toMatchObject({version:prior.version+1,changedFields:['worker_reimbursement_entitlement']});
+      expect(() => controls.editExpense(f.owner,input)).toThrow();
+      expect(controls.status(f.owner,receipt).workerEntitlement).toMatchObject({currency:'EUR',paidMinor:'10000',entitlementMinor:target,payableMinor:payable,recoverableMinor:recoverable});
+      expect(f.v3.projectFinance(f.finance,f.project.id)).toMatchObject({paidMinor:'2500',receivableMinor:before.receivableMinor,expenseCostMinor:target});
+      const detail = f.repository.listWorkerStatementExpenses(f.worker,date,date);
+      expect(detail).toEqual([expect.objectContaining({reimbursementAmountMinor:target,reimbursementState:'reimbursed',
+        settlementCorrection:expect.objectContaining({paidMinor:'10000',payableMinor:payable,recoverableMinor:recoverable})})]);
+      expect(workerPayOutstanding([], detail)).toEqual([expect.objectContaining({currency:'EUR',reimbursementMinor:payable,...(recoverable==='0'?{}:{recoverableMinor:recoverable})})]);
+      expect(f.v3.workerPay(f.worker,date,date).approvedReimbursementMinor).toBe(target);
+      expect(f.sqlite.prepare('SELECT reimbursement_reference,CAST(reimbursement_amount_minor AS TEXT) paid FROM expense WHERE id=?').get(receipt))
+        .toEqual({reimbursement_reference:'Paid employee transfer',paid:'10000'});
+      const cash=readCashMovements({...f,principal:f.finance}).filter(line=>line.sourceId===receipt);
+      expect(cash.filter(line=>line.basis==='actual')).toEqual([expect.objectContaining({amountMinor:'-10000'})]);
+      expect(cash.filter(line=>line.basis==='expected')).toEqual([expect.objectContaining({amountMinor:(BigInt(recoverable)-BigInt(payable)).toString()})]);
+      const economics=f.engine().projectEconomics(f.project.id,date,date,f.finance);
+      expect(totalsJson(totalsOf(economics.lines,'EUR'))).toMatchObject({incomeMinor:'10000',costMinor:target});
+    }
+  });
+
+  it('reopens the corrected entitlement only after an evidenced return and preserves the two actual transfers', () => {
+    const f=setup();
+    f.setup({});
+    const date='2026-11-09';
+    const receipt=f.expense(date,'EUR',10000n,{classify:10000n});
+    f.sqlite.prepare("UPDATE expense SET commercial_classification_state='classified' WHERE id=?").run(receipt);
+    f.v3.recordReimbursement(f.finance,{expenseId:receipt,reference:'Initial transfer'});
+    const controls=new OwnerExpenseControls(f.sqlite);
+    const input={expenseId:receipt,spentOn:date,category:'ground_transport',vendor:'Vendor',description:'Expense 2026-11-09 10000',reason:''};
+    controls.editExpense(f.owner,{...input,version:controls.status(f.owner,receipt).version,correctedReimbursementMinor:'7000'});
+    const status=controls.status(f.owner,receipt);
+    controls.recordReturnedReimbursement(f.owner,{expenseId:receipt,version:status.version,reason:'',
+      reference:'Return confirmed by bank',returnedOn:status.returnableReimbursement!.paidOn});
+    const cash=()=>readCashMovements({...f,principal:f.finance}).filter(line=>line.sourceId===receipt);
+    expect(cash().filter(row=>row.basis==='actual').map(row=>row.amountMinor).sort()).toEqual(['-10000','10000']);
+    expect(cash().filter(row=>row.basis==='expected')).toEqual([expect.objectContaining({amountMinor:'-7000'})]);
+    expect(()=>f.v3.recordReimbursement(f.finance,{expenseId:receipt,reference:'Initial transfer'})).toThrow(/returned/i);
+    const pay=()=>f.v3.recordReimbursement(f.finance,{expenseId:receipt,reference:'Corrected transfer'});
+    expect(pay()).toMatchObject({amountMinor:'7000'});
+    expect(pay()).toMatchObject({amountMinor:'7000'});
+    expect(cash().filter(row=>row.basis==='actual').map(row=>row.amountMinor).sort()).toEqual(['-10000','-7000','10000']);
+    expect(cash().filter(row=>row.basis==='expected')).toEqual([]);
+  });
+
+  it('keeps a settled USD reimbursement and its verified cost when the receipt is corrected into EUR', () => {
+    const f=setup();
+    f.setup({});
+    const date='2026-11-09';
+    const receipt=f.expense(date,'USD',10000n,{classify:8900n});
+    f.sqlite.prepare("UPDATE expense SET commercial_classification_state='classified' WHERE id=?").run(receipt);
+    f.v3.recordReimbursement(f.finance,{expenseId:receipt,reference:'Paid USD 100'});
+    const controls=new OwnerExpenseControls(f.sqlite);
+    const status=controls.status(f.owner,receipt);
+    controls.editExpense(f.owner,{expenseId:receipt,version:status.version,spentOn:date,category:'ground_transport',
+      vendor:'Vendor',description:'Corrected EUR receipt',currency:'EUR',amountMinor:6000,reason:''});
+    const result=f.v3.projectFinance(f.finance,f.project.id);
+    expect(result.expenseEconomics).toEqual([expect.objectContaining({recordedCurrency:'EUR',recordedAmountMinor:'6000',
+      reimbursementCurrency:'USD',reimbursementAmountMinor:'10000',reimbursedAmountMinor:'10000',costMinor:'8900'})]);
+    expect(f.engine().projectEconomics(f.project.id,date,date,f.finance).lines.filter(line=>line.kind==='expense_refund'))
+      .toEqual([expect.objectContaining({amountMinor:'10000',currency:'USD',convertedMinor:'8900'})]);
+    const transfers=readCashMovements({...f,principal:f.finance}).filter(line=>line.sourceId===receipt);
+    expect(transfers).toEqual([expect.objectContaining({currency:'USD',amountMinor:'-10000',basis:'actual'})]);
+    expect(f.repository.listWorkerStatementExpenses(f.worker,date,date)).toEqual([
+      expect.objectContaining({currency:'USD',reimbursementAmountMinor:'10000'})]);
   });
 
   it('keeps customer recovery, worker cost, and outstanding cash separate', () => {

@@ -349,7 +349,8 @@ export function projectPeriodExplanation(
       costMinor: cost.toString(),
       revenueMinor: revenue.toString(),
       financeProjectionState: text(row.financeProjectionState),
-      reimbursementAmountMinor: status?.reimbursement_amount_minor ?? null,
+      reimbursementAmountMinor: row.reimbursementAmountMinor ?? status?.reimbursement_amount_minor ?? null,
+      reimbursementCurrency: text(row.reimbursementCurrency ?? row.recordedCurrency),
       reimbursementState: status?.reimbursement_state ?? null,
       expensePolicyRequired: status?.expense_policy_required === 1,
       expensePolicy: status?.assignment_expense_policy_id

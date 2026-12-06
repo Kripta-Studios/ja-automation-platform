@@ -489,3 +489,58 @@ test('quick invoice can include an approved allowance day outside its dates', as
     db.sqlite.close();
   }
 });
+
+test('custom printed period and service-date filters remain independent on a monthly invoice', async ({page},info) => {
+  test.skip(info.project.name !== 'desktop');
+  const {db,repo,v3,workers,owner,finance,project,day,travelDay,rule}=seedInvoiceProject(info,'SERVICERANGE',16);
+  try {
+    db.sqlite.prepare("UPDATE billing_rule SET cadence_type='monthly',include_expenses=1 WHERE id=?").run(rule.id);
+    const worker=workers[0];
+    const expense=repo.createExpense(worker,{projectId:project.id,spentOn:travelDay,currency:'EUR',amountMinor:1500n,description:'Service period receipt',category:'hotel',whoPaid:'worker',receiptRequired:false});
+    repo.submitExpense(worker,expense.id,expense.version);
+    const version=Number(db.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(expense.id)!.version);
+    quickInvoiceSetExpenseTreatment({sqlite:db.sqlite,repository:repo,v3,principal:owner},{projectId:project.id,
+      source:{type:'expense',id:expense.id,version},treatment:'reimbursable',markupBps:0,requestKey:'service-'+expense.id});
+    repo.operationalApproveExpense(owner,expense.id,'approved');
+    if (!db.sqlite.prepare('SELECT finance_approved_at FROM expense WHERE id=?').get(expense.id)!.finance_approved_at)
+      repo.financeApproveExpense(finance,expense.id);
+    await signIn(page,'owner');
+    await page.goto(portal('/billing?'+new URLSearchParams({newInvoice:'1',project:project.id,billingRuleId:rule.id,periodStart:day,periodEnd:travelDay,lang:'en'})));
+    await page.getByRole('button',{name:'Pick individual hours and expenses'}).click();
+    const composer=page.locator('[data-invoice-composer]:visible');
+    const printedStart=composer.getByLabel('From',{exact:true}), printedEnd=composer.getByLabel('Through (included)',{exact:true});
+    const rows=composer.locator('.composer-record');
+    await expect(rows.first()).toBeVisible();
+    await composer.locator('[data-composer-project-inventory]').uncheck();
+    await composer.locator('[data-service-from]').fill(day);
+    await composer.locator('[data-service-through]').fill(day);
+    const work=rows.filter({hasText:'Acceptance comparable hourly rate'}).first();
+    await work.getByRole('checkbox').check();
+    const workId=(await work.getAttribute('id'))!.replace('composer-source-','');
+    await work.locator('[data-composer-delete-source]').click();
+    await expect(page.locator('[data-project-record-edit-sheet=hours] [data-owner-time-delete]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await composer.locator('[data-service-through]').fill(travelDay);
+    await composer.locator('[data-service-from]').fill(travelDay);
+    const receipt=composer.locator('[id="composer-source-'+expense.id+'"]');
+    await receipt.getByRole('checkbox').check();
+    await receipt.locator('[data-composer-delete-source]').click();
+    await expect(page.locator('[data-project-record-edit-sheet=expenses] [data-owner-expense-delete]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await printedStart.fill('2026-12-03');
+    await printedEnd.fill('2026-12-09');
+    await composer.getByRole('button',{name:'Show records',exact:true}).click();
+    await expect(composer.locator('[data-service-from]')).toHaveValue(travelDay);
+    await expect(printedStart).toHaveValue('2026-12-03');
+    await composer.locator('[data-composer-project-inventory]').check();
+    await expect(composer.locator('.composer-record input:checked')).toHaveCount(2);
+    await composer.locator('[data-ready-preview]').click();
+    await expect(composer.locator('[data-ready-subtotal]')).toContainText('65.00');
+    await composer.locator('[data-ready-create]').click();
+    await composer.locator('[data-ready-draft]').click();
+    await expect(page).toHaveURL(/\/billing\/invoices\/[^/?]+/);
+    const invoice=new URL(page.url()).pathname.split('/').pop()!;
+    expect(db.sqlite.prepare('SELECT period_start,period_end,total_minor FROM invoice WHERE id=?').get(invoice)).toEqual({period_start:'2026-12-03',period_end:'2026-12-09',total_minor:6500});
+    expect(db.sqlite.prepare("SELECT source_id FROM invoice_source WHERE invoice_id=? AND source_type IN ('time','expense')").all(invoice).map(row=>row.source_id).sort()).toEqual([workId,expense.id].sort());
+  }finally{db.sqlite.close();}
+});

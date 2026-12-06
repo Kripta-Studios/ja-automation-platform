@@ -1337,7 +1337,7 @@
         {/if}
       {/if}
     </section>
-    {#if data.ownerControls && record.approval_state !== 'void'}
+    {#if data.ownerControls && (record.approval_state !== 'void' || (data.user?.role === 'owner_admin' && data.ownerControls.sourceCorrection?.removed))}
       <ExpenseOwnerControls
         id={String(record.id)}
         status={data.ownerControls}

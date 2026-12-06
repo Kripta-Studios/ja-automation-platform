@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ExpenseInvoiceSettingsRepository, previewInvoiceEmailPair, queueInvoiceEmailPair, queueInvoiceEmailToRecipients, setInvoiceDraftPresentation } from '@ja/database';
+import { OwnerExpenseControls, saveReceiptWithClientCorrections, listReceiptClientCorrections, stageReceiptClientCorrection, ExpenseInvoiceSettingsRepository, previewInvoiceEmailPair, queueInvoiceEmailPair, queueInvoiceEmailToRecipients, setInvoiceDraftPresentation } from '@ja/database';
 import { invoicePdf, renderInvoiceDocument, runArtifactJobs, type InvoiceTemplateSnapshot } from '@ja/reporting';
 import {
   createB5LifecycleSecurityFixture,
@@ -199,6 +199,157 @@ const image = (color: string, format: 'jpeg' | 'png') =>
     .then((buffer) => new Uint8Array(buffer));
 
 describe('issued expenses invoice with the receipts appendix', () => {
+  it('keeps issued receipt corrections atomic with a selected client adjustment', () => {
+    const { f, owner, finance, time, expense, context, settings } = setup();
+    settings.setProjectMode(owner, { projectId: f.project.id, mode: 'separate' });
+    time('2026-08-03',480);
+    const id=expense('2026-08-04',5000n,'hotel',null);
+    const scope={projectId:f.project.id,...period};
+    const view=quickInvoicePreview(context(owner),scope);
+    const pair=quickInvoiceCreate(context(owner),{...scope,expectedTotalMinor:view.totalMinor,expectedCompanionTotalMinor:view.companion!.totalMinor,requestKey:'linked-expense-source-correction'});
+    if (!pair.ok || !pair.companion) throw new Error('Expected receipt invoice');
+    const invoiceId=pair.companion.invoiceId;
+    f.repository.approveInvoiceDraft(finance,invoiceId);
+    f.repository.issueInvoice(finance,invoiceId,'en');
+    const controls=new OwnerExpenseControls(f.sqlite);
+    const status=controls.status(owner,id);
+    expect(status.financialCorrection).toBe(true);
+    const raw=()=>f.sqlite.prepare('SELECT * FROM expense WHERE id=?').get(id)!;
+    const original=raw();
+    const [charge]=listReceiptClientCorrections(f.sqlite,owner,id);
+    const source={expenseId:id,version:status.version,reason:'Correct supplier receipt'};
+    const targets=[{invoiceId,invoiceVersion:charge!.invoiceVersion,correctedChargeMinor:'4300'}];
+    const save=(date:string)=>saveReceiptWithClientCorrections(f.sqlite,f.repository,owner,source,targets,changed=>
+      controls.editExpense(owner,{...source,spentOn:date,category:'hotel',vendor:'Updated hotel',description:'Reconciled',amountMinor:4300,currency:'EUR'},changed));
+    expect(()=>save('invalid')).toThrow();
+    expect(listReceiptClientCorrections(f.sqlite,owner,id)[0]!.pendingAdjustmentId).toBeNull();
+    expect(raw()).toEqual(original);
+    const edited=save(String(original.spent_on));
+    expect(f.repository.expenseDetail(owner,id)).toMatchObject({vendor:'Updated hotel',amount_minor:4300,version:edited.version});
+    expect(raw()).toEqual(original);
+    expect(listReceiptClientCorrections(f.sqlite,owner,id)[0]!.pendingAdjustmentId).toBeTruthy();
+    controls.manageExpense(owner,{...source,version:edited.version,operation:'delete'});
+    expect(f.repository.listExpensesForScope(owner).some(row=>row.id===id)).toBe(false);
+    expect(raw()).toEqual(original);
+    expect(listReceiptClientCorrections(f.sqlite,owner,id)[0]!.originalChargeMinor).toBe('5000');
+  });
+
+  it('stages and issues an exact receipt credit against a paid invoice while preserving cash and historical sources', () => {
+    const { f, owner, finance, worker, time, expense, context, settings } = setup();
+    settings.setProjectMode(owner, { projectId: f.project.id, mode: 'separate' });
+    time('2026-08-03', 480);
+    const id = expense('2026-08-04', 5000n, 'hotel', null);
+    const other = expense('2026-08-05', 2500n, 'hotel', null);
+    const scope = { projectId: f.project.id, ...period };
+    const view = quickInvoicePreview(context(owner), scope);
+    const pair = quickInvoiceCreate(context(owner), {
+      ...scope,
+      expectedTotalMinor: view.totalMinor,
+      expectedCompanionTotalMinor: view.companion!.totalMinor,
+      requestKey: 'expense-adjustment-fixture',
+    });
+    if (!pair.ok || !pair.companion) throw new Error('Expected the separate receipt invoice');
+    const invoiceId = pair.companion.invoiceId;
+    f.repository.approveInvoiceDraft(finance, invoiceId);
+    f.repository.issueInvoice(finance, invoiceId, 'en');
+    f.repository.recordPayment(finance, {
+      invoiceId,
+      amountMinor: 7500n,
+      currency: 'EUR',
+      receivedAt: new Date().toISOString(),
+      reference: 'Received transfer',
+      idempotencyKey: 'receipt-client-adjustment-paid',
+    });
+    const original = () =>
+      f.sqlite.prepare('SELECT * FROM invoice_line WHERE invoice_id=? ORDER BY id').all(invoiceId);
+    const originalLines = original();
+    const [charge] = listReceiptClientCorrections(f.sqlite, owner, id);
+    expect(charge).toMatchObject({
+      invoiceId,
+      invoiceState: 'paid',
+      originalChargeMinor: '5000',
+      currentChargeMinor: '5000',
+      collectedMinor: '7500',
+      outstandingMinor: '0',
+      pendingAdjustmentId: null,
+    });
+    const version = Number(
+      f.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(id)!.version,
+    );
+    const input = {
+      expenseId: id,
+      version,
+      invoiceId,
+      invoiceVersion: charge!.invoiceVersion,
+      correctedChargeMinor: '0',
+      reason: 'Duplicate on customer bill',
+    };
+    const stage = (value: typeof input = input) =>
+      stageReceiptClientCorrection(f.sqlite, f.repository, owner, value);
+    expect(() => stageReceiptClientCorrection(f.sqlite, f.repository, worker, input)).toThrow(
+      /owner/i,
+    );
+    expect(() => stage({ ...input, invoiceId: pair.invoiceId })).toThrow(/no charge/i);
+    const staged = stage();
+    expect(stage()).toEqual(staged);
+    expect(staged.amountMinor).toBe('-5000');
+    expect(listReceiptClientCorrections(f.sqlite, owner, id)[0]).toMatchObject({
+      currentChargeMinor: '5000',
+      pendingAdjustmentId: staged.adjustmentInvoiceId,
+    });
+    expect(() => stage({ ...input, correctedChargeMinor: '3000' })).toThrow(/changed/i);
+    f.repository.approveInvoiceDraft(finance, staged.adjustmentInvoiceId);
+    f.repository.issueInvoice(finance, staged.adjustmentInvoiceId, 'en');
+    expect(stage()).toEqual(staged);
+    expect(listReceiptClientCorrections(f.sqlite, owner, id)[0]).toMatchObject({
+      currentChargeMinor: '0',
+      collectedMinor: '7500',
+      outstandingMinor: '0',
+      pendingAdjustmentId: null,
+    });
+    expect(listReceiptClientCorrections(f.sqlite, owner, other)[0]).toMatchObject({
+      currentChargeMinor: '2500',
+      blocked: false,
+    });
+    const otherVersion = Number(
+      f.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(other)!.version,
+    );
+    const correctOther = (target: string) => {
+      const current = listReceiptClientCorrections(f.sqlite, owner, other)[0]!;
+      return stage({
+        ...input,
+        expenseId: other,
+        version: otherVersion,
+        invoiceVersion: current.invoiceVersion,
+        correctedChargeMinor: target,
+      });
+    };
+    const issue = (documentId: string) => {
+      f.repository.approveInvoiceDraft(finance, documentId);
+      f.repository.issueInvoice(finance, documentId, 'en');
+    };
+    const debit = correctOther('3500');
+    issue(debit.adjustmentInvoiceId);
+    expect(listReceiptClientCorrections(f.sqlite, owner, other)[0]).toMatchObject({
+      currentChargeMinor: '3500',
+    });
+    const remove = correctOther('0');
+    expect(remove.amountMinor).toBe('-3500');
+    expect(remove.adjustmentInvoiceIds).toHaveLength(2);
+    for (const creditId of remove.adjustmentInvoiceIds) issue(creditId);
+    const balances = f.v3.masterLedger(owner, { projectId: f.project.id });
+    expect(balances.find((doc) => doc.invoiceId === debit.adjustmentInvoiceId)).toMatchObject({
+      netOutstandingMinor: '0',
+    });
+    expect(listReceiptClientCorrections(f.sqlite, owner, other)[0]).toMatchObject({
+      currentChargeMinor: '0',
+      pendingAdjustmentIds: [],
+    });
+    expect(original()).toEqual(originalLines);
+    expect(
+      f.sqlite.prepare('SELECT COUNT(*) n FROM payment WHERE invoice_id=?').get(invoiceId),
+    ).toEqual({ n: 1 });
+  });
   it('reviews two distinct frozen recipient lists, rolls both back on a stale preview and reuses accepted deliveries', () => {
     const { f, root, owner, finance, worker, time, expense, context, settings } = setup();
     settings.setProjectMode(owner, { projectId: f.project.id, mode: 'separate' });

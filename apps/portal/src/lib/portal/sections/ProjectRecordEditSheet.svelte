@@ -7,7 +7,7 @@
    * The panel data comes from GET /app/api/{time|expenses}/[id]/owner-controls (Owner,
    * Finance). Nothing here sends an email.
    */
-  import type { ComponentProps } from 'svelte';
+  import { tick, type ComponentProps } from 'svelte';
   import { base } from '$app/paths';
   import type { PortalLocale } from '$lib/portal-i18n';
   import ResponsiveSheet from '../ui/ResponsiveSheet.svelte';
@@ -21,6 +21,7 @@
     target,
     locale,
     role,
+    action = 'edit',
     onclose,
     onchanged,
   }: {
@@ -29,6 +30,7 @@
     target: Target;
     locale: PortalLocale;
     role: string;
+    action?: 'edit' | 'delete';
     onclose: () => void;
     /** After a saved change: the tab reloads its data (the sheet closes itself). */
     onchanged: (operation: string) => void | Promise<void>;
@@ -63,6 +65,7 @@
   let loading = $state(false);
   let failed = $state(false);
   let loadedFor = '';
+  let sheetContent: HTMLDivElement;
 
   const apiPath = (id: string) =>
     `${base}/app/api/${kind === 'hours' ? 'time' : 'expenses'}/${encodeURIComponent(id)}/owner-controls`;
@@ -93,6 +96,15 @@
       failed = true;
     } finally {
       loading = false;
+      if (target?.id === id && action === 'delete') {
+        await tick();
+        const controls = sheetContent?.querySelector<HTMLDetailsElement>('[data-record-management]');
+        if (controls) {
+          controls.open = true;
+          controls.querySelector('summary')?.focus();
+          controls.scrollIntoView({block:'nearest'});
+        }
+      }
     }
   }
 
@@ -110,7 +122,8 @@
 
   async function changed(operation: string) {
     await onchanged(operation);
-    onclose();
+    if (kind === 'expenses' && target && operation === 'receipt_correction') await load(target.id);
+    else onclose();
   }
 </script>
 
@@ -122,7 +135,7 @@
   class="prt-edit-sheet"
   {onclose}
 >
-  <div class="prt-edit" data-project-record-edit-sheet={kind}>
+  <div bind:this={sheetContent} class="prt-edit" data-project-record-edit-sheet={kind}>
     {#if loading}
       <p class="prt-edit-muted" role="status">{rc('editSheetLoading')}</p>
     {:else if failed && target}
@@ -131,7 +144,7 @@
     {:else if panel?.kind === 'hours' && target}
       <TimeOwnerControls
         id={target.id}
-        startEditing
+        startEditing={action === 'edit'}
         version={panel.record.version}
         status={panel.status}
         {role}
@@ -147,7 +160,7 @@
         status={panel.status}
         {role}
         {locale}
-        startEditing
+        startEditing={action === 'edit'}
         workerName={panel.workerName}
         record={panel.record}
         onchanged={changed}

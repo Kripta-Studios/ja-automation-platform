@@ -363,6 +363,7 @@
           <strong>{amount(row.settlementMinor, row.currency)}</strong>
           · {t('Approved reimbursements awaiting payment')}:
           <strong>{amount(row.reimbursementMinor, row.currency)}</strong>
+          {#if row.recoverableMinor}{' · '}{t('Reimbursement overpayment')}: <strong>{amount(row.recoverableMinor, row.currency)}</strong>{/if}
         </p>
       {:else}
         <p>

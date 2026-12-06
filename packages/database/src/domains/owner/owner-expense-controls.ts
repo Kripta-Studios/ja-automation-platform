@@ -1,5 +1,7 @@
+import { workerEntitlementForEdit, recordSettledExpenseEntitlementCorrection, type SettledExpenseCorrection } from '../expenses/settled-expense-correction.ts';
 import { expenseDecisionFacts, type ExpenseDecisionFacts } from '@ja/domain';
 import { createHash } from 'node:crypto';
+import {listReceiptClientCorrections, type ReceiptClientCorrection} from '../expenses/receipt-client-correction.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { isCurrency, isStrictIsoCalendarDate } from '@ja/billing-engine';
 import { newId, type Principal } from '@ja/domain';
@@ -12,7 +14,8 @@ import {
   readBackOffice,
 } from '../../core/back-office-read.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
-import { recordAuditEvent } from '../../core/audit.ts';
+import { currentExpenseSql, originalReceiptRevision, receiptSnapshot, recheckReceiptConversion, type ReceiptSnapshot } from '../expenses/current-expense.ts';
+import { recordAuditEvent, redactAuditDetails } from '../../core/audit.ts';
 import type {
   ExpenseCommercialClassificationInput,
   ExpenseCommercialClassificationResult,
@@ -207,6 +210,10 @@ export type OwnerExpenseExternalMark = Readonly<{
 export type OwnerExpenseOperation = OwnerExpenseBatchOperation | 'edit_and_approve';
 
 export type OwnerExpenseControlStatus = Readonly<{
+  clientChargeCorrections?: ReceiptClientCorrection[];
+  financialCorrection?: boolean;
+  workerEntitlement?: SettledExpenseCorrection | null;
+  sourceCorrection?: { original:ReceiptSnapshot; revisionCount:number; removed:boolean } | null;
   decisions?: ExpenseDecisionFacts;
   version: number;
   approvalState: string;
@@ -225,7 +232,7 @@ export type OwnerExpenseControlStatus = Readonly<{
   projectCurrency: string;
   /** Delete voids the expense (it has a classification history) instead of removing it. */
   deleteVoids: boolean;
-  returnableReimbursement?: { amountMinor: string; paidOn: string };
+  returnableReimbursement?: { amountMinor: string; paidOn: string; currency: string };
   blocks: Readonly<Record<OwnerExpenseOperation, OwnerExpenseBlock | null>>;
   draftInvoice: OwnerExpenseDraftInvoice | null;
   /**
@@ -271,6 +278,7 @@ export type OwnerExpenseEditInput = Readonly<{
   /** The person's named Extras item this expense is billed by; null removes the link. */
   assignmentExtraItemId?: string | null;
   clientTreatment?: 'reimbursable' | 'non_billable';
+  correctedReimbursementMinor?: string;
   reimburseWorker?: boolean;
   releaseDraft?: boolean;
   draftInvoiceId?: string;
@@ -522,7 +530,7 @@ export class OwnerExpenseControls {
   }
 
   private row(id: string): ExpenseRow {
-    const row = this.sqlite.prepare('SELECT * FROM expense WHERE id=?').get(id) as
+    const row = this.sqlite.prepare(`SELECT * FROM ${currentExpenseSql(this.sqlite)} WHERE id=?`).get(id) as
       | ExpenseRow
       | undefined;
     if (!row) throw new ValidationError(MESSAGES.notFound);
@@ -536,7 +544,7 @@ export class OwnerExpenseControls {
     for (const chunk of chunks(ids))
       for (const row of this.sqlite
         .prepare(
-          `SELECT e.*,u.name worker_name FROM expense e LEFT JOIN user u ON u.id=e.worker_id
+          `SELECT e.*,u.name worker_name FROM ${currentExpenseSql(this.sqlite)} e LEFT JOIN user u ON u.id=e.worker_id
             WHERE e.id IN (${marks(chunk.length)})`,
         )
         .all(...chunk) as Array<ExpenseRow & { worker_name: string | null }>)
@@ -861,6 +869,24 @@ export class OwnerExpenseControls {
     return null;
   }
 
+  private canCorrectLinked(row: ExpenseRow, facts: Facts): boolean {
+    const invoice = facts.rowInvoice ?? this.live(facts);
+    if (invoice && !['issued','sent','partially_paid','paid','overdue','credited','partially_credited'].includes(invoice.state)) return false;
+    if (row.approval_state === 'void' || facts.openCorrectionId || facts.isCorrection || facts.linkedRequestTimeId ||
+      facts.supplierRecovery || facts.sharedReceipt || facts.finalReportId || facts.holder?.state === 'draft') return false;
+    return Boolean(invoice || facts.reimbursed || originalReceiptRevision(this.sqlite,row.id));
+  }
+
+  private appendSourceCorrection(principal:Principal,row:ExpenseRow,after:ReceiptSnapshot,reason:string) {
+    if (JSON.stringify(after)!==JSON.stringify(redactAuditDetails(after)))
+      throw new ValidationError('Remove credentials from the receipt text before saving.');
+    const revisionCount=(originalReceiptRevision(this.sqlite,row.id)?.revisionCount ?? 0)+1;
+    recordAuditEvent(this.sqlite,principal,'expense.owner_edit','expense',row.id,{
+      kind:'linked_receipt_revision',projectId:row.project_id,workerId:row.worker_id,reason,
+      revisionCount,before:receiptSnapshot(row),after
+    });
+  }
+
   private editBlock(row: ExpenseRow, facts: Facts, releaseDraft: boolean) {
     if (row.approval_state === 'void') return block('void_entry', MESSAGES.voidEntry);
     const invoice = this.invoiceBlock(row, facts, releaseDraft);
@@ -945,6 +971,7 @@ export class OwnerExpenseControls {
       return blocked?.code === 'reimbursed' ? null : blocked;
     }
     if (!isOwner) return block('owner_only', MESSAGES.ownerOnly);
+    if ((operation === 'edit' || operation === 'delete') && this.canCorrectLinked(row,facts)) return null;
     if (operation === 'edit') return this.editBlock(row, facts, releaseDraft);
     if (operation === 'edit_and_approve')
       return row.approval_state === 'submitted'
@@ -980,8 +1007,13 @@ export class OwnerExpenseControls {
     const project = this.sqlite
       .prepare('SELECT currency FROM project WHERE id=?')
       .get(row.project_id) as { currency: string } | undefined;
+    const original = isOwner ? originalReceiptRevision(this.sqlite,row.id) : null;
     return {
+      financialCorrection: isOwner && this.canCorrectLinked(row,facts),
+      ...(isOwner && this.canCorrectLinked(row,facts) ? {workerEntitlement:workerEntitlementForEdit(this.sqlite,row.id)} : {}),
+      sourceCorrection: original ? {...original, removed:row.approval_state==='void'} : null,
       version: row.version,
+      ...(isOwner ? {clientChargeCorrections: listReceiptClientCorrections(this.sqlite, principal, row.id)} : {}),
       ...(backOffice ? {} : {decisions: expenseDecisionFacts(row)}),
       classificationState: row.commercial_classification_state,
       approvalState: row.approval_state,
@@ -995,11 +1027,12 @@ export class OwnerExpenseControls {
       externalIncomeAvailable: incomeAvailable,
       canEditExternalIncome: incomeAvailable && !backOffice && Boolean(externalInvoice),
       projectCurrency: project?.currency ?? row.currency,
-      deleteVoids: facts.classificationHistory || facts.returnedPayment,
+      deleteVoids: facts.classificationHistory || facts.returnedPayment || this.canCorrectLinked(row,facts),
       ...(isOwner && facts.returnable
         ? {
             returnableReimbursement: {
               amountMinor: String(row.reimbursement_amount_minor),
+              currency: String(this.sqlite.prepare('SELECT currency FROM expense WHERE id=?').get(row.id)!.currency),
               paidOn: String(row.reimbursed_at).slice(0, 10),
             },
           }
@@ -1397,6 +1430,7 @@ export class OwnerExpenseControls {
       if (row.version !== input.version) throw this.staleError();
       if (!this.factsOf(row).returnable)
         throw new ConflictError('No confirmed reimbursement available to return');
+      const original=this.sqlite.prepare('SELECT currency,spent_on,version FROM expense WHERE id=?').get(row.id) as {currency:string;spent_on:string;version:number};
       const paidOn = String(row.reimbursed_at).slice(0, 10);
       const timestamp = new Date().toISOString();
       if (
@@ -1411,14 +1445,14 @@ export class OwnerExpenseControls {
         .prepare(
           "UPDATE expense SET reimbursement_state='pending',reimbursed_at=NULL,reimbursement_reference=NULL,updated_at=?,version=version+1 WHERE id=? AND version=? AND reimbursement_state='reimbursed'",
         )
-        .run(timestamp, row.id, row.version);
+        .run(timestamp, row.id, original.version);
       if (changed.changes !== 1) throw this.staleError();
       recordAuditEvent(this.sqlite, principal, 'expense.owner_edit', 'expense', row.id, {
         kind: 'returned_reimbursement',
         projectId: row.project_id,
         workerId: row.worker_id,
-        spentOn: row.spent_on,
-        currency: row.currency,
+        spentOn: original.spent_on,
+        currency: original.currency,
         amountMinor: String(row.reimbursement_amount_minor),
         paidOn,
         paidReference: row.reimbursement_reference,
@@ -1545,6 +1579,7 @@ export class OwnerExpenseControls {
       reason: string;
       releaseDraft?: boolean;
       draftInvoiceId?: string;
+      correctedReimbursementMinor?: string;
     },
     extra?: ApplyExtra,
   ): {
@@ -1562,6 +1597,18 @@ export class OwnerExpenseControls {
       if (row.version !== input.version) throw this.staleError();
       let facts = this.factsOf(row);
       const releaseDraft = this.confirmDraft(input, facts);
+      if (input.correctedReimbursementMinor !== undefined && (input.operation!=='delete' || !this.canCorrectLinked(row,facts)))
+        throw new ValidationError('Only a financially linked expense can correct a settled reimbursement.');
+      if (input.operation==='delete' && this.canCorrectLinked(row,facts)) {
+        const workerAdjustment=input.correctedReimbursementMinor === undefined ? undefined :
+          recordSettledExpenseEntitlementCorrection(this.sqlite,{expenseId:row.id,expectedVersion:row.version,
+            correctedMinor:input.correctedReimbursementMinor,actorUserId:principal.userId,correlationId:principal.correlationId,reason});
+
+        const after=receiptSnapshot(row);
+        after.approval_state='void';
+        this.appendSourceCorrection(principal,row,after,reason);
+        return {id:row.id,version:row.version+1,voided:true,...(workerAdjustment ? {workerAdjustment} : {})};
+      }
       const blocked = this.manageBlock(row, facts, input.operation, releaseDraft);
       if (blocked) throw this.blockedError(blocked, row, facts, principal);
       const release = this.release(principal, row, facts, releaseDraft, input.operation, reason);
@@ -1646,6 +1693,7 @@ export class OwnerExpenseControls {
       unitAmountMinor?: number | null;
       assignmentExtraItemId?: string | null;
       clientTreatment?: 'reimbursable' | 'non_billable';
+  correctedReimbursementMinor?: string;
   reimburseWorker?: boolean;
     },
     reason: string,
@@ -1702,7 +1750,7 @@ export class OwnerExpenseControls {
       reimbursement_override: row.approval_state !== 'approved' && values.reimburseWorker !== undefined
         ? Number(values.reimburseWorker) : row.reimbursement_override ?? null,
     };
-    const changedFields = (Object.keys(after) as Array<keyof typeof after>).filter(
+    const changedFields: string[] = (Object.keys(after) as Array<keyof typeof after>).filter(
       (key) => after[key] !== before[key],
     );
     if (values.reimburseWorker !== undefined && (principal.role !== 'owner_admin' || !['draft','needs_changes','submitted','approved'].includes(row.approval_state)))
@@ -1711,6 +1759,15 @@ export class OwnerExpenseControls {
     const explicitClassification = row.approval_state === 'approved' && principal.role === 'owner_admin' &&
       (values.reimburseWorker !== undefined || (values.clientTreatment !== undefined && !CLASSIFIED.includes(row.commercial_classification_state)));
     if (explicitClassification && !changedFields.includes('client_treatment')) changedFields.push('client_treatment');
+    if (values.correctedReimbursementMinor !== undefined) {
+      if (auditAction !== 'expense.owner_edit' || principal.role !== 'owner_admin' || !this.canCorrectLinked(row,facts))
+        throw new AccessDeniedError('Owner correction of a settled reimbursement required');
+      const prior=workerEntitlementForEdit(this.sqlite,row.id);
+      if (!prior) throw new ValidationError('Confirmed worker reimbursement required');
+      const corrected=recordSettledExpenseEntitlementCorrection(this.sqlite,{expenseId:row.id,expectedVersion:row.version,
+        correctedMinor:values.correctedReimbursementMinor,actorUserId:principal.userId,correlationId:principal.correlationId,reason});
+      if (corrected.entitlementMinor!==prior.entitlementMinor) changedFields.push('worker_reimbursement_entitlement');
+    }
     if (!changedFields.length && !allowNoChange) throw new ValidationError(MESSAGES.nothingChanged);
     if (!changedFields.length) {
       recordAuditEvent(this.sqlite, principal, auditAction, 'expense', row.id, {
@@ -1754,6 +1811,15 @@ export class OwnerExpenseControls {
         .get(row.project_id, after.spent_on, after.spent_on)
     )
       throw this.blockedError(block('final_report', MESSAGES.finalReport), row, facts, principal);
+    if (auditAction === 'expense.owner_edit' && principal.role === 'owner_admin' && this.canCorrectLinked(row,facts)) {
+      if ((values.clientTreatment !== undefined && values.clientTreatment !== row.client_treatment) || values.reimburseWorker !== undefined)
+        throw new ValidationError('Use a financial correction to change the client charge or worker reimbursement.');
+      const snapshot=receiptSnapshot({...row,...after});
+      if (snapshot.spent_on!==row.spent_on || snapshot.currency!==row.currency || snapshot.amount_minor!==Number(row.amount_minor))
+        recheckReceiptConversion(this.sqlite,row.id,row.project_id,snapshot);
+      this.appendSourceCorrection(principal,row,snapshot,reason);
+      return {id:row.id,version:row.version+1,changedFields};
+    }
     const classified = CLASSIFIED.includes(row.commercial_classification_state);
     // A new amount or date makes the stored conversion and billing amounts wrong: they are
     // cleared and the expense goes back to classification and Finance review (section 9.4).
@@ -1951,7 +2017,7 @@ export class OwnerExpenseControls {
   }
 
   /** Owner edit of a not sent, waiting, sent back or approved expense, in place. */
-  editExpense(principal: Principal, input: OwnerExpenseEditInput) {
+  editExpense(principal: Principal, input: OwnerExpenseEditInput, hasClientAdjustments = false) {
     return runImmediateTransaction(this.sqlite, 'owner-expense-controls', () => {
       this.records.assertOwner(principal);
       const reason = cleanReason(input.reason);
@@ -1959,7 +2025,7 @@ export class OwnerExpenseControls {
       if (row.version !== input.version) throw this.staleError();
       let facts = this.factsOf(row);
       const releaseDraft = this.confirmDraft(input, facts);
-      const blocked = this.editBlock(row, facts, releaseDraft);
+      const blocked = this.operationBlock('edit',row,facts,true,releaseDraft);
       if (blocked) throw this.blockedError(blocked, row, facts, principal);
       const release = this.release(principal, row, facts, releaseDraft, 'edit', reason);
       ({ row, facts } = release);
@@ -1971,7 +2037,7 @@ export class OwnerExpenseControls {
         reason,
         { releasedFrom: release.released.map((draft) => draft.invoiceId) },
         'expense.owner_edit',
-        false,
+        hasClientAdjustments,
         input.ensureAssignment === true,
       );
       return release.released.length ? { ...result, releasedDrafts: release.released } : result;

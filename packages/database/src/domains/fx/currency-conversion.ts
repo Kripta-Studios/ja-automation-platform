@@ -152,6 +152,7 @@ export function verifiedExpenseProjectAmountMinor(
     id: string;
     currency: string;
     project_currency: string;
+    spent_on?: string;
     amount_minor: string | number | bigint;
     project_currency_amount_minor: string | number | bigint | null;
   }>,
@@ -165,7 +166,9 @@ export function verifiedExpenseProjectAmountMinor(
     expense.id,
     expense.project_currency,
   );
-  return conversion && conversion.sourceAmountMinor === String(expense.amount_minor)
+  return conversion && conversion.sourceCurrency === expense.currency &&
+    (!expense.spent_on || conversion.documentDate === expense.spent_on) &&
+    conversion.sourceAmountMinor === String(expense.amount_minor)
     ? conversion.targetAmountMinor
     : null;
 }

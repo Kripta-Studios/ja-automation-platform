@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ReadinessError } from '@ja/database';
+import { FinanceEngine, ReadinessError } from '@ja/database';
 import {
   createB5LifecycleSecurityFixture,
   closeB5LifecycleSecurityFixture,
@@ -89,6 +89,174 @@ function fixture() {
 }
 
 describe('selected invoice historical and allocation invariants', () => {
+  it('keeps an open daily minimum in income when only its hours are in a draft and counts the minimum once after separate issue', () => {
+    const { f, finance, source, rule } = fixture();
+    f.sqlite
+      .prepare('UPDATE project SET client_daily_minimum_minutes=120 WHERE id=?')
+      .run(f.project.id);
+    const date = '2026-08-03';
+    const hours = source(date);
+    const scope = {
+      projectId: f.project.id,
+      billingRuleId: rule.id,
+      periodStart: date,
+      periodEnd: date,
+    };
+    const econ = () =>
+      new FinanceEngine(f.sqlite)
+        .projectEconomics(f.project.id, date, date, finance)
+        .lines.filter((line) => line.kind === 'minimum_top_up');
+    const before = econ();
+    expect(before).toHaveLength(1);
+    expect(before[0]).toMatchObject({ invoiceId: null, side: 'income', amountMinor: '12345' });
+    f.repository.createSelectedInvoiceDraft(finance, {
+      ...scope,
+      sources: [hours],
+      requestKey: 'min-only-hours',
+    });
+    expect(econ()).toEqual(before);
+    const min = f.repository
+      .invoiceCompositionSources(finance, scope)
+      .sources.find((row) => row.type === 'minimum_top_up')!;
+    const draft = f.repository.createSelectedInvoiceDraft(finance, {
+      ...scope,
+      sources: [min],
+      requestKey: 'min-only-adjustment',
+    });
+    expect(econ()).toHaveLength(1);
+    expect(econ()[0]).toMatchObject({
+      invoiceId: draft.id,
+      amountMinor: '12345',
+      basis: 'not_invoiced',
+    });
+    f.repository.approveInvoiceDraft(finance, draft.id);
+    f.repository.issueInvoice(finance, draft.id);
+    expect(econ()).toHaveLength(1);
+    expect(econ()[0]).toMatchObject({
+      invoiceId: draft.id,
+      amountMinor: '12345',
+      basis: 'invoiced',
+    });
+  });
+
+  it('bills only checked approved milestones at their reviewed versions and releases a voided selection', () => {
+    const { f, finance, owner, rule } = fixture();
+    const legalEntityId = String(
+      f.sqlite.prepare('SELECT legal_entity_id FROM billing_rule WHERE id=?').get(rule.id)!
+        .legal_entity_id,
+    );
+    const milestoneRule = f.repository.createBillingRule(finance, {
+      projectId: f.project.id,
+      legalEntityId,
+      streamType: 'milestone',
+      cadenceType: 'milestone',
+      currency: 'EUR',
+      effectiveFrom: '2026-08-01',
+    });
+    const make = (name: string, amountMinor: bigint, dueOn?: string) => {
+      const row = f.repository.createProjectMilestone(owner, {
+        projectId: f.project.id,
+        name,
+        amountMinor,
+        dueOn,
+      });
+      f.repository.submitProjectMilestone(owner, row.id, row.version);
+      f.repository.reviewProjectMilestone(finance, row.id, 'approved');
+      return {
+        id: row.id,
+        type: 'milestone' as const,
+        version: Number(
+          f.sqlite.prepare('SELECT version FROM project_milestone WHERE id=?').get(row.id)!.version,
+        ),
+      };
+    };
+    const chosen = make('First deliverable', 25000n, '2026-08-03');
+    const other = make('Final signoff', 75000n);
+    // Historical milestones can carry the final approval state recognized by Finance.
+    f.sqlite
+      .prepare("UPDATE project_milestone SET approval_state='final' WHERE id=?")
+      .run(other.id);
+    const scope = {
+      projectId: f.project.id,
+      billingRuleId: milestoneRule.id,
+      periodStart: '2026-08-01',
+      periodEnd: '2026-08-31',
+    };
+    const input = {
+      ...scope,
+      sources: [chosen],
+      expectedReady: { currency: 'EUR', sources: [{ ...chosen, amountMinor: '25000' }] },
+      requestKey: 'selected-milestone-retry',
+    };
+    expect(
+      f.repository
+        .invoiceCompositionSources(finance, scope)
+        .sources.map((row) => row.id)
+        .sort(),
+    ).toEqual([chosen.id, other.id].sort());
+    const quote = f.repository.invoiceCompositionPreview(finance, input);
+    expect(quote).toMatchObject({
+      state: 'ready',
+      subtotalMinor: '25000',
+      lines: [{ sourceId: chosen.id }],
+    });
+    expect(
+      f.repository.invoiceCompositionPreview(finance, {
+        ...input,
+        expectedReady: { currency: 'EUR', sources: [{ ...chosen, amountMinor: '25001' }] },
+      }).state,
+    ).toBe('incomplete');
+    expect(() =>
+      f.repository.invoiceCompositionPreview(finance, {
+        ...input,
+        sources: [{ ...chosen, version: 1 }],
+      }),
+    ).toThrow();
+    const draft = f.repository.createSelectedInvoiceDraft(finance, input);
+    expect(f.repository.createSelectedInvoiceDraft(finance, input)).toMatchObject({
+      id: draft.id,
+      created: false,
+    });
+    expect(() =>
+      f.repository.createSelectedInvoiceDraft(finance, { ...input, requestKey: 'milestone-again' }),
+    ).toThrow();
+    expect(
+      f.sqlite.prepare('SELECT source_id FROM invoice_source WHERE invoice_id=?').all(draft.id),
+    ).toEqual([{ source_id: chosen.id }]);
+    expect(
+      f.repository.invoiceCompositionPreview(finance, { ...scope, sources: [other] }),
+    ).toMatchObject({ state: 'ready', subtotalMinor: '75000' });
+    f.repository.approveInvoiceDraft(finance, draft.id);
+    expect(f.repository.issueInvoice(finance, draft.id)).toMatchObject({ issued: true });
+    const milestoneIncome = new FinanceEngine(f.sqlite)
+      .projectEconomics(f.project.id, scope.periodStart, scope.periodEnd, finance)
+      .lines.filter((line) => line.kind === 'milestone' && line.source.id === chosen.id);
+    expect(milestoneIncome).toHaveLength(1);
+    expect(milestoneIncome[0]).toMatchObject({
+      invoiceId: draft.id,
+      date: '2026-08-03',
+      basis: 'invoiced',
+      amountMinor: '25000',
+      source: { version: chosen.version },
+    });
+    expect(
+      f.sqlite.prepare('SELECT invoice_id FROM project_milestone WHERE id=?').get(other.id),
+    ).toMatchObject({ invoice_id: null });
+    expect(
+      f.sqlite.prepare('SELECT invoice_id FROM project_milestone WHERE id=?').get(chosen.id),
+    ).toMatchObject({ invoice_id: draft.id });
+    f.repository.voidInvoice(owner, draft.id, 'Release milestone', 'void-selected-milestone');
+    expect(() =>
+      f.repository.invoiceCompositionPreview(finance, { ...scope, sources: [chosen] }),
+    ).toThrow(/changed/);
+    const released = f.repository
+      .invoiceCompositionSources(finance, scope)
+      .sources.find((row) => row.id === chosen.id)!;
+    expect(
+      f.repository.invoiceCompositionPreview(finance, { ...scope, sources: [released] }),
+    ).toMatchObject({ state: 'ready', subtotalMinor: '25000' });
+  });
+
   it('excludes a voided invoice link and releases the source for a replacement, keeping history', () => {
     const { f, finance, owner, source, rule } = fixture();
     const chosen = source('2026-08-20');

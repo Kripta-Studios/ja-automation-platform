@@ -43,9 +43,10 @@ function readyProject(
         .filter(
           (rule) =>
             rule.currency === currency &&
-            rule.effective_from <= day &&
-            (!rule.effective_to || rule.effective_to >= day) &&
-            (type === 'time'
+            ((type === 'milestone' && !day) || (rule.effective_from <= day &&
+            (!rule.effective_to || rule.effective_to >= day))) &&
+            (type === 'milestone' ? rule.stream_type === 'milestone'
+              : type === 'time' || type === 'minimum_top_up'
               ? rule.stream_type === 'labor'
               : type === 'expense' &&
                 (rule.stream_type === 'expense' ||
@@ -55,11 +56,15 @@ function readyProject(
       return {
         version: Number(source.sourceVersion),
         eligibleRuleIds,
-        canSelectForInvoice: eligibleRuleIds.length > 0,
+        canSelectForInvoice: Number.isSafeInteger(Number(source.sourceVersion)) && Number(source.sourceVersion) > 0 && eligibleRuleIds.length > 0,
+        undatedRuleStarts: !day && type === 'milestone'
+          ? Object.fromEntries(rules.filter(rule => eligibleRuleIds.includes(rule.id)).map(rule => [rule.id, rule.effective_from]))
+          : undefined,
         id: String(source.sourceId),
         type,
         day,
         worker: String(source.worker ?? ''),
+        workerId: String(source.workerId ?? ''),
         description: String(source.description ?? ''),
         amount: String(source.amountMinor),
         category: String(source.category ?? ''),

@@ -104,6 +104,7 @@ test('owner grants project crew; chief logs shared and individual actual hours',
       chiefPage.getByRole('link', { name: `Add expense for ${firstName}` }),
     ).toHaveAttribute('href', /\/expenses\?project=.*&worker=.*&date=.*&timeEntry=/u);
     await chiefPage.getByRole('link', { name: 'View time' }).first().click();
+    await expect(chiefPage).toHaveURL(/[?&]lang=en(?:&|$)/);
     await expect(chiefPage.getByRole('heading', { name: 'Recorded work' })).toBeVisible();
     await expect(chiefPage.locator('main')).not.toContainText(/compensation|margin|client rate/i);
     await chiefPage.getByRole('link', { name: 'Back to crew hours' }).click();

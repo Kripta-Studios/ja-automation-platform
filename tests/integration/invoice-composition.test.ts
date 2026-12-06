@@ -98,10 +98,32 @@ function setup(unit: 'hourly' | 'daily' | 'weekly' = 'hourly', combined = false)
     }
     return ref('time', row.id);
   };
-  return { ...f, entity, rate, rule, scope, ref, time };
+  const minimum = (day='2026-08-20'): InvoiceCompositionSourceRef => {
+    const row=f.repository.invoiceCompositionSources(f.finance,scope).sources.find(source=>source.type==='minimum_top_up' && source.date===day)!;
+    return {type:row.type,id:row.id,version:row.version};
+  };
+  return { ...f, entity, rate, rule, scope, ref, time, minimum };
 }
 
 describe('explicit canonical invoice composition', () => {
+  it('keeps printed dates independent from selected work with a monthly cycle configured', () => {
+    const f = setup();
+    f.sqlite.prepare("UPDATE billing_rule SET cadence_type='monthly' WHERE id=?").run(f.rule.id);
+    const chosen = f.time('2026-08-20');
+    const omitted = f.time('2026-08-21');
+    const printed = { ...f.scope, periodStart: '2026-09-07', periodEnd: '2026-09-12' };
+    const inventory = f.repository.invoiceCompositionSources(f.finance, {
+      ...printed, includeAllProjectTime: true, includeAllProjectExpenses: true,
+    });
+    expect(inventory.sources.map(source => source.id)).toEqual(expect.arrayContaining([chosen.id, omitted.id]));
+    const draft = f.repository.createSelectedInvoiceDraft(f.finance, {
+      ...printed, sources: [chosen], requestKey: 'monthly-with-independent-dates',
+    });
+    expect(f.sqlite.prepare('SELECT period_start,period_end,source_selection_json FROM invoice WHERE id=?')
+      .get(draft.id)).toEqual({ period_start: printed.periodStart, period_end: printed.periodEnd,
+        source_selection_json: JSON.stringify([chosen]) });
+  });
+
   it('links reserved sources to their draft without writes and releases the link when Owner discards it', () => {
     const f = setup();
     const chosen = f.time();
@@ -449,7 +471,7 @@ describe('explicit canonical invoice composition', () => {
     ]);
   });
 
-  it('requires complete minimum days, allocates one exact top-up, and stales on new group members', () => {
+  it('allows individual hours, allocates one exact selected top-up, and stales on new group members', () => {
     const f = setup();
     f.sqlite
       .prepare('UPDATE project SET client_daily_minimum_minutes=120 WHERE id=?')
@@ -457,11 +479,11 @@ describe('explicit canonical invoice composition', () => {
     const first = f.time('2026-08-20', 30);
     const second = f.time('2026-08-20', 45);
     expect(
-      f.repository.invoiceCompositionPreview(f.finance, { ...f.scope, sources: [first] }).state,
-    ).toBe('incomplete');
+      f.repository.invoiceCompositionPreview(f.finance, { ...f.scope, sources: [first] }),
+    ).toMatchObject({state:'ready',subtotalMinor:'3001'});
     const invoice = f.repository.createSelectedInvoiceDraft(f.finance, {
       ...f.scope,
-      sources: [first, second],
+      sources: [first, second, f.minimum()],
       requestKey: 'minimum-selection',
     });
     expect(
@@ -496,6 +518,78 @@ describe('explicit canonical invoice composition', () => {
     ).toThrow('selection is immutable');
   });
 
+  it('charges only the chosen daily minimum or hours and cannot reserve a minimum twice', () => {
+    const f = setup();
+    f.repository.createInvoiceNumberPolicy(f.owner,{
+      legalEntityId:f.entity.id,prefix:'DM',digits:6,effectiveFrom:'2026-01-01',accountantApprovedAt:'2026-01-01T00:00:00.000Z',
+    });
+    const issuer = f.v3.createCanonicalLegalEntityRevision(f.finance, {
+      legacyLegalEntityId: f.entity.id,
+      effectiveFrom: '2026-01-01',
+      legalName: 'Composition issuer',
+      taxIdentifier: 'ES123456789',
+      registrationIdentifier: 'TEST-COMP',
+      addressLine1: '14 Example',
+      locality: 'Madrid',
+      region: 'Madrid',
+      postalCode: '28001',
+      countryCode: 'ES',
+      baseCurrency: 'EUR',
+      timezone: 'Europe/Madrid',
+      reason: 'Test invoice issuer',
+      idempotencyKey: 'minimum:issuer',
+    });
+    f.v3.assignCanonicalLegalEntityToProject(f.finance, {
+      projectId: f.project.id,
+      legalEntityRevisionId: issuer.revisionId,
+      effectiveFrom: '2026-01-01',
+      reason: 'Test invoice issuer',
+      idempotencyKey: 'minimum:issuer:assignment',
+    });
+    f.sqlite
+      .prepare('UPDATE project SET client_daily_minimum_minutes=120 WHERE id=?')
+      .run(f.project.id);
+    const time = f.time('2026-08-20', 75);
+    const minimum: InvoiceCompositionSourceRef = f.minimum();
+    const subtotal = (sources: InvoiceCompositionSourceRef[]) =>
+      f.repository.invoiceCompositionPreview(f.finance, { ...f.scope, sources }).subtotalMinor;
+    expect(subtotal([time])).toBe('7501');
+    expect(subtotal([minimum])).toBe('4501');
+    const draft = f.repository.createSelectedInvoiceDraft(f.finance, {
+      ...f.scope,
+      sources: [minimum],
+      requestKey: 'min-only',
+    });
+    expect(
+      f.sqlite
+        .prepare('SELECT source_type,subtotal_minor FROM invoice_line WHERE invoice_id=?')
+        .all(draft.id),
+    ).toEqual([{ source_type: 'billing_adjustment', subtotal_minor: 4501 }]);
+    expect(
+      f.repository.invoiceCompositionPreview(f.finance, { ...f.scope, sources: [minimum] }).state,
+    ).toBe('incomplete');
+    expect(subtotal([time])).toBe('7501');
+    const active = f.v3.projectFinance(
+      f.finance,
+      f.project.id,
+      f.scope.periodStart,
+      f.scope.periodEnd,
+    );
+    expect(
+      active.approvedUnbilledSources.find((source) => source.sourceId === minimum.id),
+    ).toMatchObject({ amountMinor: '4501' });
+    f.repository.approveInvoiceDraft(f.finance, draft.id);
+    f.repository.issueInvoice(f.finance, draft.id);
+    const issued = f.v3.projectFinance(
+      f.finance,
+      f.project.id,
+      f.scope.periodStart,
+      f.scope.periodEnd,
+    );
+    expect(issued.approvedUnbilledSources.some((source) => source.sourceId === minimum.id)).toBe(
+      false,
+    );
+  });
   it('derives selected overtime after the full worked day, without fabricating actual hours', () => {
     const f = setup();
     f.repository.createProjectCommercialPolicy(f.finance, {
@@ -762,7 +856,7 @@ describe('explicit canonical invoice composition', () => {
       expect(source.selectedDependencies).toEqual([chosen.id]);
       const preview = f.repository.invoiceCompositionPreview(f.finance, {
         ...f.scope,
-        sources: [chosen],
+        sources: group === 'minimum' ? [chosen, f.minimum()] : [chosen],
       });
       expect(preview).toMatchObject({
         state: 'ready',

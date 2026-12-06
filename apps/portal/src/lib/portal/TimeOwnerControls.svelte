@@ -841,7 +841,7 @@
           </div>
         </details>
 
-        <details class="otc-block" open={activeForm === 'manage'}>
+        <details class="otc-block" data-record-management open={activeForm === 'manage'}>
           <summary>{c('manageTitle')}</summary>
           <div class="otc-body">
             <p class="otc-help">{c('manageIntro')}</p>

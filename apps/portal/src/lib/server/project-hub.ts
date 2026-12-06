@@ -11,6 +11,7 @@ import {
   NOT_BILLED_TIME_ENTRY_SQL,
   isSupplierTimeEntry,
   projectCalendarDate,
+  currentExpenseSql,
   projectWeekFor,
 } from '@ja/database';
 import { splitUnbilledSources } from '../portal/home-inbox';
@@ -217,7 +218,7 @@ export function projectHubData(
       `SELECT e.worker_id workerId,u.name name,e.currency currency,CAST(e.amount_minor AS TEXT) amount,
               e.spent_on spentOn,e.approval_state state,e.receipt_document_id receipt,
               COALESCE(e.receipt_required,0) receiptRequired
-         FROM expense e JOIN user u ON u.id=e.worker_id
+         FROM ${currentExpenseSql(sqlite)} e JOIN user u ON u.id=e.worker_id
         WHERE e.project_id=?${expenseScope} AND e.approval_state NOT IN ('rejected','void')
         ORDER BY u.name`,
     )

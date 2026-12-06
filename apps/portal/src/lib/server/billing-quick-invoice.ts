@@ -885,6 +885,7 @@ function eligibleSelection(
   scope: { projectId: string; billingRuleId: string; periodStart: string; periodEnd: string },
   leaveOut: ((source: InvoiceCompositionSource) => boolean) | null = null,
   includedExpenseIds: readonly string[] = [],
+  overrides?: QuickInvoiceInput['overrides'],
 ): InvoiceCompositionSourceRef[] {
   const included = new Set(includedExpenseIds);
   const inventory = context.repository.invoiceCompositionSources(context.principal, {
@@ -915,7 +916,12 @@ function eligibleSelection(
   }
   eligible = new Set(eligible);
   return candidates
-    .filter((source) => eligible.has(`${source.type}:${source.id}`))
+    .filter((source) => eligible.has(`${source.type}:${source.id}`) &&
+      (source.type !== 'minimum_top_up' || (
+        source.selectedDependencies.some(id => eligible.has('time:' + id)) &&
+        !overrides?.people?.some(person => person.workerId === source.workerId && person.billedMinutes != null &&
+          person.category !== 'per_diem' && person.category !== 'allowance')
+      )))
     .map((source) => ({ type: source.type, id: source.id, version: source.version }));
 }
 
@@ -1189,7 +1195,7 @@ function leftOutSource(input: QuickInvoiceInput) {
   const excluded = new Set(input.excludedExpenseIds ?? []);
   if (!hours.size && !expenses.size && !excluded.size) return null;
   return (source: InvoiceCompositionSource) =>
-    (source.type === 'time' && hours.has(source.workerId)) ||
+    ((source.type === 'time' || source.type === 'minimum_top_up') && hours.has(source.workerId)) ||
     (source.type === 'expense' && (expenses.has(source.workerId) || excluded.has(source.id)));
 }
 
@@ -1665,6 +1671,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
       },
       leaveOut,
       includedExpenseIds,
+      input.overrides,
     );
     mode = 'selection';
     if (!selection.length && !openExtras && !repeatCount)
@@ -1693,6 +1700,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
       },
       leaveOut,
       includedExpenseIds,
+      input.overrides,
     );
     mode = 'selection';
     if (!selection.length && !openExtras && !repeatCount)
@@ -2735,7 +2743,7 @@ function splitByPurchaseOrder(
       billingRuleId: stream.id,
       periodStart: preview.periodStart,
       periodEnd: preview.periodEnd,
-    });
+    }, leftOutSource(input), input.includedExpenseIds, input.overrides);
   const byId = new Map(inventory.map((source) => [`${source.type}:${source.id}`, source]));
   const billed = new Set(base.lines.map((line) => `${line.sourceType}:${line.sourceId}`));
   const groups = new Map<string, { poKey: string | null; refs: InvoiceCompositionSourceRef[]; people: Map<string, { workerId: string; name: string; minutes: number }> }>();

@@ -5,7 +5,7 @@
   import { translateControlledValue } from '$lib/i18n/controlled-values';
   import { paymentMoney } from '$lib/portal/payment-money';
   import { READY_SELECTION_LIMIT } from '$lib/portal/ready-selection';
-  import { readyInvoiceHref, readyDetailCopy } from '$lib/portal/ready-detail';
+  import { readyInvoiceHref, readyDetailCopy, readyRuleGroups } from '$lib/portal/ready-detail';
   import type { PageData } from './$types';
   let { data }: { data: PageData } = $props();
   const locale = $derived(data.locale === 'es' ? 'es' : data.locale === 'pt' ? 'pt' : 'en');
@@ -123,13 +123,16 @@
                       /></td
                     >
                   {/if}
-                  <td>{row.day}</td>
+                  <td>{row.day || copy.undated}</td>
                   <td>
                     {#if href}<a {href}>{sourceLabel(row.type)}</a>{:else}{sourceLabel(
                         row.type,
                       )}{/if}
                     {#if row.description}
                       {' · '}{row.description}{/if}
+                    {#if row.type === 'milestone' || row.type === 'minimum_top_up'}
+                      <small>{row.type === 'milestone' ? copy.milestoneHelp : copy.minimumHelp}</small>
+                    {/if}
                     {#if row.type === 'time' || row.type === 'minimum_top_up'}
                       {#each row.rates as rate}
                         <small
@@ -192,13 +195,16 @@
                         href={`${base}/app/manage?${new URLSearchParams({ area: 'project_milestone', project: id, focus: row.id, lang: locale })}`}
                         >{copy.manageMilestone}</a
                       >
-                    {:else if data.canManageSources && row.type === 'minimum_top_up'}
+                    {:else if row.type === 'minimum_top_up'}
                       <a
                         class="row-edit"
                         data-ready-edit={row.id}
-                        href={`${base}/app/finance?${new URLSearchParams({ view: 'commercial', project: id, lang: locale })}`}
+                        href={`${base}/app/projects/${encodeURIComponent(id)}/calculation?${new URLSearchParams({ periodStart: row.day, periodEnd: row.day, ...(row.workerId ? { person: row.workerId } : {}), lang: locale })}#daily-minimum-adjustments`}
                         >{copy.manageMinimum}</a
                       >
+                      {#if data.canManageSources}
+                        <a class="row-edit" href={`${base}/app/projects/${encodeURIComponent(id)}?${new URLSearchParams({ tab:'settings', assistantPane:'project-edit',lang:locale })}#project-client-minimum-hours`}>{copy.editMinimum}</a>
+                      {/if}
                     {/if}
                   </td>
                   <td>{row.worker}</td>
@@ -221,6 +227,13 @@
           data-ready-create-invoice={id}
           href={invoiceHref}>{copy.createInvoice}</a
         >
+      {:else if selected.length && selected.length <= READY_SELECTION_LIMIT && readyRuleGroups(selected).length > 1}
+        <p>{copy.separateInvoices}</p>
+        {#each readyRuleGroups(selected) as group}
+          <a class="secondary-button" data-ready-group-invoice={id} href={readyInvoiceHref(base, locale, id, currency, group)}>
+            {copy.createInvoice} · {[...new Set(group.map(row => sourceLabel(row.type)))].join(', ')} · {fmt(group.reduce((sum,row) => sum + BigInt(row.amount), 0n).toString(), currency)}
+          </a>
+        {/each}
       {:else}
         {#if selected.length > READY_SELECTION_LIMIT}<p>
             {copy.selectionLimit} · {READY_SELECTION_LIMIT}

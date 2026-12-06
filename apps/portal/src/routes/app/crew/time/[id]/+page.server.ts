@@ -274,13 +274,15 @@ function crewTimeActionFailure(
   return actionFailure(error, extras);
 }
 
-export const load: PageServerLoad = ({ locals, params }) => {
+export const load: PageServerLoad = ({ locals, params, url }) => {
   if (!locals.user) redirect(303, '/j-aautomation/app/login');
   const context = openPortalRepository(locals);
   try {
     if (context.principal.role === 'owner_admin') {
       context.repository.timeDetail(context.principal, params.id);
-      redirect(303, `/j-aautomation/app/time/${encodeURIComponent(params.id)}`);
+      const lang = url.searchParams.get('lang');
+      const query = lang && ['en', 'es', 'pt'].includes(lang) ? `?lang=${lang}` : '';
+      redirect(303, `/j-aautomation/app/time/${encodeURIComponent(params.id)}${query}`);
     }
     const crew = new CrewLeaderRepository(context.sqlite);
     // entryDetail is the access check: everything below is read only after it passed.

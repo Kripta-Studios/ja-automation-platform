@@ -163,7 +163,7 @@
     revalidateKeepingSelection: () => Promise<{
       preservedCount: number;
       invalidatedCount: number;
-      invalidatedRefs: Array<{ type: 'time' | 'expense'; id: string }>;
+      invalidatedRefs: Array<{ type: ReadyComposerSelection['sources'][number]['type']; id: string }>;
       previewRefreshed: boolean;
     }>;
   };
@@ -1043,6 +1043,7 @@
   let streamEditorFallbackError = $state('');
   let streamUpdateFailureNonce = $state(0);
   let invoiceCreationMode = $state<InvoiceCreationMode>('records');
+  let readySelection = $state<ReadyComposerSelection | null>(null);
   let recordComposer = $state<InvoiceComposerHandle | null>(null);
   let recordComposerModeLocked = $state(false);
   let recordComposerHasUnresolvedOperation = $state(false);
@@ -2027,12 +2028,12 @@
   );
   const recordModeAvailable = $derived(
     Boolean(wizardRuleId) &&
-      ['labor', 'expense'].includes(rowValue(wizardRule, 'stream_type', 'streamType')) &&
+      (['labor', 'expense'].includes(rowValue(wizardRule, 'stream_type', 'streamType')) || (readySelection && rowValue(wizardRule, 'stream_type', 'streamType') === 'milestone')) &&
       activeWizardRules.some(
         (rule) =>
           (!invoiceScopeProjectId ||
             rowValue(rule, 'project_id', 'projectId') === invoiceScopeProjectId) &&
-          ['labor', 'expense'].includes(rowValue(rule, 'stream_type', 'streamType')),
+          (['labor', 'expense'].includes(rowValue(rule, 'stream_type', 'streamType')) || (readySelection && rowValue(rule, 'stream_type', 'streamType') === 'milestone')),
       ),
   );
   const wizardHasNoBillableSources = $derived(
@@ -2926,7 +2927,7 @@
       } : null,
     };
   })();
-  let readySelection = $state<ReadyComposerSelection | null>(null);
+
   let invalidReadySelection = $state(false);
   let projectHourSelection = $state<Array<{ id: string; version: number }>>([]);
   onMount(() => {
@@ -2937,7 +2938,7 @@
         rowValue(rule, 'id') === selection.billingRuleId &&
         rowValue(rule, 'project_id', 'projectId') === selection.projectId &&
         rowValue(rule, 'currency') === selection.currency &&
-        ['labor','expense'].includes(rowValue(rule, 'stream_type', 'streamType')));
+        ['labor','expense','milestone'].includes(rowValue(rule, 'stream_type', 'streamType')));
       if (!selection || !matchingRule) {
         invalidReadySelection = true;
         return;
@@ -3332,7 +3333,7 @@
     const selectedRuleId = requestedRuleIsEligible ? requestedRule! : rowValue(covering[0] ?? eligibleRules[0], 'id');
     chooseWizardRule(selectedRuleId);
     const selectedRule = eligibleRules.find((rule) => rowValue(rule, 'id') === selectedRuleId);
-    const selectedRuleSupportsRecords = ['labor', 'expense'].includes(
+    const selectedRuleSupportsRecords = (ready && rowValue(selectedRule, 'stream_type', 'streamType') === 'milestone') || ['labor', 'expense'].includes(
       rowValue(selectedRule, 'stream_type', 'streamType'),
     );
     const requestedMode = !scope && $page.url.searchParams.get('mode') === 'whole-period';

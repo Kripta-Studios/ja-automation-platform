@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { projectExpenseTotals } from '../../apps/portal/src/lib/server/project-expense-totals.ts';
 import { readCashMovements } from '../../apps/portal/src/lib/server/cash-calendar.ts';
 import type { Principal } from '@ja/domain';
 import { AssignmentExpensePolicyRepository } from '../../packages/database/src/domains/expenses/assignment-expense-policy-repository.ts';
@@ -241,12 +242,36 @@ describe('Owner expense controls (R2, plan 06 section 3.2)', () => {
     expect(f.row(id)).toBeUndefined();
   });
 
+  it('revises and removes a paid source without changing the historical expense, payout or FX', () => {
+    const f=setup();
+    const id=f.classified();
+    f.v3.recordReimbursement(f.finance,{expenseId:id,reference:'BANK-ORIGINAL'});
+    const original=f.row(id)!;
+    const input=editOf(f,id,{vendor:'Corrected lodging',description:'Reconciled',amountMinor:3400,quantity:2,unitAmountMinor:1700,currency:'USD'});
+    const edit=f.controls.editExpense(f.owner,input);
+    expect(edit.version).toBe(Number(original.version)+1);
+    expect(f.row(id)).toEqual(original);
+    expect(projectExpenseTotals(f.sqlite,f.project.id).clientNoRate.amounts).toContainEqual({currency:'USD',amountMinor:'3400'});
+    expect(f.repository.expenseDetail(f.owner,id)).toMatchObject({currency:'USD',vendor:'Corrected lodging',amount_minor:3400,quantity:2,unit_amount_minor:1700,project_currency_amount_minor:null,reimbursement_amount_minor:12345});
+    expect(f.repository.listExpensesForScope(f.owner).find(r=>r.id===id)).toMatchObject({amount_minor:3400,version:edit.version});
+    expect(()=>f.controls.editExpense(f.owner,input)).toThrow();
+    expect(()=>f.controls.manageExpense(f.finance,{expenseId:id,version:edit.version,operation:'delete',reason:''})).toThrow(AccessDeniedError);
+    const removed=f.controls.manageExpense(f.owner,{expenseId:id,version:edit.version,operation:'delete',reason:'Duplicate'});
+    expect(removed.voided).toBe(true);
+    expect(f.row(id)).toEqual(original);
+    expect(f.repository.listExpensesForScope(f.owner).some(r=>r.id===id)).toBe(false);
+    expect(projectExpenseTotals(f.sqlite,f.project.id).clientNoRate.count).toBe(0);
+    expect(f.repository.expenseDetail(f.owner,id)).toMatchObject({approval_state:'void',reimbursement_reference:'BANK-ORIGINAL'});
+    expect(f.controls.status(f.owner,id).sourceCorrection).toMatchObject({removed:true,revisionCount:2,original:{currency:'EUR',amount_minor:12345}});
+  });
+
   it('records a full bank return, permits correction and preserves both historical cash movements', () => {
     const f = setup();
     const id = f.classified();
     f.v3.recordReimbursement(f.finance, { expenseId: id, reference: 'BANK-PAID' });
     const status = f.controls.status(f.owner, id);
-    expect(status.blocks.edit?.code).toBe('reimbursed');
+    expect(status.blocks.edit).toBeNull();
+    expect(status.financialCorrection).toBe(true);
     expect(status.returnableReimbursement?.amountMinor).toBe('12345');
     const input = {
       expenseId: id,

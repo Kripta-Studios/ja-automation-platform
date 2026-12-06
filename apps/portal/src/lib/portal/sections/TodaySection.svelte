@@ -781,7 +781,6 @@
       grid-column: 1 / -1;
     }
   }
-  .project-glance small,
   .project-glance summary,
   .project-glance a {
     padding: 0.15rem 0.5rem;

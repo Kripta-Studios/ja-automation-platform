@@ -108,6 +108,7 @@ export const load: PageServerLoad = ({ locals, params }) => {
           const outstanding = unpaidStates.has(state) ? 0n : invoiceOpenBalance(invoice, netOpen);
           return {
             id: String(invoice.id),
+            issued: !['draft', 'approved', 'void', 'cancelled', 'superseded'].includes(state),
             number: invoice.invoice_number ? String(invoice.invoice_number) : null,
             projectId: String(invoice.project_id),
             projectNumber: String(invoice.project_number ?? ''),
@@ -123,7 +124,7 @@ export const load: PageServerLoad = ({ locals, params }) => {
       for (const invoice of invoices) {
         const entry = byCurrency.get(String(invoice.currency)) ?? { outstanding: 0n, invoiced: 0n };
         entry.outstanding += BigInt(String(invoice.outstandingMinor));
-        if (!['draft', 'approved', 'void', 'cancelled', 'superseded'].includes(String(invoice.state)))
+        if (invoice.issued)
           entry.invoiced += BigInt(String(invoice.totalMinor));
         byCurrency.set(String(invoice.currency), entry);
       }

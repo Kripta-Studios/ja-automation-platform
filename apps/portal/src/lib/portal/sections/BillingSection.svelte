@@ -8896,32 +8896,13 @@
 
   .billing-section .billing-section__invoice-list .billing-section__invoice-register {
     width: 100%;
-    table-layout: fixed;
+    table-layout: auto;
     min-width: 62rem;
   }
   .billing-section__invoice-register th,
   .billing-section__invoice-register td {
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-  /* 7 columns: Invoice · Client/Project · Service period · Total · Status · Due · Actions */
-  .billing-section__invoice-register th:nth-child(1) {
-    width: 15%;
-  }
-  .billing-section__invoice-register th:nth-child(3) {
-    width: 17%;
-  }
-  .billing-section__invoice-register th:nth-child(4) {
-    width: 11%;
-  }
-  .billing-section__invoice-register th:nth-child(5) {
-    width: 10%;
-  }
-  .billing-section__invoice-register th:nth-child(6) {
-    width: 9%;
-  }
-  .billing-section__invoice-register th:nth-child(7) {
-    width: 8%;
   }
   .billing-section__invoice-register td:nth-child(5),
   .billing-section__invoice-register td:nth-child(6) {
@@ -10704,8 +10685,7 @@
   }
   .billing-section__invoice-register td:nth-child(2),
   .billing-section__invoice-register th:nth-child(2) {
-    min-width: 16rem;
-    width: 30%;
+    min-width: 12rem;
   }
   .billing-section__invoice-register td:first-child {
     white-space: nowrap;

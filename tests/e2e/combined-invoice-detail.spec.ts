@@ -51,11 +51,14 @@ function createMixedPreviewFixture(): { id: string; labor: string; expense: stri
     const lines = [...laborLines, ...expenseLines];
     const subtotal = lines.reduce((sum, line) => sum + BigInt(String(line.subtotal_minor)), 0n);
     const id = randomUUID();
+    const count = Number(db.prepare('SELECT COUNT(*) AS n FROM invoice').get()!.n);
+    const date = new Date(Date.UTC(2026, 8, 1 + count)).toISOString().slice(0, 10);
     db.exec('BEGIN IMMEDIATE');
     try {
       cloneRow(db, 'invoice', labor, {
         id,
-        billing_rule_id: null,
+        period_start: date,
+        period_end: date,
         invoice_number: null,
         state: 'draft',
         subtotal_minor: Number(subtotal),
@@ -104,14 +107,14 @@ test('mixed invoice displays separate labor and expenses on phone, tablet and de
   await expect(page.locator('[data-invoice-edited-line-total]')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(breakdown.locator('[data-invoice-calculation-totals]')).toContainText('Tax');
-  const groups = page.locator('.invoice-line-group');
-  await expect(groups).toHaveCount(2);
-  await expect(groups.nth(0).getByRole('heading', { name: 'Labor' })).toBeVisible();
-  await expect(groups.nth(0)).toContainText(invoice.labor);
-  await expect(groups.nth(1).getByRole('heading', { name: 'Expenses' })).toBeVisible();
-  await expect(groups.nth(1)).toContainText(invoice.expense);
-  await expect(groups.nth(0).locator('tfoot')).toContainText('Subtotal');
-  await expect(groups.nth(1).locator('tfoot')).toContainText('Subtotal');
+  const renderedInvoice = page.locator('#invoice-line-items');
+  const tables = renderedInvoice.locator('table.invoice-lines');
+  await expect(tables).toHaveCount(2);
+  await expect(tables.first()).toContainText(invoice.labor);
+  await expect(tables.last()).toContainText(invoice.expense);
+  const subtotals = renderedInvoice.locator('.invoice-section-subtotal');
+  await expect(subtotals.first()).toContainText('Labor subtotal');
+  await expect(subtotals.last()).toContainText('Expenses subtotal');
   const width = await page.evaluate(() => ({
     viewport: innerWidth,
     document: document.documentElement.scrollWidth,
@@ -123,7 +126,14 @@ test('invoice register opens the saved amount, cost calculation and outstanding 
   test.skip(testInfo.project.name !== 'desktop');
   await signIn(page, 'finance');
   await page.goto(portal('/billing?view=invoices&lang=en'));
+  const db = new DatabaseSync(readE2EFixturePointer().databasePath);
+  let number: string;
+  try {
+    number = String(db.prepare("SELECT invoice_number FROM invoice WHERE state='issued' LIMIT 1").get()!.invoice_number);
+  } finally { db.close(); }
   const register = page.locator('.billing-section__invoice-register');
+  const search = page.getByRole('searchbox', { name: 'Search invoices' });
+  await search.fill(number);
   const row = register.locator('tr[data-invoice-row]').filter({has: page.locator('a[href$="#invoice-balance"]')}).first();
   await expect(row).toBeVisible();
   const id = await row.getAttribute('data-invoice-row');
@@ -131,10 +141,12 @@ test('invoice register opens the saved amount, cost calculation and outstanding 
   await expect(page).toHaveURL(new RegExp(`/billing/invoices/${id}.*#invoice-calculation$`));
   await expect(page.locator('[data-invoice-calculation-totals]')).toBeVisible();
   await page.goBack();
+  await search.fill(number);
   await row.locator('a[href$="#invoice-balance"]').first().click();
   await expect(page.locator('#invoice-balance')).toHaveJSProperty('open', true);
   await expect(page.locator('#invoice-balance dl')).toBeVisible();
   await page.goBack();
+  await search.fill('');
   const cost = register.locator('[data-invoice-cost] button').first();
   await cost.click();
   await expect(page.locator('[data-invoice-profit-panel]')).toBeVisible();

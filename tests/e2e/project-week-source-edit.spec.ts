@@ -1,4 +1,6 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { createDatabase } from '@ja/database';
+import { readE2EFixturePointer } from './environment.js';
 import { e2eCredentials, portal } from './auth.js';
 import { seedInvoiceProject } from './support/invoice-browser-project.js';
 
@@ -149,6 +151,10 @@ test('project week hour labels open exact entries and recompute after owner edit
   await edit(page, f.split);
   await expect(clientRate).toHaveValue('61.00');
   await expect(workerRate).toHaveValue('27.00');
+  const saved = createDatabase(readE2EFixturePointer().databasePath);
+  try {
+    expect(saved.sqlite.prepare('SELECT billability_state, finance_approved_at FROM time_entry WHERE id=?').get(f.split)).toMatchObject({billability_state:'pending',finance_approved_at:null});
+  } finally { saved.sqlite.close(); }
   page.once('dialog', (dialog) => dialog.accept());
   await sheet(page).locator('[data-owner-time-delete]').click();
   await expect(sheet(page)).toBeHidden();

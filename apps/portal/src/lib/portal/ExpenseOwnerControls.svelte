@@ -2,7 +2,8 @@
   import { CURRENCIES } from '@ja/money';
   import { base } from '$app/paths';
   import { goto, invalidateAll } from '$app/navigation';
-  import type { PortalLocale } from '$lib/portal-i18n';
+  import { portalText, type PortalLocale } from '$lib/portal-i18n';
+  import { expenseCategories } from '$lib/portal/expense-categories';
   import { inputTextToMinor, minorToInputText, paymentMoney } from '$lib/portal/payment-money';
   import {
     expenseOwnerBlockText,
@@ -749,8 +750,13 @@
                 ><span>{c('category')}</span><input
                   maxlength="80"
                   required data-owner-expense-category
+                  list={`expense-categories-${id}`}
                   bind:value={editCategory}
-                /></label
+                /><datalist id={`expense-categories-${id}`}>
+                  {#each expenseCategories as [value, label] (value)}
+                    <option {value}>{portalText(locale, label)}</option>
+                  {/each}
+                </datalist></label
               >
               <label
                 ><span>{c('vendor')}</span><input maxlength="200" data-owner-expense-vendor bind:value={editVendor} /></label
@@ -831,7 +837,7 @@
     </details>
   {/if}
   {#if isOwner}
-    <details id="owner-expense-manage" class="eoc-block" open={form === 'manage'}>
+    <details id="owner-expense-manage" class="eoc-block" open={startEditing || form === 'manage'}>
       <summary>{c('manageTitle')}</summary>
       <div class="eoc-body">
         <p class="eoc-help">{c('helpReopen')} {c('helpDelete')}</p>

@@ -13,7 +13,7 @@
   import { base } from '$app/paths';
   import { enhance } from '$app/forms';
   import { personDisplayName } from '../display-name';
-  import { afterNavigate, goto } from '$app/navigation';
+  import { afterNavigate, goto, invalidateAll } from '$app/navigation';
   import { tick, untrack } from 'svelte';
   import type { SubmitFunction } from '@sveltejs/kit';
   import { useAssistantSurfaceRequest } from '../assistant/surface-request.svelte';
@@ -36,6 +36,7 @@
   import { amountPattern, inputTextToMinor, minorDigitsFor, minorToInputText } from '../payment-money';
   import { expenseCategories, primaryExpenseCategories } from '../expense-categories';
   import { expenseReceiptState } from '../expense-evidence';
+  import ProjectRecordEditSheet from './ProjectRecordEditSheet.svelte';
   import ExpenseOverview from './ExpenseOverview.svelte';
   import ExpenseUndoList from '../ExpenseUndoList.svelte';
   import { readReceipt } from './expense-receipt-reader';
@@ -300,6 +301,11 @@
   const headlineRows = (week: Week): Row[] =>
     isOwner ? week.rows : week.rows.filter((row) => text(row, 'worker_id') === me);
   const showPersonHeaders = $derived(mine.some((row) => text(row, 'worker_id') !== me));
+  let breakdown = $state<{ start: string; workerId?: string } | null>(null);
+  const breakdownWeek = $derived(shownWeeks.find((week) => week.start === breakdown?.start));
+  const breakdownPerson = $derived(breakdownWeek?.people.find((block) => block.workerId === breakdown?.workerId));
+  const breakdownRows = $derived((breakdownPerson?.rows ?? (breakdownWeek ? headlineRows(breakdownWeek) : []))
+    .filter((row) => !text(row, 'active_correction_id') && row.approval_state !== 'rejected'));
   const canSubmitBlock = (block: PersonBlock): boolean =>
     !isAuditor && block.drafts.length > 0 && (block.workerId === me || isOwner);
 
@@ -335,7 +341,28 @@
     return translate(expenseCategories.find(([key]) => key === value)?.[1] ?? value);
   }
   const detailHref = (row: Row): string =>
-    `${base}/app/expenses/${encodeURIComponent(text(row, 'id'))}`;
+    `${base}/app/expenses/${encodeURIComponent(text(row, 'id'))}?lang=${locale}`;
+
+  let expenseEditorTarget = $state<{ id: string; workerName: string; date: string } | null>(null);
+  function openExpenseRow(row: Row): void {
+    if (isOwner) {
+      expenseEditorTarget = {
+        id: text(row, 'id'),
+        workerName: personDisplayName(text(row, 'worker_name')),
+        date: dayLabel(text(row, 'spent_on')),
+      };
+    } else if (canEdit(row)) {
+      openEdit(row);
+    } else {
+      void goto(detailHref(row));
+    }
+  }
+
+  function openExpenseLink(event: MouseEvent, row: Row): void {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openExpenseRow(row);
+  }
 
   /* ---------------------------------------------------------- the form */
   type Mode = 'create' | 'edit';
@@ -1214,20 +1241,22 @@
       <section class="xp-week" aria-labelledby={`xp-week-${week.start}`}>
         <header class="xp-week-head">
           <h3 id={`xp-week-${week.start}`}>{c('week', { range: weekRange(week.start) })}</h3>
-          {#if headlineRows(week).length > 0}<strong class="xp-total"
-              >{#each totals(headlineRows(week)) as line (line)}<span>{line}</span>{/each}</strong
+          {#if headlineRows(week).length > 0}<button type="button" class="xp-total xp-breakdown-trigger"
+              aria-haspopup="dialog" onclick={() => (breakdown = { start: week.start })}
+              >{#each totals(headlineRows(week)) as line (line)}<span>{line}</span>{/each}</button
             >{/if}
         </header>
         {#each week.people as block (block.workerId)}
           <div class="xp-person">
             {#if showPersonHeaders || (isOwner && block.workerId !== me)}
-              <p class="xp-person-name">
+              <button type="button" class="xp-person-name xp-breakdown-trigger" aria-haspopup="dialog"
+                onclick={() => (breakdown = { start: week.start, workerId: block.workerId })}>
                 {block.workerId === me ? c('me') : block.workerName}
                 {#if week.people.length > 1 || (!isOwner && block.workerId !== me)}<span
                     class="xp-muted"
                     >· {totals(block.rows).join(' · ')}</span
                   >{/if}
-              </p>
+              </button>
             {/if}
             <ul class="xp-rows">
               {#each block.rows as row (text(row, 'id'))}
@@ -1236,7 +1265,7 @@
                   <span class="xp-icon">{@render categoryIcon(text(row, 'category'))}</span>
                   <div class="xp-row-main">
                     <p class="xp-row-title">
-                      <a class="xp-open" href={detailHref(row)}
+                      <a class="xp-open" data-expense-row-open={text(row, 'id')} href={detailHref(row)} onclick={(event) => openExpenseLink(event, row)}
                         >{categoryLabel(text(row, 'category'))}</a
                       >
                       {#if text(row, 'vendor')}<span class="xp-muted">· {text(row, 'vendor')}</span
@@ -1287,6 +1316,9 @@
                       <button type="button" class="secondary-button" onclick={() => openEdit(row)}
                         >{c('edit')}</button
                       >
+                    {:else if isOwner && row.approval_state === 'approved'}
+                      <button type="button" class="secondary-button" data-expense-row-edit={text(row, 'id')}
+                        onclick={() => openExpenseRow(row)}>{c('edit')}</button>
                     {:else if row.approval_state === 'draft' && row.linked_pair_time_id}
                       <span class="xp-muted">{c('sendsWithTime')}</span>
                     {:else if row.approval_state === 'needs_changes' && (text(row, 'worker_id') === me || isOwner)}
@@ -1344,6 +1376,31 @@
       >
     {/if}
   </div>
+{/if}
+
+<ResponsiveSheet
+  open={!!breakdown && !!breakdownWeek}
+  title={breakdownWeek ? [breakdownPerson?.workerName, c('week', { range: weekRange(breakdownWeek.start) })].filter(Boolean).join(' · ') : c('total')}
+  closeLabel={c('cancel')}
+  onclose={() => (breakdown = null)}
+>
+  <ul class="xp-breakdown-list">
+    {#each breakdownRows as row (text(row, 'id'))}
+      <li><button type="button" onclick={() => { breakdown = null; openExpenseRow(row); }}>
+        <span>{text(row, 'vendor') || categoryLabel(text(row, 'category'))} · {dayLabel(text(row, 'spent_on'))}</span>
+        <strong>{quantityLine(row) || money(text(row, 'amount_minor'), text(row, 'currency') || 'USD', tag)}</strong>
+      </button></li>
+    {/each}
+  </ul>
+  <p><strong>{c('total')} · {totals(breakdownRows).join(' · ')}</strong></p>
+</ResponsiveSheet>
+
+{#if expenseEditorTarget}
+  <ProjectRecordEditSheet
+    kind="expenses" target={expenseEditorTarget} {locale} {role}
+    onclose={() => (expenseEditorTarget = null)}
+    onchanged={() => invalidateAll()}
+  />
 {/if}
 
 <ResponsiveSheet
@@ -2162,6 +2219,11 @@
 </ResponsiveSheet>
 
 <style>
+  .xp-row { position: relative; }
+  .xp-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+  .xp-open:focus-visible::after { outline: 2px solid currentColor; outline-offset: -2px; }
+  .xp-row-actions :is(a, button) { position: relative; z-index: 1; }
+
   .xp {
     display: grid;
     gap: 1rem;
@@ -2408,6 +2470,24 @@
   }
   .xp-person + .xp-person {
     border-top: 1px solid var(--ja-border-strong);
+  }
+  .xp-breakdown-trigger {
+    background: transparent;
+    color: inherit;
+    border: 0;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    cursor: pointer;
+  }
+  .xp-breakdown-list { list-style: none; padding: 0; }
+  .xp-breakdown-list button {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.25rem 1rem;
+    width: 100%;
+    text-align: start;
   }
   .xp-person-name {
     margin: 0;

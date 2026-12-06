@@ -129,6 +129,14 @@ export function collectionMatches(
   return !filters.query?.trim() || normalized(search).includes(normalized(filters.query.trim()));
 }
 
+export function overdueContribution(row: CollectionRow, asOf: string): bigint {
+  if ((collectionAging(row, asOf).daysOverdue ?? 0) <= 0) return 0n;
+  const balance = minor(row, 'outstandingMinor', 'outstanding_minor');
+  const net = row.netOutstandingMinor;
+  const owed = /^-?\d+$/u.test(String(net ?? '')) ? BigInt(String(net)) : balance;
+  return owed < balance ? (owed > 0n ? owed : 0n) : balance;
+}
+
 export function collectionSummaries(rows: readonly CollectionRow[], asOf: string) {
   const currencies = new Map<
     string,
@@ -168,11 +176,7 @@ export function collectionSummaries(rows: readonly CollectionRow[], asOf: string
       else summary.outstanding += balance;
       summary.buckets[aging.agingBucket] += balance;
       // Overdue is what the client still owes on the late invoice: net of its credit notes.
-      if ((aging.daysOverdue ?? 0) > 0) {
-        const net = (row as Record<string, unknown>).netOutstandingMinor;
-        const owed = /^-?\d+$/u.test(String(net ?? '')) ? BigInt(String(net)) : balance;
-        summary.overdue += owed < balance ? (owed > 0n ? owed : 0n) : balance;
-      }
+      summary.overdue += overdueContribution(row, asOf);
     }
     currencies.set(currency, summary);
   }

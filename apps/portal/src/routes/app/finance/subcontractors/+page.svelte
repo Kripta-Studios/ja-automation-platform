@@ -325,7 +325,17 @@
         {#each detail.totals as total (total.currency)}
           <div>
             <small>{detail.status === 'draft' ? t('estimate') : t('owed')} · {total.currency}</small
-            ><strong>{fmt(total.minor, total.currency)}</strong>
+            ><details data-supplier-total-sources={total.currency}>
+              <summary>{fmt(total.minor,total.currency)}</summary>
+              <ul>
+                {#each detail.workers as person (person.id)}
+                  {@const totals=detail.status==='draft' || detail.coveredByLongerPeriod ? person.estimate : person.settled}
+                  {#each totals.filter((amount)=>amount.currency===total.currency) as amount}
+                    <li><a href={'#supplier-worker-lines-'+person.id}>{person.name} · {fmt(amount.minor,amount.currency)}</a></li>
+                  {/each}
+                {/each}
+              </ul>
+            </details>
           </div>
         {/each}
         {#if detail.status === 'approved'}
@@ -415,7 +425,7 @@
                   >{/each}
               </span>
             </summary>
-            <table class="sub__table">
+            <table id={'supplier-worker-lines-'+worker.id} class="sub__table">
               <thead>
                 <tr
                   ><th>{t('day')}</th><th>{t('project')}</th><th class="num">{t('hoursCol')}</th><th
@@ -428,7 +438,7 @@
                   <tr data-settlement-entry>
                     <td data-label={t('day')}>{day(entry.workDate)}</td>
                     <td data-label={t('project')}>{entry.projectNumber} · {entry.projectName}</td>
-                    <td data-label={t('hoursCol')} class="num">{hours(entry.minutes)}</td>
+                    <td data-label={t('hoursCol')} class="num"><a href={base+'/app/time/'+encodeURIComponent(entry.timeEntryId)+'?lang='+locale}>{hours(entry.minutes)}</a></td>
                     <td data-label={t('rate')} class="num">
                       {#if entry.rateMinor !== null}{fmt(
                           entry.rateMinor,
@@ -443,7 +453,7 @@
                       {:else if entry.issue === 'not_hourly'}<span class="sub__muted"
                           >{issueLabel(entry.issue)}</span
                         >
-                      {:else}{fmt(entry.amountMinor, entry.currency)}{/if}
+                      {:else}<a href={base+'/app/time/'+encodeURIComponent(entry.timeEntryId)+'?lang='+locale}>{fmt(entry.amountMinor, entry.currency)}</a>{/if}
                     </td>
                   </tr>
                 {/each}
@@ -522,7 +532,7 @@
                         >{/if}</td
                     >
                     <td data-label={se('colAmount')} class="num"
-                      >{fmt(item.sourceAmountMinor, item.sourceCurrency)}</td
+                      ><a href={base+'/app/expenses/'+encodeURIComponent(item.expenseId)+'?lang='+locale}>{fmt(item.sourceAmountMinor, item.sourceCurrency)}</a></td
                     >
                   </tr>
                 {/each}
@@ -565,7 +575,7 @@
                   <li>
                     {day(item.spentOn)} · {item.workerName} · {category(item.category)}{#if item.vendor}
                       {' '}· {item.vendor}{/if}
-                    <strong>{fmt(item.amountMinor, item.currency)}</strong>
+                    <strong><a href={base+'/app/expenses/'+encodeURIComponent(item.expenseId)+'?lang='+locale}>{fmt(item.amountMinor, item.currency)}</a></strong>
                   </li>
                 {/each}
               </ul>

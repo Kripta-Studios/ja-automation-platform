@@ -17,6 +17,7 @@
   } from '../../../standalone-locale';
   import type { PortalLocale } from '$lib/portal-i18n';
   import { money as formatMoney } from '$lib/portal/portal-format';
+  import SnapshotMoneyDetail from '$lib/portal/SnapshotMoneyDetail.svelte';
   import SnapshotHoursDetail from '$lib/portal/SnapshotHoursDetail.svelte';
   import { localeDecimalHoursFromMinutes } from '$lib/portal/minute-hours';
   import {
@@ -1437,23 +1438,19 @@
         <span>{t('Billable hours')}</span><SnapshotHoursDetail {report} metric="billable" total={summary.billableMinutes} {internal} {locale} label={t('Billable hours')} category={(key) => controlled('timeCategory', key)} />
       </article>
       <article class="record-fact">
-        <span>{t('Calculated bill candidate')}</span><strong
-          >{money(summary.candidateSubtotalMinor)}</strong
-        >
+        <span>{t('Calculated bill candidate')}</span><SnapshotMoneyDetail metric="candidate" total={summary.candidateSubtotalMinor} label={t('Calculated bill candidate')} {report} {locale} {t} {money} />
       </article>
       <article class="record-fact">
-        <span>{t('Already invoiced')}</span><strong>{money(summary.invoicedNetMinor)}</strong>
+        <span>{t('Already invoiced')}</span><SnapshotMoneyDetail metric="invoiced" total={summary.invoicedNetMinor} label={t('Already invoiced')} {report} {locale} {t} {money} />
       </article>
       <article class="record-fact">
-        <span>{t('Approved unbilled WIP')}</span><strong
-          >{money(summary.approvedUnbilledWipMinor)}</strong
-        >
+        <span>{t('Approved unbilled WIP')}</span><SnapshotMoneyDetail metric="wip" total={summary.approvedUnbilledWipMinor} label={t('Approved unbilled WIP')} {report} {locale} {t} {money} />
       </article>
       <article class="record-fact">
-        <span>{t('Direct cost')}</span><strong>{money(finance.approvedCostMinor)}</strong>
+        <span>{t('Direct cost')}</span><SnapshotMoneyDetail metric="cost" total={finance.approvedCostMinor} label={t('Direct cost')} {report} {locale} {t} {money} />
       </article>
       <article class="record-fact">
-        <span>{t('Contribution')}</span><strong>{money(finance.contributionMarginMinor)}</strong>
+        <span>{t('Contribution')}</span><SnapshotMoneyDetail metric="profit" total={finance.contributionMarginMinor} label={t('Contribution')} {report} {locale} {t} {money} />
       </article>
       <article class="record-fact">
         <span>{t('Contribution margin')}</span><strong
@@ -1507,11 +1504,11 @@
           </tbody>
         </table>
       </TableRegion>
-      <p class="form-help">
-        {t('Operational value')}: {money(summary.operationalRevenueCandidateMinor)} · {t('Paid')}: {money(
-          summary.paidMinor,
-        )} · {t('Receivable')}: {money(summary.receivableMinor)}
-      </p>
+      <div class="record-detail-grid">
+        {#each [['operational','Operational value',summary.operationalRevenueCandidateMinor],['paid','Paid',summary.paidMinor],['receivable','Receivable',summary.receivableMinor]] as const as [metric,label,total]}
+          <article class="record-fact"><span>{t(label)}</span><SnapshotMoneyDetail {metric} {total} label={t(label)} {report} {locale} {t} {money} /></article>
+        {/each}
+      </div>
     </section>
   {:else}
     <section class="record-detail-grid report-operational-summary">
@@ -1535,19 +1532,16 @@
       </div>
       <div class="record-detail-grid">
         <article class="record-fact">
-          <span>{t('Labor cost')}</span><strong>{money(finance.directLaborCostMinor)}</strong>
+          <span>{t('Labor cost')}</span><SnapshotMoneyDetail metric="labor" total={finance.directLaborCostMinor} label={t('Labor cost')} {report} {locale} {t} {money} />
         </article>
         <article class="record-fact">
-          <span>{t('Worker compensation')}</span><strong
-            >{money(finance.workerCompensationMinor)}</strong
-          >
+          <span>{t('Worker compensation')}</span><SnapshotMoneyDetail metric="compensation" total={finance.workerCompensationMinor} label={t('Compensation')} {report} {locale} {t} {money} />
         </article>
         <article class="record-fact">
-          <span>{t('Travel cost')}</span><strong>{money(finance.travelCostMinor)}</strong>
+          <span>{t('Travel cost')}</span><SnapshotMoneyDetail metric="travel" total={finance.travelCostMinor} label={t('Travel cost')} {report} {locale} {t} {money} />
         </article>
         <article class="record-fact">
-          <span>{t('Other direct cost')}</span><strong>{money(finance.otherDirectCostMinor)}</strong
-          >
+          <span>{t('Other direct cost')}</span><SnapshotMoneyDetail metric="other" total={finance.otherDirectCostMinor} label={t('Other direct cost')} {report} {locale} {t} {money} />
         </article>
         <article class="record-fact">
           <span>{t('Missing rate rules')}</span><strong
@@ -1574,9 +1568,10 @@
               <tr
                 ><td>{display(line.workDate)}</td><td>{display(line.workerName)}</td><td
                   >{controlled('timeCategory', line.category)}</td
-                ><td>{hours(line.actualMinutes)}</td><td>{money(line.clientRevenueMinor)}</td><td
-                  >{money(line.internalCostMinor)}</td
-                ><td>{money(line.workerCompensationMinor)}</td></tr
+                >
+                {#each [hours(line.actualMinutes), money(line.clientRevenueMinor), money(line.internalCostMinor), money(line.workerCompensationMinor)] as value}
+                  <td>{#if line.id}<a href={'#snapshot-row-' + String(line.id)}>{value}</a>{:else}{value}{/if}</td>
+                {/each}</tr
               >
             {:else}<tr><td colspan="7">{t('No time economics in this period.')}</td></tr>{/each}
           </tbody>
@@ -1604,7 +1599,7 @@
         <h2>{t('Time entries')}</h2>
         <span>{timeSummary.length}</span>
       </div>
-      {#each timeSummary as item}<article>
+      {#each timeSummary as item}<article id={item.id ? "snapshot-row-" + String(item.id) : undefined}>
           <div>
             <strong>{display(item.date)} · {controlled('timeCategory', item.category)}</strong
             ><small
@@ -1620,7 +1615,12 @@
               >
             {/if}
           </div>
-          <b>{hours(item.minutes)}</b>
+          <details data-snapshot-time-row>
+            <summary>{hours(item.minutes)}</summary>
+            <p>{display(item.date)} · {display(item.worker ?? item.workerDisplay)} · {controlled('timeCategory', item.category)} · {display(item.minutes)} min</p>
+            {#if item.version}<p>{t('Version')} {display(item.version)}</p>{/if}
+            {#if internal && item.id}<a href={base + '/app/time/' + encodeURIComponent(String(item.id)) + '?lang=' + locale}>{t('Time entry')}</a>{/if}
+          </details>
         </article>{:else}<div class="empty">{t('No time entries in this period.')}</div>{/each}
     </section>
   </div>

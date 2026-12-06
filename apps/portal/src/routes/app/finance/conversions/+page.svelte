@@ -83,9 +83,9 @@
             <span class="fxp__muted">{date(row.spent_on)}{row.vendor ? ` · ${row.vendor}` : ''}</span>
           </div>
           <div class="fxp__amount">
-            <strong>{fmt(row.amount_minor, row.currency)}</strong>
+            <strong><a href={base+'/app/expenses/'+encodeURIComponent(row.id)+'?lang='+locale}>{fmt(row.amount_minor, row.currency)}</a></strong>
             {#if row.converted_minor !== null}
-              <span>→ {fmt(row.converted_minor, row.project_currency)}{row.converted_rate_source === 'manual' ? ` · ${t('manual')}` : ''}</span>
+              <span>→ <a href={href({ expense: row.id })+'#convert'}>{fmt(row.converted_minor, row.project_currency)}</a>{row.converted_rate_source === 'manual' ? ` · ${t('manual')}` : ''}</span>
             {:else}
               <span class="fxp__muted">→ {row.project_currency}</span>
             {/if}

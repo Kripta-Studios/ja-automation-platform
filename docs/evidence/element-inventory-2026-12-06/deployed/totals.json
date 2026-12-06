@@ -1,0 +1,45 @@
+{
+  "roles": {
+    "owner": {
+      "screens": 133,
+      "elements": 28750,
+      "clicked": 944,
+      "status": {
+        "unverified": 26463,
+        "pass": 1668,
+        "gap": 619
+      }
+    },
+    "worker": {
+      "screens": 15,
+      "elements": 1840,
+      "clicked": 68,
+      "status": {
+        "unverified": 1713,
+        "pass": 119,
+        "gap": 8
+      }
+    },
+    "chief": {
+      "screens": 17,
+      "elements": 2400,
+      "clicked": 81,
+      "status": {
+        "unverified": 2254,
+        "pass": 136,
+        "gap": 10
+      }
+    }
+  },
+  "total": {
+    "unverified": 30430,
+    "pass": 1923,
+    "gap": 637,
+    "clicked": 1093,
+    "screens": 165,
+    "application screens returning HTTP 200": 164,
+    "collector artifacts": 1,
+    "rows": 32990,
+    "monetary or duration": 1138
+  }
+}

@@ -6,7 +6,11 @@ const servers = Array.isArray(base.webServer) ? base.webServer : [base.webServer
 export default defineConfig({
   ...base,
   globalSetup: deployed ? undefined : base.globalSetup,
-  webServer: deployed ? undefined : servers.filter((server) => server?.url?.includes(':4174/')),
+  webServer: deployed
+    ? undefined
+    : servers.filter((server): server is NonNullable<typeof server> =>
+        Boolean(server?.url?.includes(':4174/')),
+      ),
   testMatch: '**/role-element-inventory.spec.ts',
   workers: 1,
   retries: 0,

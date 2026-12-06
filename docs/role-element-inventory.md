@@ -2,6 +2,22 @@
 
 The registry follows the owner, worker and delegated crew chief through the English desktop portal. A row is one DOM element, label and screen-state combination. An amount printed inside a button can have a row for its text and another for the button. The denominator therefore measures element observations, not the number of unique business operations.
 
+## Deployed image on 6 December 2026
+
+The production VPS hosted a separate synthetic tenant using the exact portal image that was running when the audit started, sha256:0725c4e5ff694631496d249b5eac4a72d8800f974323ed17c196f6bfc1c17fb4. The registry records 32,990 element observations and 1,093 actual pointer clicks. The browser reached 164 application URLs with HTTP 200. One collector-generated URL returned HTTP 404 when an SVG link attribute was incorrectly treated as text. The Routes sheet identifies this separately; the affected chart targets remain unverified in this run.
+
+| Persona    | Application views returning 200 | Element observations | Actual clicks |
+| ---------- | ------------------------------: | -------------------: | ------------: |
+| Owner      |                             132 |               28,750 |           944 |
+| Worker     |                              15 |                1,840 |            68 |
+| Crew chief |                              17 |                2,400 |            81 |
+
+[Download the filterable workbook](evidence/element-inventory-2026-12-06/deployed/role-elements.xlsx) · [Download all rows as compressed CSV](evidence/element-inventory-2026-12-06/deployed/elements.csv.gz) · [Machine-readable totals](evidence/element-inventory-2026-12-06/deployed/totals.json)
+
+The registry contains 637 direct-action gap observations. The same amount or label can recur in several roles, states or project examples. Many plain amounts have another link in the same row. The Triage sheet separates these cases from amounts without nearby controls. A focused test on the current source confirmed that the owner’s **Project details** disclosure on a project’s Settings tab closes and reopens after hydration; the initially sampled closed state alone does not establish a defect.
+
+The isolated Docker container **ja-elem-e2c2**, its internal network **ja-elem-e2c2-net**, the synthetic database and document directory under **/tmp/ja-elem-e2c2**, temporary setup and cleanup scripts, transfer database, and SSH forwarding socket were removed. The host checks found no remaining container or network with the run’s dedicated label. The operational login returned HTTP 200 afterward. The test did not mount the operational database, mail credentials or customer documents.
+
 ## Reading the registry
 
 Open **Coverage** for persona totals, **Review categories** to separate informational copy, statuses, inputs, disabled actions and drilldown candidates, and **Routes** to see HTTP results. **Template scope** records source page templates without a rendered example. The three role sheets hold the full observations. Each element has a stable observation ID, a CSS selector unique in the observed DOM, section or row context, expected behavior, click flag and observed result.

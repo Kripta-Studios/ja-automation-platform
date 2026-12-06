@@ -15,6 +15,9 @@ from openpyxl.utils import get_column_letter
 run, dest = map(Path, sys.argv[1:3])
 dest.mkdir(parents=True, exist_ok=True)
 roles = ('owner', 'worker', 'chief')
+currencies=r'(?:EUR|USD|GBP|BRL|SAR|AED|CAD|CHF|AUD|JPY|MXN)'
+digits=r'[+−-]?\d(?:[\d.,\u00a0\u202f]*\d)?'
+money_re=re.compile(rf'(?:[$€£¥]\s*{digits}|\b{currencies}\s+{digits}|{digits}\s+(?:{currencies}\b|[$€£¥]))',re.I)
 data = [json.loads((run / (r + '.json')).read_text(encoding='utf-8-sig')) for r in roles]
 columns = ['elementId','role','route','state','selector','context','kind','tag','inputType','label','expected','clicked','observed','status','href','ownerControl','disabled','expanded','equivalentClickId','targetRendered','publishedView','reviewClass','nearbyControls','valueType']
 w = Workbook()
@@ -50,7 +53,14 @@ for page in src.rglob('+page.svelte'):
     if part in ('[section]','[...rest]'): continue
     templates.add('/' if part=='.' else '/'+part.replace('[id]',':id').replace('[token]',':token'))
 for result in data:
-    reached={r['route'].split('?')[0] for r in result['screens'] if r['http']==200}
+    reached=set()
+    for screen in result['screens']:
+        if screen['http']!=200:continue
+        route=screen['route'].split('?')[0]
+        for pattern in templates:
+            if re.fullmatch(re.escape(pattern).replace(':id','[^/]+').replace(':token','[^/]+'),route):
+                reached.add(pattern)
+        reached.add(route)
     for template in sorted(templates):
         if template in reached: status,note='Rendered','A linked example appears in Routes.'
         elif template in ('/login','/login/two-factor','/invite/:token','/mfa-enrollment','/restricted','/document-unavailable','/notifications/:id'):
@@ -58,10 +68,12 @@ for result in data:
         else: status,note='No rendered example','The signed-in crawl found no link to this template in the sampled fixture or role. This is not a permission verdict.'
         scope.append([result['role'],template,status,note])
 decorate(scope,[12,42,26,100])
+triage=w.create_sheet('Triage')
+triage.append(['Role','Route','Review class','Count','Example element','Context','Example label','Disposition'])
 categories=w.create_sheet('Review categories')
 categories.append(['Role','Element category','Observations'])
 routes=w.create_sheet('Routes')
-routes.append(['Role','Source route','HTTP status','Landed route','Element observations','Clicked rows','Pass','Gap','Unverified'])
+routes.append(['Role','Source route','HTTP status','Landed route','Element observations','Clicked rows','Pass','Gap','Unverified','Collection note'])
 with gzip.open(dest/'elements.csv.gz','wt',encoding='utf-8-sig',newline='') as stream:
     writer=csv.writer(stream)
     writer.writerow(columns)
@@ -75,6 +87,30 @@ with gzip.open(dest/'elements.csv.gz','wt',encoding='utf-8-sig',newline='') as s
         class_counts=Counter()
         landed={x['landed'] for x in result['screens'] if x['http']==200}
         for row in rows:
+            text=row['label']
+            if row['href']=='/[object%20Object]':
+                row['href']=''
+                row['status']='unverified'
+                row['observed']='SVG chart link was rendered. Original collector misread SVGAnimatedString, so its advertised destination was not established by this observation.'
+            if row['kind']=='amount' and not money_re.search(text):
+                row['kind']='number or date'
+                row['status']='unverified'
+                row['expected']='Read the displayed configuration or date in context'
+                row['observed']='Visible configuration or date text; a currency code alone does not establish a monetary amount.'
+            if row['kind']=='amount' and len(money_re.findall(text))>1 and re.search(r'\s[+−=]\s',text):
+                row['kind']='calculation explanation'
+                row['status']='unverified'
+                row['expected']='Show how the displayed components contribute to the total'
+                row['observed']='Formula or component breakdown was visible. Arithmetic was not independently reconciled in this crawl.'
+            if row['kind']=='duration' and re.search(r'\b\d+\s+days?\b',text,re.I) and not re.search(r'\b(?:hours?|minutes?)\b',text,re.I):
+                row['kind']='calendar term'
+                row['status']='unverified'
+                row['expected']='Display the term in its settings or record context'
+                row['observed']='Visible day count. Contractual correctness was not independently checked.'
+            # The deployed audit records one DOM observation. Unconfirmed asynchronous disclosures need a targeted retest.
+            if row['status']=='gap' and ('Expanded=false |' in row['observed'] or 'Disclosure stayed closed' in row['observed']):
+                row['status']='unverified'
+                row['observed'] += ' | Immediate observation; asynchronous open was not confirmed.'
             if row['kind']=='action':
                 parts=row['selector'].split('>')
                 for distance in (1,2):
@@ -91,7 +127,7 @@ with gzip.open(dest/'elements.csv.gz','wt',encoding='utf-8-sig',newline='') as s
             row['publishedView']=sys.argv[3] if len(sys.argv)>3 else 'Disposable synthetic tenant'
             row['nearbyControls']=''
             kind=row['kind']
-            row['valueType']=('financial amount' if re.search(r'(?:[$€£¥]|\b(?:EUR|USD|GBP|BRL|SAR|AED|CAD|CHF|AUD|JPY|MXN)\b)',row['label'],re.I) and re.search(r'\d',row['label']) else ('duration' if kind=='duration' else ('status' if kind=='status' else '')))
+            row['valueType']=('financial amount' if money_re.search(row['label']) else ('duration' if kind=='duration' else ('status' if kind=='status' else '')))
             if kind in ('amount','duration','status','number or date') and not row['ownerControl']:
                 parts=row['selector'].split('>')
                 for distance in (1,2):
@@ -115,6 +151,15 @@ with gzip.open(dest/'elements.csv.gz','wt',encoding='utf-8-sig',newline='') as s
             else: cls='Informational copy or label'
             row['reviewClass']=cls
             class_counts[cls]+=1
+        grouped=defaultdict(list)
+        for row in rows:
+            cls=row['reviewClass']
+            if cls in ('Plain nonzero value, no neighboring control','Plain value with a neighboring control','Control outcome gap','Action attempted, outcome unverified'):
+                grouped[(row['route'],cls)].append(row)
+        for (route,cls),members in sorted(grouped.items()):
+            example=members[0]
+            disposition='Needs a targeted click or arithmetic check against its source.' if cls.startswith('Plain') else 'Retest the specific action and expected state.'
+            triage.append([role,route,cls,len(members),example['elementId'],safe(example['context']),safe(example['label']),disposition])
         for cls,count in sorted(class_counts.items()): categories.append([role,cls,count])
         c=Counter(row['status'] for row in rows)
         clicked=sum(row['clicked'] for row in rows)
@@ -123,6 +168,8 @@ with gzip.open(dest/'elements.csv.gz','wt',encoding='utf-8-sig',newline='') as s
         totals.update(c)
         totals['clicked']+=clicked
         totals['screens']+=len(result['screens'])
+        totals['application screens returning HTTP 200']+=sum(s['http']==200 for s in result['screens'])
+        totals['collector artifacts']+=sum(s['route']=='/[object%20Object]' for s in result['screens'])
         totals['rows']+=len(rows)
         totals['monetary or duration']+=money
         for row in rows:
@@ -132,11 +179,12 @@ with gzip.open(dest/'elements.csv.gz','wt',encoding='utf-8-sig',newline='') as s
         for screen in result['screens']:
             rs=[r for r in rows if r['route']==screen['route']]
             a=Counter(r['status'] for r in rs)
-            routes.append([role,screen['route'],screen['http'],screen['landed'],len(rs),sum(r['clicked'] for r in rs),a['pass'],a['gap'],a['unverified']])
+            routes.append([role,screen['route'],screen['http'],screen['landed'],len(rs),sum(r['clicked'] for r in rs),a['pass'],a['gap'],a['unverified'],'Collector converted SVGAnimatedString into text. This 404 is an instrumentation artifact.' if screen['route']=='/[object%20Object]' else ''])
         decorate(sheet,[21,10,32,28,65,32,18,14,14,48,54,10,76,15,32,45,12,12,22,18,28,44,80,20])
 summary.append(['Total',totals['screens'],totals['rows'],totals['clicked'],totals['pass'],totals['gap'],totals['unverified'],totals['monetary or duration']])
 decorate(summary,[15,20,24,17,14,14,14,30])
+decorate(triage,[12,40,44,12,22,44,48,70])
 decorate(categories,[12,54,18])
-decorate(routes,[12,42,16,42,22,18,14,14,15])
+decorate(routes,[12,42,16,42,22,18,14,14,15,85])
 w.save(dest/'role-elements.xlsx')
 (dest/'totals.json').write_text(json.dumps({'roles':{x['role']:{'screens':len(x['screens']),'elements':len(x['rows']),'clicked':sum(r['clicked'] for r in x['rows']),'status':dict(Counter(r['status'] for r in x['rows']))} for x in data},'total':dict(totals)},indent=2)+'\n',encoding='utf-8')

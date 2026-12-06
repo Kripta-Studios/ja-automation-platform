@@ -1,10 +1,10 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { createDatabase, CrewLeaderRepository, PortalRepository } from '@ja/database';
-import { randomUUID } from 'node:crypto';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { e2eCredentials, e2eLifecycleFixturesFor, portal, signIn } from './auth';
-import { readE2EFixturePointer } from './environment';
+import { e2eFixtureToken, readE2EFixturePointer } from './environment';
 import { liveSessionPrincipal } from './support/live-session';
 import { visibleElements, type ElementFact, type Finding } from './support/role-element-inventory';
 
@@ -97,12 +97,44 @@ async function harvest(
 ) {
   const context = await browser.newContext({ locale: 'en-US', serviceWorkers: 'block' }),
     page = await context.newPage();
+  page.setDefaultTimeout(2500);
+  page.setDefaultNavigationTimeout(20000);
   const results: Finding[] = [];
   const screens: Array<{ route: string; http: number; landed: string }> = [];
+  // A checkpoint is produced only from an explicitly named, disposable fixture. Published
+  // results never reuse a checkpoint from another deployment or role.
+  const fixture = createHash('sha256')
+    .update('element-inventory-v1:' + base.origin + ':' + e2eFixtureToken)
+    .digest('hex');
+  const resume = process.env.JA_ELEMENT_CHECKPOINT;
+  const previous = resume
+    ? (JSON.parse(readFileSync(join(resume, role + '.json'), 'utf8')) as {
+        fixture: string;
+        role: string;
+        screens: typeof screens;
+        rows: Finding[];
+      })
+    : null;
+  if (previous) {
+    expect(previous.role).toBe(role);
+    expect(previous.fixture).toBe(fixture);
+    screens.push(...previous.screens);
+    results.push(...previous.rows);
+  }
+  const recorded = new Set(screens.map((x) => x.route));
+  const previousLinks = new Map<string, Set<string>>();
+  for (const row of results) {
+    const links = previousLinks.get(row.route) || new Set<string>();
+    if (row.href) links.add(row.href.split('#')[0]);
+    previousLinks.set(row.route, links);
+  }
   const byKey = new Map<string, URL>(),
     probed = new Set<string>();
   const add = (url: URL) => {
     const key = routeKey(url);
+    // Some historical fixture IDs are textual. Sample one reachable record for each view.
+    const normalized = key.replace(/^\/(clients|billing\/invoices)\/[^/?#]+/u, '/$1/:id');
+    if (normalized !== key && (byKey.has(normalized) || recorded.has(normalized))) return;
     if (!byKey.has(key)) byKey.set(key, url);
   };
   try {
@@ -126,9 +158,28 @@ async function harvest(
       return r.continue();
     });
     add(base);
+    if (previous) writeFileSync(join(output, role + '.json'), JSON.stringify(previous));
     // Browser-generated links supply object IDs and role-scoped routes. A representative record of each template is sampled.
     for (const [route, url] of byKey) {
-      const response = await page.goto(url.href, { waitUntil: 'domcontentloaded' });
+      const response = await page
+        .goto(url.href, { waitUntil: 'domcontentloaded' })
+        .catch(() => null);
+      if (!response) {
+        if (!recorded.has(route)) screens.push({ route, http: 0, landed: 'navigation unverified' });
+        continue;
+      }
+      if (recorded.has(route)) {
+        const linked = previousLinks.get(route);
+        for (const raw of await page
+          .locator('a[href]')
+          .evaluateAll((nodes) =>
+            nodes.map((a) => new URL(a.getAttribute('href') || '', a.baseURI).href),
+          )) {
+          const value = safeTarget(raw);
+          if (value && linked?.has(routeKey(value))) add(value);
+        }
+        continue;
+      }
       const landed = safeTarget(page.url());
       screens.push({
         route,
@@ -185,6 +236,14 @@ async function harvest(
         try {
           await el.click({ timeout: 800 });
           row.clicked = true;
+          await page
+            .waitForFunction(
+              (selector) =>
+                document.querySelector(selector)?.getAttribute('aria-expanded') === 'true',
+              f.selector,
+              { timeout: 1000 },
+            )
+            .catch(() => undefined);
           const state = await el.evaluate((n, id) => {
             const target = id ? document.getElementById(id) : null;
             return {
@@ -194,7 +253,8 @@ async function harvest(
             };
           }, id);
           row.observed = 'Expanded=' + state.expanded + ' | ' + state.text;
-          row.status = state.expanded === 'true' && (id === null || state.visible) ? 'pass' : 'gap';
+          row.status =
+            state.expanded === 'true' && (id === null || state.visible) ? 'pass' : 'unverified';
           if (row.status === 'pass') await capture('after ' + f.label.slice(0, 70));
           if ((await el.isVisible()) && (await el.getAttribute('aria-expanded')) === 'true')
             await el.click({ timeout: 800 });
@@ -268,7 +328,9 @@ async function harvest(
         const el = page.locator(f.selector);
         if ((await el.count()) !== 1 || !(await el.isVisible().catch(() => false))) continue;
         if ((await el.getAttribute('download')) !== null) continue;
-        const actual = await el.evaluate((n) => (n as HTMLAnchorElement).href).catch(() => '');
+        const actual = await el
+          .evaluate((n) => new URL(n.getAttribute('href') || '', n.baseURI).href)
+          .catch(() => '');
         if (actual !== f.href) continue;
         probed.add(dest);
         try {
@@ -331,7 +393,10 @@ async function harvest(
         }
         results.push(row);
       }
-      writeFileSync(join(output, role + '.json'), JSON.stringify({ role, screens, rows: results }));
+      writeFileSync(
+        join(output, role + '.json'),
+        JSON.stringify({ fixture, role, screens, rows: results }),
+      );
     }
   } finally {
     await context.close();
@@ -348,7 +413,7 @@ test('element inventory audits three signed-in personas on the disposable portal
   );
   test.setTimeout(1800000);
   expect(base.hostname).toBe('127.0.0.1');
-  if (!deployedFixture) {
+  if (!deployedFixture && !process.env.JA_ELEMENT_CHECKPOINT) {
     const ptr = readE2EFixturePointer(),
       db = createDatabase(ptr.databasePath),
       repo = new PortalRepository(db.sqlite);

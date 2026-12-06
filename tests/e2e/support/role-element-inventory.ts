@@ -134,7 +134,7 @@ export async function visibleElements(page: Page): Promise<ElementFact[]> {
             document.querySelector('h1')?.textContent ||
             box.localName,
         ).slice(0, 160),
-        href: tag === 'a' ? (el as HTMLAnchorElement).href : '',
+        href: tag === 'a' ? new URL(el.getAttribute('href') || '', el.baseURI).href : '',
         disabled: el.matches(':disabled,[aria-disabled=true]'),
         expanded: el.getAttribute('aria-expanded'),
         ownerControl: parent ? path(parent) : '',

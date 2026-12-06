@@ -38,7 +38,7 @@ test('Worker removes expertise added through the UI and its removal survives rel
     await remove.locator('[name="skillId"]').selectOption(skillId!);
     const removed = worker.waitForResponse(
       (response) =>
-        response.request().method() === 'POST' && response.url().includes('/deleteWorkerSkill'),
+        response.request().method() === 'POST' && new URL(response.url()).searchParams.has('/deleteWorkerSkill'),
     );
     await remove.getByRole('button', { name: 'Remove expertise', exact: true }).click();
     expect((await removed).status()).toBe(200);

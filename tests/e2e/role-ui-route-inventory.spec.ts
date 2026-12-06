@@ -33,6 +33,7 @@ test('role inventory opens every projected menu destination and records its visi
   const owner = liveSessionPrincipal(db.sqlite, repository, uid('owner'));
   const access = new BackOfficeAccess(db.sqlite);
   const financeId = uid('finance');
+  const originalFinanceAccess = access.get(owner, financeId);
   const project = repository.createProject(owner, {
     clientId: e2eLifecycleFixturesFor('desktop').client.id,
     name: 'Synthetic crew menu ' + randomUUID(),
@@ -162,6 +163,13 @@ test('role inventory opens every projected menu destination and records its visi
       }
     }
   } finally {
+    access.set(owner, {
+      userId: financeId,
+      enabled: originalFinanceAccess.enabled,
+      seesWorkerPay: originalFinanceAccess.seesWorkerPay,
+      approvedEditsNeedOwner: originalFinanceAccess.approvedEditsNeedOwner,
+      expectedVersion: access.get(owner, financeId).version,
+    });
     db.sqlite.close();
     await info.attach('role navigation census', { path: file, contentType: 'application/json' });
   }

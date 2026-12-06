@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { forecastExplanation, forecastLabel } from '../forecast-explanation';
   import { intervalCopy, intervalLabel, periodRange } from '../interval-copy';
   import { formatPortalBps } from '$lib/i18n/format';
   const moneyLinks = {
@@ -1601,6 +1602,33 @@
     ];
   });
 
+  function forecastFacts(key:string): Array<[string,string]> {
+    if (!finance) return [];
+    const amount=(field:string) => displayMoney((finance as Record<string,unknown>)[field],finance.currency);
+    const h=(field:string) => displayHours((finance as Record<string,unknown>)[field]);
+    const f=(label:string,field:string):[string,string]=>[forecastLabel(locale,label,translate),amount(field)];
+    switch (key) {
+      case 'etc-direct-cost': {
+        const estimate = (finance as Record<string,unknown>).estimateToCompleteMinor;
+        const labor = (finance as Record<string,unknown>).estimateToCompleteLaborCostMinor;
+        const remainingBudget = /^-?\d+$/u.test(String(estimate)) && /^-?\d+$/u.test(String(labor))
+          ? (BigInt(String(estimate)) - BigInt(String(labor))).toString() : null;
+        return [[translate('Planned remaining'),h('plannedRemainingMinutes')], f('ETC labor cost','estimateToCompleteLaborCostMinor'),
+          [forecastLabel(locale,'Unused expense budget',translate),displayMoney(remainingBudget,finance.currency)],
+          finance.expenseBudgetMinor != null ? f('Expense budget','expenseBudgetMinor') : f('Travel budget','travelBudgetMinor'),
+          finance.expenseBudgetMinor != null ? f('Expense cost','expenseCostMinor') : f('Travel cost','travelCostMinor')];
+      }
+      case 'eac-direct-cost': return [f('Direct cost','approvedCostMinor'),f('ETC direct cost (expected)','estimateToCompleteMinor')];
+      case 'expected-final-margin': return [f('Revenue at completion','estimateAtCompletionRevenueMinor'),f('EAC direct cost (expected)','estimateAtCompletionCostMinor')];
+      case 'contribution': return [f('Revenue candidate','revenueCandidateMinor'),f('Direct cost','approvedCostMinor')];
+      case 'unapproved-wip': return [f('Labor','unapprovedLaborWipMinor'),f('Expenses','unapprovedExpenseWipMinor')];
+      case 'expense-budget-used': return [f('Expense cost','expenseCostMinor'),f('Expense budget','expenseBudgetMinor')];
+      case 'travel-budget-used': return [f('Travel cost','travelCostMinor'),f('Travel budget','travelBudgetMinor')];
+      case 'hours-consumed': return [[translate('Approved hours'),h('actualMinutes')],[forecastLabel(locale,'Labor budget',translate),h('laborBudgetMinutes')]];
+      default: return [[translate('Planned reference hours'),h('plannedMinutes')],[translate('Approved hours'),h('actualMinutes')],[translate('Planned remaining'),h('plannedRemainingMinutes')]];
+    }
+  }
+
   const expectedMetrics = $derived.by((): Metric[] => {
     if (!finance) return [];
     return [
@@ -1648,6 +1676,36 @@
     ];
   });
 
+  const portfolioMeasures = [
+    ['hours','Approved hours','approvedMinutes','approved_minutes'],
+    ['revenue','Revenue candidate','revenueCandidateMinor','revenue_candidate_minor'],
+    ['cost','Direct cost','approvedCostMinor','approved_cost_minor'],
+    ['profit','Profit','contributionMarginMinor','contribution'],
+    ['wip','WIP','approvedUnbilledWipMinor','approved_unbilled_wip_minor'],
+  ] as const;
+  const selectedMeasure = $derived(portfolioMeasures.find(([key]) => key === $page.url.searchParams.get('measure')));
+  function portfolioFigureHref(id:string,metric:string) {
+    const query=new URLSearchParams({view:'economic',project:id,measure:metric,lang:locale});
+    if ($page.url.searchParams.get('includeArchived')==='1') query.set('includeArchived','1');
+    return base+'/app/finance?'+query+'#finance-selected-fact';
+  }
+  function projectFigureRows(metric:string): Array<[string,string]> {
+    if (!finance) return [];
+    const fields = finance as Record<string,unknown>;
+    const amounts=(pairs:Array<[string,string]>):Array<[string,string]> => pairs.map(([label,field])=>[translate(label),displayMoney(fields[field],fields.currency)]);
+    if (metric==='cost') return amounts([['Labor','directLaborCostMinor'],['Expenses','expenseCostMinor']]);
+    if (metric==='profit') return forecastFacts('contribution');
+    if (metric==='revenue') {
+      if (fields.billingModel==='internal') return [[translate('Billing model'),String(fields.billingModel)]];
+      const labor:[string,string]=fields.billingModel==='all_in' && fields.fixedPriceMinor!=null ? ['Fixed price','fixedPriceMinor'] : ['Labor','laborRevenueMinor'];
+      return amounts([labor,['Milestones','milestoneRevenueMinor'],['Expenses','expenseRevenueMinor']]);
+    }
+    const rows = (metric==='hours' ? fields.timeEconomics : fields.approvedUnbilledSources) as Array<Record<string,unknown>>|undefined;
+    return (rows ?? []).filter(row=>metric!=='hours' || row.approved===true || ['approved','locked'].includes(String(row.approvalState))).map(row=>[
+      [row.workDate ?? row.spentOn ?? row.dueOn,row.workerName ?? row.vendor,row.category ?? row.sourceType].filter(Boolean).join(' · '),
+      metric==='hours' ? displayHours(row.actualMinutes) : displayMoney(row.amountMinor,fields.currency)
+    ]);
+  }
   const portfolioCardRows = $derived.by((): TableCardRow[] =>
     sourceRowsPage.map((row) => {
       const id = projectId(row);
@@ -1658,17 +1716,11 @@
           { label: translate('Project'), value: label },
           { label: translate('Client'), value: value(row, 'clientName', 'client_name') || '—' },
           { label: translate('Currency'), value: value(row, 'currency') || '—' },
-          {
-            label: translate('Approved hours'),
-            value: displayHours(value(row, 'approvedMinutes', 'approved_minutes')),
-          },
-          {
-            label: translate('Profit'),
-            value: displayMoney(
-              value(row, 'contributionMarginMinor', 'contribution'),
-              value(row, 'currency'),
-            ),
-          },
+          ...portfolioMeasures.map(([metric,title,field,legacy])=>({
+            label:translate(title),
+            value:metric==='hours' ? displayHours(value(row,field,legacy)) : displayMoney(value(row,field,legacy),value(row,'currency')),
+            href:id ? portfolioFigureHref(id,metric) : undefined
+          })),
           {
             label: translate('Source'),
             value: id ? translate('Available') : translate('Source unavailable'),
@@ -1886,6 +1938,17 @@
   let classificationPage = $state<Row[]>([]);
   let reimbursementPage = $state<Row[]>([]);
 </script>
+{#snippet forecastAmount(key:string,label:string,formatted:string)}
+  <details data-forecast-amount={key}>
+    <summary aria-label={label + ' · ' + formatted}><strong>{formatted}</strong></summary>
+    <p>{forecastExplanation(locale,key)}</p>
+    <ul>{#each forecastFacts(key) as [name,amount]}<li>{name} · {amount}</li>{/each}</ul>
+    {#if data.selectedProjectId && ['etc-direct-cost','planned-minutes','planned-remaining'].includes(key)}
+      <a href={base+'/app/projects/'+encodeURIComponent(String(data.selectedProjectId))+'?tab=team&lang='+locale}>{translate('Project team')}</a>
+    {/if}
+  </details>
+{/snippet}
+
 
 {#snippet projectMetricHelp(metric: string, key: MoneyCopyKey, currency: string, values: Record<string, string> = {})}
   <MetricExplanation
@@ -2409,6 +2472,12 @@
           </span>
         </div>
 
+          {#if selectedMeasure}
+            <SectionCard id="finance-selected-fact" data-portfolio-measure={selectedMeasure[0]} title={translate(selectedMeasure[1])}>
+              <strong>{selectedMeasure[0]==='hours' ? displayHours(finance.approvedMinutes) : displayMoney((finance as Record<string,unknown>)[selectedMeasure[2]],finance.currency)}</strong>
+              <ul>{#each projectFigureRows(selectedMeasure[0]) as [name,amount]}<li>{name} · {amount}</li>{/each}</ul>
+            </SectionCard>
+          {/if}
         <SectionCard
           id="finance-alerts"
           title={translate('Planned / Expected')}
@@ -2431,13 +2500,13 @@
           <div class="finance-overview__budget-row">
             <article class="finance-overview__metric" data-metric="planned-minutes">
               <span>{translate('Planned reference hours')}</span>
-              <strong>{displayHours(finance.plannedMinutes)}</strong>
+              {@render forecastAmount('planned-minutes',translate('Planned reference hours'),displayHours(finance.plannedMinutes))}
               <small>{translate('Planning input only; it never creates actual time')}</small>
             </article>
             {#if finance.expenseBudgetMinor != null}
               <article class="finance-overview__metric" data-metric="expense-budget-used">
                 <span>{translate('Expense budget used')}</span>
-                <strong>{displayBps(finance.expenseBudgetConsumedBps)}</strong>
+                {@render forecastAmount('expense-budget-used',translate('Expense budget used'),displayBps(finance.expenseBudgetConsumedBps))}
                 <progress
                   class="finance-overview__progress"
                   data-tone={consumptionTone(finance.expenseBudgetConsumedBps)}
@@ -2449,7 +2518,7 @@
             {/if}
             <article class="finance-overview__metric" data-metric="travel-budget-used">
               <span>{translate('Travel budget used')}</span>
-              <strong>{displayBps(finance.travelBudgetConsumedBps)}</strong>
+              {@render forecastAmount('travel-budget-used',translate('Travel budget used'),displayBps(finance.travelBudgetConsumedBps))}
               <progress
                 class="finance-overview__progress"
                 data-tone={consumptionTone(finance.travelBudgetConsumedBps)}
@@ -2468,13 +2537,7 @@
               {#each expectedMetrics as metric}
                 <article class="finance-overview__metric" data-metric={metric.key}>
                   <span>{metric.label}</span>
-                  <strong
-                    >{metric.key === 'planned-minutes'
-                      ? displayHours(finance.plannedMinutes)
-                      : metric.key === 'planned-remaining'
-                        ? displayHours(finance.plannedRemainingMinutes)
-                        : metric.value}</strong
-                  >
+                  {@render forecastAmount(metric.key,metric.label,metric.value)}
                   {#if metric.note}<small>{metric.note}</small>{/if}
                 </article>
               {/each}
@@ -2482,7 +2545,7 @@
                 {#if !['direct-project-result', 'invoiced', 'direct-cost', 'collected', 'outstanding', 'approved-wip', 'revenue-candidate', 'contribution-margin-percent'].includes(metric.key)}
                   <article class="finance-overview__metric" data-metric={metric.key}>
                     <span>{metric.label}</span>
-                    <strong>{metric.value}</strong>
+                    {@render forecastAmount(metric.key,metric.label,metric.value)}
                     {#if metric.note}<small>{metric.note}</small>{/if}
                   </article>
                 {/if}
@@ -2612,31 +2675,10 @@
                       </td>
                       <td>{value(row, 'clientName', 'client_name') || '—'}</td>
                       <td>{value(row, 'currency') || '—'}</td>
-                      <td>{displayHours(value(row, 'approvedMinutes', 'approved_minutes'))}</td>
-                      <td
-                        >{displayMoney(
-                          value(row, 'revenueCandidateMinor', 'revenue_candidate_minor'),
-                          value(row, 'currency'),
-                        )}</td
-                      >
-                      <td
-                        >{displayMoney(
-                          value(row, 'approvedCostMinor', 'approved_cost_minor'),
-                          value(row, 'currency'),
-                        )}</td
-                      >
-                      <td
-                        >{displayMoney(
-                          value(row, 'contributionMarginMinor', 'contribution'),
-                          value(row, 'currency'),
-                        )}</td
-                      >
-                      <td
-                        >{displayMoney(
-                          value(row, 'approvedUnbilledWipMinor', 'approved_unbilled_wip_minor'),
-                          value(row, 'currency'),
-                        )}</td
-                      >
+                      {#each portfolioMeasures as [metric,,field,legacy]}
+                        {@const formatted=metric==='hours' ? displayHours(value(row,field,legacy)) : displayMoney(value(row,field,legacy),value(row,'currency'))}
+                        <td>{#if projectId(row)}<a href={portfolioFigureHref(projectId(row),metric)}>{formatted}</a>{:else}{formatted}{/if}</td>
+                      {/each}
                       <td>
                         {projectId(row) ? translate('Available') : translate('Unavailable')}
                       </td>
@@ -4092,6 +4134,8 @@
 {/snippet}
 
 <style>
+  [data-forecast-amount] summary { cursor:pointer;text-decoration:underline;text-underline-offset:.2em }
+  [data-forecast-amount] ul {padding-inline-start:1rem}
   .finance-overview__back {
     display: inline-flex;
     min-height: 44px;

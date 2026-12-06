@@ -108,7 +108,7 @@ test('finance follows receipt conversion and supplier pay contributions to their
   });
   expect(login.ok()).toBe(true);
   const conversions = portal(
-    '/finance/conversions?status=converted&lang=en&q=' + encodeURIComponent(project.name),
+    '/finance/conversions?status=converted&lang=en&q=' + encodeURIComponent('FX source audit'),
   );
   await page.goto(conversions);
   const row = page.locator('[data-conversion-row="' + foreignId + '"]');
@@ -125,7 +125,7 @@ test('finance follows receipt conversion and supplier pay contributions to their
   await total.locator('summary').click();
   await total.getByRole('link', { name: /36\.00/ }).click();
   const worker = page.locator('[data-settlement-worker="' + workerId + '"]');
-  const entry = worker.locator('[data-settlement-entry]').filter({ hasText: project.name });
+  const entry = worker.locator('[data-settlement-entry]').filter({ has: page.locator('a[href*="'+timeId+'"]') });
   await entry.getByRole('link', { name: /36\.00/ }).click();
   await expect(page).toHaveURL(new RegExp('/time/' + timeId));
   await page.goto(supplier);

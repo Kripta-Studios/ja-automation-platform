@@ -244,6 +244,47 @@ describe('Owner edit, reopen and delete of approved hours', () => {
     expect(f.sqlite.prepare('SELECT id FROM time_entry WHERE id=?').get(id)).toBeUndefined();
   });
 
+  it('retains the current inactive worker in the editor without making inactive workers reassignment targets', () => {
+    const { f, controls, approvedTime, row } = setup();
+    const day = '2026-11-07';
+    const id = approvedTime(day, 90);
+    f.sqlite.prepare("UPDATE user SET status='suspended' WHERE id IN (?,?)").run(f.worker.userId, f.manager.userId);
+    const options = controls.status(f.owner, id).workerOptions!.map((person) => person.id);
+    expect(options).toContain(f.worker.userId);
+    expect(options).not.toContain(f.manager.userId);
+    const input = {
+      timeEntryId: id, version: row(id).version, reason: '', workDate: day, category: 'regular',
+      minutes: 95, startTime: null, endTime: null, breakMinutes: null, summary: 'Original worker',
+    };
+    expect(() => controls.editApprovedTime(f.owner, { ...input, workerId: f.manager.userId })).toThrow();
+    expect(controls.editApprovedTime(f.owner, { ...input, workerId: f.worker.userId }).id).toBe(id);
+  });
+
+  it('does not move another person’s approved hours into a settled pay period', () => {
+    const { f, controls, approvedTime, row } = setup();
+    const day = '2026-11-07';
+    const sourceId = approvedTime(day, 90);
+    const target = { projectId: f.project.id, workerId: f.manager.userId };
+    f.v3.createCompensationRule(f.finance, {
+      ...target, ruleType: 'Hourly', rateMinor: 6000n, rateBasis: 'hourly',
+      currency: 'EUR', effectiveFrom: '2026-01-01',
+    });
+    const targetTime = f.repository.createTimeEntry(f.manager, {
+      projectId: f.project.id, workDate: day, category: 'regular', minutes: 60, summary: 'Paid shift',
+    });
+    f.repository.submitTime(f.manager, targetTime.id, targetTime.version);
+    f.repository.operationalApproveTime(f.owner, targetTime.id, 'approved');
+    if (!row(targetTime.id).finance_approved_at) f.repository.financeApproveTime(f.finance, targetTime.id, true);
+    const [settled] = f.v3.settleCompensation(f.finance, { ...target, periodStart: day, periodEnd: day });
+    expect(settled?.amountMinor).toBe('6000');
+    expect(() => controls.editApprovedTime(f.owner, {
+      timeEntryId: sourceId, version: row(sourceId).version, workerId: target.workerId,
+      reason: '', workDate: day, category: 'regular', minutes: 90, startTime: null,
+      endTime: null, breakMinutes: null, summary: 'Transfer to settled worker',
+    })).toThrow(/settlement/i);
+    expect(f.sqlite.prepare('SELECT worker_id FROM time_entry WHERE id=?').get(sourceId)?.worker_id).toBe(f.worker.userId);
+  });
+
   it('rejects a reassignment that would exceed the new worker’s daily limit and leaves the original intact', () => {
     const { f, controls, approvedTime, row } = setup();
     const day = '2026-11-07';

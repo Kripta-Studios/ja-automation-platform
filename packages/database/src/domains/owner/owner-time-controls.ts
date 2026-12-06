@@ -1234,6 +1234,17 @@ export class OwnerTimeControls {
     ).all(projectId, workDate ?? null, workDate ?? null, workDate ?? null) as Array<{ id: string; name: string }>;
   }
 
+  private editWorkerOptions(row: TimeRow): Array<{ id: string; name: string }> {
+    const people = this.projectWorkers(row.project_id);
+    if (!people.some((person) => person.id === row.worker_id)) {
+      const current = this.sqlite.prepare('SELECT id,name FROM user WHERE id=?').get(row.worker_id) as
+        | { id: string; name: string }
+        | undefined;
+      if (current) people.unshift(current);
+    }
+    return people;
+  }
+
   status(principal: Principal, timeEntryId: string): OwnerTimeControlStatus {
     this.assertOwnerOrFinance(principal);
     const row = this.row(timeEntryId);
@@ -1276,7 +1287,7 @@ export class OwnerTimeControls {
       .prepare('SELECT currency FROM project WHERE id=?')
       .get(row.project_id) as { currency: string } | undefined;
     return {
-      ...(isOwner ? { workerOptions: this.projectWorkers(row.project_id) } : {}),
+      ...(isOwner ? { workerOptions: this.editWorkerOptions(row) } : {}),
       externalInvoice,
       externalIncome:
         externalInvoice && incomeAvailable

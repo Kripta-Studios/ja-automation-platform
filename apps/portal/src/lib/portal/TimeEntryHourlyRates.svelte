@@ -69,6 +69,8 @@
       if (minor !== side.overrideMinor) payload[key + 'RateMinor'] = minor;
     }
     if (Object.keys(payload).length === 1) return;
+    if ('clientRateMinor' in payload) payload.expectedClientCurrency = rates.client.currency;
+    if ('workerRateMinor' in payload) payload.expectedWorkerCurrency = rates.worker.currency;
     busy = true;
     message = '';
     try {
@@ -108,7 +110,7 @@
   {/if}
   {#if message}
     <p role="alert">{message}</p>
-    {#if !rates}<button type="button" class="secondary-button" onclick={() => retry++}>{c('retryRates')}</button>{/if}
+    <button type="button" class="secondary-button" onclick={() => retry++}>{c('retryRates')}</button>
   {/if}
 </section>
 

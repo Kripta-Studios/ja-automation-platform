@@ -666,7 +666,12 @@
       locked={Boolean(status.blocks.classify || status.draftInvoice)} onSaved={async () => {
         if (onchanged) onchanged('classify'); else await invalidateAll();
       }} />
-    {#if status.blocks.classify}
+    {#if isOwner && status.clientChargeCorrections?.length}
+      <a href="#expense-client-adjustments" onclick={() => {
+        const panel = document.getElementById('expense-client-adjustments');
+        if (panel instanceof HTMLDetailsElement) { panel.open = true; panel.querySelector('summary')?.focus(); }
+      }}>{c('chargeCorrections')}</a>
+    {:else if status.blocks.classify}
       {@render blockedAction(status.blocks.classify)}
     {/if}
   {/if}

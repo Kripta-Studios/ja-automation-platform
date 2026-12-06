@@ -595,10 +595,9 @@ test('owner reconciles an issued 700 receipt within a 1050 invoice and changes i
   const { db, sent, invoiceId } = seedReceipts(info, 76, [17500n, 17500n, 70000n]);
   try {
     await signIn(page, 'owner');
-    await page.goto(portal('/expenses/' + sent[2] + '?lang=en#owner-expense-edit'));
+    await page.goto(portal('/expenses/' + sent[2] + '?lang=en#expense-client-adjustments'));
     const section = page.locator('[data-expense-adjustments]');
-    if (!(await section.evaluate((el) => (el as HTMLDetailsElement).open)))
-      await section.locator('summary').first().click();
+    await expect(section).toHaveAttribute('open', '');
     const charge = section.locator('[data-expense-client-correction="' + invoiceId + '"]');
     const original = charge.locator('[data-original-client-charge]');
     await expect(original).toHaveText('€700.00');
@@ -645,9 +644,8 @@ test('owner reconciles an issued 700 receipt within a 1050 invoice and changes i
     await expect
       .poll(() => read(id))
       .toMatchObject({ state: 'issued', total_minor: 0, tax_minor: 3500 });
-    await page.goto(portal('/expenses/' + sent[2] + '?lang=en#owner-expense-edit'));
-    if (!(await section.evaluate((el) => (el as HTMLDetailsElement).open)))
-      await section.locator('summary').first().click();
+    await page.goto(portal('/expenses/' + sent[2] + '?lang=en#expense-client-adjustments'));
+    await expect(section).toHaveAttribute('open', '');
     await expect(charge.locator('[data-current-client-charge]')).toHaveText('€700.00');
     await expect(charge.locator('[data-correct-client-tax]')).toHaveValue('35.00');
     await charge.locator('[data-correct-client-charge]').fill('350.00');

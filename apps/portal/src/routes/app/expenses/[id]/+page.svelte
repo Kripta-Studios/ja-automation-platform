@@ -658,7 +658,10 @@
     window.print();
   }
   onMount(() => {
-    if (window.location.hash === '#owner-expense-edit') revealOwnerAction('owner-expense-edit');
+    const ownerSection = window.location.hash.slice(1);
+    if (['owner-expense-edit', 'owner-expense-manage', 'expense-client-adjustments'].includes(ownerSection)) {
+      revealOwnerAction(ownerSection);
+    }
     window.addEventListener('pagehide', rememberScroll);
     const correctionForm = document.querySelector<HTMLFormElement>(
       'form[data-correction-draft-form]',

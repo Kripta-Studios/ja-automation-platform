@@ -61,7 +61,8 @@ describe('0055 operational time/expense request migration', () => {
       { version: expectedMigrationVersion() },
     );
     expect(value.sqlite.prepare('SELECT * FROM time_entry WHERE id=?').get(time.id)).toEqual(
-      before,
+      { ...before, client_hourly_override_minor: null, client_hourly_override_currency: null,
+        worker_hourly_override_minor: null, worker_hourly_override_currency: null },
     );
     expect(
       value.sqlite.prepare('SELECT COUNT(*) count FROM operational_time_expense_request').get(),

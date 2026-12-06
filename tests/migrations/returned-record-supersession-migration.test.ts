@@ -119,7 +119,8 @@ describe('returned record supersession migration83 (T08)', () => {
     expect(state(upgraded, 'time_entry', timeOriginal)).toBe('rejected');
     expect(state(upgraded, 'time_entry', timeCorrection.correctionId)).toBe('submitted');
     expect(upgraded.sqlite.prepare('SELECT * FROM time_entry WHERE id=?').get(draftOriginal)).toEqual(
-      untouched,
+      { ...untouched, client_hourly_override_minor: null, client_hourly_override_currency: null,
+        worker_hourly_override_minor: null, worker_hourly_override_currency: null },
     );
     expect(
       upgraded.sqlite

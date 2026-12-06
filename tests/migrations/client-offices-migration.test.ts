@@ -69,12 +69,13 @@ function migrationsWhere(label: string, keep: (version: number) => boolean) {
   return directory;
 }
 
-// Objects added after 0104 by 0107 and 0108 in both scenarios.
+// Objects added after 0104 by 0107, 0108 and 0110 in both scenarios.
 const LATER_OBJECTS = [
   'external_invoice_income',
   'external_invoice_income_time_uq',
   'external_invoice_income_expense_uq',
   'dated_project_commercial_policy',
+  'time_entry_rate_reassignment',
 ];
 
 const SCENARIOS = [

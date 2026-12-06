@@ -993,7 +993,8 @@ describe('frozen B5 migration contract', () => {
           .all(),
       ).toEqual(metadata);
       expect(upgraded.sqlite.prepare('SELECT * FROM time_entry ORDER BY id').all()).toEqual(
-        history,
+        history.map((row) => ({ ...row, client_hourly_override_minor: null, client_hourly_override_currency: null,
+        worker_hourly_override_minor: null, worker_hourly_override_currency: null })),
       );
       expect(
         upgraded.sqlite

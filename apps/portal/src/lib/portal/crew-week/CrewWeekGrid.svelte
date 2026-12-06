@@ -629,8 +629,8 @@
           <tr>
             <th scope="row" class="col-person">{tw('dayTotal')}</th>
             {#each dayTotals as total, index (days[index])}
-              <td><a href={dayHref(days[index])}
-                aria-label={`${dayName(days[index], 'long')} · ${hm(total)} ${tw('hoursUnit')}`}>{hm(total)}</a></td>
+              <td><a href={dayHref(days[index]!)}
+                aria-label={`${dayName(days[index]!, 'long')} · ${hm(total)} ${tw('hoursUnit')}`}>{hm(total)}</a></td>
             {/each}
             <td class="col-total week-total" data-testid="crew-week-total">{hm(weekTotal)}</td>
           </tr>

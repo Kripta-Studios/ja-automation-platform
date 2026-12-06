@@ -1697,8 +1697,8 @@
               <th scope="row" class="col-project">{t('dayTotal')}</th>
               {#each dayTotals as total, index (days[index])}
                 <td class:day-over={dayOver(index)} class:day-long={dayLong(index)}>
-                  <a href={sheetHref({ mode: null, week: null, day: days[index] })} onclick={leaveGuard}
-                    aria-label={`${dayName(days[index], 'long')} · ${hm(total)} ${t('hoursUnit')}`}>{hm(total)}</a>
+                  <a href={sheetHref({ mode: null, week: null, day: days[index]! })} onclick={leaveGuard}
+                    aria-label={`${dayName(days[index]!, 'long')} · ${hm(total)} ${t('hoursUnit')}`}>{hm(total)}</a>
                   {#if dayOver(index)}<small class="cell-error">{t('over24Short')}</small>{/if}
                 </td>
               {/each}

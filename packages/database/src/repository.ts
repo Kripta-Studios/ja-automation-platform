@@ -2945,6 +2945,37 @@ export class PortalRepository {
     if (input.cells.length > 300) throw new ValidationError('Too many timesheet cells');
     const weekEnd = shiftIsoDate(input.weekStart, 6);
     const workerId = input.workerId || principal.userId;
+    if (principal.role === 'worker' && workerId !== principal.userId) {
+      return this.transaction(() => {
+        const crew = new CrewLeaderRepository(this.sqlite);
+        const projects = new Set(input.cells.map(cell => cell.projectId));
+        for (const cell of input.cells) {
+          crew.authorizeDelegatedOperationalEntry(principal, workerId, cell.projectId, cell.workDate);
+        }
+        for (const expected of input.expected ?? []) {
+          const entry = crew.entryDetail(principal, expected.id);
+          if (entry.workerId !== workerId || entry.workDate < input.weekStart || entry.workDate > weekEnd)
+            throw new AccessDeniedError('Active project crew delegation required');
+          if (!input.submitDay || entry.workDate === input.submitDay) projects.add(entry.projectId);
+        }
+        if (!projects.size) throw new AccessDeniedError('Active project crew delegation required');
+        const result = {created:0,updated:0,removed:0,corrected:0,submitted:0};
+        for (const projectId of projects) {
+          const saved = crew.saveWeek(principal, {
+            projectId, weekStart:input.weekStart, expected:input.expected,
+            cells:input.cells.filter(cell=>cell.projectId===projectId).map(cell=>({...cell,workerId})),
+            submit:!!(input.submit || input.submitDay), submitOnly:{workerId,day:input.submitDay},
+            correctionReason:input.correctionReason,
+          });
+          result.created += saved.created;
+          result.updated += saved.updated;
+          result.removed += saved.removed;
+          result.corrected += saved.corrected;
+          result.submitted += saved.submitted;
+        }
+        return result;
+      });
+    }
     const reason = input.correctionReason?.trim().slice(0, 2000) ?? '';
     const withCell = <T>(
       cell: Readonly<{ projectId: string; workDate: string; category: string }>,

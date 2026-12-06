@@ -472,6 +472,7 @@ export type ReadinessReason = Readonly<{
 }>;
 
 type BillingTimeRow = Readonly<{
+  client_hourly_override_minor?: number | null;
   id: string;
   project_id: string;
   worker_id: string;
@@ -7702,7 +7703,9 @@ export class PortalRepository {
     const rows = this.sqlite
       .prepare(
         `SELECT id,project_id,worker_id,work_date,category,activity_code,minutes,
-                activity_summary,approval_state,billability_state,invoice_id,version
+                activity_summary,approval_state,billability_state,invoice_id,version,
+                CASE WHEN client_hourly_override_currency=(SELECT currency FROM project WHERE id=time_entry.project_id)
+                     THEN client_hourly_override_minor END AS client_hourly_override_minor
          FROM time_entry
          WHERE project_id=? AND work_date BETWEEN ? AND ?
            AND approval_state NOT IN ('rejected','void')
@@ -8110,6 +8113,7 @@ export class PortalRepository {
       componentLeftOut(this.invoiceOverrideScope?.value ?? null, row.worker_id, 'overtime')
     )
       return 0n;
+    if (row.client_hourly_override_minor != null && this.billingSliceClientUnit(projectId, slice) === 'hourly') return BigInt(row.client_hourly_override_minor);
     if (slice.category === 'double_time')
       return this.doubleTimeSliceClientRate(principal, projectId, slice, execution, billingRuleId);
     if (slice.category === 'overtime') {

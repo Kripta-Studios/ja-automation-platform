@@ -278,8 +278,9 @@ describe('approval and Finance problem mapping', () => {
       data: {
         actionName: 'setProjectReimbursementDefault',
         values: { projectId: 'project-123', expectedVersion: '0', mode: 'at_cost', reason: 'x' },
-        fieldErrors: { expectedVersion: expect.any(Array), reason: expect.any(Array) },
+        fieldErrors: { expectedVersion: expect.any(Array) },
       },
     });
+    expect(result).not.toMatchObject({ data: { fieldErrors: { reason: expect.anything() } } });
   });
 });

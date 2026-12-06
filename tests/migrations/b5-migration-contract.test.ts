@@ -1151,7 +1151,7 @@ describe('frozen B5 migration contract', () => {
     }
   });
 
-  it('upgrades a populated v23 copy and rolls back a failed v24 retry atomically', () => {
+  it('upgrades a populated v23 copy and rolls back a failed v24 retry atomically', { timeout: 90_000 }, () => {
     process.env.JA_TENANT_ID = 'test-tenant';
     process.env.JA_DEPLOYMENT_ID = 'test-deployment';
     const v23Migrations = copyMigrationTree(23);

@@ -286,8 +286,7 @@
           }}
         />
         {member.name} · {extraItemDisplayName(locale, unit.kind, unit.name)} · {unit.unit}
-        {#if unit.clientMinor}
-          · {journeyMoney(unit.clientMinor, member.currency, locale)}{/if}
+        {#if unit.clientMinor}{' · '}{journeyMoney(unit.clientMinor, member.currency, locale)}{/if}
       </label>
       {#if confirming === copyKey && unit.repeat && unit.invoice && !repeated && !whole}
         <div class="repeat-confirm" data-confirm-allowance-repeat>

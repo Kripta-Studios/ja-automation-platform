@@ -1012,7 +1012,7 @@
         </button>
         <span class="aq-muted" data-approve-all-summary>
           {#if allMatching.timeCount}<a data-approval-time-total href={queueHref({ tab: 'time', view: null, show: null, page: null }) + '#approval-queue'}>{hoursText(allMatching.minutes)} ({countLabel('time', allMatching.timeCount)})</a>{/if}
-          {#if allMatching.timeCount && allMatching.expenseCount} · {/if}
+          {#if allMatching.timeCount && allMatching.expenseCount}{' · '}{/if}
           {#if allMatching.expenseCount}<a data-approval-expense-total href={queueHref({ tab: 'expenses', view: null, show: null, page: null }) + '#approval-queue'}>{[countLabel('expense', allMatching.expenseCount), currencyText(allMatching.expenseTotals)].filter(Boolean).join(' · ')}</a>{/if}
         </span>
       </div>

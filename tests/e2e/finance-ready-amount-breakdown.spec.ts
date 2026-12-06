@@ -238,6 +238,28 @@ test('Finance Ready saves exactly the checked records across a skipped date', as
   }
 });
 
+test('Finance Ready returns an owner to review after deleting a checked service record', async ({page},info) => {
+  test.skip(info.project.name !== 'desktop');
+  const fixture=seedReady(info,'READYSTALE',-18,false,[['2026-11-18',60]]);
+  await signIn(page,'owner');
+  await page.goto(portal('/finance/ready?'+new URLSearchParams({project:fixture.project,currency:'EUR',lang:'en'})));
+  const project=page.locator('[data-ready-project="'+fixture.project+'"]');
+  if (!(await project.locator('details').evaluate((element:HTMLDetailsElement)=>element.open))) await project.locator('summary').click();
+  await project.locator('[data-ready-create-invoice]').click();
+  const composer=page.locator('[data-invoice-composer]');
+  await composer.locator('[data-composer-delete-source="'+fixture.sources[0]+'"]').click();
+  const remove=page.locator('[data-project-record-edit-sheet=hours] [data-owner-time-delete]');
+  await expect(remove).toBeEnabled();
+  page.once('dialog',dialog=>dialog.accept());
+  await remove.click();
+  const review=composer.getByRole('link',{name:'Review the updated items in Finance Ready'});
+  await expect(review).toBeVisible();
+  await expect(review).toHaveAttribute('href',new RegExp(fixture.project));
+  await expect(composer.locator('.composer-record input:checked')).toHaveCount(0);
+  await review.click();
+  await expect(page).toHaveURL(/finance\/ready/);
+});
+
 test('Finance Ready saves a standalone daily minimum and an individually selected milestone', async ({page},info) => {
   test.skip(info.project.name !== 'desktop');
   const {db,repo,finance,project,workers,day,rule} = seedInvoiceProject(info,'READYSPEC',14);

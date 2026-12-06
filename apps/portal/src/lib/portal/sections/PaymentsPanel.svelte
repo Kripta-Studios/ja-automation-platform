@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   /**
    * Owner "Payments": open invoices first (most overdue on top), balance per
@@ -8,6 +9,9 @@
   import { moneyText, type MoneyCopyKey } from '../money-copy';
   import RecordPaymentForm from './RecordPaymentForm.svelte';
   import { overdueContribution, collectionAging, collectionSummaries } from '../collections-analysis';
+
+  let interactive = $state(false);
+  onMount(() => { interactive = true; });
 
   type Row = Record<string, unknown>;
   let {
@@ -122,18 +126,18 @@
     <div class="payments__totals">
       {#each totals as [currency, entry] (currency)}
         <div>
-          <button type="button" class="payments__total" class:payments__total--alert={entry.overdue > 0n}
+          <button disabled={!interactive} type="button" class="payments__total" class:payments__total--alert={entry.overdue > 0n}
             data-payments-total={currency} aria-expanded={expandedCurrency===currency && expandedMetric==='owed'}
             onclick={() => selectMetric(currency,'owed')}>
             <span>{t('outstanding')}</span><strong>{money(entry.owed.toString(),currency)}</strong>
             <small>{entry.count===1 ? t('outstandingHelpOne') : t('outstandingHelp',{count:entry.count})}</small>
           </button>
           {#if entry.overdue > 0n}
-            <button type="button" data-payments-overdue={currency} aria-expanded={expandedCurrency===currency && expandedMetric==='overdue'}
+            <button disabled={!interactive} type="button" data-payments-overdue={currency} aria-expanded={expandedCurrency===currency && expandedMetric==='overdue'}
               onclick={() => selectMetric(currency,'overdue')}>{t('overdue',{amount:money(entry.overdue.toString(),currency)})}</button>
           {:else}<small>{t('noOverdue')}</small>{/if}
           {#if entry.credits < 0n}
-            <button type="button" data-payments-credits={currency} aria-expanded={expandedCurrency===currency && expandedMetric==='credits'}
+            <button disabled={!interactive} type="button" data-payments-credits={currency} aria-expanded={expandedCurrency===currency && expandedMetric==='credits'}
               onclick={() => selectMetric(currency,'credits')}>{t('creditsNetted',{amount:money((-entry.credits).toString(),currency)})}</button>
           {/if}
         </div>
@@ -173,7 +177,7 @@
             </div>
             <div class="payments__amounts">
               <a href={invoiceHref(id) + '#invoice-line-items'} title={t('viewInvoiceLines')}><small>{t('total')}</small> {money(item.row.totalMinor, currency)}</a>
-              <button type="button" class="payments__balance" data-open-balance aria-expanded={expandedBalance === id}
+              <button disabled={!interactive} type="button" class="payments__balance" data-open-balance aria-expanded={expandedBalance === id}
                 onclick={() => (expandedBalance = expandedBalance === id ? '' : id)}>
                 <small>{t('balance')}</small>
                 {money(owed(item.row), currency)}</button>

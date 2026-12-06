@@ -54,6 +54,13 @@ it('prices a single approved time entry consistently before and after issue', ()
     expect(cleared.worker.staleOverride).toBeNull();
     f.payCurrency(null);
     f.v3.setTimeEntryHourlyRates(f.owner,other,{expectedVersion:cleared.version,workerRateMinor:'4000'});
+    f.v3.supersedeCompensationRule(f.finance,String(f.sqlite.prepare("SELECT id FROM compensation_rule WHERE project_id=? AND worker_id=? AND rule_type='Hourly'").get(f.project.id,f.worker.userId)?.id),{
+      workerId:f.worker.userId,projectId:f.project.id,currency:'EUR',ruleType:'Daily',rateBasis:'daily',rateMinor:22000n,effectiveFrom:'2026-11-10',
+    });
+    const dailyRates=f.v3.timeEntryHourlyRates(f.owner,other);
+    expect(dailyRates.worker).toMatchObject({rateMinor:null,overrideMinor:null,editable:false,block:'not_hourly'});
+    expect(f.v3.subcontractorSettlementPreview(f.owner,{workerIds:[f.worker.userId],periodStart:'2026-11-10',periodEnd:'2026-11-10'}))
+      .toContainEqual(expect.objectContaining({timeEntryId:other,rateMinor:'22000',ruleType:'Daily'}));
     f.sqlite.prepare('UPDATE time_entry SET worker_id=? WHERE id=?').run(f.owner.userId,other);
     expect(f.sqlite.prepare('SELECT worker_hourly_override_minor,client_hourly_override_minor FROM time_entry WHERE id=?').get(other))
       .toEqual({worker_hourly_override_minor:null,client_hourly_override_minor:6600});

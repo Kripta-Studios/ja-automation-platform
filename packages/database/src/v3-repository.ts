@@ -2701,6 +2701,8 @@ export class V3Repository {
       worker && worker.rule_type === 'Hourly' && worker.rate_basis !== 'daily'
         ? this.compensationHourlyRate(row, worker)
         : null;
+    const clientHourly = client && client.currency===row.project_currency && clientBillingUnit(client.rate_basis)==='hourly';
+    const workerHourly = worker && worker.currency===workerCurrency && worker.rule_type==='Hourly' && worker.rate_basis!=='daily';
     return {
       entryId,
       version: row.version,
@@ -2712,8 +2714,8 @@ export class V3Repository {
           clientBillingUnit(client.rate_basis) === 'hourly'
             ? this.clientRateAmount(row, client).toString()
             : null,
-        overrideMinor: row.client_hourly_override_currency === row.project_currency ? row.client_hourly_override_minor?.toString() ?? null : null,
-        staleOverride: row.client_hourly_override_minor != null && row.client_hourly_override_currency !== row.project_currency
+        overrideMinor: clientHourly && row.client_hourly_override_currency === row.project_currency ? row.client_hourly_override_minor?.toString() ?? null : null,
+        staleOverride: row.client_hourly_override_minor != null && (!clientHourly || row.client_hourly_override_currency !== row.project_currency)
           ? {amountMinor:String(row.client_hourly_override_minor),currency:row.client_hourly_override_currency ?? null} : null,
         editable: !clientBlock,
         block: clientBlock,
@@ -2724,8 +2726,8 @@ export class V3Repository {
           typeof workerRate === 'bigint' && worker?.currency === workerCurrency
             ? workerRate.toString()
             : null,
-        overrideMinor: row.worker_hourly_override_currency === workerCurrency ? row.worker_hourly_override_minor?.toString() ?? null : null,
-        staleOverride: row.worker_hourly_override_minor != null && row.worker_hourly_override_currency !== workerCurrency
+        overrideMinor: workerHourly && row.worker_hourly_override_currency === workerCurrency ? row.worker_hourly_override_minor?.toString() ?? null : null,
+        staleOverride: row.worker_hourly_override_minor != null && (!workerHourly || row.worker_hourly_override_currency !== workerCurrency)
           ? {amountMinor:String(row.worker_hourly_override_minor),currency:row.worker_hourly_override_currency ?? null} : null,
         editable: !workerBlock,
         block: workerBlock,
@@ -4800,7 +4802,11 @@ export class V3Repository {
         ruleId: rule?.id ?? null,
         ruleType: rule?.rule_type ?? null,
         rateBasis: rule?.rate_basis ?? null,
-        rateMinor: rule ? String(row.worker_hourly_override_currency === rule.currency ? (row.worker_hourly_override_minor ?? rule.rate_minor) : rule.rate_minor) : null,
+        rateMinor: rule
+          ? String(rule.rule_type === 'Hourly' && rule.rate_basis !== 'daily' && row.worker_hourly_override_currency === rule.currency
+              ? (row.worker_hourly_override_minor ?? rule.rate_minor)
+              : rule.rate_minor)
+          : null,
         amountMinor: amount === null ? null : amount.toString(),
         issue: !rule
           ? ('missing_rule' as const)

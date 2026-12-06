@@ -2315,9 +2315,6 @@
     font-size: 0.9rem;
     color: var(--ja-steel, #5b6573);
   }
-  button.link.small {
-    font-size: 0.9rem;
-  }
   .time-week {
     display: grid;
     gap: 1rem;

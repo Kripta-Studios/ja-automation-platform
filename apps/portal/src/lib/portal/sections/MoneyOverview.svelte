@@ -859,9 +859,6 @@
     margin-left: 0.35rem;
     color: var(--ja-steel, #5b6573);
   }
-  .money__neg {
-    color: #b42318;
-  }
   .money__notes {
     display: grid;
     gap: 0.2rem;

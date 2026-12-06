@@ -1,0 +1,102 @@
+{
+  "source": "deployed/elements.csv.gz",
+  "inputSha256": "24ccdbc8236139a6ba6a992a9ca15bde3bfaebd0505fd93ac742de378f45b274",
+  "total": 32990,
+  "unresolved": 31988,
+  "disposition": {
+    "action unresolved": 10209,
+    "copy observed": 14587,
+    "direct outcome recorded": 1002,
+    "disabled state observed": 113,
+    "explanation unresolved": 1147,
+    "input untested": 1460,
+    "meaning unresolved": 4472
+  },
+  "repeatedObservations": 16507,
+  "areas": {
+    "approvals": {
+      "action unresolved": 92,
+      "copy observed": 30,
+      "direct outcome recorded": 7,
+      "explanation unresolved": 10,
+      "input untested": 6,
+      "meaning unresolved": 27
+    },
+    "billing": {
+      "action unresolved": 1157,
+      "copy observed": 1895,
+      "direct outcome recorded": 129,
+      "disabled state observed": 50,
+      "explanation unresolved": 240,
+      "input untested": 188,
+      "meaning unresolved": 813
+    },
+    "expenses": {
+      "action unresolved": 407,
+      "copy observed": 370,
+      "direct outcome recorded": 29,
+      "disabled state observed": 2,
+      "explanation unresolved": 71,
+      "input untested": 72,
+      "meaning unresolved": 122
+    },
+    "home": {
+      "action unresolved": 60,
+      "copy observed": 85,
+      "direct outcome recorded": 8,
+      "explanation unresolved": 23,
+      "input untested": 4,
+      "meaning unresolved": 46
+    },
+    "management": {
+      "action unresolved": 1891,
+      "copy observed": 3104,
+      "direct outcome recorded": 213,
+      "disabled state observed": 18,
+      "explanation unresolved": 231,
+      "input untested": 588,
+      "meaning unresolved": 1527
+    },
+    "money": {
+      "action unresolved": 558,
+      "copy observed": 1110,
+      "direct outcome recorded": 86,
+      "disabled state observed": 13,
+      "explanation unresolved": 380,
+      "input untested": 154,
+      "meaning unresolved": 489
+    },
+    "navigation": {
+      "action unresolved": 4567,
+      "copy observed": 5724,
+      "direct outcome recorded": 346,
+      "explanation unresolved": 18,
+      "input untested": 6,
+      "meaning unresolved": 292
+    },
+    "reports": {
+      "action unresolved": 390,
+      "copy observed": 1007,
+      "direct outcome recorded": 74,
+      "explanation unresolved": 31,
+      "input untested": 174,
+      "meaning unresolved": 371
+    },
+    "suppliers": {
+      "action unresolved": 17,
+      "copy observed": 34,
+      "direct outcome recorded": 3,
+      "input untested": 12,
+      "meaning unresolved": 2
+    },
+    "worker": {
+      "action unresolved": 1070,
+      "copy observed": 1228,
+      "direct outcome recorded": 107,
+      "disabled state observed": 30,
+      "explanation unresolved": 143,
+      "input untested": 256,
+      "meaning unresolved": 783
+    }
+  }
+}

@@ -38,3 +38,7 @@ On an approved receipt, **Owner controls** shows who paid the vendor. **Reimburs
 
 
 On **Projects → [project] → Expenses**, **Worker only** opens the contributing receipts in each original currency. In the person table, press a monthly or all-time amount for its receipt list. The monthly list includes sent receipts dated within the project’s current month through today. The all-time list also includes active drafts. An empty monthly total opens an empty-state explanation. On a receipt with a verified project-currency amount, press that amount to compare it with the original currency.
+
+Desktop Chromium on a disposable build verified that a worker could create three €12.50 tickets, reopen the draft, change it to two €14 tickets, and reopen it at €28. Keeping the draft cancelled deletion and retained the row. Confirming deletion removed the row from the register after reload and from the database.
+
+An owner saved **Reimburse = No** and **Charge the client = Yes** on a €150 receipt. Both choices survived a reload. Finance Ready showed the receipt at €150. The owner selected just that receipt, created the €150 draft and issued it. Back on the receipt the client decision was locked. After returning to Finance Ready, the receipt was absent. Database read-back found a single invoice source and no worker reimbursement override granting payment.

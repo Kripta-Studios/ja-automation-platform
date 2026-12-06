@@ -207,6 +207,12 @@
   let scopeSyncing = $state(false);
   let polling: ReturnType<typeof setTimeout> | undefined;
   const endpoint = `${base}/app/api/billing/composer`;
+  let switchPlan = $state<{target: Rule; inventory: Inventory; from: string; picks: string[]} | null>(null);
+  let switchError = $state(false);
+  const streamBusy = $derived(Boolean(readySelection || busy || formBusy || rateSaving || invoice || frozenCreate || uncertainCreate));
+  const otherKind = $derived(rule?.stream_type === 'expense' ? 'time' : rule?.stream_type === 'labor' && Number(rule.include_expenses) !== 1 ? 'expense' : null);
+  const otherRules = $derived(supportedRules.filter(item => String(item.project_id) === currentProjectId &&
+    (otherKind === 'time' ? item.stream_type === 'labor' : otherKind === 'expense' && (item.stream_type === 'expense' || (item.stream_type === 'labor' && Number(item.include_expenses) === 1)))));
   const key = (source: InvoiceCompositionSourceRef) => `${source.type}:${source.id}`;
   const selectedSources = $derived(
     (inventory?.sources ?? []).filter((source) => selected.includes(key(source))),
@@ -371,6 +377,56 @@
     feedback = null;
     notice = '';
     requestKey = crypto.randomUUID();
+  }
+  async function reviewSwitch(targetId: string) {
+    if (streamBusy || targetId === ruleId) return;
+    const target = supportedRules.find(candidate => String(candidate.id) === targetId);
+    if (!target || !start || !end || start > end) return;
+    const from = currentScope;
+    switchError = false;
+    switchPlan = null;
+    busy = true;
+    try {
+      const params = new URLSearchParams({projectId:String(target.project_id),billingRuleId:targetId,periodStart:start,periodEnd:end,inventory:'project'});
+      const response = await fetch(endpoint + '?' + params);
+      if (!response.ok) throw new Error();
+      const next = await response.json() as Inventory;
+      if (!Array.isArray(next.sources)) throw new Error();
+      if (from === currentScope) {
+        const picks = next.sources.filter(row => selected.includes(key(row)) && !reserved(row)).map(key);
+        switchPlan = {target, inventory:next, from, picks};
+        await tick();
+        document.querySelector<HTMLElement>('[data-composer-switch-review]')?.focus();
+      }
+    } catch { switchError = true; }
+    finally { busy = false; }
+  }
+  function toggleSwitchSource(source: InvoiceCompositionSource, checked: boolean) {
+    if (!switchPlan || reserved(source)) return;
+    const keys = source.type === 'time' ? switchPlan.inventory.sources.filter(row =>
+      row.type === 'time' && (source.id === row.id || source.selectedDependencies.includes(row.id)) && !reserved(row)).map(key) : [key(source)];
+    switchPlan.picks = checked ? [...new Set([...switchPlan.picks, ...keys])] : switchPlan.picks.filter(id => !keys.includes(id));
+  }
+  function addSwitchRecords() {
+    if (!switchPlan) return;
+    const available = switchPlan.inventory.sources.filter(source => !reserved(source));
+    switchPlan.picks = [...new Set([...switchPlan.picks, ...available.map(key)])];
+  }
+  function applySwitch() {
+    if (!switchPlan || streamBusy || switchPlan.from !== currentScope) return;
+    const {target, inventory:next, picks} = switchPlan;
+    ruleId = String(target.id);
+    inventory = next;
+    selected = [...picks];
+    loadedScope = currentScope;
+    typeFilter = '';
+    if (!next.sources.some(row => row.workerId === worker)) worker = '';
+    invalidateSelection();
+    revision = next.issuing.revisions.find(item => item.effectiveFrom <= start && (!item.effectiveTo || item.effectiveTo >= end))?.revisionId ?? '';
+    assignmentFrom = start;
+    assignmentTo = assignmentReason = numberingPrefix = numberingFrom = accountantDate = rateReview = '';
+    numberingDigits = '6';
+    switchPlan = null;
   }
   function toggle(source: InvoiceCompositionSource, checked: boolean) {
     if (readySelection || busy || invoice || uncertainCreate) return;
@@ -1087,11 +1143,8 @@
       >
         <label class="composer-stream-field"
           >{text('stream')}<select
-            bind:value={ruleId}
-            onchange={() => {
-              preview = null;
-              preserveSelectionOnReload = false;
-            }}
+            value={ruleId} data-composer-stream
+            onchange={(event) => {const target = event.currentTarget.value; event.currentTarget.value = ruleId; void reviewSwitch(target);}}
             disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
             required
           >
@@ -1102,6 +1155,41 @@
               >{/each}
           </select></label
         >
+        {#if otherKind && !readySelection && !invoice}
+          <div class="composer-field-help" data-composer-stream-guidance>
+            <p>{text(otherKind === 'time' ? 'expenseOnlyScope' : 'laborOnlyScope')}</p>
+            {#each otherRules as target}
+              <button type="button" class="secondary-button" disabled={streamBusy} onclick={() => reviewSwitch(String(target.id))}>
+                {text(otherKind === 'time' ? 'hoursStreamAction' : 'expensesStreamAction')} · {ruleStreamText(target)} · {target.currency} · {cadenceText(String(target.cadence_type))} · {ruleEffectiveLabel(target)}
+              </button>
+            {:else}
+              <p>{text('switchSetup')} <a href={`${base}/app/projects/${encodeURIComponent(currentProjectId)}?tab=billing&lang=${locale}#project-panel-billing`}>{text('configureStream')}</a></p>
+            {/each}
+          </div>
+        {/if}
+        {#if switchError}<p role="alert">{text('switchReviewFailed')}</p>{/if}
+        {#if switchPlan && switchPlan.from === currentScope && rule}
+          <section class="composer-filters-panel" data-composer-switch-review tabindex="-1" aria-label={text('changeStream')}>
+            <h3>{text('changeStream')}</h3>
+            <p>{text('switchFrom')}: {ruleStreamText(rule)} · {rule.currency}. {text('switchTo')}: {ruleProjectLabel(switchPlan.target)} · {ruleStreamText(switchPlan.target)} · {switchPlan.target.currency}.</p>
+            <p>{text('switchImpact')} {start} – {end}</p>
+            <p>{text('switchRetained')}: {selected.filter(id => switchPlan!.picks.includes(id)).length} · {text('switchDropped')}: {selected.filter(id => !switchPlan!.picks.includes(id)).length}</p>
+            {#if selectedSources.some(source => !switchPlan!.picks.includes(key(source)))}
+              <ul>{#each selectedSources.filter(source => !switchPlan!.picks.includes(key(source))) as source (key(source))}<li>{source.date} · {source.workerName} · {source.summary}</li>{/each}</ul>
+            {/if}
+            <fieldset>
+              <legend>{text('switchPick')}</legend>
+              <button type="button" class="secondary-button" onclick={addSwitchRecords}>{text('select')}</button>
+              {#each switchPlan.inventory.sources.filter(row => !reserved(row)) as source (key(source))}
+                <label class="composer-select"><input type="checkbox" checked={switchPlan.picks.includes(key(source))}
+                  onchange={event => toggleSwitchSource(source,event.currentTarget.checked)} data-stream-pick={source.id}/>
+                  <span>{source.date} · {source.workerName} · {source.summary} {source.minutes != null ? '· '+hoursFromMinutes(source.minutes) : ''}</span></label>
+              {/each}
+            </fieldset>
+            <button type="button" class="primary-button" disabled={streamBusy} onclick={applySwitch}>{text('changeStream')}</button>
+            <button type="button" class="secondary-button" onclick={() => switchPlan = null}>{text('stayStream')}</button>
+          </section>
+        {/if}
         {#if rule && expenseNote}
           <p class="composer-field-help" data-composer-expense-invoice={expenseNote}>
             {expenseInvoiceText(locale, expenseNote)}
@@ -1381,7 +1469,7 @@
             </strong>
           </div>
         </section>
-        {#if loadedScope !== currentScope}<p role="status">{text('load')}</p>{/if}
+        {#if loadedScope !== currentScope}<p role="status"><button type="button" class="secondary-button" disabled={busy || formBusy || !!uncertainCreate} onclick={() => loadRecords(true)}>{text('load')}</button></p>{/if}
         <div class="composer-records" aria-label={text('records')}>
           {#each visible as source (key(source))}
             <article id={'composer-source-' + source.id} class="composer-record" class:selected={selected.includes(key(source))}>

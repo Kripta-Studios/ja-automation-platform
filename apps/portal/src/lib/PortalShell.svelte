@@ -517,7 +517,6 @@
   }
 
   const payFocus = $derived($page.url.searchParams.get('payFocus') ?? '');
-  const payCurrency = $derived($page.url.searchParams.get('refundCurrency') ?? '');
   const payRefundCurrencies = $derived([...new Set([
     ...(data.pay?.currencyBreakdown ?? (data.pay ? [data.pay] : [])).map((row) => row.currency),
     ...(data.payOutstanding ?? []).map((row) => row.currency),
@@ -535,10 +534,7 @@
       : payFocus === 'waiting' ? row.approvalState === 'submitted'
       : payFocus === 'returned' ? row.approvalState === 'needs_changes' : true,
   ));
-  const payRefundRows = $derived((data.payExpenses ?? []).filter((row) =>
-    payFocus === 'refunds' ? row.currency === payCurrency && row.outstandingMinor != null
-      : payFocus === 'recoverable' ? row.currency === payCurrency && row.recoverableMinor != null : true,
-  ));
+  const payRefundRows = $derived(data.payExpenses ?? []);
   /** T78 (round 2): My Pay dates in the viewer's language, never ISO. */
   const payDay = (value: unknown): string => {
     const day = String(value ?? '');
@@ -5398,7 +5394,7 @@
                     <td>{expense.reimbursedAt ? String(expense.reimbursedAt).slice(0, 10) : translate('Not reimbursed yet')}</td>
                     <td>
                       <a href={`${base}/app/expenses/${encodeURIComponent(String(expense.id))}?lang=${locale}`}>
-                        {paymentMoney(payFocus === 'refunds' ? expense.outstandingMinor : payFocus === 'recoverable' ? expense.recoverableMinor : expense.reimbursementAmountMinor, String(expense.currency), documentLanguage(locale))}
+                        {paymentMoney(expense.reimbursementAmountMinor, String(expense.currency), documentLanguage(locale))}
                       </a>
                     </td>
                   </tr>

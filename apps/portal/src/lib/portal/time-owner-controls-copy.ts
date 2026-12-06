@@ -21,7 +21,7 @@ const copy = {
   retryRates: ['Reload hourly rates', 'Volver a cargar las tarifas', 'Recarregar as tarifas'],
   worker: ['Worker', 'Trabajador', 'Trabalhador'],
   entryRates: ['Hourly rates for this entry', 'Tarifas por hora de este registro', 'Tarifas por hora deste registro'],
-  entryRatesHelp: ['These rates apply only to this entry, including its overtime hours. Clear a saved override to use the configured rates again.', 'Estas tarifas se aplican solo a este registro, incluidas sus horas extra. Borra una tarifa personalizada para volver a usar las tarifas configuradas.', 'Estas tarifas se aplicam apenas a este registro, incluindo as horas extras. Apague uma tarifa personalizada para voltar a usar as tarifas configuradas.'],
+  entryRatesHelp: ['These rates apply to this entry and its overtime. Clear a custom rate to use the configured rate.', 'Estas tarifas se aplican solo a este registro, incluidas sus horas extra. Borra una tarifa personalizada para volver a usar las tarifas configuradas.', 'Estas tarifas valem só para este registro e suas horas extras. Apague a tarifa personalizada para usar a configurada.'],
   clientRate: ['What we charge the client per hour', 'Cuánto cobramos al cliente por hora', 'Quanto cobramos do cliente por hora'],
   workerRate: ['What we pay the worker per hour', 'Cuánto pagamos al trabajador por hora', 'Quanto pagamos ao trabalhador por hora'],
   configuredRates: ['Configured rates', 'Tarifas configuradas', 'Tarifas configuradas'],

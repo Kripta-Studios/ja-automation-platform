@@ -1618,7 +1618,7 @@
           </div>
           <details data-snapshot-time-row>
             <summary>{hours(item.minutes)}</summary>
-            <p>{display(item.date)} · {display(item.worker ?? item.workerDisplay)} · {controlled('timeCategory', item.category)} · {display(item.minutes)} min</p>
+            <p>{display(item.date)} · {display(item.worker ?? item.workerDisplay)} · {controlled('timeCategory', item.category)} · {t('Actual minutes')} {display(item.minutes)}</p>
             {#if item.version}<p>{t('Version')} {display(item.version)}</p>{/if}
             {#if internal && item.id}<a href={base + '/app/time/' + encodeURIComponent(String(item.id)) + '?lang=' + locale}>{t('Time entry')}</a>{/if}
           </details>

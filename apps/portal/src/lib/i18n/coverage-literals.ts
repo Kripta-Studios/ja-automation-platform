@@ -476,6 +476,7 @@ const generatedCoverageLiterals: Record<string, readonly [string, string]> = {
   'Finish authenticator setup': ['Finish autenticador setup', 'Finish autenticador setup'],
   'Fixed addition per hour': ['Suplemento fijo por hora', 'Adicional fixo por hora'],
   'Fixed per billing period': ['fijo per facturación período', 'fixo per faturamento período'],
+  'Fixed price': ['Precio fijo', 'Preço fixo'],
   'Fixed price · minor units': ['Precio fijo · unidades menores', 'Preço fixo · unidades menores'],
   'Fixed project amount': ['fijo proyecto importe', 'fixo projeto valor'],
   'Fixed rate': ['Tarifa fija', 'Tarifa fixa'],

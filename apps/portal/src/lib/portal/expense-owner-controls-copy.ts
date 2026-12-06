@@ -19,7 +19,7 @@ const copy = {
   currentReceipt: ["Current receipt", "Recibo actual", "Recibo atual"],
   removedReceipt: ["Removed from current expenses", "Retirado de los gastos actuales", "Removido das despesas atuais"],
   chargeCorrections: ["Correct the invoiced client charge", "Corregir el cargo facturado al cliente", "Corrigir a cobrança faturada ao cliente"],
-  decisionPurpose: ['How reimbursement and billing work', 'Cómo funcionan el reembolso y la facturación', 'Como funcionam o reembolso e a cobrança'],
+  decisionPurpose: ['How worker refunds and client billing work', 'Cómo funcionan el reembolso y la facturación', 'Como funcionam o reembolso e a cobrança'],
   decisionEffect: ['Paid by records who paid the vendor. Reimburse sets whether the worker is owed money. Charge the client makes an eligible receipt available in Finance → Ready to invoice. Saving these choices does not send money or issue an invoice.', 'Pagado por identifica quién pagó al proveedor. Reembolsar indica si se debe dinero al trabajador. Cobrar al cliente permite incluir el recibo apto en Finanzas → Listo para facturar. Guardar estas opciones no envía dinero ni emite una factura.', 'Pago por identifica quem pagou ao fornecedor. Reembolsar indica se há dinheiro a pagar ao trabalhador. Cobrar do cliente disponibiliza o recibo elegível em Finanças → Pronto para faturar. Salvar essas opções não envia dinheiro nem emite uma fatura.'],
   receiptNetTax: ['Net + tax = line total', 'Neto + impuesto = total de línea', 'Líquido + imposto = total da linha'],
   invoiceLines: ['All invoice lines', 'Todas las líneas de la factura', 'Todas as linhas da fatura'],

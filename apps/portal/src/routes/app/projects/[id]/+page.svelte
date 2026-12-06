@@ -1479,7 +1479,7 @@
   {#each person[period] as total (total.currency)}
     {@const receipts = person.receipts.filter(r => r.currency === total.currency && (period === 'total' || r.inMonth))}
     <details data-person-expense-period={period} data-person-expense-currency={total.currency}>
-      <summary>{money(total.amountMinor,total.currency)}{#if period === 'total'} · {receipts.length}{/if}</summary>
+      <summary>{money(total.amountMinor,total.currency)}{#if period === 'total'}{' · '}{receipts.length}{/if}</summary>
       <ul>
         {#each receipts as receipt (receipt.id)}
           <li><a href={`${base}/app/expenses/${encodeURIComponent(receipt.id)}?lang=${locale}`}>{receipt.date} · {controlled('expenseCategory',receipt.category)} · {money(receipt.amountMinor,receipt.currency)}</a></li>

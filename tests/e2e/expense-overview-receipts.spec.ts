@@ -356,17 +356,17 @@ test('owner corrects a linked receipt and prepares its credit while preserving t
     const adjustments = controls.locator('[data-expense-adjustments]');
     if (
       !(await adjustments
-        .locator('summary')
+        .locator(':scope > summary')
         .evaluate((el) => (el.parentElement as HTMLDetailsElement).open))
     )
-      await adjustments.locator('summary').click();
+      await adjustments.locator(':scope > summary').click();
     const charge = adjustments.locator('[data-expense-client-correction="' + invoiceId + '"]');
     await expect(charge.locator('[data-original-client-charge]')).toHaveText('€7.00');
     await expect(charge.locator('[data-current-client-charge]')).toHaveText('€7.00');
     await expect(charge.locator('[data-invoice-collected]')).toHaveText('€30.00');
     await expect(charge.locator('[data-invoice-outstanding]')).toHaveText('€110.00');
     await charge.locator('[data-clear-client-charge]').click();
-    await expect(charge.locator('output')).toContainText('€7.00');
+    await expect(charge.locator('output').filter({ hasText: '€7.00' })).toContainText('€7.00');
     await charge.locator('[data-create-expense-adjustment]').click();
     const draft = charge.locator('[data-expense-adjustment-draft]');
     await expect(draft).toBeVisible();
@@ -652,7 +652,9 @@ test('owner reconciles an issued 700 receipt within a 1050 invoice and changes i
     await expect(charge.locator('[data-correct-client-tax]')).toHaveValue('35.00');
     await charge.locator('[data-correct-client-charge]').fill('350.00');
     await expect(charge.locator('[data-correct-client-tax]')).toHaveValue('17.50');
-    await expect(charge.locator('[data-corrected-charge-calculation]')).toContainText('€332.50 + €17.50 = €350.00');
+    await expect(charge.locator('[data-corrected-charge-calculation]')).toContainText(
+      '€332.50 + €17.50 = €350.00',
+    );
     await expect(charge.locator('[data-invoice-outstanding]')).toHaveText('€1,050.00');
     expect(read(invoiceId)).toMatchObject({
       subtotal_minor: 105000,

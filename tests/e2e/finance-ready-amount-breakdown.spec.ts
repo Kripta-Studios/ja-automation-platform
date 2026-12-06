@@ -360,7 +360,7 @@ test('Owner changes the worker and hourly prices of one Ready entry and deletes 
   const sheet = page.locator('[data-project-record-edit-sheet="hours"]');
   await expect(row).toContainText('€700.00');
   await edit.click();
-  const worker = sheet.getByLabel('Worker', {exact:true});
+  const worker = sheet.getByRole('combobox', {name:'Worker', exact:true});
   const original = await worker.inputValue();
   const replacement = await worker.locator('option').evaluateAll((options, current) => {
     const option = (options as HTMLOptionElement[]).find(item => item.value && item.value !== current);

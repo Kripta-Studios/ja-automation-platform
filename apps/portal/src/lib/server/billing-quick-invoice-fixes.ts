@@ -1,3 +1,4 @@
+import { currentExpenseSql } from '@ja/database';
 import { currentInvoiceExpenseIds } from '@ja/database';
 /**
  * Point-of-need fixes for the one-screen invoice ("Needs attention" checklist).
@@ -226,7 +227,7 @@ function setExpenseTreatmentLocked(
       `SELECT project_id,worker_id,spent_on,approval_state,currency,amount_minor,client_treatment,billing_treatment,markup_bps,tax_amount_minor,version,
         (SELECT r.tax_bps FROM expense_classification_series s JOIN expense_classification_authority_event a ON a.id=s.current_authority_event_id
            JOIN expense_classification_revision r ON r.id=a.revision_id WHERE s.expense_id=expense.id) tax_bps
-         FROM expense WHERE id=?`,
+         FROM ${currentExpenseSql(context.sqlite)} AS expense WHERE id=?`,
     )
     .get(input.source.id) as Record<string, unknown> | undefined;
   if (!row || row.project_id !== input.projectId)

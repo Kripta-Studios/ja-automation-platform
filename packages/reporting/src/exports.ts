@@ -826,7 +826,7 @@ function withAccountingAmounts(
     for (const field of fields)
       if (!field.optional || row[field.minor] !== undefined)
         output[field.amount] = majorAmountCell(
-          row[field.currency ?? 'currency'],
+          row[field.currency ?? 'currency'] ?? row.currency,
           row[field.minor],
           'en',
         );
@@ -908,8 +908,10 @@ export function accountingPackXlsx(
     { amount: 'amount', minor: 'amountMinor' },
     { amount: 'tax', minor: 'taxMinor' },
     { amount: 'gross', minor: 'grossMinor' },
-    { amount: 'reimbursementAmount', minor: 'reimbursementAmountMinor' },
-    { amount: 'reimbursedAmount', minor: 'reimbursedAmountMinor' },
+    { amount: 'reimbursementAmount', minor: 'reimbursementAmountMinor', currency:'reimbursementCurrency' },
+    { amount: 'reimbursedAmount', minor: 'reimbursedAmountMinor', currency:'reimbursementCurrency' },
+    { amount: 'reimbursementPayable', minor: 'reimbursementPayableMinor', currency:'reimbursementCurrency', optional:true },
+    { amount: 'reimbursementRecoverable', minor: 'reimbursementRecoverableMinor', currency:'reimbursementCurrency', optional:true },
     {
       amount: 'projectCurrencyAmount',
       minor: 'projectCurrencyAmountMinor',
@@ -2002,12 +2004,12 @@ function projectFinanceExpenseRows(
       locale,
     ),
     reimbursementAmount: majorAmountCell(
-      String(row.recordedCurrency ?? currency),
+      String(row.reimbursementCurrency ?? row.recordedCurrency ?? currency),
       row.reimbursementAmountMinor,
       locale,
     ),
     reimbursedAmount: majorAmountCell(
-      String(row.recordedCurrency ?? currency),
+      String(row.reimbursementCurrency ?? row.recordedCurrency ?? currency),
       row.reimbursedAmountMinor,
       locale,
     ),
@@ -3592,6 +3594,7 @@ export function accountingPackHtml(
         'reimbursement_amount_minor',
       ),
       reimbursedAmountMinor: snapshotText(row, 'reimbursedAmountMinor', 'reimbursed_amount_minor'),
+      reimbursementCurrency: snapshotText(row,'reimbursementCurrency') || sourceCurrency,
       sourceCurrency,
       projectCurrency,
     };
@@ -3605,7 +3608,7 @@ export function accountingPackHtml(
     expenseMoney(row.sourceCurrency, row.recordedMinor),
     expenseMoney(row.projectCurrency, row.companyCostMinor),
     expenseMoney(row.projectCurrency, row.billingAmountMinor),
-    `${expenseMoney(row.sourceCurrency, row.reimbursementAmountMinor)} / ${expenseMoney(row.sourceCurrency, row.reimbursedAmountMinor)}`,
+    `${expenseMoney(row.reimbursementCurrency, row.reimbursementAmountMinor)} / ${expenseMoney(row.reimbursementCurrency, row.reimbursedAmountMinor)}`,
   ]);
   const expenseTotal = (
     amountKey:
@@ -3614,7 +3617,7 @@ export function accountingPackHtml(
       | 'billingAmountMinor'
       | 'reimbursementAmountMinor'
       | 'reimbursedAmountMinor',
-    currencyKey: 'sourceCurrency' | 'projectCurrency',
+    currencyKey: 'sourceCurrency' | 'projectCurrency' | 'reimbursementCurrency',
   ): string => {
     const currency = expenseSource[0]?.[currencyKey];
     if (
@@ -3729,7 +3732,7 @@ export function accountingPackHtml(
                 expenseTotal('recordedMinor', 'sourceCurrency'),
                 expenseTotal('companyCostMinor', 'projectCurrency'),
                 expenseTotal('billingAmountMinor', 'projectCurrency'),
-                `${expenseTotal('reimbursementAmountMinor', 'sourceCurrency')} / ${expenseTotal('reimbursedAmountMinor', 'sourceCurrency')}`,
+                `${expenseTotal('reimbursementAmountMinor', 'reimbursementCurrency')} / ${expenseTotal('reimbursedAmountMinor', 'reimbursementCurrency')}`,
               ]
             : undefined,
         },

@@ -4786,13 +4786,15 @@
                   >{/if}
               </a>
               {#each data.pay.currencyBreakdown ?? [data.pay] as amount (amount.currency)}
-                {@const refunds = (data.payOutstanding ?? []).find((row) => row.currency === amount.currency)?.reimbursementMinor || '0'}
+                {@const outstanding = (data.payOutstanding ?? []).find((row) => row.currency === amount.currency)}
+                {@const refunds = outstanding?.reimbursementMinor || '0'}
                 <a class="pay-summary-tile" href="{base}/app/expenses?lang={locale}">
                   <span
                     >{paySummaryText(locale, 'refundsOwed')}{#if (data.pay.currencyBreakdown?.length ?? 1) > 1}
                       {' '}· {amount.currency}{/if}</span
                   >
                   <strong>{paymentMoney(refunds, amount.currency, documentLanguage(locale))}</strong>
+                  {#if outstanding?.recoverableMinor}<small>{translate('Reimbursement overpayment')}: {paymentMoney(outstanding.recoverableMinor, amount.currency, documentLanguage(locale))}</small>{/if}
                   <small>{paySummaryText(locale, 'refundsHint')}</small>
                 </a>
               {/each}

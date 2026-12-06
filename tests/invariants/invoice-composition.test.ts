@@ -184,6 +184,8 @@ describe('selected invoice historical and allocation invariants', () => {
     };
     const input = {
       ...scope,
+      periodStart: '2026-09-10',
+      periodEnd: '2026-09-11',
       sources: [chosen],
       expectedReady: { currency: 'EUR', sources: [{ ...chosen, amountMinor: '25000' }] },
       requestKey: 'selected-milestone-retry',
@@ -194,6 +196,9 @@ describe('selected invoice historical and allocation invariants', () => {
         .sources.map((row) => row.id)
         .sort(),
     ).toEqual([chosen.id, other.id].sort());
+    const pickerScope = {...scope,periodStart:input.periodStart,periodEnd:input.periodEnd};
+    expect(f.repository.invoiceCompositionSources(finance,pickerScope).sources.some(row=>row.id===chosen.id)).toBe(false);
+    expect(f.repository.invoiceCompositionSources(finance,{...pickerScope,includeAllProjectMilestones:true}).sources.map(row=>row.id).sort()).toEqual([chosen.id,other.id].sort());
     const quote = f.repository.invoiceCompositionPreview(finance, input);
     expect(quote).toMatchObject({
       state: 'ready',
@@ -231,6 +236,7 @@ describe('selected invoice historical and allocation invariants', () => {
     const milestoneIncome = new FinanceEngine(f.sqlite)
       .projectEconomics(f.project.id, scope.periodStart, scope.periodEnd, finance)
       .lines.filter((line) => line.kind === 'milestone' && line.source.id === chosen.id);
+    expect(f.sqlite.prepare('SELECT period_start,period_end FROM invoice WHERE id=?').get(draft.id)).toEqual({period_start:input.periodStart,period_end:input.periodEnd});
     expect(milestoneIncome).toHaveLength(1);
     expect(milestoneIncome[0]).toMatchObject({
       invoiceId: draft.id,

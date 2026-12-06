@@ -99,6 +99,7 @@ type InvoiceRow = {
   period_end: string;
   subtotal: string;
   credit_note: number;
+  has_period_lines: number;
 };
 
 type LineRow = {
@@ -323,15 +324,27 @@ export class FinanceEngine {
     // ---- Live invoices of the project overlapping the period -------------------------------
     const invoiceRows = this.sqlite
       .prepare(
-        `SELECT i.id,i.state,i.invoice_number,i.issued_at,i.period_start,i.period_end,
+        `WITH period AS (SELECT ? AS first_day, ? AS last_day)
+         SELECT i.id,i.state,i.invoice_number,i.issued_at,i.period_start,i.period_end,
+                CASE WHEN i.period_end>=period.first_day AND i.period_start<=period.last_day THEN 1
+                     WHEN EXISTS (SELECT 1 FROM invoice_line l
+                       LEFT JOIN expense e ON l.source_type='expense' AND e.id=l.source_id
+                       WHERE l.invoice_id=i.id AND (
+                         COALESCE(e.spent_on,json_extract(l.snapshot_json,'$.work_date'),
+                           json_extract(l.snapshot_json,'$.workDate'),json_extract(l.snapshot_json,'$.due_on'))
+                           BETWEEN period.first_day AND period.last_day
+                         OR EXISTS (SELECT 1 FROM json_each(l.snapshot_json,'$.extraUnits') u
+                           WHERE (CASE WHEN length(u.value)=7 THEN u.value||'-01' ELSE u.value END)
+                                 BETWEEN period.first_day AND period.last_day))) THEN 1
+                     ELSE 0 END AS has_period_lines,
                 CAST(COALESCE((SELECT r.subtotal_minor FROM invoice_revision r WHERE r.invoice_id=i.id
                   ORDER BY r.revision_number DESC LIMIT 1),i.subtotal_minor) AS TEXT) subtotal,
                 EXISTS(SELECT 1 FROM invoice_adjustment ia WHERE ia.adjustment_invoice_id=i.id
                   AND ia.adjustment_type='credit') credit_note
-           FROM invoice i
+           FROM invoice i CROSS JOIN period
           WHERE i.project_id=? AND i.state NOT IN (${DEAD_INVOICE_STATES.map(() => '?').join(',')})`,
       )
-      .all(projectId, ...DEAD_INVOICE_STATES) as InvoiceRow[];
+      .all(from, to, projectId, ...DEAD_INVOICE_STATES) as InvoiceRow[];
     const invoices: ProjectEconomics['invoices'] = new Map();
     for (const row of invoiceRows)
       invoices.set(row.id, {
@@ -376,7 +389,7 @@ export class FinanceEngine {
     }
 
     const overlapping = invoiceRows.filter(
-      (invoice) => invoice.credit_note !== 1 && invoice.period_end >= from && invoice.period_start <= to,
+      (invoice) => invoice.credit_note !== 1 && invoice.has_period_lines === 1,
     );
     const expenseDates = new Map<string, ExpenseFacts>();
     const expenseInfo = (id: string): ExpenseFacts => {

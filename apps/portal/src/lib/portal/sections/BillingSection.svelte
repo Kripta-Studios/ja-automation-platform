@@ -1047,6 +1047,7 @@
   let recordComposer = $state<InvoiceComposerHandle | null>(null);
   let recordComposerModeLocked = $state(false);
   let recordComposerHasUnresolvedOperation = $state(false);
+  let recordComposerSaved = $state(false);
   let invoiceWizardStep = $state(1);
   let wizardRuleId = $state('');
   let wizardPeriodStart = $state('');
@@ -2028,12 +2029,12 @@
   );
   const recordModeAvailable = $derived(
     Boolean(wizardRuleId) &&
-      (['labor', 'expense'].includes(rowValue(wizardRule, 'stream_type', 'streamType')) || (readySelection && rowValue(wizardRule, 'stream_type', 'streamType') === 'milestone')) &&
+      ['labor', 'expense', 'milestone'].includes(rowValue(wizardRule, 'stream_type', 'streamType')) &&
       activeWizardRules.some(
         (rule) =>
           (!invoiceScopeProjectId ||
             rowValue(rule, 'project_id', 'projectId') === invoiceScopeProjectId) &&
-          (['labor', 'expense'].includes(rowValue(rule, 'stream_type', 'streamType')) || (readySelection && rowValue(rule, 'stream_type', 'streamType') === 'milestone')),
+          ['labor', 'expense', 'milestone'].includes(rowValue(rule, 'stream_type', 'streamType')),
       ),
   );
   const wizardHasNoBillableSources = $derived(
@@ -2979,10 +2980,12 @@
   function updateRecordComposerState(state: {
     canSwitchMode: boolean;
     hasUnresolvedOperation: boolean;
+    savedInvoice: boolean;
     scope: InvoiceComposerScope;
   }): void {
     recordComposerModeLocked = !state.canSwitchMode;
     recordComposerHasUnresolvedOperation = state.hasUnresolvedOperation;
+    recordComposerSaved = state.savedInvoice;
     if (
       !state.hasUnresolvedOperation ||
       !state.scope.billingRuleId ||
@@ -3039,7 +3042,7 @@
     cancelWizardReadiness();
     clearInvoiceSetupWarning();
     chooseWizardRule(ruleId);
-    const effectiveMode = ['labor', 'expense'].includes(
+    const effectiveMode = ['labor', 'expense','milestone'].includes(
       rowValue(selectedRule, 'stream_type', 'streamType'),
     )
       ? mode
@@ -3298,6 +3301,7 @@
   }
 
   function startInvoiceWizard(departureConfirmed = false, scope?: AdvancedScope, hourRefs: typeof projectHourSelection = [], ready: ReadyComposerSelection | null = null): void {
+    recordComposerSaved = false;
     readySelection = ready;
     invalidReadySelection = false;
     projectHourSelection = hourRefs;
@@ -3333,7 +3337,7 @@
     const selectedRuleId = requestedRuleIsEligible ? requestedRule! : rowValue(covering[0] ?? eligibleRules[0], 'id');
     chooseWizardRule(selectedRuleId);
     const selectedRule = eligibleRules.find((rule) => rowValue(rule, 'id') === selectedRuleId);
-    const selectedRuleSupportsRecords = (ready && rowValue(selectedRule, 'stream_type', 'streamType') === 'milestone') || ['labor', 'expense'].includes(
+    const selectedRuleSupportsRecords = (scope && rowValue(selectedRule, 'stream_type', 'streamType') === 'milestone') || ['labor', 'expense'].includes(
       rowValue(selectedRule, 'stream_type', 'streamType'),
     );
     const requestedMode = !scope && $page.url.searchParams.get('mode') === 'whole-period';
@@ -3787,7 +3791,7 @@
           )}
       closeLabel={translate('Close')}
       size="wide"
-      protectChanges={!streamEditorRuleId}
+      protectChanges={!streamEditorRuleId && !(invoiceCreationMode === 'records' && recordComposerSaved)}
       onclose={() => {
         if (streamEditorRuleId) void leaveBillingStreamEditor(true);
         else invoiceWizardOpen = false;

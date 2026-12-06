@@ -39,6 +39,23 @@ A crew chief has a worker login with an active project and colleague delegation.
 
 The fixture also exercised three workflows through actual forms. The owner granted a crew delegation, and the chief entered shared and individual hours. A chief entered a colleague’s expense without gaining visibility of that colleague’s reimbursement. A worker opened single and bulk expense capture with the selected project and day preserved. Money-sensitive operations such as issuing an invoice were outside these three workflow checks. [Crew time](../tests/e2e/crew-leader-time.spec.ts) · [Crew expenses](../tests/e2e/crew-expense-intake.spec.ts) · [Worker expense navigation](../tests/e2e/worker-expense-entry-navigation.spec.ts)
 
+## Phone and account navigation from source
+
+The table uses the same navigation functions as the application shell. Conditional features can depend on assignments or grants.
+
+| Role                            | Phone bar                           | Account menu                              |
+| ------------------------------- | ----------------------------------- | ----------------------------------------- |
+| Owner                           | Home, Approve, Time, Invoices       | Documents, Profile, Notifications         |
+| Worker                          | Today, Time, Expenses, Reports      | My Pay, Profile, Notifications            |
+| Crew chief                      | Today, Time, Crew hours, Expenses   | My Pay, Profile, Notifications            |
+| Manager                         | Home, Approve, Time, Projects       | Documents, My Pay, Profile, Notifications |
+| Finance                         | Home, Money, Projects, Invoices     | Documents, Profile, Notifications         |
+| Auditor                         | Money, Invoices, Payments, Projects | Profile, Notifications                    |
+| Back office, worker pay hidden  | Home, Time, Expenses, Invoices      | Documents, Profile, Notifications         |
+| Back office, worker pay visible | Home, Time, Expenses, Invoices      | Documents, Profile, Notifications         |
+| Supplier coordinator            | My team, Operational report         | Profile                                   |
+| External technician             | Time, Expenses, Reports             | Profile                                   |
+
 ## Source inventory of page templates
 
 Paths below are relative to the portal. The section router serves Time, Reports, Expenses, Projects, Pay, Documents, Notifications, Profile, Planning, Approvals, Billing, Finance, Ledger, Accounting and Audit. Its action registry connects role-aware form submissions to their server implementations. Dedicated pages with a record ID or token require a matching record or invitation. Their presence in source does not establish a successful visit to that record as any particular role. [Section actions](../apps/portal/src/routes/app/%5Bsection%5D/section-actions.ts) · [Section loader](../apps/portal/src/routes/app/%5Bsection%5D/section-load.ts)

@@ -17,6 +17,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { EXPENSE_COST_KINDS, PAY_KINDS, type EconomicLine } from './economic-lines.ts';
+import { currentExpenseSql } from '../expenses/current-expense.ts';
 import { FinanceEngine } from './finance-engine.ts';
 
 /** Version of the cost model recorded in every pack built with it. */
@@ -104,7 +105,7 @@ function periodProjects(sqlite: DatabaseSync, periodStart: string, periodEnd: st
         `SELECT project_id FROM time_entry
           WHERE work_date BETWEEN ? AND ? AND approval_state IN ('approved','locked','final')
          UNION
-         SELECT project_id FROM expense
+         SELECT project_id FROM ${currentExpenseSql(sqlite)}
           WHERE spent_on BETWEEN ? AND ? AND approval_state IN ('approved','locked','final')
          ORDER BY 1`,
       )

@@ -33,6 +33,7 @@
   type InvoiceComposerState = {
     canSwitchMode: boolean;
     hasUnresolvedOperation: boolean;
+    savedInvoice: boolean;
     scope: InvoiceComposerScope;
   };
   type Reason = { code: string; sourceId?: string };
@@ -128,7 +129,7 @@
     rules.filter(
       (rule) =>
         String(rule.enabled) === '1' &&
-        (['labor', 'expense'].includes(String(rule.stream_type)) || (readySelection && String(rule.stream_type) === 'milestone')) &&
+        ['labor', 'expense', 'milestone'].includes(String(rule.stream_type)) &&
         (!projectId || String(rule.project_id) === projectId),
     ),
   );
@@ -596,8 +597,7 @@
     if (readySelection && !invoice && (operation === 'preview' || operation === 'create') && !frozenCreate) {
       const expected = inventory && readyComposerKeys(readySelection, inventory.currency, inventory.sources);
       if (!expected || expected.length !== selected.length || !expected.every(key => selected.includes(key)) ||
-          readySelection.billingRuleId !== ruleId || readySelection.projectId !== currentProjectId ||
-          readySelection.periodStart !== start || readySelection.periodEnd !== end) {
+          readySelection.billingRuleId !== ruleId || readySelection.projectId !== currentProjectId) {
         feedback = { code: 'INVOICE_COMPOSER_SELECTION_INVALID' };
         return;
       }
@@ -1039,6 +1039,7 @@
     onStateChange({
       canSwitchMode: canSwitchMode(),
       hasUnresolvedOperation: Boolean(uncertainCreate || frozenCreate),
+      savedInvoice: Boolean(invoice && invoice.state !== 'loading'),
       scope: getScope(),
     });
   });
@@ -1155,7 +1156,7 @@
               preserveSelectionOnReload = true;
             }}
             required
-            disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
+            disabled={busy || formBusy || !!invoice || uncertainCreate}
           /></label
         >
         <label
@@ -1167,7 +1168,7 @@
               preserveSelectionOnReload = true;
             }}
             required
-            disabled={Boolean(readySelection) || busy || formBusy || !!invoice || uncertainCreate}
+            disabled={busy || formBusy || !!invoice || uncertainCreate}
           /></label
         >
         <label>

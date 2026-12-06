@@ -206,6 +206,10 @@ test('Finance Ready saves exactly the checked records across a skipped date', as
   await expect(composer.locator('#composer-source-' + first).getByRole('checkbox')).toBeChecked();
   await expect(composer.locator('#composer-source-' + last).getByRole('checkbox')).toBeChecked();
   await expect(composer.locator('#composer-source-' + middle + ' input:checked')).toHaveCount(0);
+  await composer.getByLabel('From', {exact:true}).fill('2026-12-03');
+  await composer.getByLabel('Through (included)', {exact:true}).fill('2026-12-09');
+  await composer.getByRole('button', {name:'Show records',exact:true}).click();
+  await expect(composer.locator('.composer-record input:checked')).toHaveCount(2);
   await composer.locator('[data-ready-preview]').click();
   await expect(composer.locator('[data-ready-subtotal]')).toContainText('€800.00');
   await composer.locator('[data-ready-create]').click();
@@ -216,12 +220,14 @@ test('Finance Ready saves exactly the checked records across a skipped date', as
   try {
     expect(
       db.sqlite
-        .prepare('SELECT project_id, state, total_minor FROM invoice WHERE id=?')
+        .prepare('SELECT project_id, state, total_minor, period_start, period_end FROM invoice WHERE id=?')
         .get(draftId),
     ).toMatchObject({
       project_id: fixture.project,
       state: 'draft',
       total_minor: 80000,
+      period_start: '2026-12-03',
+      period_end: '2026-12-09',
     });
     const included = db.sqlite
       .prepare("SELECT source_id FROM invoice_source WHERE invoice_id=? AND source_type='time'")

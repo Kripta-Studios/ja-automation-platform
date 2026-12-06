@@ -423,6 +423,7 @@ describe('explicit canonical invoice composition', () => {
 
   it('combines selected labor and legacy classified expenses without taking unchosen expenses', () => {
     const f = setup('hourly', true);
+    const printedDates = { ...f.scope, periodStart: '2026-09-07', periodEnd: '2026-09-12' };
     const chosen = f.time();
     const createExpense = (amount: bigint, date: string) => {
       const row = f.repository.createExpense(f.worker, {
@@ -449,13 +450,13 @@ describe('explicit canonical invoice composition', () => {
     const expense = createExpense(12345n, '2026-08-20');
     createExpense(900n, '2026-08-21');
     const preview = f.repository.invoiceCompositionPreview(f.finance, {
-      ...f.scope,
+      ...printedDates,
       sources: [chosen, expense],
     });
     expect(preview).toMatchObject({ state: 'ready', subtotalMinor: '18346' });
     expect(preview.lines).toHaveLength(2);
     const invoice = f.repository.createSelectedInvoiceDraft(f.finance, {
-      ...f.scope,
+      ...printedDates,
       sources: [chosen, expense],
       requestKey: 'combined-selection',
     });

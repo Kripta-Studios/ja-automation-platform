@@ -1,3 +1,4 @@
+import { currentExpenseSql } from '../expenses/current-expense.ts';
 import { projectRefundMinor, receiptReimbursementSql } from '../expenses/own-reimbursement.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { overtimeRate, type OvertimeMethod } from '@ja/billing-engine';
@@ -1888,7 +1889,7 @@ function validateAuthoritativeSourceItems(
       .prepare(
         `SELECT e.id,e.project_id,e.spent_on,e.approval_state,e.who_paid,
                 COALESCE(e.billing_treatment,e.client_treatment) treatment,p.currency project_currency
-           FROM expense e JOIN project p ON p.id=e.project_id
+           FROM ${currentExpenseSql(sqlite)} e JOIN project p ON p.id=e.project_id
           WHERE e.spent_on BETWEEN ? AND ?
             AND e.approval_state IN ('approved','locked','final')
             AND NOT EXISTS (
@@ -2083,7 +2084,7 @@ function validateAuthoritativeSourceItems(
           `SELECT e.version,e.project_id,p.currency project_currency,
                   CAST(e.project_currency_amount_minor AS TEXT) project_currency_amount_minor,
                   CAST(e.amount_minor AS TEXT) amount_minor,e.currency,e.spent_on,e.approval_state
-             FROM expense e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
+             FROM ${currentExpenseSql(sqlite)} e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
           sourceId,
         );
         const approvalState = rowValue<string>(row, 'approval_state');
@@ -2707,7 +2708,7 @@ function validateAuthoritativeSourceItems(
                     CAST(e.reimbursement_amount_minor AS TEXT) reimbursement_amount_minor,
                     COALESCE(e.billing_treatment,e.client_treatment) treatment,
                     e.approval_state,p.currency project_currency
-               FROM expense e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
+               FROM ${currentExpenseSql(sqlite)} e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
             expenseId,
           );
           const approvalState = rowValue<string>(row, 'approval_state');
@@ -3399,7 +3400,7 @@ function assertSnapshotDetailsAuthoritative(
           `SELECT CAST(amount_minor AS TEXT) amount_minor,
                   CAST(tax_amount_minor AS TEXT) tax_amount_minor,currency,
                   CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,
-                  spent_on FROM expense WHERE id=?`,
+                  spent_on FROM ${currentExpenseSql(sqlite)} WHERE id=?`,
         )
         .get(id) as DbRow | undefined,
       'expenseRegister',

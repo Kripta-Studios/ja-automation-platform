@@ -1815,7 +1815,7 @@ export class OwnerExpenseControls {
       if ((values.clientTreatment !== undefined && values.clientTreatment !== row.client_treatment) || values.reimburseWorker !== undefined)
         throw new ValidationError('Use a financial correction to change the client charge or worker reimbursement.');
       const snapshot=receiptSnapshot({...row,...after});
-      if (snapshot.spent_on!==row.spent_on || snapshot.currency!==row.currency || snapshot.amount_minor!==Number(row.amount_minor))
+      if (snapshot.spent_on!==row.spent_on || snapshot.currency!==row.currency || snapshot.amount_minor!==Number(row.amount_minor) || snapshot.quantity!==row.quantity || snapshot.assignment_extra_item_id!==row.assignment_extra_item_id)
         recheckReceiptConversion(this.sqlite,row.id,row.project_id,snapshot);
       this.appendSourceCorrection(principal,row,snapshot,reason);
       return {id:row.id,version:row.version+1,changedFields};

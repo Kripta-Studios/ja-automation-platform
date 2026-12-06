@@ -311,6 +311,7 @@ import {
 } from './domains/billing/time-readiness-records.ts';
 import {
   InvoiceCompositionService,
+  invoiceMilestoneScope,
   invoiceSourceSelected,
   readInvoiceCompositionSelection,
   compositionSelectionForRebuild,
@@ -8449,7 +8450,7 @@ export class PortalRepository {
           `SELECT id,version,spent_on,amount_minor,currency,project_currency_amount_minor,
                   billing_amount_minor,billing_treatment,commercial_classification_state,
                   approval_state,finance_approved_at,billing_state
-             FROM expense WHERE project_id=? AND ${expenseScope.where}
+             FROM ${currentExpenseSql(this.sqlite)} AS expense WHERE project_id=? AND ${expenseScope.where}
                AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified')
                AND invoice_id IS NULL AND billing_state IN ('unlocked','locked')
                AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem')
@@ -8942,7 +8943,7 @@ export class PortalRepository {
                   CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,
                   CAST(billing_amount_minor AS TEXT) billing_amount_minor,
                   commercial_classification_state
-             FROM expense
+             FROM ${currentExpenseSql(this.sqlite)} AS expense
             WHERE project_id=? AND ${expenseScope.where}
               AND approval_state NOT IN ('rejected','void')
               AND billing_state IN ('unlocked','locked')
@@ -8982,7 +8983,7 @@ export class PortalRepository {
       );
       const pending = this.sqlite
         .prepare(
-          `SELECT id FROM expense WHERE project_id=? AND ${expenseScope.where} AND invoice_id IS NULL AND approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem') OR ${UNCLASSIFIED_REVIEWED_EXPENSE_SQL}) AND (approval_state!='approved' OR finance_approved_at IS NULL) AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL}`,
+          `SELECT id FROM ${currentExpenseSql(this.sqlite)} AS expense WHERE project_id=? AND ${expenseScope.where} AND invoice_id IS NULL AND approval_state NOT IN ('rejected','void') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem') OR ${UNCLASSIFIED_REVIEWED_EXPENSE_SQL}) AND (approval_state!='approved' OR finance_approved_at IS NULL) AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL}`,
         )
         .all(rule.project_id, ...expenseScope.args) as Array<{ id: string }>;
       reasons.push(
@@ -8992,7 +8993,7 @@ export class PortalRepository {
       );
       const missingProjections = this.sqlite
         .prepare(
-          `SELECT id,currency FROM expense
+          `SELECT id,currency FROM ${currentExpenseSql(this.sqlite)} AS expense
             WHERE project_id=? AND ${expenseScope.where} AND invoice_id IS NULL
               AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified')
               AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem')
@@ -9060,11 +9061,14 @@ export class PortalRepository {
       excludedSourceCount += Math.max(0, candidates.length - eligibleExpenses.length);
     }
     if (rule.stream_type === 'milestone') {
+      const milestoneScope = invoiceMilestoneScope(
+        periodStart, periodEnd, selection?.filter((ref) => ref.type === 'milestone').map((ref) => ref.id),
+      );
       const milestones = this.sqlite
         .prepare(
-          "SELECT id FROM project_milestone WHERE project_id=? AND approval_state IN ('approved','final') AND invoice_id IS NULL AND (due_on IS NULL OR due_on BETWEEN ? AND ?)",
+          `SELECT id FROM project_milestone WHERE project_id=? AND approval_state IN ('approved','final') AND invoice_id IS NULL AND ${milestoneScope.where}`,
         )
-        .all(rule.project_id, periodStart, periodEnd) as Array<{ id: string }>;
+        .all(rule.project_id, ...milestoneScope.args) as Array<{ id: string }>;
       const selectedMilestones = milestones.filter(milestone => invoiceSourceSelected(selection, 'milestone', milestone.id));
       includedSourceCount = selectedMilestones.filter(
         (milestone) => !otherDraftReservations.has(`milestone:${milestone.id}`),
@@ -9337,7 +9341,7 @@ export class PortalRepository {
       const expenseScope = invoiceExpenseScope(periodStart, periodEnd, selection);
       const expenses = this.sqlite
         .prepare(
-          `SELECT id,CAST(amount_minor AS TEXT) amount_minor,CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,CAST(billing_amount_minor AS TEXT) billing_amount_minor FROM expense WHERE project_id=? AND ${expenseScope.where} AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem') AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
+          `SELECT id,CAST(amount_minor AS TEXT) amount_minor,CAST(project_currency_amount_minor AS TEXT) project_currency_amount_minor,CAST(billing_amount_minor AS TEXT) billing_amount_minor FROM ${currentExpenseSql(this.sqlite)} AS expense WHERE project_id=? AND ${expenseScope.where} AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment='allowance_per_diem') AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
         )
         .all(rule.project_id, ...expenseScope.args) as Array<{
         id: string;
@@ -9362,7 +9366,7 @@ export class PortalRepository {
         );
         const reduced = nights.reduce.get(expense.id);
         const quantity = reduced
-          ? (this.sqlite.prepare('SELECT quantity FROM expense WHERE id=?').get(expense.id) as { quantity: number })
+          ? (this.sqlite.prepare(`SELECT quantity FROM ${currentExpenseSql(this.sqlite)} WHERE id=?`).get(expense.id) as { quantity: number })
               .quantity
           : 0;
         lines.push({
@@ -9378,11 +9382,14 @@ export class PortalRepository {
           amount: line.amountMinor,
         });
     } else if (rule.stream_type === 'milestone') {
+      const milestoneScope = invoiceMilestoneScope(
+        periodStart, periodEnd, selection?.filter((ref) => ref.type === 'milestone').map((ref) => ref.id),
+      );
       const milestones = this.sqlite
         .prepare(
-          "SELECT id,CAST(amount_minor AS TEXT) amount_minor FROM project_milestone WHERE project_id=? AND approval_state IN ('approved','final') AND invoice_id IS NULL AND (due_on IS NULL OR due_on BETWEEN ? AND ?) ORDER BY due_on,id",
+          `SELECT id,CAST(amount_minor AS TEXT) amount_minor FROM project_milestone WHERE project_id=? AND approval_state IN ('approved','final') AND invoice_id IS NULL AND ${milestoneScope.where} ORDER BY due_on,id`,
         )
-        .all(rule.project_id, periodStart, periodEnd) as Array<{
+        .all(rule.project_id, ...milestoneScope.args) as Array<{
         id: string;
         amount_minor: string;
       }>;
@@ -11199,7 +11206,7 @@ export class PortalRepository {
         const expenseScope = invoiceExpenseScope(periodStart, periodEnd, selection);
         const rows = this.sqlite
           .prepare(
-            `SELECT id,spent_on,vendor,category,description,currency,amount_minor,project_currency_amount_minor,billing_amount_minor,billing_treatment,commercial_classification_state,version,quantity,unit_amount_minor,assignment_extra_item_id FROM expense WHERE project_id=? AND ${expenseScope.where} AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem')) AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
+            `SELECT id,spent_on,vendor,category,description,currency,amount_minor,project_currency_amount_minor,billing_amount_minor,billing_treatment,commercial_classification_state,version,quantity,unit_amount_minor,assignment_extra_item_id FROM ${currentExpenseSql(this.sqlite)} AS expense WHERE project_id=? AND ${expenseScope.where} AND approval_state='approved' AND finance_approved_at IS NOT NULL AND commercial_classification_state IN ('classified','legacy_classified') AND NOT EXISTS (SELECT 1 FROM record_correction_link rcl JOIN expense correction ON correction.id=rcl.correction_id WHERE rcl.record_type='expense' AND ((rcl.original_id=expense.id AND correction.approval_state='approved') OR (rcl.correction_id=expense.id AND correction.approval_state<>'approved'))) AND (billing_treatment LIKE 'reimbursable%' OR billing_treatment IN ('allowance_per_diem')) AND billing_state IN ('unlocked','locked') AND invoice_id IS NULL AND ${NOT_RECOVERED_FROM_SUPPLIER_SQL} ORDER BY spent_on,id`,
           )
           .all(rule.project_id, ...expenseScope.args) as Array<{
           id: string;
@@ -11318,11 +11325,14 @@ export class PortalRepository {
           );
         }
       } else if (rule.stream_type === 'milestone') {
+        const milestoneScope = invoiceMilestoneScope(
+          periodStart, periodEnd, selection?.filter((ref) => ref.type === 'milestone').map((ref) => ref.id),
+        );
         const milestones = this.sqlite
           .prepare(
-            "SELECT id,name,description,amount_minor,currency,due_on,version FROM project_milestone WHERE project_id=? AND approval_state IN ('approved','final') AND invoice_id IS NULL AND (due_on IS NULL OR due_on BETWEEN ? AND ?) ORDER BY due_on,id",
+            `SELECT id,name,description,amount_minor,currency,due_on,version FROM project_milestone WHERE project_id=? AND approval_state IN ('approved','final') AND invoice_id IS NULL AND ${milestoneScope.where} ORDER BY due_on,id`,
           )
-          .all(rule.project_id, periodStart, periodEnd) as Array<{
+          .all(rule.project_id, ...milestoneScope.args) as Array<{
           id: string;
           name: string;
           description: string | null;
@@ -14406,7 +14416,7 @@ export class PortalRepository {
       } else if (source.source_type === 'expense') {
         const row = this.sqlite
           .prepare(
-            `SELECT version,approval_state,finance_approved_at,commercial_classification_state,client_treatment,billing_treatment,currency,project_currency_amount_minor,billing_amount_minor,invoice_id FROM expense WHERE id=? AND ${currentInvoiceExpenseSql('expense')}`,
+            `SELECT version,approval_state,finance_approved_at,commercial_classification_state,client_treatment,billing_treatment,currency,project_currency_amount_minor,billing_amount_minor,invoice_id FROM ${currentExpenseSql(this.sqlite)} AS expense WHERE id=? AND ${currentInvoiceExpenseSql('expense')}`,
           )
           .get(source.source_id) as
           | {
@@ -17092,7 +17102,7 @@ export class PortalRepository {
       .prepare(
         `SELECT ${columns},p.project_number
          FROM ${currentExpenseSql(this.sqlite)} e JOIN project p ON p.id=e.project_id
-         WHERE e.approval_state<>'void' AND e.worker_id=? ORDER BY e.spent_on DESC,e.created_at DESC LIMIT 100`,
+         WHERE e.source_receipt_removed=0 AND e.worker_id=? ORDER BY e.spent_on DESC,e.created_at DESC LIMIT 100`,
       )
       .all(principal.userId);
     if (this.canSeeFinanceFields(principal)) return rows;
@@ -17114,7 +17124,7 @@ export class PortalRepository {
 
   listExpensesForScope(principal: Principal) {
     this.assertReadable(principal);
-    const clauses = ["e.approval_state<>'void'"];
+    const clauses = ["e.source_receipt_removed=0"];
     const values: Array<string> = [];
     let withClause = '';
     if (principal.role === 'worker') {
@@ -17213,7 +17223,7 @@ export class PortalRepository {
        FROM crew_expense_recorder rec JOIN ${currentExpenseSql(this.sqlite)} e ON e.id=rec.expense_id
        JOIN project p ON p.id=e.project_id JOIN user u ON u.id=e.worker_id
        JOIN client c ON c.id=p.client_id
-       WHERE e.approval_state<>'void' AND rec.recorded_by_user_id=? AND e.worker_id<>?
+       WHERE e.source_receipt_removed=0 AND rec.recorded_by_user_id=? AND e.worker_id<>?
        ORDER BY e.spent_on DESC,e.created_at DESC`,
       )
       .all(principal.userId, principal.userId) as Array<Record<string, unknown>>;

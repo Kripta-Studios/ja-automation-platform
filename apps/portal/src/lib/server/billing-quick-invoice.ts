@@ -48,7 +48,7 @@ import { clientBillingIssues } from '../portal/client-billing-issues';
 
 import { combinedInvoiceProfit, quickInvoiceProfit, type QuickInvoiceProfit } from './invoice-profit';
 import { createHash } from 'node:crypto';
-import { currentInvoiceExpenseIds, currentInvoiceExpenseSql, canonicalJson, resolveRepeatCharges, recordAuditEvent, type RepeatCharge } from '@ja/database';
+import { currentExpenseSql, currentInvoiceExpenseIds, currentInvoiceExpenseSql, canonicalJson, resolveRepeatCharges, recordAuditEvent, type RepeatCharge } from '@ja/database';
 type Context = ReturnType<typeof openPortalRepository>;
 type Row = Record<string, unknown>;
 
@@ -1335,7 +1335,7 @@ function nearbyApprovedExpenseDates(
 ): Array<{ workDate: string }> {
   return context.sqlite
     .prepare(
-      `SELECT DISTINCT spent_on workDate FROM expense e
+      `SELECT DISTINCT spent_on workDate FROM ${currentExpenseSql(context.sqlite)} e
         WHERE project_id=? AND (spent_on<? OR spent_on>?)
           AND (approval_state IN ('submitted','approved','locked')
             OR (approval_state IN ('draft','needs_changes') AND worker_id=?)) AND invoice_id IS NULL
@@ -1365,7 +1365,7 @@ function openStreamCounts(
          (SELECT COUNT(*) FROM time_entry WHERE project_id=? AND work_date BETWEEN ? AND ?
             AND approval_state IN ('submitted','approved') AND invoice_id IS NULL
             AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL} AND ${live('time', 'time_entry')}) time,
-         (SELECT COUNT(*) FROM expense e WHERE project_id=? AND spent_on BETWEEN ? AND ?
+         (SELECT COUNT(*) FROM ${currentExpenseSql(context.sqlite)} e WHERE project_id=? AND spent_on BETWEEN ? AND ?
             AND approval_state IN ('submitted','approved') AND invoice_id IS NULL
             AND ${OPEN_CUSTOMER_EXPENSE_SQL} AND ${live('expense', 'e')}) expense`,
     )
@@ -2466,7 +2466,7 @@ export function expenseStreamGap(context: Context, projectId: string): ExpenseSt
   const rows = sqlite
     .prepare(
       `SELECT e.currency,CAST(SUM(e.amount_minor) AS TEXT) total,COUNT(*) n,MIN(e.spent_on) first
-         FROM expense e
+         FROM ${currentExpenseSql(sqlite)} e
         WHERE e.project_id=? AND e.approval_state IN ('submitted','approved') AND e.invoice_id IS NULL
           AND e.spent_on>=?
           AND ${OPEN_CUSTOMER_EXPENSE_SQL}
@@ -2886,7 +2886,7 @@ function expensePlan(context: Context, input: QuickInvoiceInput): ExpensePlan {
       streams: arrangement.streams,
       openCount: openStreamCounts(context, input.projectId, input.periodStart, input.periodEnd).expense,
       hasProjectExpenses: Boolean(context.sqlite.prepare(
-        `SELECT 1 FROM expense WHERE project_id=? AND approval_state IN ('submitted','approved') AND invoice_id IS NULL AND ${currentInvoiceExpenseSql('expense')} LIMIT 1`,
+        `SELECT 1 FROM ${currentExpenseSql(context.sqlite)} AS expense WHERE project_id=? AND approval_state IN ('submitted','approved') AND invoice_id IS NULL AND ${currentInvoiceExpenseSql('expense')} LIMIT 1`,
       ).get(input.projectId)),
       changesSetting: convert !== null,
       changeFrom: convert ? startFor(convert) : null,

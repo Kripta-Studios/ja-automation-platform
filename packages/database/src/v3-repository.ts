@@ -3926,8 +3926,27 @@ export class V3Repository {
           )
         ORDER BY e.spent_on DESC,e.created_at DESC,e.id`,
       )
-      .all(workerId, periodStart, periodEnd);
-    return { activities, expenses: expenses.map((row) => ({...row, settlementCorrection: settledExpenseCorrection(this.sqlite, String(row.id))})) };
+      .all(workerId, periodStart, periodEnd) as Array<{
+        id: string;
+        spentOn: string;
+        vendor: string | null;
+        category: string;
+        currency: string;
+        approvalState: string;
+        reimbursementAmountMinor: string;
+        awaitingClassification: number;
+        reimbursementState: string;
+        expectedReimbursementOn: string | null;
+        reimbursedAt: string | null;
+        projectNumber: string;
+      }>;
+    return {
+      activities,
+      expenses: expenses.map((row) => ({
+        ...row,
+        settlementCorrection: settledExpenseCorrection(this.sqlite, row.id),
+      })),
+    };
   }
 
   private compensationSettlementsForWorker(
@@ -10350,6 +10369,11 @@ export class V3Repository {
         `SELECT MAX(changed_at) changed_at FROM (
            SELECT MAX(updated_at) changed_at FROM time_entry WHERE work_date BETWEEN ? AND ?
            UNION ALL SELECT MAX(updated_at) FROM expense WHERE spent_on BETWEEN ? AND ?
+           UNION ALL SELECT MAX(a.occurred_at) FROM audit_event a JOIN expense e ON e.id=a.entity_id
+             WHERE a.entity_type='expense' AND a.action='expense.owner_edit'
+               AND json_extract(a.details_json,'$.kind') IN ('linked_receipt_revision','settled_reimbursement_entitlement')
+               AND (e.spent_on BETWEEN ? AND ? OR json_extract(a.before_json,'$.spent_on') BETWEEN ? AND ?
+                 OR json_extract(a.after_json,'$.spent_on') BETWEEN ? AND ?)
            UNION ALL SELECT MAX(updated_at) FROM invoice
              WHERE (period_start IS NULL OR period_start<=?) AND (period_end IS NULL OR period_end>=?)
            UNION ALL SELECT MAX(created_at) FROM payment WHERE substr(received_at,1,10)<=?
@@ -10379,6 +10403,9 @@ export class V3Repository {
         periodEnd,
         periodStart,
         periodEnd,
+        periodStart,periodEnd,
+        periodStart,periodEnd,
+        periodStart,periodEnd,
         periodEnd,
         periodStart,
         periodEnd,
@@ -10799,10 +10826,8 @@ export class V3Repository {
           costModel: ACCOUNTING_PACK_COST_MODEL,
           reimbursementAmountMinor: entitlement,
           reimbursementCurrency: corrected?.currency ?? expense.currency,
-          reimbursedAmountMinor:
-            expense.reimbursement_state === 'reimbursed'
-              ? expense.reimbursement_amount_minor
-              : null,
+          reimbursedAmountMinor: corrected?.paidMinor ?? (['reimbursed','paid'].includes(expense.reimbursement_state) ? expense.reimbursement_amount_minor : null),
+          ...(corrected ? {reimbursementPayableMinor:corrected.payableMinor,reimbursementRecoverableMinor:corrected.recoverableMinor} : {}),
           commercialClassificationState: expense.commercial_classification_state,
           billingAmountMinor:
             expense.billing_amount_minor === null ? null : String(expense.billing_amount_minor),
@@ -11025,7 +11050,8 @@ export class V3Repository {
           );
         const legalEntityId = projectLegalEntityAt(row.project_id, row.spent_on);
         const key = `${row.worker_id}:${row.project_id}:${legalEntityId ?? 'unassigned'}`;
-        const amount = row.receipt_reimbursement === 1
+        const settled=workerEntitlementForEdit(this.sqlite,row.id);
+        const amount = settled ? settledEntitlementProjectMinor(this.sqlite,row.id,settled,row.project_currency) : row.receipt_reimbursement === 1
           ? projectRefundMinor(row.reimbursement_amount_minor, row.amount_minor, row.currency,
               row.project_currency, verifiedProjectMinor)
           : verifiedProjectMinor;

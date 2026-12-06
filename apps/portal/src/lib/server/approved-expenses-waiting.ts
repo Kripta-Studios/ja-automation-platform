@@ -1,3 +1,4 @@
+import { currentExpenseSql } from '@ja/database';
 import type { DatabaseSync } from 'node:sqlite';
 
 /** Per project: approved expenses whose invoice amount is set on New invoice, per receipt currency. */
@@ -21,7 +22,7 @@ export function approvedExpensesWaiting(sqlite: DatabaseSync, projectIds: readon
   if (!projectIds.length) return waiting;
   const rows = sqlite
     .prepare(
-      `SELECT project_id projectId,currency,COUNT(*) n,CAST(SUM(amount_minor) AS TEXT) total FROM expense
+      `SELECT project_id projectId,currency,COUNT(*) n,CAST(SUM(amount_minor) AS TEXT) total FROM ${currentExpenseSql(sqlite)} expense
         WHERE project_id IN (SELECT value FROM json_each(?))
           AND approval_state='approved' AND invoice_id IS NULL
           AND (commercial_classification_state='unclassified'
@@ -84,7 +85,7 @@ export function expensesAwaitingClassification(
     .prepare(
       `SELECT 'expense' type,e.id,e.project_id,e.worker_id,e.spent_on date,e.amount_minor amount,
               e.approval_state,'finance' review_stage,e.commercial_classification_state
-         FROM expense e
+         FROM ${currentExpenseSql(sqlite)} e
         WHERE e.project_id IN (SELECT value FROM json_each(?))
           AND e.approval_state='approved' AND e.expense_policy_required=1
           AND e.commercial_classification_state='unclassified' AND e.invoice_id IS NULL

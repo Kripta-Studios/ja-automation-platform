@@ -220,6 +220,7 @@ export const GET: RequestHandler = ({ locals, url }) => {
     const inventory = context.repository.invoiceCompositionSources(context.principal, {
       ...input,
       includeAllProjectTime: input.inventory === 'project',
+      includeAllProjectMilestones: input.inventory === 'project',
       includeAllProjectExpenses: input.inventory === 'project',
     });
     const rule = context.repository

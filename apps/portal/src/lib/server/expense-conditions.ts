@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   AccessDeniedError,
   ConflictError,
-  currentInvoiceExpenseSql,
+  currentExpenseSql, currentInvoiceExpenseSql,
   ValidationError,
   ensureEcbExpenseConversion,
   policyClassificationPlan,
@@ -23,7 +23,7 @@ export function applyProjectExpenseConditions(
   return withAssignmentFinanceTransaction(current.sqlite, () => {
     const row = current.sqlite
       .prepare(
-        `SELECT project_id,version,tax_amount_minor,(SELECT r.tax_bps FROM expense_classification_series s JOIN expense_classification_authority_event a ON a.id=s.current_authority_event_id JOIN expense_classification_revision r ON r.id=a.revision_id WHERE s.expense_id=expense.id) tax_bps FROM expense WHERE id=? AND ${currentInvoiceExpenseSql('expense')}`,
+        `SELECT project_id,version,tax_amount_minor,(SELECT r.tax_bps FROM expense_classification_series s JOIN expense_classification_authority_event a ON a.id=s.current_authority_event_id JOIN expense_classification_revision r ON r.id=a.revision_id WHERE s.expense_id=expense.id) tax_bps FROM ${currentExpenseSql(current.sqlite)} AS expense WHERE id=? AND ${currentInvoiceExpenseSql('expense')}`,
       )
       .get(input.source.id);
     if (!row || row.project_id !== input.projectId)

@@ -1,3 +1,4 @@
+import { currentExpenseSql, originalReceiptRevision, receiptSnapshot, type ReceiptSnapshot } from '../expenses/current-expense.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, type Principal } from '@ja/domain';
 import {
@@ -210,7 +211,7 @@ function readExpense(sqlite: DatabaseSync, id: string): ExpenseSource | undefine
     .prepare(
       // The receipt may predate migration 0102 and have no quantity or extras item.
       `SELECT e.*,p.currency project_currency
-         FROM expense e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
+         FROM ${currentExpenseSql(sqlite)} e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
     )
     .get(id) as ExpenseSource | undefined;
 }
@@ -372,6 +373,7 @@ export function recordCurrencyConversion(
         idempotencyKey,
       );
     let projected = false;
+    let revisedReceipt: { receiptRevisionId: string; revisionCount: number; before: ReceiptSnapshot; after: ReceiptSnapshot } | undefined;
     if (expense && expense.commercial_classification_state !== 'unclassified') {
       const tax = sqlite
         .prepare(
@@ -391,6 +393,13 @@ export function recordCurrencyConversion(
         tax?.tax_bps ?? 0,
         typeof clientUnit === 'number' ? BigInt(expense.quantity ?? 1) * BigInt(clientUnit) : undefined,
       );
+      const revision = originalReceiptRevision(sqlite,expense.id);
+      if (revision) {
+        const before = receiptSnapshot(expense);
+        revisedReceipt = { receiptRevisionId:revision.latestId, revisionCount:revision.revisionCount+1, before,
+          after:{ ...before, project_currency_amount_minor:Number(projection.projectCurrencyAmountMinor),
+            billing_amount_minor:Number(projection.billingAmountMinor),tax_amount_minor:Number(projection.taxAmountMinor),fx_rate_bps:null } };
+      } else {
       const changed = sqlite
         .prepare(
           `UPDATE expense SET project_currency_amount_minor=?,billing_amount_minor=?,tax_amount_minor=?,
@@ -410,6 +419,7 @@ export function recordCurrencyConversion(
         );
       if (Number(changed.changes) !== 1)
         throw new CurrencyConversionError('conflict', 'Expense changed during conversion');
+      }
       projected = true;
     }
     recordAuditEvent(sqlite, principal, 'currency_conversion.confirm', 'currency_conversion', id, {
@@ -427,6 +437,7 @@ export function recordCurrencyConversion(
       amountEdited,
       supersedesId: current?.id ?? null,
       projectedToExpense: projected,
+      ...revisedReceipt,
     });
     const record = currentCurrencyConversion(
       sqlite,

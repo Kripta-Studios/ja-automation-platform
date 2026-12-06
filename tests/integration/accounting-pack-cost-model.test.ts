@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { recordCurrencyConversion } from '../../packages/database/src/domains/fx/currency-conversion.ts';
-import { AccountingPackRevisionService } from '@ja/database';
+import { AccountingPackRevisionService, OwnerExpenseControls } from '@ja/database';
 import {
   AL_JOMAIH_ENTRIES,
   closeFinanceEngineFixture,
@@ -171,6 +171,27 @@ describe('Accounting Pack cost model (R4b)', () => {
     expect(pack.reconciliation.canonicalRevision.status).toBe('current');
   });
 
+  it('freezes the current receipt version and its independent settled entitlement in a new pack',()=>{
+    const f=alJomaih();
+    const id=f.expense('2026-11-28','EUR',2500n,{refundOnly:2500n});
+    f.sqlite.prepare("UPDATE expense SET reimbursement_state='reimbursed',reimbursement_reference='BANK-SETTLED',reimbursed_at='2026-11-29T12:00:00Z' WHERE id=?").run(id);
+    const controls=new OwnerExpenseControls(f.sqlite);
+    const status=controls.status(f.owner,id);
+    controls.editExpense(f.owner,{expenseId:id,version:status.version,spentOn:'2026-11-28',category:'hotel',vendor:'Updated hotel',description:'Reconciled',reason:'',amountMinor:3000,currency:'EUR',correctedReimbursementMinor:'2200'});
+    const result=f.v3.createAccountingPack(f.finance,...PERIOD) as unknown as Pack & {snapshot:{expenseRegister:Record<string,unknown>[]}};
+    expect(result.reconciliation.canonicalRevision.status).toBe('current');
+    expect(result.snapshot.expenseRegister.find(row=>row.expenseId===id)).toMatchObject({
+      vendor:'Updated hotel',amountMinor:'3000',reimbursementAmountMinor:'2200',reimbursedAmountMinor:'2500',reimbursementCurrency:'EUR',reimbursementRecoverableMinor:'300'
+    });
+    const readStored=()=>f.sqlite.prepare('SELECT snapshot_json FROM accounting_pack_run WHERE id=?').get(result.id)!.snapshot_json;
+    const originalPack=readStored();
+    controls.manageExpense(f.owner,{expenseId:id,version:controls.status(f.owner,id).version,operation:'delete',reason:'Duplicate expense'});
+    const next=f.v3.createAccountingPack(f.finance,...PERIOD) as unknown as typeof result;
+    expect(next.id).not.toBe(result.id);
+    expect(next.snapshot.expenseRegister.some(row=>row.expenseId===id)).toBe(false);
+    expect(next.reconciliation.canonicalRevision.status).toBe('current');
+    expect(readStored()).toBe(originalPack);
+  });
   it('never recomputes a stored pack: an older snapshot is returned byte for byte', () => {
     const f = alJomaih({ internalCostMinor: 4500n });
     const created = f.v3.createAccountingPack(f.finance, ...PERIOD) as unknown as Pack;

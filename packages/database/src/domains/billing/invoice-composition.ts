@@ -1,3 +1,4 @@
+import { currentExpenseSql } from '../expenses/current-expense.ts';
 import { selectableDailyMinimums } from './selectable-daily-minimums.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-external-mark.ts';
 import { currentInvoiceExpenseSql } from './invoice-current-expense.ts';
@@ -26,6 +27,7 @@ export type InvoiceCompositionScope = Readonly<{
   projectId: string;
   includeAllProjectExpenses?: boolean;
   includeAllProjectTime?: boolean;
+  includeAllProjectMilestones?: boolean;
   billingRuleId: string;
   periodStart: string;
   periodEnd: string;
@@ -131,6 +133,13 @@ type SourceRow = Record<string, unknown> & {
   invoice_id: string | null;
 };
 
+export function invoiceMilestoneScope(
+  start: string, end: string, ids?: readonly string[], all = false,
+) {
+  if (all) return { where: '1', args: [] };
+  if (ids) return { where: 'id IN (SELECT value FROM json_each(?))', args: [JSON.stringify(ids)] };
+  return { where: '(due_on IS NULL OR due_on BETWEEN ? AND ?)', args: [start, end] };
+}
 export function invoiceSourceSelected(
   selection: readonly InvoiceCompositionSourceRef[] | undefined,
   type: InvoiceCompositionSourceRef['type'],
@@ -144,7 +153,7 @@ export function currentCompositionSourceVersion(
   source: InvoiceCompositionSourceRef,
 ): InvoiceCompositionSourceRef {
   if (source.type === 'minimum_top_up') return source;
-  const table = { time: 'time_entry', expense: 'expense', milestone: 'project_milestone' }[
+  const table = { time: 'time_entry', expense: currentExpenseSql(sqlite), milestone: 'project_milestone' }[
     source.type
   ];
   const row = sqlite.prepare(`SELECT version FROM ${table} WHERE id=?`).get(source.id);
@@ -269,7 +278,7 @@ export class InvoiceCompositionService {
     pickedIds?: readonly string[],
   ): SourceRow[] {
     const time = type === 'time';
-    const table = time ? 'time_entry' : 'expense';
+    const table = time ? 'time_entry' : currentExpenseSql(this.sqlite);
     const date = time ? 'work_date' : 'spent_on';
     const periodFilter = start ? `AND r.${date} BETWEEN ? AND ?` : '';
     const pickedFilter = pickedIds?.length ? 'OR r.id IN (SELECT value FROM json_each(?))' : '';
@@ -531,17 +540,21 @@ export class InvoiceCompositionService {
     pickedExpenses?: readonly string[],
     pickedTime?: readonly string[],
     pickedMinimums?: readonly string[],
+    pickedMilestones?: readonly string[],
   ) {
     this.adapter.authorize(principal);
     const rule = this.scope(input);
     if (rule.stream_type === 'milestone') {
+      const scope = invoiceMilestoneScope(
+        input.periodStart, input.periodEnd, pickedMilestones, input.includeAllProjectMilestones,
+      );
       const milestones = this.sqlite
         .prepare(
           `SELECT id,project_id,invoice_id,name,version,due_on,CAST(amount_minor AS TEXT) amount,currency
          FROM project_milestone WHERE project_id=? AND currency=? AND approval_state IN ('approved','final')
-           AND (due_on IS NULL OR due_on BETWEEN ? AND ?) ORDER BY due_on,id`,
+           AND ${scope.where} ORDER BY due_on,id`,
         )
-        .all(input.projectId, String(rule.currency), input.periodStart, input.periodEnd) as Array<{
+        .all(input.projectId, String(rule.currency), ...scope.args) as Array<{
         id: string;
         project_id: string;
         invoice_id: string | null;
@@ -651,6 +664,7 @@ export class InvoiceCompositionService {
       refs.filter((ref) => ref.type === 'expense').map((ref) => ref.id),
       refs.filter((ref) => ref.type === 'time').map((ref) => ref.id),
       refs.filter((ref) => ref.type === 'minimum_top_up').map((ref) => ref.id),
+      refs.filter((ref) => ref.type === 'milestone').map((ref) => ref.id),
     );
     const selected = refs.map((ref) => {
       const source = inventory.sources.find((row) => row.type === ref.type && row.id === ref.id);
@@ -746,7 +760,7 @@ export class InvoiceCompositionService {
     return runImmediateTransaction(this.sqlite, 'InvoiceComposition', () => {
       // Validate the entire batch before the first lifecycle mutation.
       for (const ref of refs) {
-        const table = ref.type === 'time' ? 'time_entry' : 'expense';
+        const table = ref.type === 'time' ? 'time_entry' : currentExpenseSql(this.sqlite) + ' AS expense';
         const row = this.sqlite
           .prepare(
             `SELECT project_id,version FROM ${table} WHERE id=? ${ref.type === 'expense' ? `AND ${currentInvoiceExpenseSql('expense')}` : ''}`,
@@ -769,7 +783,7 @@ export class InvoiceCompositionService {
       }
       for (const ref of refs) this.adapter.approve(principal, ref);
       return refs.map((ref) => {
-        const table = ref.type === 'time' ? 'time_entry' : 'expense';
+        const table = ref.type === 'time' ? 'time_entry' : currentExpenseSql(this.sqlite) + ' AS expense';
         const row = this.sqlite
           .prepare(`SELECT version,approval_state,finance_approved_at FROM ${table} WHERE id=?`)
           .get(ref.id)!;

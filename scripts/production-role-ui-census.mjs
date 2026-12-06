@@ -1,7 +1,12 @@
 import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
-const base = new URL('https://j-aautomation.com/j-aautomation/app/');
+const isolated = process.argv.includes('--isolated-loopback') && !process.env.GITHUB_ACTIONS;
+const base = new URL(
+  isolated
+    ? 'http://127.0.0.1:5196/j-aautomation/app/'
+    : 'https://j-aautomation.com/j-aautomation/app/',
+);
 const role = process.env.JA_CENSUS_ROLE;
 const email = process.env.JA_CENSUS_EMAIL;
 const password = process.env.JA_CENSUS_PASSWORD;
@@ -135,7 +140,11 @@ function target(value) {
   } catch {
     return null;
   }
-  if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return null;
+  if (
+    url.origin !== base.origin ||
+    !(url.pathname === base.pathname.slice(0, -1) || url.pathname.startsWith(base.pathname))
+  )
+    return null;
   const path = url.pathname.slice(base.pathname.length).replace(/\/$/u, '');
   const pattern = staticRoutes.has(path)
     ? path
@@ -180,7 +189,11 @@ async function inspect(page) {
       )) {
         if (!el.getClientRects().length) continue;
         const isInput = el.tagName === 'INPUT';
-        const knob = isInput ? 'input:' + el.type : el.tagName.toLowerCase();
+        const knob = isInput
+          ? 'input:' + el.type
+          : ['A', 'BUTTON', 'TEXTAREA', 'SELECT', 'SUMMARY'].includes(el.tagName)
+            ? el.tagName.toLowerCase()
+            : 'role:button';
         const raw = (
           el.getAttribute('aria-label') ||
           el.labels?.[0]?.textContent ||
@@ -202,6 +215,7 @@ async function inspect(page) {
 let browser;
 let stage = 'configuration';
 const report = {
+  target: isolated ? 'isolated deployed image' : 'canonical public portal',
   role: ['owner', 'worker', 'chief'].includes(role) ? role : 'invalid',
   identityVerified: false,
   delegation: 'not checked',
@@ -222,22 +236,56 @@ try {
     serviceWorkers: 'block',
     acceptDownloads: false,
   });
+  // The only write permitted during the run is the requested normal sign-in.
+  let allowLogin = true;
+  await context.route('**/*', async (route) => {
+    const req = route.request(),
+      url = new URL(req.url());
+    if (
+      allowLogin &&
+      url.origin === base.origin &&
+      req.method() === 'POST' &&
+      url.pathname === base.pathname + 'api/auth/sign-in/email'
+    ) {
+      allowLogin = false;
+      await route.continue();
+      return;
+    }
+    const loginPage = allowLogin && url.pathname === base.pathname + 'login';
+    if (
+      !['GET', 'HEAD'].includes(req.method()) ||
+      url.origin !== base.origin ||
+      (req.isNavigationRequest() && !loginPage && !target(req.url())) ||
+      /\/(?:sign-out|logout|verify-email)(?:\/|$)/u.test(url.pathname) ||
+      /\/notifications\/[^/]+(?:\/|$)/u.test(url.pathname)
+    ) {
+      await route.abort();
+      return;
+    }
+    await route.continue();
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   stage = 'normal portal sign-in';
   await page.goto(new URL('login?lang=en', base).href);
   const form = page.locator('form.login-card[data-hydrated="true"]');
+  stage = 'hydrate sign-in form';
   await form.locator('input[name=email]').fill(email);
   await form.locator('input[name=password]').fill(password);
+  stage = 'submit normal sign-in form';
   const [login] = await Promise.all([
     page.waitForResponse(
       (r) =>
         r.url() === new URL('api/auth/sign-in/email', base).href && r.request().method() === 'POST',
     ),
-    form.locator('button[type=submit]').click(),
+    form.getByRole('button', { name: 'Continue to workspace' }).click(),
   ]);
-  if (!login.ok()) throw Error();
-  await page.waitForURL((u) => u.origin === base.origin && u.pathname === base.pathname);
+  if (!login.ok()) {
+    stage = 'sign-in HTTP ' + login.status();
+    throw Error();
+  }
+  stage = 'open signed-in workspace';
+  await page.waitForURL((u) => u.origin === base.origin && target(u.href) !== null);
   stage = 'authenticated identity and role';
   const session = await page.request.get(new URL('api/auth/get-session', base).href, {
     maxRedirects: 0,
@@ -250,23 +298,6 @@ try {
   )
     throw Error();
   report.identityVerified = true;
-  // After normal authentication refuse every write method, all cross-origin
-  // traffic and every document outside the read-only page allowlist.
-  await context.route('**/*', async (route) => {
-    const req = route.request(),
-      url = new URL(req.url());
-    if (
-      !['GET', 'HEAD'].includes(req.method()) ||
-      url.origin !== base.origin ||
-      (req.isNavigationRequest() && !target(req.url())) ||
-      /\/(?:sign-out|logout|verify-email)(?:\/|$)/u.test(url.pathname) ||
-      /\/notifications\/[^/]+(?:\/|$)/u.test(url.pathname)
-    ) {
-      await route.abort();
-      return;
-    }
-    await route.continue();
-  });
   stage = 'workforce and crew delegation';
   await page.locator('main').waitFor();
   const links = await page.locator('a[href]').evaluateAll((nodes) => nodes.map((a) => a.href));

@@ -303,11 +303,18 @@ describe('issued expenses invoice with the receipts appendix', () => {
     const issue=(id:string)=>{f.repository.approveInvoiceDraft(finance,id);f.repository.issueInvoice(finance,id,'en');};
     // Import a historical rated receipt. Today's regular invoice generator applies its
     // automatic sales tax to hours only. All correction documents below use normal issuance.
+    issue(created.invoiceId);
+    const issuer=f.sqlite.prepare('SELECT tenant_id,deployment_id,legal_entity_revision_id,configuration_revision_id,snapshot_json FROM invoice WHERE id=?').get(created.invoiceId)!;
     const historicalLine=f.sqlite.prepare('SELECT * FROM invoice_line WHERE invoice_id=? AND source_id=?').get(invoiceId,expenseId)!;
     const issuedAt=new Date().toISOString();
-    const snapshot=JSON.stringify({invoice:{id:invoiceId,currency:'EUR',subtotal_minor:'5000',tax_minor:'1000',total_minor:'6000'},lines:[historicalLine]});
-    f.sqlite.prepare("UPDATE invoice SET state='issued',invoice_number=?,issued_at=?,snapshot_json=?,calculation_hash=? WHERE id=?").run(
-      'LEGACY-TAX-'+invoiceId,issuedAt,snapshot,createHash('sha256').update(snapshot).digest('hex'),invoiceId);
+    const historical=JSON.parse(String(issuer.snapshot_json));
+    historical.invoice={...historical.invoice,id:invoiceId,currency:'EUR',subtotal_minor:'5000',tax_minor:'1000',total_minor:'6000'};
+    historical.lines=[historicalLine];
+    const snapshot=JSON.stringify(historical);
+    f.sqlite.prepare(`UPDATE invoice SET state='issued',invoice_number=?,issued_at=?,snapshot_json=?,calculation_hash=?,
+      tenant_id=?,deployment_id=?,legal_entity_revision_id=?,configuration_revision_id=? WHERE id=?`).run(
+      'LEGACY-TAX-'+invoiceId,issuedAt,snapshot,createHash('sha256').update(snapshot).digest('hex'),
+      issuer.tenant_id,issuer.deployment_id,issuer.legal_entity_revision_id,issuer.configuration_revision_id,invoiceId);
     f.repository.recordPayment(finance,{invoiceId,amountMinor:6000n,currency:'EUR',receivedAt:new Date().toISOString(),reference:'Original transfer',idempotencyKey:'rated-receipt-payment'});
     const documents=()=>listReceiptClientCorrections(f.sqlite,owner,expenseId)[0]!;
     const version=Number(f.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(expenseId)!.version);

@@ -11967,6 +11967,8 @@ export class PortalRepository {
         originalInvoiceId: original.id,
         adjustmentType: input.adjustmentType,
         amountMinor: signedAmount.toString(),
+        netMinor: signedNet.toString(),
+        taxMinor: signedTax.toString(),
       });
       return { id: invoiceId, adjustmentId, created: true };
     });

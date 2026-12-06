@@ -34,8 +34,18 @@
     choices[project] = checked ? [...others, key] : others;
   }
   async function sourceChanged() {
-    if (editing) toggleRow(editing.project, editing.rows, editing.row, false);
+    const changed = editing;
+    const previous = changed ? choices[changed.project] : undefined;
     await invalidateAll();
+    if (!changed || !previous?.includes(choiceKey(changed.row))) return;
+    const sources = data.kind === 'project'
+      ? data.sources
+      : data.groups.flatMap(group => group.projects.filter(project => project.id === changed.project).flatMap(project => project.sources));
+    const replacement = sources.find(row => row.id === changed.row.id && row.type === changed.row.type && row.canSelectForInvoice);
+    choices[changed.project] = [
+      ...previous.filter(key => key !== choiceKey(changed.row)),
+      ...(replacement ? [choiceKey(replacement)] : []),
+    ];
   }
   const hours = (minutes: number) =>
     new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(minutes / 60);

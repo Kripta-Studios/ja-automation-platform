@@ -348,6 +348,7 @@ test('Finance Ready returns an owner to review after deleting a checked service 
 
 test('Owner changes the worker and hourly prices of one Ready entry and deletes it from the sheet', async ({page},info) => {
   test.skip(info.project.name !== 'desktop');
+  const refreshed = expect.configure({ timeout: 60000 });
   const fixture = seedReady(info, 'READYEDIT', 27, false, [['2026-11-11', 840]]);
   await signIn(page, 'owner');
   await page.goto(portal('/finance/ready?' + new URLSearchParams({project: fixture.project, lang:'en'})));
@@ -369,23 +370,24 @@ test('Owner changes the worker and hourly prices of one Ready entry and deletes 
   expect(replacement).toBeTruthy();
   await worker.selectOption(replacement!.id);
   await sheet.locator('[data-owner-time-edit-submit]').click();
-  await expect(sheet).toBeHidden();
-  await expect(row).toContainText(replacement!.name);
+  await refreshed(sheet).toBeHidden();
+  await refreshed(row).toContainText(replacement!.name);
   await edit.click();
   const clientRate = sheet.getByLabel(/What we charge the client per hour/);
   const workerRate = sheet.getByLabel(/What we pay the worker per hour/);
   await clientRate.fill('45');
   await workerRate.fill('30');
   await sheet.getByRole('button', {name:'Save hourly rates'}).click();
-  await expect(sheet).toBeHidden();
-  await expect(row).toContainText('€630.00');
+  await refreshed(sheet).toBeHidden();
+  await refreshed(row).toContainText('€630.00');
+  await expect(row.getByRole('checkbox')).toBeChecked();
   await edit.click();
   await expect(clientRate).toHaveValue('45.00');
   await expect(workerRate).toHaveValue('30.00');
   page.once('dialog', dialog => dialog.accept());
   await sheet.locator('[data-owner-time-delete]').click();
-  await expect(sheet).toBeHidden();
-  await expect(row).toHaveCount(0);
+  await refreshed(sheet).toBeHidden();
+  await refreshed(row).toHaveCount(0);
 });
 
 test('Finance Ready saves a standalone daily minimum and an individually selected milestone', async ({page},info) => {

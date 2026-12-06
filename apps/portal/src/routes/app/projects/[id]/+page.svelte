@@ -294,6 +294,37 @@
       value === null || value === undefined ? null : String(value),
     );
   const overview = $derived(data.overview as ProjectOverview);
+  function projectShiftHref(plan: Row): string {
+    const id = encodeURIComponent(String(plan.id));
+    const projectId = encodeURIComponent(String(overview.project.id));
+    if (data.user.role === 'owner_admin')
+      return `${base}/app/manage?area=planning_assignment&project=${projectId}&focus=${id}&lang=${locale}`;
+    const date = utcToZonedLocal(String(plan.starts_at), String(overview.project.timezone ?? 'UTC')).slice(0, 10);
+    const anchor = data.user.role === 'project_manager' ? 'planning-assignment-' + id : 'planning-shift-detail';
+    return `${base}/app/planning?project=${projectId}&date=${date}&focus=${id}&lang=${locale}#${anchor}`;
+  }
+  const shiftsByWeekday = $derived.by(() => {
+    const days: Row[][] = Array.from({ length: 7 }, () => []);
+    const schedule = overview.schedule;
+    if (!schedule) return days;
+    const zone = String(schedule.timezone ?? overview.project.timezone ?? 'UTC');
+    const dayAt = (instant: string) => utcToZonedLocal(instant, zone).slice(0, 10);
+    for (const shift of overview.planning) {
+      if (shift.status === 'cancelled' || !shift.starts_at) continue;
+      const start = dayAt(String(shift.starts_at));
+      const endMs = shift.ends_at ? Date.parse(String(shift.ends_at)) : NaN;
+      const end = Number.isFinite(endMs) ? dayAt(new Date(endMs - 1).toISOString()) : start;
+      const first = start < String(schedule.effective_from ?? '') ? String(schedule.effective_from) : start;
+      const last = schedule.effective_to && end > String(schedule.effective_to) ? String(schedule.effective_to) : end;
+      const date = Date.parse(first + 'T00:00:00Z');
+      const lastDate = Date.parse(last + 'T00:00:00Z');
+      const startWeekday = (new Date(date).getUTCDay() + 6) % 7;
+      for (let offset = 0; offset < 7 && date + offset * 86_400_000 <= lastDate; offset++) {
+        days[(startWeekday + offset) % 7]!.push(shift);
+      }
+    }
+    return days;
+  });
   const scheduleWeekdays = $derived([
     { label: projectUx2('monday'), minutes: overview.schedule?.monday_minutes },
     { label: projectUx2('tuesday'), minutes: overview.schedule?.tuesday_minutes },
@@ -1761,9 +1792,10 @@
                   >
                 </h2>
               </div>
-              <span class="surface-count planning-assignment-count"
+              <a class="surface-count planning-assignment-count" data-project-planning-count
+                href={`${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${encodeURIComponent(locale)}`}
                 >{overview.planning.length}
-                {t(overview.planning.length === 1 ? 'field assignment' : 'field assignments')}</span
+                {t(overview.planning.length === 1 ? 'field assignment' : 'field assignments')}</a
               >
             </div>
             {#if overview.schedule}
@@ -1783,8 +1815,16 @@
                     {#if scheduleWeekdays.every((day) => !Number(day.minutes))}
                       <span data-no-expected-hours>{pc('noExpectation')}</span>
                     {:else}
-                      {#each scheduleWeekdays as day}
-                        <span><strong>{day.label}</strong> {hours(day.minutes)}</span>
+                      {#each scheduleWeekdays as day, index}
+                        <details data-project-weekday={index}>
+                          <summary><strong>{day.label}</strong> {hours(day.minutes)}</summary>
+                          <p>{pc('weekdayRule', {hours: hours(day.minutes), date: formatProjectDate(overview.schedule.effective_from), zone: display(overview.schedule.timezone)})}</p>
+                          {#if shiftsByWeekday[index]?.length}
+                            <ul>{#each shiftsByWeekday[index] as shift (shift.id)}
+                              <li><a href={projectShiftHref(shift)}>{display(shift.worker_name)} · {utcToZonedLocal(String(shift.starts_at), String(overview.schedule.timezone ?? 'UTC')).replace('T', ' ')}{shift.planned_minutes == null ? '' : ' · ' + hours(shift.planned_minutes)}</a></li>
+                            {/each}</ul>
+                          {:else}<p>{pc('noWeekdayAssignments')}</p>{/if}
+                        </details>
                       {/each}
                     {/if}
                   </dd>
@@ -1819,10 +1859,7 @@
                   plan.ends_at == null
                     ? undefined
                     : utcToZonedLocal(String(plan.ends_at), String(project.timezone ?? 'UTC')),
-                href:
-                  data.user.role === 'owner_admin'
-                    ? `${base}/app/manage?area=planning_assignment&project=${encodeURIComponent(String(project.id))}&focus=${encodeURIComponent(String(plan.id))}&lang=${encodeURIComponent(locale)}`
-                    : `${base}/app/planning?project=${encodeURIComponent(String(project.id))}&lang=${encodeURIComponent(locale)}`,
+                href: projectShiftHref(plan),
               }))}
             />
             {#if selectedPlanningDate}
@@ -4224,8 +4261,8 @@
     gap: 0.45rem;
   }
 
-  .schedule-weekday-list span {
-    display: grid;
+  .schedule-weekday-list > span,
+  .schedule-weekday-list details {
     min-width: 5.5rem;
     gap: 0.2rem;
     padding: 0.45rem 0.55rem;
@@ -4233,6 +4270,18 @@
     border-radius: 0.45rem;
     background: var(--project-soft);
     font-variant-numeric: tabular-nums;
+  }
+  .schedule-weekday-list details[open] {
+    flex-basis: 100%;
+  }
+  .schedule-weekday-list summary {
+    min-height: 2.75rem;
+    align-content: center;
+    cursor: pointer;
+  }
+  .schedule-weekday-list details p,
+  .schedule-weekday-list details ul {
+    margin: 0.4rem 0;
   }
 
   .schedule-weekday-list strong {

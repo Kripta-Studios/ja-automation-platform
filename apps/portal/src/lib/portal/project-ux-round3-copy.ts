@@ -132,6 +132,16 @@ const copy = {
     'Cliente, moeda, status e data de encerramento não podem ser editados aqui. As faturas emitidas mantêm a referência e o PO com que foram emitidas.',
   ],
   noExpectation: ['No expected hours', 'Sin horas previstas', 'Sem horas previstas'],
+  weekdayRule: [
+    'The project schedule sets {hours} for this weekday from {date} ({zone}).',
+    'El horario del proyecto establece {hours} para este día de la semana desde el {date} ({zone}).',
+    'O horário do projeto estabelece {hours} para este dia da semana desde {date} ({zone}).',
+  ],
+  noWeekdayAssignments: [
+    'No published assignments for this weekday are visible here.',
+    'Aquí no hay asignaciones publicadas visibles para este día de la semana.',
+    'Não há atribuições publicadas visíveis aqui para este dia da semana.',
+  ],
   create: ['Create project', 'Crear proyecto', 'Criar projeto'],
   saving: ['Saving…', 'Guardando…', 'Salvando…'],
   reviewErrors: [

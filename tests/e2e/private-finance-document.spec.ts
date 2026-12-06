@@ -43,6 +43,22 @@ test('Owner uploads financial evidence through the form and operational roles ca
   await page.getByRole('button', { name: 'Upload and register hash', exact: true }).click();
   const row = page.locator('.invoice-row').filter({ hasText: filename });
   await expect(row).toBeVisible();
+  const facts = row.locator('[data-document-facts]');
+  await facts.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(facts).toHaveAttribute('open', '');
+  await expect(facts.getByText('Project', {exact:true})).toBeVisible();
+  await expect(facts.getByText('File size', {exact:true})).toBeVisible();
+  await facts.locator('summary').click();
+  await expect(facts).not.toHaveAttribute('open', '');
+  const [previewTab, opened] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.waitForResponse(response => response.url().includes('/app/api/documents/') && response.url().endsWith('?view=1')),
+    row.locator('[data-document-name]').click(),
+  ]);
+  expect(opened.status()).toBe(200);
+  expect(await opened.text()).toContain('Synthetic financial evidence ' + filename);
+  await previewTab.close();
   const download = await row
     .getByRole('link', { name: 'Download', exact: true })
     .getAttribute('href');

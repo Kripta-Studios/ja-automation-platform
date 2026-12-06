@@ -109,7 +109,7 @@
   import AccountingSection from './portal/sections/AccountingSection.svelte';
   import ClientDirectorySection from './portal/sections/ClientDirectorySection.svelte';
   import AuditLogSection from './portal/sections/AuditLogSection.svelte';
-  import { documentKindText, documentSensitivityText, humanFileSize } from './portal/document-labels';
+  import { documentDetailText, documentKindText, documentSensitivityText, humanFileSize } from './portal/document-labels';
   import ProfilePasswordCard from './portal/sections/ProfilePasswordCard.svelte';
   import TeamDirectorySection, {
     type MailboxDirectoryStatus,
@@ -411,7 +411,9 @@
   function planningRecordHref(row: Row): string {
     const project = encodeURIComponent(String(row.project_id ?? ''));
     const id = encodeURIComponent(String(row.id ?? ''));
-    const date = encodeURIComponent(String(row.starts_at ?? '').slice(0, 10));
+    const date = encodeURIComponent(
+      row.starts_at ? utcToZonedLocal(String(row.starts_at), String(row.project_timezone ?? 'UTC')).slice(0, 10) : '',
+    );
     if (data.user.role === 'owner_admin')
       return `${base}/app/manage?area=planning_assignment&project=${project}&focus=${id}`;
     if (data.user.role === 'project_manager')
@@ -4516,10 +4518,17 @@
               class="invoice-row document-entry"
             >
               <div>
-                <strong
+                <a class="document-name" data-document-name
+                  target="_blank" rel="noopener noreferrer"
+                  href={`${base}/app/api/documents/${String(document.id)}?view=1`}
+                  aria-disabled={documentTransferBusy}
+                  onclick={(event) => transferPrivateDocument(event, document, 'view')}
+                  onauxclick={(event) => {
+                    if (event.button === 1) void transferPrivateDocument(event, document, 'view');
+                  }}
                   >{String(
                     document.safe_filename ?? document.original_filename ?? translate('Document'),
-                  )}</strong
+                  )}</a
                 >
                 <small
                   >{document.project_number
@@ -4531,7 +4540,17 @@
                 >
               </div>
               <div class="record-actions">
-                <span class="state-tag">{documentSensitivityText(document.sensitivity, locale)}</span>
+                <details data-document-facts>
+                  <summary class="state-tag">{documentSensitivityText(document.sensitivity, locale)} · {translate('Details')}</summary>
+                  <p>{documentDetailText('access', locale)}</p>
+                  <dl>
+                    <dt>{translate('Project')}</dt><dd>{document.project_number ?? translate('Private')}</dd>
+                    <dt>{documentDetailText('fileType', locale)}</dt><dd>{documentKindText(document.artifact_type, locale)}</dd>
+                    {#if document.byte_length != null}<dt>{documentDetailText('size', locale)}</dt><dd>{humanFileSize(document.byte_length, locale)}</dd>{/if}
+                    {#if document.owner_name}<dt>{translate('Uploader')}</dt><dd>{personDisplayName(document.owner_name)}</dd>{/if}
+                    {#if document.scan_status}<dt>{translate('Scan status')}</dt><dd>{controlledValue('status', document.scan_status)}</dd>{/if}
+                  </dl>
+                </details>
                 <a
                   class="preview-link"
                   target="_blank"
@@ -7532,7 +7551,8 @@
                 data-worker-id={String(row.worker_id)}
               >
                 <div class="planning-row-main">
-                  <strong class="planning-record-heading">{personDisplayName(row.worker_name)}</strong>
+                  <a class="planning-record-heading" data-planning-source-link href={planningRecordHref(row)}
+                    aria-label={personDisplayName(row.worker_name) + ' · ' + row.project_number + ' · ' + planningWhen(row) + ' UTC'}>{personDisplayName(row.worker_name)}</a>
                   <span class="planning-row-project">{row.project_number} · {row.project_name}</span>
                   <small class="planning-record-detail"
                     >{planningWhen(row)} UTC{row.planned_minutes == null
@@ -8786,6 +8806,24 @@
   }
   .document-entry {
     flex-wrap: wrap;
+  }
+  [data-document-facts] {
+    max-width: 32rem;
+  }
+  [data-document-facts] summary {
+    display: list-item;
+    cursor: pointer;
+    min-height: 2.75rem;
+    align-content: center;
+  }
+  [data-document-facts] dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.3rem 0.75rem;
+  }
+  [data-document-facts] dd {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
   .document-download-feedback {
     flex: 1 1 100%;

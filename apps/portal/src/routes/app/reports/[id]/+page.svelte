@@ -143,6 +143,8 @@
   const submissionBlocked = $derived(
     ['REPORT_SUBMISSION_CHANGED', 'REPORT_SUBMISSION_STATE_BLOCKED'].includes(problem?.code ?? ''),
   );
+  let reportHistory: HTMLDetailsElement;
+  function openReportHistory() { if (reportHistory) reportHistory.open = true; }
   const statusForDisplay = $derived(
     problem?.code === 'REPORT_SUBMISSION_STATE_BLOCKED' && typeof problem.params.status === 'string'
       ? problem.params.status
@@ -1290,7 +1292,7 @@
     <a class="report-detail-shortcut" href="#report-attachments-title"
       >{workRound2Text(locale, 'reportAttachmentShortcut')} · {attachments.length}</a
     >
-    <a class="report-detail-shortcut" href="#change-history-title"
+    <a class="report-detail-shortcut" href="#change-history-title" onclick={openReportHistory}
       >{workRound2Text(locale, 'reportHistoryShortcut')}</a
     >
     {#if report.approval_state === 'submitted' && ['owner_admin', 'project_manager'].includes(data.user?.role ?? '')}
@@ -1315,7 +1317,11 @@
       <dl class="report-detail-context" aria-label={workRound2Text(locale, 'reportActionContext')}>
         <div>
           <dt>{t('Project')}</dt>
-          <dd>{display(report.project_number)} · {display(report.project_name)}</dd>
+          <dd>
+            {#if data.canOpenProject !== false && report.project_id}
+              <a data-report-context-project href={base + '/app/projects/' + encodeURIComponent(String(report.project_id))}>{display(report.project_number)} · {display(report.project_name)}</a>
+            {:else}{display(report.project_number)} · {display(report.project_name)}{/if}
+          </dd>
         </div>
         <div>
           <dt>{isDaily ? t('Work date') : t('Report date')}</dt>
@@ -1332,7 +1338,9 @@
       </dl>
     </div>
     <div class="detail-status-stack">
-      <span class="state-tag">{controlled('status', statusForDisplay)}</span>
+      <a class="state-tag" data-report-status-link href="#change-history-title"
+        aria-label={controlled('status', statusForDisplay) + ' · ' + t('Change history')}
+        onclick={openReportHistory}>{controlled('status', statusForDisplay)}</a>
       {#if data.detail.locked}<small class="locked-note">{t('Finalized source · read-only')}</small
         >{/if}
     </div>
@@ -2363,7 +2371,8 @@
     class="report-history-panel"
     data-history-panel
   >
-    <details class="report-history-fold" open={!fieldPerson}>
+    <details bind:this={reportHistory} class="report-history-fold"
+      open={!fieldPerson || $page.url.hash === '#change-history-title'}>
       <summary class="report-history-intro">
         <p class="form-help">{t('Immutable audit trail for this source record.')}</p>
         <span class="history-count"
@@ -2471,6 +2480,10 @@
     margin: 0.75rem 0 0;
     overflow-wrap: anywhere;
     line-height: 1.55;
+  }
+  [data-report-status-link] {
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
   }
   .report-detail-context > div {
     min-width: 0;

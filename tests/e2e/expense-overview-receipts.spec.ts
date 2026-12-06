@@ -178,6 +178,23 @@ test('owner can select all five approved receipts and operate on eligible rows f
     await page.goto(portal('/expenses?' + params));
     const overviewUrl = page.url();
     await page.goto(portal('/projects/' + project.id + '?tab=expenses&lang=en'));
+    const workerOnly = page.locator('[data-project-worker-expense-breakdown="USD"]');
+    await expect(workerOnly.locator('summary')).toContainText('120.00');
+    await workerOnly.locator('summary').press('Enter');
+    await expect(workerOnly.getByRole('link')).toHaveCount(1);
+    await expect(workerOnly.getByRole('link')).toHaveAttribute(
+      'href',
+      new RegExp('/expenses/' + usd),
+    );
+    const personUsd = page.locator(
+      '[data-person-expense-period="total"][data-person-expense-currency="USD"]',
+    );
+    await personUsd.locator('summary').press('Enter');
+    await expect(personUsd.getByRole('link')).toHaveCount(1);
+    await expect(personUsd.getByRole('link')).toHaveAttribute(
+      'href',
+      new RegExp('/expenses/' + usd),
+    );
     const projectBreakdown = page.locator('[data-project-client-expense-breakdown]');
     await expect(projectBreakdown.locator('summary')).toContainText('140.00');
     await projectBreakdown.locator('summary').press('Enter');

@@ -52,6 +52,7 @@ export type HubPersonExpenses = {
   missingReceipts: number;
   month: HubMoney[];
   total: HubMoney[];
+  receipts: Array<HubMoney & { id: string; date: string; category: string; inMonth: boolean }>;
 };
 export type HubInvoice = {
   id: string;
@@ -207,14 +208,16 @@ export function projectHubData(
   const expenseScope = ownOnly ? ' AND e.worker_id=?' : '';
   const expenseRows = sqlite
     .prepare(
-      `SELECT e.worker_id workerId,u.name name,e.currency currency,CAST(e.amount_minor AS TEXT) amount,
+      `SELECT e.id,e.category,e.worker_id workerId,u.name name,e.currency currency,CAST(e.amount_minor AS TEXT) amount,
               e.spent_on spentOn,e.approval_state state,e.receipt_document_id receipt,
               COALESCE(e.receipt_required,0) receiptRequired
          FROM ${currentExpenseSql(sqlite)} e JOIN user u ON u.id=e.worker_id
         WHERE e.project_id=?${expenseScope} AND e.approval_state NOT IN ('rejected','void')
-        ORDER BY u.name`,
+        ORDER BY u.name,e.spent_on DESC,e.id`,
     )
     .all(projectId, ...scopeArgs) as Array<{
+    id: string;
+    category: string;
     workerId: string;
     name: string;
     currency: string;
@@ -239,6 +242,10 @@ export function projectHubData(
     missingReceipts: rows.filter((row) => !row.receipt).length,
     month: sumByCurrency(rows.filter((row) => inMonth(row) && row.state !== 'draft')),
     total: sumByCurrency(rows),
+    receipts: ownOnly ? [] : rows.map(row => ({
+      id: row.id, date: row.spentOn, category: row.category, currency: row.currency,
+      amountMinor: row.amount, inMonth: inMonth(row) && row.state !== 'draft',
+    })),
   }));
 
   const pendingSql = (table: string, worker: string) =>

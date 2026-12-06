@@ -32,7 +32,7 @@
   import { utcToZonedLocal, zoneLabel } from '$lib/portal/zoned-time';
   import ProjectHubLifecycle from '$lib/portal/sections/ProjectHubLifecycle.svelte';
   import { clientBillingIssues, clientBillingIssueText } from '$lib/portal/client-billing-issues';
-  import type { ProjectHubData, HubMoney } from '$lib/server/project-hub';
+  import type { ProjectHubData, HubMoney, HubPersonExpenses } from '$lib/server/project-hub';
   import { useAssistantPaneRequest } from '$lib/portal/assistant/surface-request.svelte';
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
@@ -1475,6 +1475,22 @@
   });
 </script>
 
+{#snippet personExpenseTotals(person: HubPersonExpenses, period: 'month' | 'total')}
+  {#each person[period] as total (total.currency)}
+    {@const receipts = person.receipts.filter(r => r.currency === total.currency && (period === 'total' || r.inMonth))}
+    <details data-person-expense-period={period} data-person-expense-currency={total.currency}>
+      <summary>{money(total.amountMinor,total.currency)}{#if period === 'total'} · {receipts.length}{/if}</summary>
+      <ul>
+        {#each receipts as receipt (receipt.id)}
+          <li><a href={`${base}/app/expenses/${encodeURIComponent(receipt.id)}?lang=${locale}`}>{receipt.date} · {controlled('expenseCategory',receipt.category)} · {money(receipt.amountMinor,receipt.currency)}</a></li>
+        {/each}
+      </ul>
+    </details>
+  {:else}
+    <details><summary>{moneyList([])}</summary><p>{h('noExpenses')}</p></details>
+  {/each}
+{/snippet}
+
 {#snippet editableProjectFact(field: string, label: string, value: string)}
   {#if canEditProjectDetails && !commercialOnlyEdit}
     <button class="project-fact-edit" type="button" disabled={!mounted} aria-label={h('editDetails') + ' · ' + label + ' · ' + value} onclick={() => editDetailField(field)}>{value}</button>
@@ -2255,9 +2271,16 @@
               <div data-expense-total-worker-only>
                 <dt>{expenseCopy(locale, 'totalWorkerOnly')}</dt>
                 <dd>
-                  {totals.workerOnly.length
-                    ? totals.workerOnly.map((row) => money(row.amountMinor, row.currency)).join(' · ')
-                    : '—'}
+                  {#each totals.workerOnly as total (total.currency)}
+                    <details data-project-worker-expense-breakdown={total.currency}>
+                      <summary>{money(total.amountMinor, total.currency)}</summary>
+                      <ul>
+                        {#each totals.workerReceipts.filter(row => row.currency === total.currency) as receipt (receipt.id)}
+                          <li><a href={`${base}/app/expenses/${encodeURIComponent(receipt.id)}?lang=${locale}`}>{receipt.date} · {controlled('expenseCategory',receipt.category)} · {money(receipt.amountMinor,receipt.currency)}</a></li>
+                        {/each}
+                      </ul>
+                    </details>
+                  {:else}—{/each}
                 </dd>
               </div>
             </dl>
@@ -2303,8 +2326,8 @@
                       <th scope="row"
                         ><a href={expensesOverviewHref(row.workerId)}>{row.name}</a></th
                       >
-                      <td data-label={h('thisMonth')}>{moneyList(row.month)}</td>
-                      <td data-label={h('total')}>{moneyList(row.total)} · {row.count}</td>
+                      <td data-label={h('thisMonth')}>{@render personExpenseTotals(row,'month')}</td>
+                      <td data-label={h('total')}>{@render personExpenseTotals(row,'total')}</td>
                       <td data-label={h('waiting')} class:hub-warn={row.waitingCount > 0}
                         >{row.waitingCount || '—'}</td
                       >

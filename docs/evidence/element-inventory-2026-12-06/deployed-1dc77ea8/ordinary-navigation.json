@@ -1,0 +1,887 @@
+{
+  "release": "1dc77ea80d29f671ebd1d739e1c68d7ff3d77040b440556d83a87a8f0578bc16",
+  "image": "sha256:0241beed455ad4175950118369fb40b5a79513986781614ad5fd04838682ff66",
+  "scope": "Separate authenticated synthetic contexts. Original links, normal pointer, fresh source for each attempt. Per-role authenticated route and exact selector/label were checked before the click.",
+  "fromUTC": "2026-12-06T13:41:41.153Z",
+  "retryUTC": "2026-12-06T13:50:23.229Z",
+  "results": {
+    "Exact advertised destination verified": 27,
+    "Canonical Clients list reached": 3,
+    "Correct project and tab, additional query arguments differed": 3,
+    "Source occurrence could not be restored; no follow-up click": 5
+  },
+  "occurrences": [
+    {
+      "elementId": "2a79b397598fb3f1",
+      "role": "owner",
+      "route": "/expenses",
+      "selector": "#portal-main>section:nth-of-type(1)>div:nth-of-type(1)>a:nth-of-type(2)",
+      "label": "Last week",
+      "state": "initial",
+      "advertisedTarget": "/expenses?view=overview",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/expenses",
+          "destinationTab": null,
+          "destinationView": "overview",
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "f90f2e7106f06081",
+      "role": "owner",
+      "route": "/help",
+      "selector": "#guide-officesContacts>a:nth-of-type(1)",
+      "label": "Client offices and contacts",
+      "state": "initial",
+      "advertisedTarget": "/clients",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "destination differs after ordinary pointer",
+          "destination": "/projects",
+          "destinationTab": null,
+          "destinationView": "clients",
+          "destinationFragment": "",
+          "exactPath": false,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Canonical Clients list reached"
+    },
+    {
+      "elementId": "8a2ad688b41ebb85",
+      "role": "owner",
+      "route": "/projects/:id",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(3)",
+      "label": "Expenses this month USD 0.00 Total: USD 0.00",
+      "state": "initial",
+      "advertisedTarget": "/projects/:id?tab=expenses",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/:id",
+          "destinationTab": "expenses",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "71bf35298d812d5b",
+      "role": "owner",
+      "route": "/projects/:id",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/:id?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "destination differs after ordinary pointer",
+          "destination": "/projects/:id",
+          "destinationTab": null,
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": false
+        },
+        {
+          "clicked": true,
+          "result": "destination differs after ordinary pointer",
+          "destination": "/projects/:id",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": false
+        }
+      ],
+      "classification": "Correct project and tab, additional query arguments differed"
+    },
+    {
+      "elementId": "4a7e02367f4bfd89",
+      "role": "owner",
+      "route": "/projects/project-cp008-ascension",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(3)",
+      "label": "Expenses this month USD 0.00 Total: USD 0.00",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp008-ascension?tab=expenses",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp008-ascension",
+          "destinationTab": "expenses",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "090a527d3bc4da03",
+      "role": "owner",
+      "route": "/projects/project-cp008-ascension",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp008-ascension?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp008-ascension",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "462aec05ad59d6e5",
+      "role": "owner",
+      "route": "/projects/project-cp008-ascension?tab=team",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp008-ascension?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp008-ascension",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "d95334e5613459ef",
+      "role": "owner",
+      "route": "/projects/project-cp008-ascension?tab=settings",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp008-ascension?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "destination differs after ordinary pointer",
+          "destination": "/projects/project-cp008-ascension",
+          "destinationTab": "settings",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": false
+        },
+        {
+          "clicked": true,
+          "result": "destination differs after ordinary pointer",
+          "destination": "/projects/project-cp008-ascension",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": false
+        }
+      ],
+      "classification": "Correct project and tab, additional query arguments differed"
+    },
+    {
+      "elementId": "d6b610e8ef0751d4",
+      "role": "owner",
+      "route": "/projects/project-cp021-bastian-solutions",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(3)",
+      "label": "Expenses this month USD 0.00 Total: USD 0.00",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp021-bastian-solutions?tab=expenses",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "destination differs after ordinary pointer",
+          "destination": "/projects/project-cp021-bastian-solutions",
+          "destinationTab": null,
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": false
+        },
+        {
+          "clicked": true,
+          "result": "destination differs after ordinary pointer",
+          "destination": "/projects/project-cp021-bastian-solutions",
+          "destinationTab": "expenses",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": false
+        }
+      ],
+      "classification": "Correct project and tab, additional query arguments differed"
+    },
+    {
+      "elementId": "9283df4b741938fc",
+      "role": "owner",
+      "route": "/projects/project-cp021-bastian-solutions",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp021-bastian-solutions?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp021-bastian-solutions",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "c45ce674cc5f7ca2",
+      "role": "owner",
+      "route": "/projects/project-cp021-bastian-solutions?tab=team",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp021-bastian-solutions?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp021-bastian-solutions",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "e1ee1c256d72569c",
+      "role": "owner",
+      "route": "/projects/project-cp021-bastian-solutions?tab=settings",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp021-bastian-solutions?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp021-bastian-solutions",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "fce339ed4adf9a6b",
+      "role": "owner",
+      "route": "/projects/project-cp020-bbs-mexico",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(3)",
+      "label": "Expenses this month USD 0.00 Total: USD 0.00",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp020-bbs-mexico?tab=expenses",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp020-bbs-mexico",
+          "destinationTab": "expenses",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "9083e670da041b74",
+      "role": "owner",
+      "route": "/projects/project-cp020-bbs-mexico",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp020-bbs-mexico?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp020-bbs-mexico",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "42cb3df91c8dc177",
+      "role": "owner",
+      "route": "/projects/project-cp020-bbs-mexico?tab=team",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp020-bbs-mexico?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp020-bbs-mexico",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "3d24ea9cd7764325",
+      "role": "owner",
+      "route": "/projects/project-cp020-bbs-mexico?tab=settings",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp020-bbs-mexico?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp020-bbs-mexico",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "d6c7992fffa5005f",
+      "role": "owner",
+      "route": "/projects/:id?tab=team",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(5)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/:id?tab=invoices",
+      "attempts": [
+        {
+          "clicked": false,
+          "result": "label changed when the source state was restored"
+        }
+      ],
+      "classification": "Source occurrence could not be restored; no follow-up click"
+    },
+    {
+      "elementId": "d01202c770f98ce2",
+      "role": "owner",
+      "route": "/projects/:id?tab=settings",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(5)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/:id?tab=invoices",
+      "attempts": [
+        {
+          "clicked": false,
+          "result": "label changed when the source state was restored"
+        }
+      ],
+      "classification": "Source occurrence could not be restored; no follow-up click"
+    },
+    {
+      "elementId": "fcae3a03045242a8",
+      "role": "owner",
+      "route": "/projects/project-cp015-cap-automation-gmbh",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(3)",
+      "label": "Expenses this month USD 0.00 Total: USD 0.00",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp015-cap-automation-gmbh?tab=expenses",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp015-cap-automation-gmbh",
+          "destinationTab": "expenses",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "056d9d9bb3fb54c3",
+      "role": "owner",
+      "route": "/projects/project-cp015-cap-automation-gmbh",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp015-cap-automation-gmbh?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp015-cap-automation-gmbh",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "b9e7f131ba1b9906",
+      "role": "owner",
+      "route": "/projects/project-cp015-cap-automation-gmbh?tab=team",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp015-cap-automation-gmbh?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp015-cap-automation-gmbh",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "b3e817e35ea01c1a",
+      "role": "owner",
+      "route": "/projects/project-cp015-cap-automation-gmbh?tab=settings",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp015-cap-automation-gmbh?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp015-cap-automation-gmbh",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "3d20c3b67bce2ce2",
+      "role": "owner",
+      "route": "/projects/project-cp016-castor-engineering",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(3)",
+      "label": "Expenses this month USD 0.00 Total: USD 0.00",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp016-castor-engineering?tab=expenses",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp016-castor-engineering",
+          "destinationTab": "expenses",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "d8d88a975bd5abef",
+      "role": "owner",
+      "route": "/projects/project-cp016-castor-engineering",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp016-castor-engineering?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp016-castor-engineering",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "71dd9384d3c34247",
+      "role": "owner",
+      "route": "/projects/project-cp016-castor-engineering?tab=team",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp016-castor-engineering?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp016-castor-engineering",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "db868cd506ef1728",
+      "role": "owner",
+      "route": "/projects/project-cp016-castor-engineering?tab=settings",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp016-castor-engineering?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp016-castor-engineering",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "cd884d536c5f8af0",
+      "role": "owner",
+      "route": "/projects/:id?tab=billing",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(5)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/:id?tab=invoices",
+      "attempts": [
+        {
+          "clicked": false,
+          "result": "label changed when the source state was restored"
+        }
+      ],
+      "classification": "Source occurrence could not be restored; no follow-up click"
+    },
+    {
+      "elementId": "a08e7133b6b58c9a",
+      "role": "owner",
+      "route": "/projects/project-cp020-bbs-mexico?tab=billing",
+      "selector": "#portal-main>main:nth-of-type(1)>section:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Open invoices USD 0.00 0 unpaid",
+      "state": "initial",
+      "advertisedTarget": "/projects/project-cp020-bbs-mexico?tab=invoices",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/project-cp020-bbs-mexico",
+          "destinationTab": "invoices",
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "00e74a81ce7455b6",
+      "role": "owner",
+      "route": "/clients/client-008-asc",
+      "selector": "#portal-main>a:nth-of-type(1)",
+      "label": "Back",
+      "state": "initial",
+      "advertisedTarget": "/clients",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "destination differs after ordinary pointer",
+          "destination": "/projects",
+          "destinationTab": null,
+          "destinationView": "clients",
+          "destinationFragment": "",
+          "exactPath": false,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Canonical Clients list reached"
+    },
+    {
+      "elementId": "04562b8a53361247",
+      "role": "owner",
+      "route": "/clients/client-021-bastian",
+      "selector": "#portal-main>a:nth-of-type(1)",
+      "label": "Back",
+      "state": "initial",
+      "advertisedTarget": "/clients",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "destination differs after ordinary pointer",
+          "destination": "/projects",
+          "destinationTab": null,
+          "destinationView": "clients",
+          "destinationFragment": "",
+          "exactPath": false,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Canonical Clients list reached"
+    },
+    {
+      "elementId": "1604cbbbad4948d7",
+      "role": "owner",
+      "route": "/finance?view=economic",
+      "selector": "#portal-main>div:nth-of-type(2)>section:nth-of-type(1)>div:nth-of-type(1)>nav:nth-of-type(1)>a:nth-of-type(2)",
+      "label": "Team and billing conditions",
+      "state": "initial",
+      "advertisedTarget": "/projects/:id?tab=billing#project-panel-billing",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/projects/:id",
+          "destinationTab": "billing",
+          "destinationView": null,
+          "destinationFragment": "#project-panel-billing",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "236ae07fe60ad626",
+      "role": "owner",
+      "route": "/finance?view=economic",
+      "selector": "#portal-main>div:nth-of-type(2)>section:nth-of-type(1)>div:nth-of-type(1)>nav:nth-of-type(1)>a:nth-of-type(4)",
+      "label": "Collections",
+      "state": "initial",
+      "advertisedTarget": "/ledger?status=outstanding",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/ledger",
+          "destinationTab": null,
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "aab08e0750d7c16d",
+      "role": "owner",
+      "route": "/finance?view=economic",
+      "selector": "#portal-main>div:nth-of-type(2)>div:nth-of-type(2)>a:nth-of-type(1)",
+      "label": "Projects 37 Authorized project sources",
+      "state": "initial",
+      "advertisedTarget": "/finance?view=economic#finance-source-records",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/finance",
+          "destinationTab": null,
+          "destinationView": "economic",
+          "destinationFragment": "#finance-source-records",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "1a7aab142584a399",
+      "role": "owner",
+      "route": "/finance?view=economic",
+      "selector": "#portal-main>div:nth-of-type(2)>div:nth-of-type(2)>a:nth-of-type(3)",
+      "label": "Reimbursement review 13 Expected or actual reimbursement follow-up",
+      "state": "initial",
+      "advertisedTarget": "/finance?view=economic#finance-reimbursements",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/finance",
+          "destinationTab": null,
+          "destinationView": "economic",
+          "destinationFragment": "#finance-reimbursements",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "9a05572a96d2a4ec",
+      "role": "owner",
+      "route": "/finance?view=economic",
+      "selector": "#portal-main>div:nth-of-type(2)>div:nth-of-type(3)>div:nth-of-type(1)>a:nth-of-type(1)",
+      "label": "Direct Project Result $12,820.00 Margin: 69.67% Profit · Contribution after approved direct cost",
+      "state": "initial",
+      "advertisedTarget": "/finance?view=economic#finance-source-records",
+      "attempts": [
+        {
+          "clicked": false,
+          "result": "label changed when the source state was restored"
+        }
+      ],
+      "classification": "Source occurrence could not be restored; no follow-up click"
+    },
+    {
+      "elementId": "cfa5d891a04f236d",
+      "role": "chief",
+      "route": "/crew",
+      "selector": "#portal-main>a:nth-of-type(1)",
+      "label": "Back",
+      "state": "initial",
+      "advertisedTarget": "/",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "",
+          "destinationTab": null,
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "0651dd8ab8a3c67b",
+      "role": "chief",
+      "route": "/expenses",
+      "selector": "#portal-main>div:nth-of-type(2)>section:nth-of-type(1)>div:nth-of-type(1)>ul:nth-of-type(1)>li:nth-of-type(1)>div:nth-of-type(1)>p:nth-of-type(1)>a:nth-of-type(1)",
+      "label": "Meals",
+      "state": "initial",
+      "advertisedTarget": "/expenses/:id",
+      "attempts": [
+        {
+          "clicked": true,
+          "result": "advertised destination confirmed with ordinary pointer",
+          "destination": "/expenses/:id",
+          "destinationTab": null,
+          "destinationView": null,
+          "destinationFragment": "",
+          "exactPath": true,
+          "exactFragment": true,
+          "exactQuery": true
+        }
+      ],
+      "classification": "Exact advertised destination verified"
+    },
+    {
+      "elementId": "b72581c780f4719f",
+      "role": "worker",
+      "route": "/reports",
+      "selector": "#portal-main>section:nth-of-type(1)>details:nth-of-type(1)>form:nth-of-type(1)>nav:nth-of-type(1)>a:nth-of-type(1)",
+      "label": "Today",
+      "state": "after opening disclosures",
+      "advertisedTarget": "/reports?view=daily#report-panel-daily",
+      "attempts": [
+        {
+          "clicked": false,
+          "result": "source control not visible at the recorded selector"
+        }
+      ],
+      "classification": "Source occurrence could not be restored; no follow-up click"
+    }
+  ]
+}

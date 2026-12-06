@@ -40,3 +40,5 @@ The desktop period-report fixture displayed 72 approved hours and opened the sav
 | Subcontractors | Settlement totals open worker contributions. Individual expense and time amounts link to the source records. |
 
 The focused unit regressions check overdue balances after credits, the credit-only subset, and signed operands from saved financial reports. Browser coverage lives in `tests/e2e/finance-source-audit.spec.ts`. The conversion and supplier links received source-level review.
+
+The desktop production-adapter run issued a €12.50 synthetic credit, opened the credit-only subset, followed the original invoice’s applied credit to the credit document, opened the dated report entry, and reconciled the saved cost, contribution, bill candidate and invoiced totals against their visible signed components. The first local browser attempt exposed a click before the Payments handlers mounted. The controls now enable when mounting finishes. Four focused finance and snapshot unit checks also passed. [Production-adapter browser result](https://github.com/Kripta-Studios/ja-automation-platform/actions/runs/47658814153)

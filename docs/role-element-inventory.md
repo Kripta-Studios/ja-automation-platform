@@ -8,11 +8,23 @@ Chromium signed in through the ordinary login form as a synthetic owner, delegat
 
 [Filterable workbook](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/role-elements.xlsx) · [Full compressed CSV](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/elements.csv.gz) · [Totals by role](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/totals.json) · [Interactions by method](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/interactions.json) · [Representative click sequences](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/representative-clicks.json)
 
+The final workbook contains **44,082 element observations** across **175 role/view URLs**, all returning HTTP 200. Of 17,506 action observations, 2,471 received a browser pointer click and another 146 received a DOM disclosure activation. The remaining 14,889 action observations are individually marked with a reason in `actionDisposition`. The 442 plain-value gap observations are candidates for review, including original line items and values with nearby links.
+
+| Persona | Views | Elements | Pointer clicks | DOM activation only | Unclicked actions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Owner | 142 | 38,231 | 1,983 | 139 | 13,326 |
+| Worker | 15 | 2,474 | 192 | 2 | 673 |
+| Delegated crew chief | 18 | 3,377 | 296 | 5 | 890 |
+
 The `interactionEvidence` column distinguishes a browser pointer click, a native DOM disclosure activation, and a visible occurrence whose destination was exercised elsewhere. Source screens loaded the full application. Link probes preserved the source disclosure by opening the advertised address in a separate tab and comparing its path, supplied query parameters and fragment. The destination-only tab could read the server-rendered heading. Focusing a field confirms focus only.
 
 Ordinary same-tab clicks independently verified the project overview’s **Expenses this month** and **Open invoices** tiles. Both opened the requested tab and its heading in the same project. On the worker Reports screen, **Quick date filters → Today** exposed the daily panel but lost the advertised date parameters, view and fragment. [Contextual readbacks](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/contextual-clicks.json)
 
+A follow-up restored source screens for 38 previously unverified link occurrences. Ordinary pointer clicks verified 27 exact destinations and three canonical Clients redirects. Three project tiles reached the advertised project and tab with differences in additional query parameters. Five occurrences could not be restored for a click. [Per-control ordinary navigation results](evidence/element-inventory-2026-12-06/deployed-1dc77ea8/ordinary-navigation.json)
+
 The workbook deduplicates checkpoints from the same fixture by role, normalized URL, UI state, selector, kind and label. It retains the observed result with the strongest evidence for each occurrence. The audit covers the English desktop interface and screens discoverable from the seeded records. The template scope and review categories list unrepresented states, write operations, disabled actions and controls awaiting direct verification. Saving, sending, deleting, payout and external download actions require separate targeted tests.
+
+The dedicated container, internal network, temporary database, documents and remote setup scripts were removed at 14:03:10 UTC. Local transfer and credential files, exploratory browser output and the SSH forwarding listener were removed and checked. The public alias root and the canonical login both returned HTTP 200.
 
 ## Deployed image on 6 December 2026
 

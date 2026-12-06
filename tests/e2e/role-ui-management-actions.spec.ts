@@ -116,6 +116,7 @@ test('Owner changes the internal cost directly from a project assignment rate ro
   try {
     await signIn(page,'owner');
     await page.goto(portal('/finance?'+new URLSearchParams({view:'commercial',project:a.project.id,lang:'en'})));
+    await page.waitForLoadState('networkidle');
     const assignment=page.locator('[data-rate-person]').first();
     await assignment.locator('[data-rate-edit-cost]').click();
     const form=page.locator('form[data-rate-form^="cost:"]:visible');

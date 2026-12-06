@@ -45,7 +45,7 @@ def load_role(role):
     if not rows: raise ValueError(f'No observations for {role}')
     return dict(role=role,rows=list(rows.values()),screens=list(screens.values()))
 data=[load_role(role) for role in roles]
-columns = ['elementId','role','route','state','selector','context','kind','tag','inputType','label','expected','clicked','observed','status','href','ownerControl','disabled','expanded','equivalentClickId','targetRendered','publishedView','reviewClass','nearbyControls','valueType','interactionEvidence']
+columns = ['elementId','role','route','state','selector','context','kind','tag','inputType','label','expected','clicked','observed','status','href','ownerControl','disabled','expanded','equivalentClickId','targetRendered','publishedView','reviewClass','nearbyControls','valueType','interactionEvidence','actionDisposition']
 w = Workbook()
 summary = w.active
 summary.title = 'Coverage'
@@ -180,6 +180,20 @@ with gzip.open(dest/'elements.csv.gz','wt',encoding='utf-8-sig',newline='') as s
             elif row['inputType']=='submit': interaction='Submission not performed'
             else: interaction='Action not exercised in this state'
             row['interactionEvidence']=interaction
+            if kind!='action': disposition=''
+            elif row['clicked'] and row['status']=='pass': disposition='Attempted and observed'
+            elif row['clicked']: disposition='Attempted, result unverified'
+            elif row['disabled']: disposition='Disabled on this screen'
+            elif observation.startswith('Equivalent advertised'): disposition='Identical label and concrete destination were exercised elsewhere'
+            elif observation.startswith('Another control advertised'): disposition='Route and fragment represented; this control and record were not exercised'
+            elif row['inputType']=='submit': disposition='Form submission excluded from read-only census'
+            elif row['tag'] in ('input','select','textarea'): disposition='Input or selection not exercised in this state'
+            elif row['tag']=='summary' or row['expanded'] is not None: disposition='Disclosure not exercised in the captured state'
+            elif row['tag'] in ('a','area') and not row['href']: disposition='No in-scope normalized navigation target captured'
+            elif row['href']: disposition='Visible in-scope link without a direct attempt'
+            else: disposition='Other visible control without a direct attempt'
+            row['actionDisposition']=disposition
+
             if row['disabled']: cls='Disabled state observed'
             elif kind=='action' and interaction=='Click verified field focus only': cls='Field focus verified, no data changed'
             elif kind=='action' and row['clicked'] and row['status']=='pass': cls='Action outcome verified'
@@ -225,7 +239,7 @@ with gzip.open(dest/'elements.csv.gz','wt',encoding='utf-8-sig',newline='') as s
             rs=[r for r in rows if r['route']==screen['route']]
             a=Counter(r['status'] for r in rs)
             routes.append([role,screen['route'],screen['http'],screen['landed'],len(rs),sum(r['clicked'] for r in rs),a['pass'],a['gap'],a['unverified'],'Collector converted SVGAnimatedString into text. This 404 is an instrumentation artifact.' if screen['route']=='/[object%20Object]' else ''])
-        decorate(sheet,[21,10,32,28,65,32,18,14,14,48,54,10,76,15,32,45,12,12,22,18,28,44,80,20,48])
+        decorate(sheet,[21,10,32,28,65,32,18,14,14,48,54,10,76,15,32,45,12,12,22,18,28,44,80,20,48,66])
 summary.append(['Total',totals['screens'],totals['rows'],totals['clicked'],totals['pass'],totals['gap'],totals['unverified'],totals['monetary or duration']])
 decorate(summary,[15,20,24,17,14,14,14,30])
 decorate(triage,[12,40,44,12,22,44,48,70])
@@ -239,5 +253,5 @@ for result in data:
     rows=result['rows']
     clicked=[r for r in rows if r['clicked']]
     dom=sum(r['observed'].startswith('DOM click') for r in clicked)
-    interaction_totals[result['role']]=dict(actions=sum(r['kind']=='action' for r in rows),actualClicked=len(clicked),pointerClick=len(clicked)-dom,domDisclosureOnly=dom,linkClickConfirmed=sum(bool(r['href']) and r['status']=='pass' for r in clicked),fieldFocusVerified=sum(r['observed'].startswith('Field received') for r in clicked),explicitEquivalent=sum(r['observed'].startswith('Equivalent advertised') and not r['clicked'] for r in rows),routeTemplateSampled=sum(r['observed'].startswith('Another control advertised') and not r['clicked'] for r in rows),http=dict(Counter(r['http'] for r in result['screens'])))
+    interaction_totals[result['role']]=dict(actions=sum(r['kind']=='action' for r in rows),actualClicked=len(clicked),unclickedActions=sum(r['kind']=='action' and not r['clicked'] for r in rows),actionDisposition=dict(Counter(r['actionDisposition'] for r in rows if r['kind']=='action')),pointerClick=len(clicked)-dom,domDisclosureOnly=dom,linkClickConfirmed=sum(bool(r['href']) and r['status']=='pass' for r in clicked),fieldFocusVerified=sum(r['observed'].startswith('Field received') for r in clicked),explicitEquivalent=sum(r['observed'].startswith('Equivalent advertised') and not r['clicked'] for r in rows),routeTemplateSampled=sum(r['observed'].startswith('Another control advertised') and not r['clicked'] for r in rows),http=dict(Counter(r['http'] for r in result['screens'])))
 (dest/'interactions.json').write_text(json.dumps(interaction_totals,indent=2)+'\n',encoding='utf-8')

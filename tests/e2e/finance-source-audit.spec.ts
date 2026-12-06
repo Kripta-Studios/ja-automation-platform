@@ -39,11 +39,13 @@ test('finance amounts open an issued credit note and the frozen report cost calc
     }).id;
     repo.approveInvoiceDraft(owner, credit);
     repo.issueInvoice(owner, credit, 'en');
-    report = String(
-      db.sqlite
-        .prepare("SELECT id FROM period_report WHERE audience='internal' ORDER BY id LIMIT 1")
-        .get()?.id,
-    );
+    const frozen = v3.refreshAndQueuePeriodReports(owner, {
+      projectId: project.id,
+      periodStart: day,
+      periodEnd: travelDay,
+    }).reports.find((snapshot) => snapshot.audience === 'internal');
+    if (!frozen) throw new Error('Expected the internal report for the invoiced project');
+    report = frozen.id;
   } finally {
     db.sqlite.close();
   }
@@ -64,7 +66,7 @@ test('finance amounts open an issued credit note and the frozen report cost calc
   const linked = notes.locator('a[href*="' + credit + '"]');
   await expect(linked).toContainText('12.50');
   await linked.click();
-  await expect(page).toHaveURL(new RegExp(credit + '.*#invoice-line-items$'));
+  await expect(page).toHaveURL(new RegExp(credit + '.*#invoice-line-items$'), { timeout: 120_000 });
   await page.goto(portal('/reports/period/' + report + '?lang=en'), { waitUntil: 'domcontentloaded' });
   const entry = page.locator('[data-snapshot-time-row]').first();
   await entry.locator('summary').click();

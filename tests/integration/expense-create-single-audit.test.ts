@@ -66,6 +66,18 @@ const creates = (fixture: B5LifecycleSecurityFixture) =>
     .all() as Array<{ entity_id: string; details_json: string }>;
 
 describe('expense create audit (T17 double emit)', () => {
+  it('saves a named worker refund decision through submission and rejects forged or changed decisions', async () => {
+    const f = setup();
+    const fields = { requestId: 'capture-refund-test-001', workerId: f.worker.userId,
+      reimburseWorker: 'no', submitNow: 'on' };
+    expect(await expenseActions.createExpense(event(f, fields))).toMatchObject({success:true});
+    expect(await expenseActions.createExpense(event(f, fields))).toMatchObject({success:true});
+    expect(await expenseActions.createExpense(event(f, {...fields, reimburseWorker:'yes'}))).toMatchObject({status:409});
+    expect(f.sqlite.prepare('SELECT worker_id,approval_state,reimbursement_override,commercial_classification_state FROM expense').all())
+      .toEqual([{worker_id:f.worker.userId,approval_state:'submitted',reimbursement_override:0,commercial_classification_state:'unclassified'}]);
+    context.current = {...f,principal:f.worker};
+    expect(await expenseActions.createExpense(event(f, {reimburseWorker:'yes'}))).toMatchObject({status:403});
+  });
   it('saves a worker expense with four units exactly once across retries', async () => {
     const fixture = setup();
     context.current = { ...fixture, principal: fixture.worker };

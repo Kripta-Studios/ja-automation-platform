@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Principal } from '@ja/domain';
 import { OwnerExpenseControls } from '../../packages/database/src/domains/owner/owner-expense-controls.ts';
+import { ownReimbursementSql } from '../../packages/database/src/domains/expenses/own-reimbursement.ts';
 import { AssignmentExpensePolicyRepository } from '../../packages/database/src/domains/expenses/assignment-expense-policy-repository.ts';
 import {
   AccessDeniedError,
@@ -15,6 +16,7 @@ import {
   closeB5LifecycleSecurityFixture,
   createB5LifecycleSecurityFixture,
   signInB5Principal,
+  stepUpB5Principal,
   type B5LifecycleSecurityFixture,
 } from '../fixtures/b5-lifecycle-security-fixture.js';
 
@@ -297,6 +299,28 @@ function expectOwnReimbursementOnly(row: Record<string, unknown>): void {
 }
 
 describe('Client Essential CORE-06 expense commercial classification boundary', () => {
+  it('keeps an explicit capture decision through draft edits, submission and the independent client decision', () => {
+    const value = expenseFixture();
+    const owner = stepUpB5Principal(value.sqlite, value.owner, 'capture-worker-refund-owner');
+    const finance = authenticatedFinance(value);
+    canonicalAuthority(value, finance, 'capture-worker-refund');
+    const controls = new OwnerExpenseControls(value.sqlite, {
+      classify: (principal, input) => value.repository.classifyExpenseCommercially(principal, input),
+    });
+    for (const refund of [true,false]) {
+      const {id} = value.repository.createExpense(owner, operationalExpenseInput(value),
+        value.worker.userId, undefined, {reimburseWorker: !refund});
+      const record = () => value.sqlite.prepare('SELECT version,reimbursement_override,reimbursement_amount_minor,billing_amount_minor FROM expense WHERE id=?').get(id)!;
+      expect(() => value.repository.updateExpense(value.worker,{id,version:Number(record().version),reimburseWorker:refund})).toThrow(/Finance/);
+      value.repository.updateExpense(owner,{id,version:Number(record().version),amountMinor:14000n,reimburseWorker:refund});
+      value.repository.submitExpense(value.worker,id,Number(record().version));
+      expect(record()).toMatchObject({reimbursement_override:Number(refund),reimbursement_amount_minor:null});
+      expect(value.sqlite.prepare(`SELECT ${ownReimbursementSql(value.sqlite)} AS owed FROM expense e WHERE e.id=?`).get(id)?.owed).toBe(Number(refund));
+      value.repository.operationalApproveExpense(owner,id,'approved');
+      controls.applyBatch(finance,{operation:'classify',items:[{id,version:Number(record().version)}],classification:{chargeClient:!refund},reason:''});
+      expect(record()).toMatchObject({reimbursement_override:Number(refund),reimbursement_amount_minor:refund?14000:0,billing_amount_minor:refund?0:14000});
+    }
+  });
   it('rejects forged policy contradictions and foreign reimbursement at the repository boundary', () => {
     const value = expenseFixture();
     const finance = authenticatedFinance(value);

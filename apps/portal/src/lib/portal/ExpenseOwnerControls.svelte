@@ -1,6 +1,8 @@
 <script lang="ts">
   import { CURRENCIES } from '@ja/money';
   import { base } from '$app/paths';
+  import ExpenseDecisionEditor from './ExpenseDecisionEditor.svelte';
+  import type { ExpenseDecisionFacts } from '@ja/domain';
   import { goto, invalidateAll } from '$app/navigation';
   import { portalText, type PortalLocale } from '$lib/portal-i18n';
   import { expenseCategories } from '$lib/portal/expense-categories';
@@ -35,6 +37,7 @@
     fix: { action: string; href: string | null } | null;
   } | null;
   type Status = {
+    decisions?: ExpenseDecisionFacts;
     version: number;
     approvalState: string;
     classificationState?: string;
@@ -61,7 +64,7 @@
     deleteVoids: boolean;
     returnableReimbursement?: { amountMinor: string; paidOn: string };
     blocks: Record<
-      'mark_external' | 'revert_external' | 'delete' | 'reopen' | 'edit' | 'edit_and_approve',
+      'classify' | 'mark_external' | 'revert_external' | 'delete' | 'reopen' | 'edit' | 'edit_and_approve',
       Block
     >;
     draftInvoice: { invoiceId: string; label: string; releasable: boolean } | null;
@@ -184,7 +187,7 @@
         ? minorToInputText(record.unit_amount_minor, record.currency)
         : savedAmount;
     chargeTouched = false;
-    editReimburseWorker = '';
+    editReimburseWorker = status.decisions?.reimburseWorker == null ? '' : status.decisions.reimburseWorker ? 'yes' : 'no';
     editCharge = status.approvalState === 'approved' && status.classificationState === 'unclassified' ? '' : record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable';
   });
 
@@ -409,7 +412,7 @@
         description: editDescription.trim(),
         ...amounts,
         currency: editCurrency,
-        ...(editReimburseWorker ? { reimburseWorker: editReimburseWorker === 'yes' } : {}),
+        ...(editReimburseWorker && (editReimburseWorker==='yes') !== status.decisions?.reimburseWorker ? {reimburseWorker:editReimburseWorker==='yes'} : {}),
         ...(editCharge && (chargeTouched || editCharge !==
         (record.client_treatment === 'non_billable' ? 'non_billable' : 'reimbursable'))
           ? { clientTreatment: editCharge }
@@ -542,6 +545,12 @@
   aria-labelledby="owner-expense-controls-title"
 >
   <h2 id="owner-expense-controls-title">{isOwner ? c('titleOwner') : c('titleFinance')}</h2>
+  {#if status.decisions && (isOwner || role === 'finance_admin') && form !== 'edit' && ['approved','locked'].includes(status.approvalState)}
+    <ExpenseDecisionEditor {id} version={status.version} {workerName} facts={status.decisions} {locale}
+      locked={Boolean(status.blocks.classify || status.draftInvoice)} onSaved={async () => {
+        if (onchanged) onchanged('classify'); else await invalidateAll();
+      }} />
+  {/if}
   {#if done}<p class={showFollowUp ? 'eoc-done' : 'visually-hidden'} role="status" data-owner-expense-status>{done}</p>{/if}
 
   {#if isOwner && status.returnableReimbursement}
@@ -789,15 +798,15 @@
             >
             {#if record.client_treatment !== 'all_in' && !proposes}
               <label
-                ><span>{c('charge')}</span><select bind:value={editCharge} onchange={() => (chargeTouched = true)}>
+                ><span>{c('chargeCustomer')}</span><select bind:value={editCharge} onchange={() => (chargeTouched = true)}>
                   {#if status.classificationState === 'unclassified'}<option value="">{c('keepDecision')}</option>{/if}
                   <option value="reimbursable">{c('chargeYes')}</option>
                   <option value="non_billable">{c('chargeNo')}</option>
                 </select></label
               >
             {/if}
-            {#if isOwner && status.approvalState === 'approved' && !proposes}
-              <label><span>{c('refundWorker')}</span><select bind:value={editReimburseWorker}>
+            {#if isOwner && status.decisions && ['draft','submitted','needs_changes','approved'].includes(status.approvalState) && !proposes}
+              <label><span>{workerName ? c('namedRefund',{name:workerName}) : c('refundWorker')}</span><select data-owner-worker-decision bind:value={editReimburseWorker} disabled={status.decisions.payer!=='worker' || status.decisions.settled}>
                 <option value="">{c('keepDecision')}</option>
                 <option value="yes">{c('decisionYes')}</option><option value="no">{c('decisionNo')}</option>
               </select></label>

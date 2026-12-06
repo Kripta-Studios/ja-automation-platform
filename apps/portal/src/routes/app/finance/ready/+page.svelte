@@ -1,11 +1,41 @@
 <script lang="ts">
+  import { invalidateAll } from '$app/navigation';
+  import ProjectRecordEditSheet from '$lib/portal/sections/ProjectRecordEditSheet.svelte';
   import { base } from '$app/paths';
+  import { translateControlledValue } from '$lib/i18n/controlled-values';
   import { paymentMoney } from '$lib/portal/payment-money';
-  import { readyDetailHref, readyDetailCopy } from '$lib/portal/ready-detail';
+  import { READY_SELECTION_LIMIT } from '$lib/portal/ready-selection';
+  import { readyInvoiceHref, readyDetailCopy } from '$lib/portal/ready-detail';
   import type { PageData } from './$types';
   let { data }: { data: PageData } = $props();
   const locale = $derived(data.locale === 'es' ? 'es' : data.locale === 'pt' ? 'pt' : 'en');
   const copy = $derived(readyDetailCopy[locale]);
+  type Source = Extract<PageData, { kind: 'project' }>['sources'][number];
+  let choices = $state<Record<string, string[]>>({});
+  let editing = $state<{
+    project: string;
+    row: Source;
+    rows: Source[];
+    kind: 'hours' | 'expenses';
+  } | null>(null);
+  const choiceKey = (row: Source) => JSON.stringify([row.type, row.id, row.version, row.amount]);
+  function selectedRows(project: string, rows: Source[]): Source[] {
+    const saved = choices[project];
+    if (!saved) return rows;
+    const keys = new Set(saved);
+    return rows.filter((row) => keys.has(choiceKey(row)));
+  }
+  function toggleRow(project: string, rows: Source[], row: Source, checked: boolean) {
+    const key = choiceKey(row);
+    const others = selectedRows(project, rows).map(choiceKey).filter(candidate => candidate !== key);
+    choices[project] = checked ? [...others, key] : others;
+  }
+  async function sourceChanged() {
+    if (editing) toggleRow(editing.project, editing.rows, editing.row, false);
+    await invalidateAll();
+  }
+  const hours = (minutes: number) =>
+    new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(minutes / 60);
   const fmt = (minor: string, currency: string) => paymentMoney(minor, currency, locale);
   function sourceLabel(type: string) {
     switch (type) {
@@ -25,70 +55,253 @@
 </script>
 
 <svelte:head><title>{copy.title} · J&amp;A</title></svelte:head>
+{#snippet projectRows(
+  id: string,
+  name: string,
+  currency: string,
+  amount: string,
+  rows: Source[],
+  expanded: boolean,
+)}
+  {@const selectable = rows.filter((row) => row.canSelectForInvoice)}
+  {@const selected = selectedRows(id, selectable)}
+  {@const selectedKeys = new Set(selected.map(choiceKey))}
+  {@const invoiceHref = data.canCreateInvoice
+    ? readyInvoiceHref(base, locale, id, currency, selected)
+    : ''}
+  {@const selectedTotal = selected
+    .reduce((total, row) => total + BigInt(row.amount), 0n)
+    .toString()}
+  <article class="ready-project" data-ready-project={id}>
+    <header>
+      <h3 id={`ready-heading-${id}`}>
+        <a href={`${base}/app/projects/${encodeURIComponent(id)}?lang=${locale}`}>{name}</a>
+      </h3>
+      <strong>{fmt(amount, currency)}</strong>
+    </header>
+    <details open={expanded}>
+      <summary>{copy.items} ({rows.length})</summary>
+      {#if rows.length}
+        {#if data.canCreateInvoice}
+          {#if selectable.length !== rows.length}<p>{copy.selectSourcesOnly}</p>{/if}
+          <label class="ready-check">
+            <input
+              type="checkbox"
+              disabled={!selectable.length}
+              data-ready-select-all={id}
+              checked={selectable.length > 0 && selected.length === selectable.length}
+              indeterminate={selected.length > 0 && selected.length < selectable.length}
+              onchange={(event) =>
+                (choices[id] = event.currentTarget.checked ? selectable.map(choiceKey) : [])}
+            />
+            {copy.selectAll}
+          </label>
+        {/if}
+        <div class="table-wrap">
+          <table>
+            <caption>{copy.items} · {name}</caption>
+            <thead
+              ><tr>
+                {#if data.canCreateInvoice}<th scope="col">{copy.select}</th>{/if}
+                <th scope="col">{copy.day}</th><th scope="col">{copy.source}</th>
+                <th scope="col">{copy.person}</th><th scope="col">{copy.amount}</th>
+              </tr></thead
+            >
+            <tbody>
+              {#each rows as row}
+                {@const href = recordHref(row.type, row.id)}
+                <tr data-ready-source={row.id}>
+                  {#if data.canCreateInvoice}
+                    <td
+                      ><input
+                        type="checkbox"
+                        aria-label={`${copy.select} · ${sourceLabel(row.type)} · ${row.day} · ${row.worker} · ${fmt(row.amount, currency)}`}
+                        disabled={!row.canSelectForInvoice}
+                        checked={selectedKeys.has(choiceKey(row))}
+                        onchange={(event) =>
+                          toggleRow(id, selectable, row, event.currentTarget.checked)}
+                      /></td
+                    >
+                  {/if}
+                  <td>{row.day}</td>
+                  <td>
+                    {#if href}<a {href}>{sourceLabel(row.type)}</a>{:else}{sourceLabel(
+                        row.type,
+                      )}{/if}
+                    {#if row.description}
+                      {' · '}{row.description}{/if}
+                    {#if row.type === 'time' || row.type === 'minimum_top_up'}
+                      {#each row.rates as rate}
+                        <small
+                          >{#if rate.category}{translateControlledValue(
+                              locale,
+                              'timeCategory',
+                              rate.category,
+                            )} ·
+                          {/if}{hours(rate.minutes)} h{#if rate.rateMinor !== null}
+                            {' · '}{fmt(rate.rateMinor, currency)}
+                            {rate.rateBasis === 'daily'
+                              ? copy.daily
+                              : rate.rateBasis === 'weekly'
+                                ? copy.weekly
+                                : rate.rateBasis === 'hourly'
+                                  ? copy.hourly
+                                  : ''}{/if}</small
+                        >
+                      {:else}
+                        {#if row.minutes !== null}<small
+                            >{#if row.category}{translateControlledValue(
+                                locale,
+                                'timeCategory',
+                                row.category,
+                              )} ·
+                            {/if}{hours(row.minutes)} h</small
+                          >{/if}
+                      {/each}
+                    {:else if row.type === 'expense' && row.receiptAmountMinor !== null}
+                      {#if row.quantity !== null && row.unitAmountMinor !== null}
+                        <small
+                          >{row.quantity} × {fmt(row.unitAmountMinor, row.receiptCurrency)} = {fmt(
+                            row.receiptAmountMinor,
+                            row.receiptCurrency,
+                          )}</small
+                        >
+                      {:else if row.receiptCurrency !== currency}
+                        <small>{fmt(row.receiptAmountMinor, row.receiptCurrency)}</small>
+                      {/if}
+                    {/if}
+                    {#if data.canManageSources && (row.type === 'time' || row.type === 'expense')}
+                      <button
+                        type="button"
+                        class="text-button row-edit"
+                        data-ready-edit={row.id}
+                        onclick={() =>
+                          (editing = {
+                            project: id,
+                            row,
+                            rows: selectable,
+                            kind: row.type === 'time' ? 'hours' : 'expenses',
+                          })}
+                      >
+                        {copy.editDelete}
+                      </button>
+                    {:else if data.canManageSources && row.type === 'milestone'}
+                      <a
+                        class="row-edit"
+                        data-ready-edit={row.id}
+                        href={`${base}/app/manage?${new URLSearchParams({ area: 'project_milestone', project: id, focus: row.id, lang: locale })}`}
+                        >{copy.manageMilestone}</a
+                      >
+                    {:else if data.canManageSources && row.type === 'minimum_top_up'}
+                      <a
+                        class="row-edit"
+                        data-ready-edit={row.id}
+                        href={`${base}/app/finance?${new URLSearchParams({ view: 'commercial', project: id, lang: locale })}`}
+                        >{copy.manageMinimum}</a
+                      >
+                    {/if}
+                  </td>
+                  <td>{row.worker}</td>
+                  <td>{fmt(row.amount, currency)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {:else}<p>{copy.empty}</p>{/if}
+    </details>
+    {#if data.canCreateInvoice && rows.length}
+      <p data-ready-selected-total={id} aria-live="polite">
+        {copy.selected} · <strong>{fmt(selectedTotal, currency)}</strong>
+      </p>
+      {#if invoiceHref}
+        <a
+          class="primary-button"
+          aria-describedby={`ready-heading-${id}`}
+          data-ready-create-invoice={id}
+          href={invoiceHref}>{copy.createInvoice}</a
+        >
+      {:else}
+        {#if selected.length > READY_SELECTION_LIMIT}<p>
+            {copy.selectionLimit} · {READY_SELECTION_LIMIT}
+          </p>{:else if selected.length}<p>{copy.incompatible}</p>{/if}
+        <button type="button" class="primary-button" disabled data-ready-create-invoice={id}
+          >{copy.createInvoice}</button
+        >
+      {/if}
+    {/if}
+  </article>
+{/snippet}
+
 <section class="ready-detail">
   <h1>{copy.title}</h1>
   <p>{copy.help}</p>
   {#if data.kind === 'project'}
-    <h2>
-      <a href={`${base}/app/projects/${encodeURIComponent(data.projectId)}?lang=${locale}`}
-        >{data.name}</a
-      >
-    </h2>
-    <p><strong>{copy.total} · {fmt(data.total, data.currency)}</strong></p>
-    {#if data.sources.length}
-      <div class="table-wrap">
-        <table>
-          <caption>{copy.link} · {data.name}</caption>
-          <thead
-            ><tr
-              ><th scope="col">{copy.day}</th><th scope="col">{copy.source}</th><th scope="col"
-                >{copy.person}</th
-              ><th scope="col">{copy.amount}</th></tr
-            ></thead
-          >
-          <tbody
-            >{#each data.sources as row}
-              {@const href = recordHref(row.type, row.id)}
-              <tr
-                ><td>{row.day}</td><td
-                  >{#if href}<a {href}>{sourceLabel(row.type)}</a>{:else}{sourceLabel(
-                      row.type,
-                    )}{/if}{#if row.description}
-                    {' '}· {row.description}{/if}</td
-                ><td>{row.worker}</td><td>{fmt(row.amount, data.currency)}</td></tr
-              >
-            {/each}</tbody
-          >
-        </table>
-      </div>
-    {:else}<p>{copy.empty}</p>{/if}
+    <h2>{copy.total} · {fmt(data.total, data.currency)}</h2>
+    {@render projectRows(data.projectId, data.name, data.currency, data.total, data.sources, true)}
   {:else}
-    {#each data.groups as group}
+    {#each data.groups as group (group.currency)}
       <h2>{group.currency} · {fmt(group.total, group.currency)}</h2>
-      <table>
-        <caption>{copy.link} · {group.currency}</caption>
-        <thead><tr><th scope="col">{copy.project}</th><th scope="col">{copy.amount}</th></tr></thead
-        >
-        <tbody
-          >{#each group.projects as project}
-            <tr
-              ><th scope="row"
-                ><a href={readyDetailHref(base, locale, { project: project.id })}>{project.name}</a
-                ></th
-              ><td>{fmt(project.amount, group.currency)}</td></tr
-            >
-          {/each}</tbody
-        >
-      </table>
+      {#each group.projects as project (project.id)}
+        {@render projectRows(
+          project.id,
+          project.name,
+          group.currency,
+          project.amount,
+          project.sources,
+          group.projects.length === 1,
+        )}
+      {/each}
     {:else}<p>{copy.empty}</p>{/each}
   {/if}
 </section>
 
+{#if editing && data.canManageSources}
+  <ProjectRecordEditSheet
+    kind={editing.kind}
+    target={{ id: editing.row.id, workerName: editing.row.worker, date: editing.row.day }}
+    role="owner_admin"
+    {locale}
+    onchanged={sourceChanged}
+    onclose={() => (editing = null)}
+  />
+{/if}
+
 <style>
+  .ready-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
+  }
+  .row-edit {
+    display: block;
+    min-height: 32px;
+  }
   .ready-detail {
     padding: clamp(1rem, 3vw, 2rem);
     max-width: 72rem;
     margin-inline: auto;
+  }
+  .ready-project {
+    padding: 1rem;
+    margin-block: 0.75rem;
+    border: 1px solid var(--ja-border, #d6dae0);
+    border-radius: 0.6rem;
+  }
+  .ready-project header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  h3 {
+    margin: 0;
+  }
+  summary {
+    cursor: pointer;
+    padding-block: 0.75rem;
   }
   .table-wrap {
     overflow-x: auto;
@@ -111,5 +324,13 @@
   th:last-child {
     text-align: end;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  td small {
+    display: block;
+  }
+  .primary-button {
+    display: inline-flex;
+    margin-top: 0.5rem;
   }
 </style>

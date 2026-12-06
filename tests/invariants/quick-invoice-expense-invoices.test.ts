@@ -191,6 +191,44 @@ describe('project expense picker', () => {
     expect(expenseHolders(env, omitted)).toHaveLength(1);
     expect(expenseHolders(env, omitted)[0]!.invoice_id).not.toBe(invoiceId);
   });
+  it('omits retired receipts from the wizard and rejects stale selections and classification attempts', () => {
+    const env = setup({ include: true });
+    const ctx = env.context(env.owner);
+    const scope = { projectId: env.f.project.id, billingRuleId:env.labor.id, ...period };
+    const good = env.expense('2026-08-03',10000n);
+    const retired = env.expense('2026-08-04',2500n);
+    const original = env.expense('2026-08-05',1200n);
+    const correction = env.f.repository.createCorrectionDraft(env.worker,{
+      recordType:'expense',originalId:original,requestId:'correct-wizard-receipt',
+      reason:'Correct hotel amount',patch:{amountMinor:1400},
+    });
+    const replacement = correction.correctionId;
+    const refs = () => env.f.repository.invoiceCompositionSources(env.owner,{...scope, includeAllProjectExpenses:true}).sources;
+    const before = refs().find((row) => row.id === retired)!;
+    expect(before).toMatchObject({billingTreatment:'reimbursable_at_cost',clientChargeMinor:'2500',originalAmountMinor:'2500'});
+    env.f.sqlite.prepare("UPDATE expense SET approval_state='void' WHERE id=?").run(retired);
+    const correctedVersion = Number(env.f.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(replacement)?.version);
+    env.f.repository.submitExpense(env.worker,replacement,correctedVersion);
+    quickInvoiceSetExpenseTreatment(ctx,{projectId:scope.projectId,source:{type:'expense',id:replacement,
+      version:Number(env.f.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(replacement)?.version)},
+      treatment:'reimbursable',markupBps:0,requestKey:'classify-wizard-correction'});
+    env.f.repository.operationalApproveExpense(env.f.manager,replacement,'approved');
+    env.f.repository.financeApproveExpense(env.finance,replacement);
+    expect(refs().map((row) => row.id).sort()).toEqual([good,replacement].sort());
+    const preview = quickInvoicePreview(ctx,scope);
+    expect(preview.expenseRows.map((row) => row.ref.id).sort()).toEqual([good,replacement].sort());
+    expect(preview.subtotalMinor).toBe('11400');
+    for (const id of [retired,original,'removed-expense-id']) {
+      const explicit = {...scope,includedExpenseIds:[good,id]};
+      expect(() => quickInvoicePreview(ctx,explicit)).toThrow(/no longer available/);
+      expect(() => quickInvoiceCreate(ctx,{...explicit,expectedTotalMinor:'11400',requestKey:'stale-selection-'+id})).toThrow(/no longer available/);
+      expect(() => env.f.repository.createSelectedInvoiceDraft(env.owner,{...scope,sources:[{type:'expense',id,version:before.version}],requestKey:'stale-composer-'+id})).toThrow();
+    }
+    expect(() => quickInvoiceSetExpenseTreatment(ctx,{projectId:scope.projectId,source:{type:'expense',id:retired,version:before.version},
+      treatment:'reimbursable',markupBps:0,requestKey:'retired-classification'})).toThrow(/no longer available/);
+    expect(env.f.sqlite.prepare('SELECT COUNT(*) n FROM invoice').get()?.n).toBe(0);
+  });
+
   it('lists project receipts and creates a draft from only the checked expenses across dates', () => {
     const env = setup({ include: true });
     const retained = env.expense('2026-08-03', 1000n);

@@ -9,8 +9,11 @@ export type ExpenseSelectable = {
   amountMinor: number;
   currency: string;
   date: string;
+  workerId: string;
   workerName: string;
   ops: ExpenseBulkOp[];
+  restrictions?: Partial<Record<ExpenseBulkOp, string>>;
+  invoice?: { id: string; number: string };
 };
 
 export type ExpenseOverviewBulk = {

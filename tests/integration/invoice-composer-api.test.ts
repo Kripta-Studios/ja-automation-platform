@@ -103,10 +103,10 @@ async function post(body: unknown, origin = 'http://localhost') {
     }),
   } as never);
 }
-function time(minutes: number) {
+function time(minutes: number, workDate = '2026-08-20') {
   const row = fixture.repository.createTimeEntry(fixture.worker, {
     projectId: fixture.project.id,
-    workDate: '2026-08-20',
+    workDate,
     category: 'regular',
     minutes,
     summary: 'Actual API work',
@@ -180,6 +180,35 @@ describe('invoice composer HTTP lifecycle and boundaries', () => {
     const result = await create.json();
     expect(result).toMatchObject({ success: true, invoice: { id: expect.any(String) } });
     expect(fixture.sqlite.prepare('SELECT source_id FROM invoice_source WHERE invoice_id=? AND source_type=?').all(result.invoice.id, 'time')).toEqual([{ source_id: chosen.id }]);
+  });
+  it('invoices only the reviewed 350 and 450 charges and rolls back an amount mismatch', async () => {
+    const rows = [time(350, '2026-08-17'), time(400, '2026-08-18'), time(450, '2026-08-19')];
+    const approved = await post({ operation: 'approveSources', projectId: scope.projectId, sources: rows });
+    expect(approved.status).toBe(200);
+    const approvedRefs = (await approved.json()).sources as Array<{ type: 'time'; id: string; version: number }>;
+    const refs = [rows[0]!, rows[2]!].map(row => {
+      const current = approvedRefs.find(ref => ref.id === row.id)!;
+      return { type: 'time' as const, id: current.id, version: current.version };
+    });
+    const checked = refs.map((ref,index) => ({...ref, amountMinor: index === 0 ? '35000' : '45000'}));
+    const create = { operation:'create', requestKey:'exact-ready-350-plus-450', ...scope, sources: refs };
+    for (const expectedReady of [
+      { currency: 'USD', sources: checked },
+      { currency: 'EUR', sources: checked.map((row,i) => ({...row,amountMinor: i ? '44999' : '35001'})) },
+      { currency: 'EUR', sources: checked.slice(0,1) },
+    ]) {
+      const mismatch = await post({...create, expectedReady});
+      expect(mismatch.status).toBeGreaterThanOrEqual(400);
+      expect(fixture.sqlite.prepare('SELECT 1 FROM invoice_source WHERE source_id=?').get(rows[0]!.id)).toBeUndefined();
+    }
+    const expectedReady = {currency:'EUR', sources: checked};
+    const preview = await post({operation:'preview', ...scope, sources:refs, expectedReady});
+    expect(await preview.json()).toMatchObject({success:true, state:'ready', subtotalMinor:'80000'});
+    const response = await post({...create,expectedReady});
+    const result = await response.json();
+    expect(result).toMatchObject({success:true, invoice:{totalMinor:'80000'}});
+    expect(fixture.sqlite.prepare('SELECT source_id FROM invoice_source WHERE invoice_id=? ORDER BY source_id').all(result.invoice.id))
+      .toEqual(refs.map(ref => ref.id).sort().map(source_id => ({source_id})));
   });
   it('approves only selected pending hours and preserves exact preview/retry identity', async () => {
     const chosen = time(60);

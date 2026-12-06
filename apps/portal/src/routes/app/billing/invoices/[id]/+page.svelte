@@ -2761,6 +2761,7 @@
     {/if}
   </dialog>
   <div
+    id="invoice-line-items"
     class="invoice-document-shell"
     use:previewInteractions
     role="group"

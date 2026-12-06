@@ -53,6 +53,7 @@
     idPrefix,
     sheet = null,
     showExpenses = true,
+    showHours = true,
     showEffectiveFrom = false,
     minDate = '',
     maxDate = '',
@@ -69,6 +70,7 @@
     idPrefix: string;
     sheet?: SheetContext | null;
     showExpenses?: boolean;
+    showHours?: boolean;
     showEffectiveFrom?: boolean;
     minDate?: string;
     maxDate?: string;
@@ -91,6 +93,7 @@
     values.overtimeClientMethod || values.overtimeWorkerMethod,
   );
   $effect(() => {
+    if (!showHours) return;
     values.overtimeClientMethod = overtimeMethod;
     values.overtimeWorkerMethod = overtimeMethod;
     if (!overtimeMethod) {
@@ -210,7 +213,7 @@
     </div>
   {/if}
 
-  {#if person}
+  {#if person && showHours}
     <section class="cpwg-card" data-sheet-card="hours" aria-labelledby={`${idPrefix}-hours`}>
       <h4 id={`${idPrefix}-hours`}>{t('cardHours')}</h4>
       <div class="cpwg-pair cpwg-head" aria-hidden="true">

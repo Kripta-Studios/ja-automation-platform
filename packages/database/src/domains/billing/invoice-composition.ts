@@ -1,8 +1,9 @@
 import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-external-mark.ts';
+import { currentInvoiceExpenseSql } from './invoice-current-expense.ts';
 import { datedPolicyTable } from '../commercial/policy-dates.ts';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { Principal } from '@ja/domain';
+import { expenseDecisionFacts, type ExpenseDecisionFacts, type Principal } from '@ja/domain';
 import { isStrictIsoCalendarDate, weeklyPeriod } from '@ja/billing-engine';
 import {
   ConflictError,
@@ -29,7 +30,13 @@ export type InvoiceCompositionScope = Readonly<{
   periodEnd: string;
 }>;
 export type InvoiceCompositionInput = InvoiceCompositionScope &
-  Readonly<{ sources: readonly InvoiceCompositionSourceRef[] }>;
+  Readonly<{
+    sources: readonly InvoiceCompositionSourceRef[];
+    expectedReady?: {
+      currency: string;
+      sources: readonly (InvoiceCompositionSourceRef & { amountMinor: string })[];
+    };
+  }>;
 export type InvoiceCompositionSource = InvoiceCompositionSourceRef &
   Readonly<{
     workerId: string;
@@ -44,6 +51,10 @@ export type InvoiceCompositionSource = InvoiceCompositionSourceRef &
     remainingCurrency?: string;
     originalAmountMinor?: string;
     originalCurrency?: string;
+    decisions?: ExpenseDecisionFacts;
+    billingTreatment?: string;
+    clientChargeMinor?: string;
+    clientPaid?: boolean;
     currency: string;
     approvalState: string;
     financeAccepted: boolean;
@@ -215,7 +226,7 @@ export class InvoiceCompositionService {
       ${time ? 'r.activity_summary' : 'r.description'} summary,${time ? 'p.currency' : 'r.currency'} currency
       FROM ${table} r JOIN user u ON u.id=r.worker_id JOIN project p ON p.id=r.project_id
       WHERE r.project_id=? ${where}
-      ${time ? `AND NOT (r.invoice_id IS NULL AND ${notBilledTimeSql('r')})` : ''}
+      ${time ? `AND NOT (r.invoice_id IS NULL AND ${notBilledTimeSql('r')})` : `AND ${currentInvoiceExpenseSql('r')}`}
       ORDER BY r.${date},r.worker_id,r.id`,
       )
       .all(...params) as SourceRow[];
@@ -436,6 +447,10 @@ export class InvoiceCompositionService {
         : {
             originalAmountMinor: String(row.amount_minor),
             originalCurrency: row.currency,
+            decisions: expenseDecisionFacts(row),
+            billingTreatment: String(row.billing_treatment ?? ''),
+            clientPaid: row.who_paid === 'client',
+            ...(row.billing_amount_minor == null ? {} : { clientChargeMinor: String(row.billing_amount_minor) }),
             amountMinor: String(
               row.billing_amount_minor ?? row.project_currency_amount_minor ?? row.amount_minor,
             ),
@@ -600,7 +615,7 @@ export class InvoiceCompositionService {
       for (const ref of refs) {
         const table = ref.type === 'time' ? 'time_entry' : 'expense';
         const row = this.sqlite
-          .prepare(`SELECT project_id,version FROM ${table} WHERE id=?`)
+          .prepare(`SELECT project_id,version FROM ${table} WHERE id=? ${ref.type === 'expense' ? `AND ${currentInvoiceExpenseSql('expense')}` : ''}`)
           .get(ref.id);
         if (!row || row.project_id !== input.projectId)
           throw new ValidationError('Selected source is outside this project');
@@ -646,6 +661,39 @@ export class InvoiceCompositionService {
       );
   }
 
+  /** Compare the reviewed client charges with the actual draft inside the same transaction. */
+  private assertReadyAmounts(invoiceId: string, input: InvoiceCompositionInput) {
+    const expected = input.expectedReady;
+    if (!expected) return;
+    const invalid = () => new ReadinessError([{ code: 'selected_source_not_eligible' }]);
+    const key = (source: {type: string; id: string}) => source.type + ':' + source.id;
+    const refs = new Map(input.sources.map((ref) => [key(ref), ref]));
+    if (!refs.size || expected.sources.length !== refs.size) throw invalid();
+    const amounts = new Map<string, bigint>();
+    for (const source of expected.sources) {
+      const id = key(source);
+      if (refs.get(id)?.version !== source.version || amounts.has(id) || !/^-?\d{1,20}$/u.test(source.amountMinor)) throw invalid();
+      amounts.set(id, BigInt(source.amountMinor));
+    }
+    const invoice = this.sqlite.prepare(
+      'SELECT currency,CAST(subtotal_minor AS TEXT) subtotal FROM invoice WHERE id=?',
+    ).get(invoiceId);
+    const total = [...amounts.values()].reduce((sum, minor) => sum + minor, 0n);
+    if (invoice?.currency !== expected.currency || invoice.subtotal !== total.toString()) throw invalid();
+    const sources = this.sqlite.prepare('SELECT source_type,source_id FROM invoice_source WHERE invoice_id=?').all(invoiceId);
+    if (sources.length !== refs.size || sources.some(source => !refs.has(source.source_type + ':' + source.source_id))) throw invalid();
+    const lines = this.sqlite.prepare(
+      'SELECT source_type,source_id,CAST(subtotal_minor AS TEXT) amount FROM invoice_line WHERE invoice_id=?',
+    ).all(invoiceId);
+    const actual = new Map<string, bigint>();
+    for (const line of lines) {
+      const id = line.source_type + ':' + line.source_id;
+      if (!amounts.has(id)) throw invalid();
+      actual.set(id, (actual.get(id) ?? 0n) + BigInt(String(line.amount)));
+    }
+    for (const [id, minor] of amounts) if (actual.get(id) !== minor) throw invalid();
+  }
+
   preview(principal: Principal, input: InvoiceCompositionInput): InvoiceCompositionPreview {
     this.adapter.authorize(principal);
     const validated = this.validate(principal, input);
@@ -666,6 +714,7 @@ export class InvoiceCompositionService {
     try {
       const draft = this.adapter.draft(principal, { ...input, sources: validated.refs });
       this.assertIncluded(draft.id, validated.refs);
+      this.assertReadyAmounts(draft.id, input);
       const invoice = this.sqlite
         .prepare(
           `SELECT currency,CAST(subtotal_minor AS TEXT) subtotalMinor,CAST(tax_minor AS TEXT) taxMinor,CAST(total_minor AS TEXT) totalMinor FROM invoice WHERE id=?`,
@@ -779,6 +828,11 @@ export class InvoiceCompositionService {
       periodStart: input.periodStart,
       periodEnd: input.periodEnd,
       sources: refs,
+      ...(input.expectedReady ? {
+        expectedReady: { currency: input.expectedReady.currency, sources: [...input.expectedReady.sources]
+          .sort((a,b) => a.type.localeCompare(b.type) || a.id.localeCompare(b.id))
+          .map(({ type, id, version, amountMinor }) => ({ type, id, version, amountMinor })) },
+      } : {}),
     });
     const hash = createHash('sha256').update(payload).digest('hex');
     return runImmediateTransaction(this.sqlite, 'InvoiceComposition', () => {
@@ -806,6 +860,7 @@ export class InvoiceCompositionService {
       if (validated.reasons.length) throw new ReadinessError(validated.reasons);
       const result = this.adapter.draft(principal, { ...input, sources: refs });
       this.assertIncluded(result.id, refs);
+      this.assertReadyAmounts(result.id, input);
       this.sqlite
         .prepare(
           'INSERT INTO invoice_composition_request(request_key,payload_hash,invoice_id,created_at) VALUES(?,?,?,?)',

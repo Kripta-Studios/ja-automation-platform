@@ -185,3 +185,5 @@ export type SyncResult =
   | { outcome: 'rejected'; reason: string };
 
 export * from './worker-message-text.ts';
+
+export { expenseDecisionFacts, type ExpenseDecisionFacts } from './expense-decisions.ts';

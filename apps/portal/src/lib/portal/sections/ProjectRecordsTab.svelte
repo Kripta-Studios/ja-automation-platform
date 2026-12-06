@@ -210,6 +210,7 @@
     amountMinor: row.amountMinor ?? 0,
     currency: row.currency ?? '',
     date: row.date,
+    workerId: row.workerId,
     workerName: row.workerName,
     ops: allowed(row, [
       'classify',

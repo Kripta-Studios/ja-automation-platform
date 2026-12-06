@@ -2,6 +2,8 @@
   import { CURRENCIES } from '$lib/portal/currencies';
   import { groupIssuersForList, issuerCardCurrencies, issuerOptionLabel } from '../issuer-groups';
   import { round2Text } from '../ux-round2-copy';
+  import { readReadyComposerSelection, type ReadyComposerSelection } from '../ready-composer';
+  import { readyDetailHref, readyDetailCopy } from '../ready-detail';
   import ProjectInvoiceComposer from './ProjectInvoiceComposer.svelte';
   import InvoiceQuickCreate, { type AdvancedScope } from './InvoiceQuickCreate.svelte';
   import { invoiceActionsText } from '../invoice-actions-copy';
@@ -2924,10 +2926,24 @@
       } : null,
     };
   })();
+  let readySelection = $state<ReadyComposerSelection | null>(null);
+  let invalidReadySelection = $state(false);
   let projectHourSelection = $state<Array<{ id: string; version: number }>>([]);
   onMount(() => {
     if (!canManageBilling) return;
-    if ($page.url.searchParams.get('mode') === 'selected-hours') {
+    if ($page.url.searchParams.get('mode') === 'selected-sources') {
+      const selection = readReadyComposerSelection($page.url, window.location.hash);
+      const matchingRule = selection && activeWizardRules.some(rule =>
+        rowValue(rule, 'id') === selection.billingRuleId &&
+        rowValue(rule, 'project_id', 'projectId') === selection.projectId &&
+        rowValue(rule, 'currency') === selection.currency &&
+        ['labor','expense'].includes(rowValue(rule, 'stream_type', 'streamType')));
+      if (!selection || !matchingRule) {
+        invalidReadySelection = true;
+        return;
+      }
+      startInvoiceWizard(false, selection, [], selection);
+    } else if ($page.url.searchParams.get('mode') === 'selected-hours') {
       const encoded = new URLSearchParams(window.location.hash.slice(1)).get('hours') ?? '';
       const entries = encoded.split(',');
       if (!entries.length || entries.length > 1000) return;
@@ -2985,7 +3001,7 @@
   }
 
   async function switchInvoiceCreationMode(next: InvoiceCreationMode): Promise<void> {
-    if (next === invoiceCreationMode || recordComposerModeLocked) return;
+    if (readySelection || next === invoiceCreationMode || recordComposerModeLocked) return;
     const composer = recordComposer;
     if (!composer?.canSwitchMode()) return;
     if (next === 'whole_period') {
@@ -3012,6 +3028,7 @@
   }
 
   function openInvoiceForRule(ruleId: string, mode: InvoiceCreationMode = 'records'): void {
+    readySelection = null;
     projectHourSelection = [];
     const selectedRule = activeWizardRules.find(
       (candidate) => rowValue(candidate, 'id') === ruleId,
@@ -3279,7 +3296,9 @@
     void showSetupAction('stream');
   }
 
-  function startInvoiceWizard(departureConfirmed = false, scope?: AdvancedScope, hourRefs: typeof projectHourSelection = []): void {
+  function startInvoiceWizard(departureConfirmed = false, scope?: AdvancedScope, hourRefs: typeof projectHourSelection = [], ready: ReadyComposerSelection | null = null): void {
+    readySelection = ready;
+    invalidReadySelection = false;
     projectHourSelection = hourRefs;
     const scopeProjectId = scope?.projectId ?? projectFilter;
     invoiceScopeProjectId = scopeProjectId;
@@ -3685,6 +3704,11 @@
       >
     {/if}
   </header>
+  {#if invalidReadySelection}
+    <p role="alert">{timeReadinessText('Reopen the amount breakdown to select current records.', 'Vuelve al desglose del importe para seleccionar registros actuales.', 'Volte à composição do valor para selecionar os registos atuais.')}
+      <a href={readyDetailHref(base, locale, { project: projectFilter })}>{readyDetailCopy[locale].link}</a>
+    </p>
+  {/if}
   {#if billingProblem && !billingProblemByForm}
     <ProblemNotice
       problem={billingProblem}
@@ -4313,7 +4337,7 @@
         <button
           type="button"
           aria-pressed={invoiceCreationMode === 'whole_period'}
-          disabled={recordComposerModeLocked}
+          disabled={Boolean(readySelection) || recordComposerModeLocked}
           class:billing-section__creation-mode--active={invoiceCreationMode === 'whole_period'}
           onclick={() => void switchInvoiceCreationMode('whole_period')}
         >
@@ -4426,6 +4450,7 @@
           projectTimezone={rowValue(wizardContextProject, 'timezone')}
           {locale}
           role={String(data.user.role)}
+          {readySelection}
           initialTimeRefs={projectHourSelection}
           initialRuleId={wizardRuleId}
           initialPeriodStart={wizardPeriodStart}

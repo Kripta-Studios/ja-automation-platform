@@ -1,3 +1,4 @@
+import type { ExpenseDecisionFacts } from '@ja/domain';
 import { projectExtrasValues } from './assignment-extras-form';
 /**
  * One-screen invoice creation ("pick project + period, see the amount, create").
@@ -47,7 +48,7 @@ import { clientBillingIssues } from '../portal/client-billing-issues';
 
 import { combinedInvoiceProfit, quickInvoiceProfit, type QuickInvoiceProfit } from './invoice-profit';
 import { createHash } from 'node:crypto';
-import { canonicalJson, resolveRepeatCharges, recordAuditEvent, type RepeatCharge } from '@ja/database';
+import { currentInvoiceExpenseIds, currentInvoiceExpenseSql, canonicalJson, resolveRepeatCharges, recordAuditEvent, type RepeatCharge } from '@ja/database';
 type Context = ReturnType<typeof openPortalRepository>;
 type Row = Record<string, unknown>;
 
@@ -364,6 +365,7 @@ export type QuickInvoiceExpenseRow = {
   approvalState: string;
   classificationState: string;
   clientTreatment: string;
+  decisions?: ExpenseDecisionFacts;
   billingTreatment: string;
   markupBps: number;
   /** Treatment cannot change: the expense sits on an unissued draft or live invoice. */
@@ -579,7 +581,7 @@ export function quickInvoiceAssignmentTerms(context: Context, projectId: string)
     `SELECT m.id,u.name,m.user_id workerId,m.starts_on startsOn,m.ends_on endsOn,m.bill_to_client billable
        FROM project_member m JOIN user u ON u.id=m.user_id WHERE m.project_id=? AND m.status='active' ORDER BY u.name,m.starts_on,m.id`,
   ).all(projectId) as { id:string; name:string; workerId:string; startsOn:string; endsOn:string|null; billable:number }[];
-  return { currency, people: people.map((row) => ({...row, values: values[row.id] ?? null})) };
+  return { projectName: String(project.name), projectNumber: String(project.project_number), currency, people: people.map((row) => ({...row, values: values[row.id] ?? null})) };
 }
 export type InvoiceAssignmentTerms = ReturnType<typeof quickInvoiceAssignmentTerms>;
 
@@ -1145,6 +1147,8 @@ export function invoicePurchaseNo(invoice: Row): string | null {
 }
 
 export type QuickInvoiceInput = {
+  /** Open a held hour in the preview without selecting its source. */
+  focusHour?: string;
   repeatCharges?: readonly RepeatCharge[];
   projectId: string;
   periodStart: string;
@@ -1313,7 +1317,7 @@ const ownDraftsOf = (context: Context) =>
 
 // Undecided expenses still need a billing decision. Once classified, only customer charges
 // belong in the invoice setup, date suggestions and open expense count.
-const OPEN_CUSTOMER_EXPENSE_SQL = `(e.commercial_classification_state='unclassified'
+const OPEN_CUSTOMER_EXPENSE_SQL = `${currentInvoiceExpenseSql('e')} AND (e.commercial_classification_state='unclassified'
   OR e.billing_treatment LIKE 'reimbursable%' OR e.billing_treatment='allowance_per_diem')`;
 
 /** Same as {@link nearbyApprovedDates} for the expenses an expense stream bills. */
@@ -2036,6 +2040,12 @@ function people(
   return names;
 }
 
+function repeatDestinationIssuer(context: Context, preview: QuickInvoicePreview) {
+  return preview.issuerLegalEntityId ?? (preview.stream
+    ? context.sqlite.prepare('SELECT legal_entity_id FROM billing_rule WHERE id=?').get(preview.stream.id)?.legal_entity_id
+    : null);
+}
+
 function buildAttention(
   context: Context,
   input: QuickInvoiceInput,
@@ -2231,8 +2241,7 @@ function buildAttention(
     );
     const policies = new AssignmentExpensePolicyRepository(context.sqlite);
     const frozenReceipts = new Map<string,ReturnType<typeof repeatableInvoiceLines>>();
-    const destinationIssuer = base.preview.issuerLegalEntityId ?? (base.preview.stream
-      ? context.sqlite.prepare('SELECT legal_entity_id FROM billing_rule WHERE id=?').get(base.preview.stream.id)?.legal_entity_id : null);
+    const destinationIssuer = repeatDestinationIssuer(context, base.preview);
     for (const source of projectExpenses) {
       const holder = source.containingInvoice?.id;
       if (holder && !frozenReceipts.has(holder)) frozenReceipts.set(holder, repeatableInvoiceLines(context.sqlite,input.projectId,holder));
@@ -2275,6 +2284,7 @@ function buildAttention(
         approvalState: source.approvalState,
         classificationState: String(source.classificationState ?? ''),
         clientTreatment: String(row.client_treatment ?? ''),
+        decisions: source.decisions,
         billingTreatment: String(row.billing_treatment ?? ''),
         markupBps: Number(row.markup_bps ?? 0),
         locked: source.containingInvoice !== null || Boolean(source.rechargedToSupplier) || source.approvalState === 'locked',
@@ -2488,23 +2498,27 @@ function compute(context: Context, input: QuickInvoiceInput): Computed {
   let projected: Computed | null = null;
   const stream = preview.stream;
   if (stream && ['labor', 'expense'].includes(stream.streamType)) {
-    const allSources = [
+    const displayedSources = [
       ...context.repository.invoiceCompositionSources(context.principal, {
         projectId: input.projectId,
         billingRuleId: stream.id,
         periodStart: preview.periodStart,
         periodEnd: preview.periodEnd,
         includeAllProjectExpenses: true,
-      }).sources,
+      }, input.focusHour).sources,
     ];
+    // A linked hour outside the statement dates is shown only in the record viewer.
+    const allSources = displayedSources.filter(row => row.type !== 'time' ||
+      (row.date >= preview.periodStart && row.date <= preview.periodEnd));
+    const destinationIssuer = repeatDestinationIssuer(context, preview);
     const previousHourInvoices = new Map<string, ReturnType<typeof repeatableInvoiceLines>>();
-    hourRecords = allSources.filter(row => row.type === 'time').map(({
+    hourRecords = displayedSources.filter(row => row.type === 'time').map(({
       id,workerId,workerName,date,minutes,category,summary,approvalState,financeAccepted,billabilityState,billingState,invoicedOutside,containingInvoice,
     }) => {
       if (containingInvoice && !previousHourInvoices.has(containingInvoice.id))
         previousHourInvoices.set(containingInvoice.id, repeatableInvoiceLines(context.sqlite,input.projectId,containingInvoice.id));
       const repeatLines = (containingInvoice ? previousHourInvoices.get(containingInvoice.id) : [])?.filter(
-        line => line.sourceType === 'time' && line.sourceId === id && line.currency === preview.currency && line.issuerId === preview.issuerLegalEntityId
+        line => line.sourceType === 'time' && line.sourceId === id && line.currency === preview.currency && line.issuerId === destinationIssuer
       ).map(line => ({ invoiceId:line.invoiceId, revision:line.revision, lineId:line.lineId, description:line.description, amountMinor:line.subtotalMinor })) ?? [];
       return {id,workerId,workerName,date,minutes,category,summary,approvalState,financeAccepted,billabilityState,billingState,invoicedOutside,containingInvoice,repeatLines};
     });
@@ -2864,7 +2878,7 @@ function expensePlan(context: Context, input: QuickInvoiceInput): ExpensePlan {
       streams: arrangement.streams,
       openCount: openStreamCounts(context, input.projectId, input.periodStart, input.periodEnd).expense,
       hasProjectExpenses: Boolean(context.sqlite.prepare(
-        "SELECT 1 FROM expense WHERE project_id=? AND approval_state IN ('submitted','approved') AND invoice_id IS NULL LIMIT 1",
+        `SELECT 1 FROM expense WHERE project_id=? AND approval_state IN ('submitted','approved') AND invoice_id IS NULL AND ${currentInvoiceExpenseSql('expense')} LIMIT 1`,
       ).get(input.projectId)),
       changesSetting: convert !== null,
       changeFrom: convert ? startFor(convert) : null,
@@ -3090,8 +3104,15 @@ function mergeCompanionComponents(
   return people.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function assertCurrentReceiptSelection(context: Context, input: QuickInvoiceInput): void {
+  const ids = input.includedExpenseIds ?? [];
+  if (new Set(ids).size !== currentInvoiceExpenseIds(context.sqlite, input.projectId, ids).size)
+    throw new ConflictError('A selected expense is no longer available. Review the project expenses again.');
+}
+
 export function quickInvoicePreview(context: Context, input: QuickInvoiceInput): QuickInvoicePreview {
   authorize(context);
+  assertCurrentReceiptSelection(context,input);
   return context.repository.withRepeatCharges(input.repeatCharges, () => context.repository.withExtrasPlacement(extrasOnOf(input), () => previewWithPlacement(context, input)));
 }
 
@@ -3234,6 +3255,7 @@ function createWithPlacement(context: Context, input: CreateInput): QuickInvoice
       committed = true;
       return { ...previous.result, created: false };
     }
+    assertCurrentReceiptSelection(context,input);
     const plan = expensePlan(context, input);
     let scoped: CreateInput = input;
     if (plan.convert) {

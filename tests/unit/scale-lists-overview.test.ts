@@ -83,6 +83,19 @@ const expenseRow = (i: number, worker: number, spent = '2026-11-10', state = 'su
 describe('expenses at scale', () => {
   const rows = Array.from({ length: 300 }, (_, i) => expenseRow(i, i % 60, i % 2 ? '2026-11-10' : '2026-11-12', 'submitted', i % 5 ? 'USD' : 'EUR'));
 
+  it('carries the authorized source description and unit values into the opened expense', () => {
+    const source = { ...expenseRow(1, 1), description: 'Hotel nights', version: 3,
+      quantity: 5, unit_amount_minor: '2250', amount_minor: '11250', currency: 'USD' };
+    const params = new URLSearchParams('open=w1');
+    const opened = buildExpenseOverview([source], params, '2026-11-17').open;
+    expect(opened?.items[0]).toMatchObject({
+      description: 'Hotel nights', version: 3, quantity: 5, unit_amount_minor: '2250',
+      amount_minor: '11250', currency: 'USD',
+    });
+    const hidden = buildExpenseOverview([expenseRow(1, 1)], params, '2026-11-17').open;
+    expect(hidden?.items[0]).not.toHaveProperty('unit_amount_minor');
+  });
+
   it('overview aggregates exactly per currency, top 15 groups, one opened group paged', () => {
     const data = buildExpenseOverview(rows, new URLSearchParams('view=overview&open=w1&opage=1'), '2026-11-17');
     expect(data.count).toBe(300);

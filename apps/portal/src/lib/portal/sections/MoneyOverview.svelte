@@ -418,12 +418,8 @@
         {#if big(row.readyToInvoiceMinor) > 0n || big(row.inDraftMinor) > 0n || row.expensesWaitingCount > 0}
           {@const waitingNote = expensesNote(row.expensesWaitingCount, money(row.expensesWaitingMinor, row.currency))}
           <article class="money__card" data-money-metric="ready">
-          <svelte:element
-            this={canEdit ? 'a' : 'article'}
-            class="ready-action"
-            class:money__card--action={canEdit}
-            href={canEdit ? `${base}/app/billing?assistantSurface=invoice-create&${lang}` : undefined}
-          >
+          <a class="ready-action"
+            href={readyDetailHref(base, locale, { currency: row.currency, includeArchived: includeArchived ? '1' : '0' })}>
             <span>{t('readyToInvoice')}</span>
             {#if big(row.readyToInvoiceMinor) === 0n && waitingNote}
               <strong class="money__card-note" data-money-expenses-waiting>{waitingNote}</strong>
@@ -436,8 +432,8 @@
             {#if big(row.inDraftMinor) > 0n}<small data-money-in-draft
                 >{t('inDraft', { amount: money(row.inDraftMinor, row.currency) })}</small
               >{/if}
-          </svelte:element>
-          <a href={readyDetailHref(base, locale, { currency: row.currency, includeArchived: $page.url.searchParams.get('includeArchived') ?? '0' })}>{readyDetailCopy[locale].link}</a>
+            <span class="ready-link">{readyDetailCopy[locale].link}</span>
+          </a>
           </article>
         {/if}
       </div>
@@ -849,10 +845,7 @@
     gap: 0.2rem;
     margin-top: 0.5rem;
   }
-  .money__card--action {
-    border-color: #9fd3c7;
-    background: #f1faf7;
-  }
+  .ready-action .ready-link { color: var(--ja-link, #075e57); text-decoration: underline; }
   .money__overdue {
     color: #b42318;
     font-weight: 700;

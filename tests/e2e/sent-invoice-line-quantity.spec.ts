@@ -210,3 +210,39 @@ test('changing only safety quantity on a sent invoice regenerates its PDF and pr
     db.close();
   }
 });
+
+test('Payments currency breakdown links its EUR contribution, remaining balance and five invoice lines', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'desktop');
+  const fixture = readE2EFixturePointer();
+  const db = new DatabaseSync(fixture.databasePath);
+  try {
+    const invoice = sentInvoice(db, fixture.documentRoot);
+    const now = new Date().toISOString();
+    db.prepare(
+      "INSERT INTO payment(id,invoice_id,amount_minor,currency,received_at,reference,created_at) VALUES(?,?,2500,'EUR',?,?,?)",
+    ).run(randomUUID(), invoice.id, now, 'Synthetic EUR 25 receipt', now);
+    await signIn(page, 'owner');
+    await page.goto(portal('/ledger?lang=en'));
+    await page.locator('button[data-payments-total="EUR"]').click();
+    const contribution = page
+      .locator('[data-payments-breakdown="EUR"] li')
+      .filter({ hasText: invoice.number });
+    await expect(contribution).toContainText(/1[, .]?765[.,]00/);
+    const row = page.locator('[data-open-invoice="' + invoice.id + '"]');
+    await row.locator('[data-open-balance]').click();
+    const calculation = row.locator('[data-balance-calculation]');
+    await expect(calculation).toContainText(/1[, .]?790[.,]00/);
+    await expect(calculation).toContainText(/[-−][^0-9]*25[.,]00/);
+    await expect(calculation).toContainText(/1[, .]?765[.,]00/);
+    await expect(row.locator('[data-record-payment-open]')).toBeVisible();
+    await calculation.getByRole('link').click();
+    await expect(page).toHaveURL(/#invoice-line-items$/);
+    for (const [description] of items) {
+      await expect(page.locator('#invoice-line-items')).toContainText(description);
+    }
+  } finally {
+    db.close();
+  }
+});

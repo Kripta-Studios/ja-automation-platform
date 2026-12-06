@@ -30,7 +30,13 @@ const refSchema = z
     version: z.number().int().positive(),
   })
   .strict();
-const selectionSchema = scopeSchema.extend({ sources: z.array(refSchema).min(1).max(1000) });
+const selectionSchema = scopeSchema.extend({
+  sources: z.array(refSchema).min(1).max(1000),
+  expectedReady: z.object({
+    currency: z.string().regex(/^[A-Z]{3}$/u),
+    sources: z.array(refSchema.extend({ amountMinor: z.string().regex(/^-?\d{1,20}$/u) })).min(1).max(1000),
+  }).strict().optional(),
+});
 const commandSchema = z.discriminatedUnion('operation', [
   selectionSchema.extend({ operation: z.literal('preview') }),
   selectionSchema.extend({

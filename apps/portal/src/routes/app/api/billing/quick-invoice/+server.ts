@@ -10,6 +10,7 @@ import {
   V3ValidationError,
   ValidationError,
 } from '@ja/database';
+import { allowanceRulePreview } from '$lib/server/allowance-rule-preview';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { BillingPreviewBusy, runBillingPreview } from '$lib/server/billing-preview-transaction';
 import { quickInvoiceBillTo } from '$lib/server/quick-invoice-bill-to';
@@ -46,6 +47,7 @@ const scopeSchema = z
     projectId: z.string().min(1).max(200),
     periodStart: z.iso.date(),
     periodEnd: z.iso.date(),
+    focusHour: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/u).optional(),
     customDates: z.enum(['true', 'false']).transform((value) => value === 'true').optional(),
     billingRuleId: z.string().min(1).max(200).optional(),
     /** Expenses on the same or a separate invoice ('setting' = the project's setting). */
@@ -232,7 +234,7 @@ const createSchema = z
   .strict();
 /** One request per fix; every write re-checks scope server side and returns the new preview. */
 const operationSchema = z.discriminatedUnion('operation', [
-  z.object({ operation: z.literal('preview'), ...scopeFields }).strict(),
+  z.object({ operation: z.literal('preview'), ...scopeFields, focusHour: idSchema.optional() }).strict(),
   z
     .object({
       operation: z.literal('create'),
@@ -428,6 +430,16 @@ export const GET: RequestHandler = async ({ locals, url }) => {
   let context: ReturnType<typeof openPortalRepository> | undefined;
   try {
     context = openPortalRepository(locals);
+    if (url.searchParams.get('inventory') === 'allowancePreview') {
+      const checked = z.object({
+        projectId: idSchema, assignmentId: idSchema, kind: z.enum(['per_diem','safety']),
+        effectiveFrom: z.iso.date(), periodStart: z.iso.date(), periodEnd: z.iso.date(),
+        clientRate: z.string().max(20).optional(), workerRate: z.string().max(20).optional(),
+        expectedVersion: z.string().regex(/^\d{1,9}$/u).transform(Number).optional(),
+      }).safeParse(Object.fromEntries(url.searchParams));
+      if (!checked.success) return denied(400, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
+      return json({ success: true, preview: await allowanceRulePreview(context, checked.data) }, { headers });
+    }
     if (url.searchParams.get('inventory') === 'assignmentTerms') {
       const projectId = idSchema.safeParse(url.searchParams.get('projectId'));
       if (!projectId.success) return denied(400, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
@@ -558,7 +570,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
     context = openPortalRepository(locals);
     if (command.operation === 'preview') {
       const preview = await runBillingPreview(context, current => {
-        const quote = quickInvoicePreview(current, scope);
+        const quote = quickInvoicePreview(current, { ...scope, focusHour: command.focusHour });
         return { ...quote, billTo: quickInvoiceBillTo(current, scope.projectId, quote.stream?.id ?? null) };
       });
       return json({ success: true, preview }, { headers });

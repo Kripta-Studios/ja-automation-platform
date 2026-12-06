@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import type { ExpenseDecisionFacts } from '@ja/domain';
   export type AttentionRef = { type: 'time' | 'expense'; id: string; version: number };
   export type AttentionPerson = {
     workerId: string;
@@ -65,6 +66,7 @@
   };
   export type RepeatCharge = {invoiceId: string; revision: number; lineId: string; unit?: string; confirmed: true; reason: string};
   export type ExpenseRow = {
+    decisions?: ExpenseDecisionFacts;
     repeatCharge?: {invoiceId: string; revision: number; lineId: string; amountMinor: string} | null;
     ref: AttentionRef;
     label: string;
@@ -111,6 +113,7 @@
 </script>
 
 <script lang="ts">
+  import ExpenseDecisionEditor from '../ExpenseDecisionEditor.svelte';
   /**
    * "Needs attention": the grouped checklist of the one-screen invoice. One item per
    * (fix × person), each with its fix in place. The server returns the recalculated
@@ -145,6 +148,8 @@
     repeatCharges = [],
     onRepeatCharge,
     onOpenReceipt,
+    onDecisionSaving,
+    onDecisionSaved,
     client = null,
     disabled = false,
     purchaseNo = $bindable(''),
@@ -167,6 +172,8 @@
     repeatCharges?: readonly RepeatCharge[];
     onRepeatCharge?: (change: RepeatCharge, selected: boolean) => void;
     onOpenReceipt?: () => void;
+    onDecisionSaving?: (saving: boolean) => void;
+    onDecisionSaved?: (row: ExpenseRow, change: { chargeClient?: boolean; reimburseWorker?: boolean }) => Promise<void>;
     client?: AttentionClient | null;
     disabled?: boolean;
     purchaseNo?: string;
@@ -1188,6 +1195,11 @@
           >{t('expenseLeaveOut')}</button
         >
       {/if}
+    {/if}
+    {#if row.decisions && ['owner_admin', 'finance_admin'].includes(role) && ['approved','locked'].includes(row.approvalState) && onDecisionSaved}
+      <ExpenseDecisionEditor id={row.ref.id} version={row.ref.version} workerName={row.workerName} facts={row.decisions} {locale}
+        locked={row.locked || row.approvalState === 'locked' || Boolean(row.containingInvoice || row.rechargedToSupplier)}
+        disabled={disabled || Boolean(busy)} onSaving={onDecisionSaving} onSaved={change => onDecisionSaved?.(row, change)} />
     {/if}
     {@render status(key)}
   </li>

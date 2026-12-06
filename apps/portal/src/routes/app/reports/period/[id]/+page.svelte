@@ -576,6 +576,7 @@
       hasActiveCustomerConformity &&
       signatureEvidenceStatus === 'missing',
   );
+  const savedTimeIds = $derived(new Set(timeSummary.map((item) => item.id)));
   const approvedMinutes = $derived(
     timeSummary.reduce(
       (total, item) =>
@@ -1570,7 +1571,7 @@
                   >{controlled('timeCategory', line.category)}</td
                 >
                 {#each [hours(line.actualMinutes), money(line.clientRevenueMinor), money(line.internalCostMinor), money(line.workerCompensationMinor)] as value}
-                  <td>{#if line.id}<a href={'#snapshot-row-' + String(line.id)}>{value}</a>{:else}{value}{/if}</td>
+                  <td>{#if line.id && savedTimeIds.has(line.id)}<a href={'#snapshot-row-' + String(line.id)}>{value}</a>{:else}{value}{/if}</td>
                 {/each}</tr
               >
             {:else}<tr><td colspan="7">{t('No time economics in this period.')}</td></tr>{/each}

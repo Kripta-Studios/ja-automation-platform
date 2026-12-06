@@ -211,6 +211,7 @@ test('aging totals and audit amounts lead to their contributing records', async 
   const scope = page.locator('details').filter({ has: aging }).last();
   if ((await scope.getAttribute('open')) === null) await scope.locator('summary').first().click();
   for (const key of ['netOutstanding', 'outstanding', 'credits', 'overdue']) {
+    if ((await scope.getAttribute('open')) === null) await scope.locator('summary').first().click();
     const button = aging.locator('[data-aging-metric="' + key + '"]');
     await expect(async () => {
       if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
@@ -250,4 +251,25 @@ test('aging totals and audit amounts lead to their contributing records', async 
   await event.locator('[data-audit-money-history]').first().click();
   await expect(page).toHaveURL((url) => url.searchParams.get('find') === entity);
   await expect(page.locator('details.audit-event').first()).toBeVisible();
+});
+test('customer gross balance opens the scoped source list and invoice', async ({ page }) => {
+  await signIn(page, 'owner');
+  await page.goto(portal('/ledger?lang=en&currency=USD'));
+  const gross = page
+    .locator('[data-collections-workbench] a[href*="metric=outstanding"]:visible')
+    .first();
+  const target = new URL((await gross.getAttribute('href'))!, page.url());
+  await gross.click();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get('client') === target.searchParams.get('client') &&
+      url.hash === '#aging-sources-USD',
+  );
+  const source = page.locator('#aging-sources-USD').getByRole('link').first();
+  await expect(source).toBeVisible();
+  const invoice = new URL((await source.getAttribute('href'))!, page.url());
+  await source.click();
+  await expect(page).toHaveURL(
+    (url) => url.pathname === invoice.pathname && url.hash === '#invoice-balance',
+  );
 });

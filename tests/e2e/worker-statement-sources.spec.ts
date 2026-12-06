@@ -57,11 +57,21 @@ test('worker follows statement totals and weekly hours back to their own records
     await expect(page).toHaveURL(portal(`/expenses/${expense.id}?lang=en`));
     await expect(page.locator('main')).toContainText('Worker statement lunch');
     await page.goto(portal(`/time?lang=en&mode=week&week=${day}`));
+    const categoryTotal = page.locator('[data-time-project-category-total]').filter({ has: page.locator(`a[href*="/time/${ids[0]}"]`) });
+    await categoryTotal.locator('summary').click();
+    await expect(categoryTotal.locator(`a[href*="/time/${ids[0]}"]`)).toBeVisible();
+    await expect(categoryTotal.locator(`a[href*="/time/${pending.id}"]`)).toHaveCount(0);
+    await categoryTotal.locator(`a[href*="/time/${ids[0]}"]`).click();
+    await expect(page.locator('main')).toContainText('Acceptance comparable hourly rate');
+    await page.goBack();
     await page.locator(`tfoot a[href*="day=${day}"]`).click();
     await expect(page.getByTestId('time-day-label')).toBeVisible();
     await expect(page.locator(`a[href*="/time/${ids[0]}"]`)).toBeVisible();
     await page.locator('.day-actions .week-summary a').click();
     await expect(page.getByTestId('week-total')).toBeVisible();
+    const approvals = await page.goto(portal('/approvals?lang=en'));
+    expect(approvals?.status()).toBe(403);
+    await expect(page.locator('[data-approve-all-open]')).toHaveCount(0);
   } finally {
     db.sqlite.close();
   }

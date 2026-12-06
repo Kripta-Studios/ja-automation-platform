@@ -790,14 +790,13 @@
     for (const entry of data.weekEntries ?? []) people.set(entry.workerId, entry.workerName);
     return [...people.entries()].map(([id, name]) => ({ id, name: personDisplayName(name) }));
   });
-  const weekMinutes = (workerId: string, date: string): number =>
+  const recordedDayEntries = (workerId: string, date: string) =>
     (data.weekEntries ?? [])
       .filter(
         (entry: { workerId: string; workDate: string; replaced?: boolean }) =>
           // A sent-back entry that a correction replaces is not counted twice.
           entry.workerId === workerId && entry.workDate === date && !entry.replaced,
-      )
-      .reduce((sum: number, entry: { minutes: number }) => sum + Number(entry.minutes), 0);
+      );
   // CC-3: hours the member logged himself (totals only, never what he wrote).
   const weekOwnMinutes = (workerId: string, date: string): number =>
     (data.memberOwnWeek ?? [])
@@ -1538,14 +1537,21 @@
                   <th scope="row">{person.name}</th>
                   {#each weekDays as date (date)}
                     {@const own = weekOwnMinutes(person.id, date)}
+                    {@const recorded = recordedDayEntries(person.id, date)}
+                    {@const total = recorded.reduce((sum: number, entry: { minutes: number }) => sum + Number(entry.minutes), 0)}
                     <td
                       class:is-selected={date === data.workDate}
                       class:has-draft={weekHasDraft(person.id, date)}
-                      >{weekMinutes(person.id, date)
-                        ? hm(weekMinutes(person.id, date))
-                        : own
-                          ? ''
-                          : '–'}{#if weekHasDraft(person.id, date)}<span
+                      >{#if recorded.length}
+                        <details data-crew-person-day={person.id + '|' + date}>
+                          <summary aria-label={person.name + ' · ' + dayLabel(date) + ' · ' + hm(total)}>
+                            {hm(total)}
+                          </summary>
+                          {#each recorded as entry (entry.id)}
+                            <a href={`/j-aautomation/app/crew/time/${entry.id}?lang=${locale}`}>{hm(entry.minutes)} · {entry.summary || status(entry.approvalState)}</a>
+                          {/each}
+                        </details>
+                      {:else if !own}–{/if}{#if weekHasDraft(person.id, date)}<span
                           class="draft-mark"
                           title={t('Draft, not sent yet')}>*</span
                         >{/if}{#if weekNeedsChanges(person.id, date)}<span

@@ -1678,6 +1678,7 @@
           </thead>
           <tbody>
             {#each grid as line (line.row.key)}
+              {@const total = line.cells.reduce((sum, cell) => sum + cellMinutes(cell), 0)}
               <tr>
                 <th scope="row" class="col-project">
                   <span class="project-name">{projectLabel(line.row.projectId)}</span>
@@ -1687,7 +1688,22 @@
                   <td class:is-today={days[index] === today}>{@render cellInput(line, cell, index)}</td>
                 {/each}
                 <td class="col-total">
-                  {hm(line.cells.reduce((sum, cell) => sum + cellMinutes(cell), 0))}
+                  {#if total > 0}
+                    <details data-time-project-category-total>
+                      <summary aria-label={projectLabel(line.row.projectId) + ' · ' + categoryLabel(line.row.category) + ' · ' + hm(total)}>{hm(total)}</summary>
+                      {#each line.cells.filter((cell) => cellMinutes(cell) > 0) as cell (cell.key)}
+                        {@const date = cellDate(cell)}
+                        <p>
+                          <a href={sheetHref({ mode: null, week: null, day: date, project: line.row.projectId, category: line.row.category })} onclick={leaveGuard}>
+                            {dayName(date)} · {hm(cellMinutes(cell))}
+                          </a>
+                          {#each cellEntries(line.row, date) as entry (entry.id)}
+                            <a href={`${base}/app/time/${encodeURIComponent(String(entry.id))}?lang=${locale}`} onclick={leaveGuard}>{t('openEntry')} · {hm(Number(entry.minutes))}</a>
+                          {/each}
+                        </p>
+                      {/each}
+                    </details>
+                  {:else}{hm(total)}{/if}
                 </td>
               </tr>
             {/each}

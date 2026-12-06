@@ -6,7 +6,7 @@
    * Simplified expense screen (owner request 2026-11-16: "simple as possible").
    * One "Add expense" form, one list grouped by week, one "Submit for approval"
    * action per week. Owner and Finance can specify payer and worker reimbursement
-   * on one receipt. Client treatment is decided during financial classification.
+   * on one receipt.
    */
   import { page } from '$app/stores';
   import { base } from '$app/paths';

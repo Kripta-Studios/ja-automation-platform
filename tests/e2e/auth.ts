@@ -100,14 +100,17 @@ export const portal = (value = '') => `http://127.0.0.1:4174/j-aautomation/app${
  * Sign in through the real Better Auth form used by every authenticated E2E flow.
  * Keeping this in the fixture-owned file makes role coverage explicit at each call site.
  */
-export async function signIn(page: Page, role: keyof typeof e2eCredentials): Promise<void> {
+export async function signIn(
+  page: Page,
+  role: keyof typeof e2eCredentials,
+  application = new URL(portal('')),
+): Promise<void> {
   const credentials = e2eCredentials[role];
-  await page.goto(portal('/login'));
+  await page.goto(application.href.replace(/\/$/u, '') + '/login');
   await page.waitForLoadState('networkidle');
   await page.locator('input[name="email"]').fill(credentials.email);
   await page.getByLabel('Password').fill(credentials.password);
   await page.getByRole('button', { name: 'Continue to workspace' }).click();
-  const application = new URL(portal(''));
   await page.waitForURL((url) => {
     const isApplicationRoute =
       url.origin === application.origin &&

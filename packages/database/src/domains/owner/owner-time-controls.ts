@@ -246,7 +246,9 @@ export type OwnerTimeControlStatus = Readonly<{
    * a proposal the owner approves (switch on); otherwise it is saved at once (switch off).
    */
   workerOptions?: Array<{ id: string; name: string }>;
-  projectOptions?: Array<{ id: string; name: string; workers: Array<{ id: string; name: string }> }>;
+  projectOptions?: Array<{ id: string; name: string; workers: Array<{
+    id: string; name: string; assignments: Array<{ from: string; through: string | null }>;
+  }> }>;
   backOffice?: boolean;
   backOfficeProposes?: boolean;
 }>;
@@ -1254,16 +1256,16 @@ export class OwnerTimeControls {
 
   private editProjectOptions(row: TimeRow): NonNullable<OwnerTimeControlStatus['projectOptions']> {
     const rows = this.sqlite.prepare(
-      `SELECT DISTINCT p.id, p.name, u.id AS workerId, u.name AS workerName
+      `SELECT DISTINCT p.id, p.name, u.id AS workerId, u.name AS workerName, pm.starts_on AS startsOn, pm.ends_on AS endsOn
         FROM project p LEFT JOIN project_member pm ON pm.project_id=p.id
           AND (pm.status='active' OR pm.ends_on IS NOT NULL)
-        LEFT JOIN user u ON u.id=pm.user_id AND u.status='active'
+        LEFT JOIN user u ON u.id=pm.user_id AND (u.status='active' OR (p.id=? AND u.id=?))
           AND u.role IN ('worker','owner_admin','finance_admin','project_manager')
           AND NOT EXISTS (SELECT 1 FROM supplier_user_profile sp
                           WHERE sp.user_id=u.id AND sp.profile<>'external_technician')
         WHERE p.id=? OR (p.status IN ('active','planned','paused') AND u.id IS NOT NULL)
-        ORDER BY p.name COLLATE NOCASE,p.id,u.name COLLATE NOCASE,u.id`,
-    ).all(row.project_id) as Array<{id:string; name:string; workerId:string|null; workerName:string|null}>;
+        ORDER BY p.name COLLATE NOCASE,p.id,u.name COLLATE NOCASE,u.id,pm.starts_on,pm.ends_on`,
+    ).all(row.project_id, row.worker_id, row.project_id) as Array<{id:string; name:string; workerId:string|null; workerName:string|null; startsOn:string|null; endsOn:string|null}>;
     const projects = new Map<string, NonNullable<OwnerTimeControlStatus['projectOptions']>[number]>();
     for (const item of rows) {
       let project = projects.get(item.id);
@@ -1271,7 +1273,13 @@ export class OwnerTimeControls {
         project = { id: item.id, name: item.name, workers: [] };
         projects.set(item.id, project);
       }
-      if (item.workerId && item.workerName) project.workers.push({ id: item.workerId, name: item.workerName });
+      if (!item.workerId || !item.workerName || !item.startsOn) continue;
+      let worker = project.workers.at(-1);
+      if (!worker || worker.id !== item.workerId) {
+        worker = { id: item.workerId, name: item.workerName, assignments: [] };
+        project.workers.push(worker);
+      }
+      worker.assignments.push({ from: item.startsOn, through: item.endsOn });
     }
     return [...projects.values()];
   }

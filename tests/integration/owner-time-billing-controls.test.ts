@@ -235,7 +235,7 @@ describe('Owner edit, reopen and delete of approved hours', () => {
     f.repository.assignWorker(f.owner, { projectId: destination.id, workerId: f.worker.userId, startsOn: day });
     expect(() => controls.editApprovedTime(f.owner, { ...input, workDate: '2026-11-06' })).toThrow(/destination project/);
     expect(controls.status(f.owner, id).projectOptions?.find((p) => p.id === destination.id)?.workers)
-      .toContainEqual(expect.objectContaining({ id: f.worker.userId }));
+      .toContainEqual(expect.objectContaining({ id: f.worker.userId, assignments: [{from: day, through: null}] }));
     f.sqlite.prepare("INSERT INTO report_time_link(report_type,report_id,time_entry_id) VALUES('daily',?,?)")
       .run('linked-field-report', id);
     expect(() => controls.editApprovedTime(f.owner, input)).toThrow(/daily or technical report/);

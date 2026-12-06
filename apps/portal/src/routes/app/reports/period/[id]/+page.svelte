@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity';
   import { canReviewTime, timeRangeHref } from '$lib/portal/review-links';
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
@@ -576,7 +577,7 @@
       hasActiveCustomerConformity &&
       signatureEvidenceStatus === 'missing',
   );
-  const savedTimeIds = $derived(new Set(timeSummary.map((item) => item.id)));
+  const savedTimeIds = $derived(new SvelteSet(timeSummary.map((item) => item.id)));
   const approvedMinutes = $derived(
     timeSummary.reduce(
       (total, item) =>

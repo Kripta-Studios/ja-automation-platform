@@ -52,7 +52,7 @@ test('finance amounts open an issued credit note and the frozen report cost calc
     data: e2eCredentials.owner,
   });
   expect(login.ok()).toBe(true);
-  await page.goto(portal('/ledger?lang=en'));
+  await page.goto(portal('/ledger?lang=en'), { waitUntil: 'domcontentloaded' });
   await page.locator('[data-payments-credits="EUR"]').click();
   const subset = page.locator('[data-payments-breakdown="EUR"]');
   await expect(subset.locator('a[href*="' + credit + '"]').last()).toContainText('12.50');
@@ -65,7 +65,7 @@ test('finance amounts open an issued credit note and the frozen report cost calc
   await expect(linked).toContainText('12.50');
   await linked.click();
   await expect(page).toHaveURL(new RegExp(credit + '.*#invoice-line-items$'));
-  await page.goto(portal('/reports/period/' + report + '?lang=en'));
+  await page.goto(portal('/reports/period/' + report + '?lang=en'), { waitUntil: 'domcontentloaded' });
   const entry = page.locator('[data-snapshot-time-row]').first();
   await entry.locator('summary').click();
   await expect(entry.locator('a[href*="/time/"]')).toBeVisible();

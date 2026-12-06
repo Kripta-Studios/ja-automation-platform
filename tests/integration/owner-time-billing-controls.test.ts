@@ -236,6 +236,11 @@ describe('Owner edit, reopen and delete of approved hours', () => {
     expect(() => controls.editApprovedTime(f.owner, { ...input, workDate: '2026-11-06' })).toThrow(/destination project/);
     expect(controls.status(f.owner, id).projectOptions?.find((p) => p.id === destination.id)?.workers)
       .toContainEqual(expect.objectContaining({ id: f.worker.userId }));
+    f.sqlite.prepare("INSERT INTO report_time_link(report_type,report_id,time_entry_id) VALUES('daily',?,?)")
+      .run('linked-field-report', id);
+    expect(() => controls.editApprovedTime(f.owner, input)).toThrow(/daily or technical report/);
+    expect(() => controls.editApprovedTime(f.owner, { ...input, projectId: f.project.id, workDate: '2026-11-08' })).toThrow(/daily or technical report/);
+    f.sqlite.prepare('DELETE FROM report_time_link WHERE report_id=? AND time_entry_id=?').run('linked-field-report', id);
     f.sqlite.prepare(`UPDATE time_entry SET client_hourly_override_minor=3000,client_hourly_override_currency='EUR',
       worker_hourly_override_minor=1200,worker_hourly_override_currency='EUR' WHERE id=?`).run(id);
     const saved = controls.editApprovedTime(f.owner, input);

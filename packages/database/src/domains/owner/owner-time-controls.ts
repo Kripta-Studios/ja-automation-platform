@@ -343,6 +343,7 @@ type EntryFacts = {
   /** The expense sent together with these hours in one time + meal request. */
   linkedRequestExpenseId: string | null;
   recordedByDelegate: boolean;
+  hasFieldReport: boolean;
   linkedExpenseId: string | null;
   /** A linked expense (same shift) already refunded to the worker. */
   refundedExpenseId: string | null;
@@ -730,6 +731,7 @@ export class OwnerTimeControls {
     const sourceLinks = this.idMap(
       (placeholders) =>
         `SELECT t.id,
+                EXISTS(SELECT 1 FROM report_time_link rl WHERE rl.time_entry_id=t.id) field_report,
                 (EXISTS (SELECT 1 FROM crew_time_entry_recorder c WHERE c.time_entry_id=t.id)
                  OR EXISTS (SELECT 1 FROM supplier_time_entry_recorder s WHERE s.time_entry_id=t.id)) delegated,
                 (SELECT e.id FROM expense e WHERE e.time_entry_id=t.id ORDER BY e.id LIMIT 1) expense_id
@@ -768,6 +770,7 @@ export class OwnerTimeControls {
         receiptExpenseId: receipts.get(row.id)?.expense_id ?? null,
         linkedRequestExpenseId: linkedRequests.get(row.id)?.expense_id ?? null,
         recordedByDelegate: Number(sourceLinks.get(row.id)?.delegated) === 1,
+        hasFieldReport: Number(sourceLinks.get(row.id)?.field_report) === 1,
         linkedExpenseId: sourceLinks.get(row.id)?.expense_id ?? null,
         refundedExpenseId: refunded.get(row.id)?.expense_id ?? null,
         lastEvent: events.get(row.id) ?? null,
@@ -1074,6 +1077,8 @@ export class OwnerTimeControls {
       return { ...block('locked', 'Unlink the receipt before deleting these hours.'), fix: { action: 'open_receipt', href: `/app/expenses/${enc(facts.linkedExpenseId)}` } };
     if (operation === 'delete' && facts.recordedByDelegate)
       return block('locked', 'These hours have an immutable recorder grant. Reopen the record to remove it from billing.');
+    if (operation === 'delete' && facts.hasFieldReport)
+      return block('locked', 'Remove the link in the daily or technical report before moving or deleting these hours.');
     return null;
   }
 
@@ -1838,6 +1843,8 @@ export class OwnerTimeControls {
     }
     const target = reassigned ? { ...row, worker_id: workerId, project_id: projectId } : row;
     if (reassigned || values.workDate !== row.work_date) {
+      if (facts.hasFieldReport)
+        throw this.blockedError(block('locked', 'Remove the link in the daily or technical report before moving or deleting these hours.'), row, facts, principal);
       const dateBlocked = this.newDateBlockInfo(target, values.workDate);
       if (dateBlocked) throw this.blockedError(dateBlocked, row, facts, principal);
       // The day of a refunded or jointly sent expense moves with these hours: change it there.

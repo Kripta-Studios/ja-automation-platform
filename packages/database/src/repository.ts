@@ -11927,7 +11927,11 @@ export class PortalRepository {
         signedNet,
         'adjustment',
         adjustmentId,
-        { originalInvoiceId: original.id, adjustmentType: input.adjustmentType, reason },
+        { originalInvoiceId: original.id, adjustmentType: input.adjustmentType, reason,
+          ...(input.taxMinor === undefined ? {} : { taxCorrection: {
+            net: signedNet.toString(), tax: signedTax.toString(), gross: signedAmount.toString(),
+          } }),
+        },
       );
       if (input.taxMinor !== undefined) {
         const exactBps = signedNet !== 0n && signedTax * signedNet >= 0n && (signedTax*10000n)%signedNet === 0n
@@ -14405,8 +14409,16 @@ export class PortalRepository {
       let sum = 0n;
       for (const line of lines) {
         const value = BigInt(lineTax(line) ?? 0);
-        if (value !== 0n && !taxableInvoiceHours(line))
-          throw new ConflictError(`Invoice line ${line.id} is taxed but is not an hours line`);
+        if (value !== 0n && !taxableInvoiceHours(line)) {
+          const correction = invoice.stream_type === 'adjustment' && line.source_type === 'adjustment'
+            ? JSON.parse(line.snapshot_json).taxCorrection : null;
+          const linked = correction && this.sqlite.prepare(
+            'SELECT 1 FROM invoice_adjustment WHERE id=? AND adjustment_invoice_id=?'
+          ).get(line.source_id,invoice.id);
+          if (!linked || correction.tax !== value.toString() || correction.net !== String(line.subtotal_minor)
+              || correction.gross !== String(line.gross_amount_minor) || BigInt(line.subtotal_minor) + value !== BigInt(correction.gross))
+            throw new ConflictError(`Invoice line ${line.id} is taxed but is not an hours line or verified adjustment`);
+        }
         sum += value;
       }
       if (sum !== BigInt(invoice.tax_minor))

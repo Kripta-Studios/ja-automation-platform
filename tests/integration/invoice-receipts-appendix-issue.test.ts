@@ -301,7 +301,13 @@ describe('issued expenses invoice with the receipts appendix', () => {
     f.sqlite.prepare('UPDATE invoice_line SET tax_minor=1000,tax_amount_minor=1000,tax_bps=2000,net_amount_minor=5000,gross_amount_minor=6000 WHERE invoice_id=? AND source_id=?').run(invoiceId,expenseId);
     f.sqlite.prepare('UPDATE invoice SET subtotal_minor=5000,tax_minor=1000,total_minor=6000 WHERE id=?').run(invoiceId);
     const issue=(id:string)=>{f.repository.approveInvoiceDraft(finance,id);f.repository.issueInvoice(finance,id,'en');};
-    issue(invoiceId);
+    // Import a historical rated receipt. Today's regular invoice generator applies its
+    // automatic sales tax to hours only. All correction documents below use normal issuance.
+    const historicalLine=f.sqlite.prepare('SELECT * FROM invoice_line WHERE invoice_id=? AND source_id=?').get(invoiceId,expenseId)!;
+    const issuedAt=new Date().toISOString();
+    const snapshot=JSON.stringify({invoice:{id:invoiceId,currency:'EUR',subtotal_minor:'5000',tax_minor:'1000',total_minor:'6000'},lines:[historicalLine]});
+    f.sqlite.prepare("UPDATE invoice SET state='issued',invoice_number=?,issued_at=?,snapshot_json=?,calculation_hash=? WHERE id=?").run(
+      'LEGACY-TAX-'+invoiceId,issuedAt,snapshot,createHash('sha256').update(snapshot).digest('hex'),invoiceId);
     f.repository.recordPayment(finance,{invoiceId,amountMinor:6000n,currency:'EUR',receivedAt:new Date().toISOString(),reference:'Original transfer',idempotencyKey:'rated-receipt-payment'});
     const documents=()=>listReceiptClientCorrections(f.sqlite,owner,expenseId)[0]!;
     const version=Number(f.sqlite.prepare('SELECT version FROM expense WHERE id=?').get(expenseId)!.version);

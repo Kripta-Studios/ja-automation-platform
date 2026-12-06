@@ -213,6 +213,31 @@ export type TimeOwnerControlsCopyKey = keyof typeof copy;
  * the owner-controls API) shown in the viewer's language. Keys are the exact English messages.
  */
 export const timeOwnerControlsServerCopy: Readonly<Record<string, Triple>> = {
+  'Choose an active person assigned to this project.': [
+    'Choose an active person assigned to this project.',
+    'Elige una persona activa asignada a este proyecto.',
+    'Escolha uma pessoa ativa alocada a este projeto.',
+  ],
+  'Hours linked to a recorder grant or receipt cannot be reassigned.': [
+    'Hours linked to a recorder grant or receipt cannot be reassigned.',
+    'Estas horas están vinculadas a un permiso de registro o a un recibo y no se pueden reasignar.',
+    'Estas horas estão vinculadas a uma permissão de registro ou a um recibo e não podem ser reatribuídas.',
+  ],
+  'Unlink the receipt before deleting these hours.': [
+    'Unlink the receipt before deleting these hours.',
+    'Desvincula el recibo antes de eliminar estas horas.',
+    'Desvincule o recibo antes de excluir estas horas.',
+  ],
+  'These hours have an immutable recorder grant. Reopen the record to remove it from billing.': [
+    'These hours have an immutable recorder grant. Reopen the record to remove it from billing.',
+    'Estas horas conservan el permiso de quien las registró. Reabre el registro para retirarlo de la facturación.',
+    'Estas horas preservam a permissão de quem as registrou. Reabra o registro para retirá-lo do faturamento.',
+  ],
+  'These hours belong to a correction history.': [
+    'These hours belong to a correction history.',
+    'Estas horas forman parte del historial de una corrección.',
+    'Estas horas fazem parte do histórico de uma correção.',
+  ],
   'Settlement not found': [
     'Settlement not found',
     'No se encontró la liquidación',

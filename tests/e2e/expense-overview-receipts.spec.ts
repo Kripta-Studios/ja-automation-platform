@@ -373,9 +373,7 @@ test('owner corrects a linked receipt and prepares its credit while preserving t
     const original = db.sqlite
       .prepare('select total_minor,state from invoice where id=?')
       .get(invoiceId);
-    expect(String(original?.total_minor)).toBe(
-      amounts.reduce((sum, value) => sum + value, 0n).toString(),
-    );
+    expect(String(original?.total_minor)).toBe('14000');
     expect(original?.state).toBe('partially_paid');
     await draft.click();
     await expect(page).toHaveURL(/billing\/invoices\//);

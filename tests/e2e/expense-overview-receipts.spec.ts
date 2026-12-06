@@ -131,7 +131,7 @@ test('worker opens their draft in the capture form and an approved receipt on it
     repo.operationalApproveExpense(owner, approved.id, 'approved');
     await signIn(page, 'worker');
     await page.goto(portal('/expenses?lang=en'));
-    await page.locator('[data-expense-row-open="' + draft.id + '"]').click();
+    await page.locator('[data-expense-row-amount="' + draft.id + '"]').click();
     const capture = page.locator('[data-expense-entry-surface]');
     await expect(capture.locator('[name=description]')).toHaveValue('Worker-owned draft source');
     await capture.locator('[name=description]').fill('Worker updated draft');
@@ -143,7 +143,7 @@ test('worker opens their draft in the capture form and an approved receipt on it
       description: 'Worker updated draft',
       approval_state: 'draft',
     });
-    await page.locator('[data-expense-row-open="' + approved.id + '"]').click();
+    await page.locator('[data-expense-row-amount="' + approved.id + '"]').click();
     await expect(page).toHaveURL(new RegExp('/expenses/' + approved.id));
     await expect(page.locator('[data-owner-expense-edit]')).toHaveCount(0);
   } finally {
@@ -168,6 +168,19 @@ test('owner can select all five approved receipts and operate on eligible rows f
       lang: 'en',
     });
     await page.goto(portal('/expenses?' + params));
+    await page.locator('[data-expense-total-currency="USD"]').click();
+    await expect(page.locator('[data-expense-overview-count]')).toContainText('1');
+    await expect(page.locator('a[download]').first()).toHaveAttribute('href', /currency=USD/);
+    await page.locator('[data-expense-status-filter="approved"]').click();
+    await expect(page).toHaveURL(/status=approved/);
+    await page.locator('[data-expense-overview-group] > a').click();
+    const sourceAmount = page.locator('[data-expense-row-amount="' + usd + '"]');
+    await sourceAmount.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-owner-expense-currency]')).toHaveValue('USD');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-expense-clear-currency]').click();
+    await expect(page.locator('[data-expense-overview-count]')).toContainText('5');
     await page.locator('[data-expense-overview-group] > a').click();
     const group = page.locator('[data-expense-overview-group]');
     const rows = group.locator('.ov-items li');
@@ -281,9 +294,15 @@ test('owner corrects a linked receipt and prepares its credit while preserving t
   const { db, repo, v3, finance, sent, invoiceId } = seedReceipts(info, 42);
   try {
     const id = sent[1]!;
-    v3.recordReimbursement(finance, {expenseId:id, reference:'Synthetic parking refund'});
-    repo.recordPayment(finance, {invoiceId, amountMinor:3000n, currency:'EUR',
-      receivedAt:new Date().toISOString(),reference:'Synthetic client transfer',idempotencyKey:'linked-expense-payment-'+id});
+    v3.recordReimbursement(finance, { expenseId: id, reference: 'Synthetic parking refund' });
+    repo.recordPayment(finance, {
+      invoiceId,
+      amountMinor: 3000n,
+      currency: 'EUR',
+      receivedAt: new Date().toISOString(),
+      reference: 'Synthetic client transfer',
+      idempotencyKey: 'linked-expense-payment-' + id,
+    });
     await signIn(page, 'owner');
     await page.goto(portal('/expenses/' + id + '?lang=en#owner-expense-edit'));
     const controls = page.locator('[data-owner-expense-controls]');
@@ -291,7 +310,9 @@ test('owner corrects a linked receipt and prepares its credit while preserving t
     await expect(edit.locator('[data-owner-expense-amount]')).toBeVisible();
     await edit.locator('[data-owner-expense-amount]').fill('9');
     await edit.locator('[data-correct-worker-entitlement]').fill('4');
-    await expect(edit.locator('output').filter({hasText:'Recoverable from the worker'})).toContainText('€3.00');
+    await expect(
+      edit.locator('output').filter({ hasText: 'Recoverable from the worker' }),
+    ).toContainText('€3.00');
     await edit.locator('[data-owner-expense-edit-submit]').click();
     const history = controls.locator('[data-expense-source-history]');
     await expect(history).toBeVisible();
@@ -351,6 +372,41 @@ test('owner corrects a linked receipt and prepares its credit while preserving t
         )
         .get(invoiceId, removed),
     ).toBeTruthy();
+  } finally {
+    db.sqlite.close();
+  }
+});
+
+test('owner opens a submitted receipt from its approval amount without deciding it', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'desktop');
+  const { db, repo, project, workers } = seedInvoiceProject(info, 'APPRECEIPT', 48);
+  try {
+    const item = repo.createExpense(workers[0], {
+      projectId: project.id,
+      spentOn: '2026-12-03',
+      category: 'meals',
+      vendor: 'Approval amount link',
+      description: 'Opened through approval queue',
+      currency: 'EUR',
+      amountMinor: 1750n,
+      whoPaid: 'worker',
+      receiptRequired: false,
+    });
+    repo.submitExpense(workers[0], item.id, item.version);
+    await signIn(page, 'owner');
+    await page.goto(portal('/approvals?lang=en&tab=expenses&project=' + project.id));
+    await page.locator('[data-approval-group] .aq-group-toggle').first().click();
+    const amount = page.locator('[data-approval-expense-amount="' + item.id + '"]');
+    await expect(amount).toContainText('17.50');
+    await amount.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp('/expenses/' + item.id));
+    expect(
+      db.sqlite.prepare('select approval_state from expense where id=?').get(item.id)
+        ?.approval_state,
+    ).toBe('submitted');
   } finally {
     db.sqlite.close();
   }

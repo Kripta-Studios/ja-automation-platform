@@ -36,6 +36,7 @@ export type ExpenseOverviewData = {
   worker: string;
   status: string;
   category: string;
+  currency: string;
   receipt: string;
   find: string;
   group: ExpenseOverviewGroup;

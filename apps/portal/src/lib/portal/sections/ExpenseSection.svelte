@@ -343,6 +343,11 @@
   const detailHref = (row: Row): string =>
     `${base}/app/expenses/${encodeURIComponent(text(row, 'id'))}?lang=${locale}`;
 
+  const captureRowHref = (row: Row): string =>
+    !isOwner && canEdit(row)
+      ? `${base}/app/expenses?edit=${encodeURIComponent(text(row, 'id'))}&lang=${locale}`
+      : detailHref(row);
+
   let expenseEditorTarget = $state<{ id: string; workerName: string; date: string } | null>(null);
   function openExpenseRow(row: Row): void {
     if (isOwner) {
@@ -1283,7 +1288,7 @@
                   <span class="xp-icon">{@render categoryIcon(text(row, 'category'))}</span>
                   <div class="xp-row-main">
                     <p class="xp-row-title">
-                      <a class="xp-open" data-expense-row-open={text(row, 'id')} href={detailHref(row)} onclick={(event) => openExpenseLink(event, row)}
+                      <a class="xp-open" data-expense-row-open={text(row, 'id')} href={captureRowHref(row)} onclick={(event) => openExpenseLink(event, row)}
                         >{categoryLabel(text(row, 'category'))}</a
                       >
                       {#if text(row, 'vendor')}<span class="xp-muted">· {text(row, 'vendor')}</span
@@ -1311,6 +1316,7 @@
                     {/if}
                   </div>
                   <div class="xp-row-side">
+                    <a class="xp-source-fact" data-expense-row-amount={text(row,'id')} href={captureRowHref(row)} onclick={(event)=>openExpenseLink(event,row)}>
                     <strong class="xp-amount"
                       >{money(
                         text(row, 'amount_minor'),
@@ -1322,6 +1328,7 @@
                         >{quantityLine(row)}</small
                       >{/if}
                     <StatusBadge variant={statusVariant[status]} text={c(statusLabel[status])} />
+                    </a>
                   </div>
                   {#if (status === 'needs_changes' || status === 'rejected') && text(row, 'review_note')}
                     <p class="xp-note">
@@ -2268,6 +2275,7 @@
   .xp-entry-types button[aria-pressed='true'] { border-color: var(--ja-ink, #173630); background: var(--ja-ink, #173630); color: white; }
 
   .xp-row { position: relative; }
+  .xp-source-fact { position:relative; z-index:1; display:grid; justify-items:end; color:inherit; text-decoration:underline; text-underline-offset:.15em; }
   .xp-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
   .xp-open:focus-visible::after { outline: 2px solid currentColor; outline-offset: -2px; }
   .xp-row-actions :is(a, button) { position: relative; z-index: 1; }

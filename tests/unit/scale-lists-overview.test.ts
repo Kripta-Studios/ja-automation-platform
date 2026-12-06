@@ -108,6 +108,19 @@ describe('expenses at scale', () => {
     expect(data.open?.items.length).toBe(5);
   });
 
+  it('applies the currency and status drilldowns to the same source receipts', () => {
+    const source = [
+      expenseRow(1, 1, '2026-11-10', 'approved', 'EUR'),
+      expenseRow(2, 1, '2026-11-10', 'submitted', 'EUR'),
+      expenseRow(3, 1, '2026-11-10', 'approved', 'USD'),
+    ];
+    const params = new URLSearchParams('currency=eur&status=approved&open=w1');
+    const data = buildExpenseOverview(source, params, '2026-11-17');
+    expect(data.currency).toBe('EUR');
+    expect(data.count).toBe(1);
+    expect(data.sums).toEqual([['EUR', String(source[0]!.amount_minor)]]);
+    expect(data.open?.items.map(row => row.id)).toEqual(['e1']);
+  });
   it('offers bulk selection only for the open filtered group, bounded at 200 rows', () => {
     const many = Array.from({ length: 205 }, (_, i) => expenseRow(i, 1));
     const query = new URLSearchParams('open=w1&opage=2');

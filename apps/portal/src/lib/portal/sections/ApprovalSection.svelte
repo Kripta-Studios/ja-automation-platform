@@ -1422,12 +1422,12 @@
                           {/if}
                         {:else}
                           {#if value(item.row, 'expense_currency')}
-                            <span class="aq-day-amount"
+                            <a class="aq-day-amount" data-approval-expense-amount={item.id} href={recordHref(item.row)}
                               >{money(
                                 item.row.expense_amount_minor,
                                 value(item.row, 'expense_currency'),
                                 language,
-                              )}</span
+                              )}</a
                             >
                             {#if rowEstimate(item.row)}
                               <span class="aq-estimate" data-testid="aq-expense-estimate"
@@ -1442,11 +1442,11 @@
                           {/if}
                           {#if value(item.row, 'owner_sides')}
                             <div class="aq-sides" data-testid="aq-expense-sides">
-                              {#if sideWorkerLine(item.row)}<span data-testid="aq-side-worker"
-                                  >{sideWorkerLine(item.row)}</span
+                              {#if sideWorkerLine(item.row)}<a href={recordHref(item.row)} data-testid="aq-side-worker"
+                                  >{sideWorkerLine(item.row)}</a
                                 >{/if}
-                              {#if sideClientLine(item.row)}<span data-testid="aq-side-client"
-                                  >{sideClientLine(item.row)}</span
+                              {#if sideClientLine(item.row)}<a href={recordHref(item.row)} data-testid="aq-side-client"
+                                  >{sideClientLine(item.row)}</a
                                 >{/if}
                               {#if value(item.row, 'cover_client_kind')}
                                 <span class="aq-covered" data-testid="aq-covered"

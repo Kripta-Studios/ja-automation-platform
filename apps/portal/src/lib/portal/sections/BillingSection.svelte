@@ -2512,6 +2512,7 @@
       const matchesSearch =
         !normalizedSearch ||
         [
+          rowValue(invoice, 'id'),
           rowValue(invoice, 'invoice_number', 'invoiceNumber'),
           rowValue(invoice, 'project_number', 'projectNumber'),
           rowValue(invoice, 'project_name', 'projectName'),
@@ -5565,6 +5566,7 @@
         <span>{translate('Search invoices')}</span>
         <input
           bind:value={search}
+          data-billing-invoice-search
           type="search"
           placeholder={translate('Invoice, project or period')}
         />

@@ -194,10 +194,7 @@ async function openInvoice(
 ): Promise<Locator> {
   await page.goto(portal(`/billing?view=invoices&lang=${locale}`));
   // The priority-sorted register is paginated, and its search indexes row IDs.
-  const browser = page
-    .locator('[data-billing-invoice-list]')
-    .locator('xpath=preceding-sibling::*[1]');
-  await browser.locator('input[type="search"]').fill(id);
+  await page.locator('[data-billing-invoice-search]').fill(id);
   if (viewport === 'phone-390') {
     await page.locator(`[data-billing-invoice-list] a[href="#invoice-${id}"]`).click();
   } else {

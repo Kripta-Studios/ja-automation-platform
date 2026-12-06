@@ -1454,6 +1454,13 @@
     previousIssuedPdfInvoiceId = currentInvoiceId;
   });
 
+  function openLinkedInvoicePanel() {
+    const id = window.location.hash.slice(1);
+    if (!['invoice-calculation', 'invoice-balance', 'invoice-payment-history'].includes(id)) return;
+    const panel = document.getElementById(id);
+    if (panel instanceof HTMLDetailsElement) panel.open = true;
+  }
+
   onMount(() => {
     localeOverride = resolveStandaloneLocale($page.url.searchParams.get('lang'), data.locale);
     persistStandaloneLocale(locale);
@@ -1480,6 +1487,8 @@
       if (event.key === 'ja.portal.locale' || event.key === 'ja-portal-locale')
         localeOverride = resolveStandaloneLocale(event.newValue);
     };
+    openLinkedInvoicePanel();
+    window.addEventListener('hashchange', openLinkedInvoicePanel);
     window.addEventListener('storage', onStorage);
     window.addEventListener('click', onDraftPreviewRemedyClick);
     window.addEventListener('click', onIssuedPdfRemedyClick);
@@ -1488,6 +1497,7 @@
       cancelDraftPreview();
       cancelIssuedPdf();
       pdfPolling.dispose();
+      window.removeEventListener('hashchange', openLinkedInvoicePanel);
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('click', onDraftPreviewRemedyClick);
       window.removeEventListener('click', onIssuedPdfRemedyClick);

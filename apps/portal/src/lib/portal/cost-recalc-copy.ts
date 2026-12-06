@@ -9,6 +9,7 @@ import type { PortalLocale } from '$lib/portal-i18n';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  retry: ['Try again', 'Volver a intentar', 'Tentar novamente'],
   button: [
     "Recalculate cost with today's rules",
     'Recalcular el coste con las reglas de hoy',

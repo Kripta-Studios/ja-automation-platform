@@ -35,3 +35,16 @@ The browser scenarios are in [combined-invoice-detail.spec.ts](../tests/e2e/comb
 | Customer PDF | Portal interactions are opt-in. The customer output uses the document renderer's default mode | Renderer verifies absence of portal action attributes and the historical document hash tests pass |
 
 The invoice-number and register-total links recorded above already addressed the register observation. The project invoice list and the rendered document have separate controls.
+
+## Desktop browser verification on the source-rate branch
+
+The disposable Chromium run covered the following individual workflows. It used the browser form to sign in and a synthetic database.
+
+| Workflow | Result |
+| --- | --- |
+| Change Safety quantity on a sent invoice | Passed. The corrected document and PDF reflect the changed quantity, and the historical PDF remains available. |
+| Auditor opens an invoice calculation in Spanish | Passed. The saved lines are visible and the pricing edit and operational source controls are unavailable. |
+| Discard an unlinked invoice and inspect protections for linked invoices | The browser reached the register. The existing scenario looked for the obsolete generic search next to the table. The test now uses the invoice filter, and the filter accepts an unnumbered draft's ID. The updated interaction still needs a browser pass. |
+| Open calculation, balance or payment history from a direct fragment URL | The mixed-document scenario found its calculation panel closed on direct navigation. The detail page now opens these three destinations when mounting and when the fragment changes. The updated destinations still need a browser pass. |
+| Recalculate an approved invoice, archive its billing stream, open the register amount or inspect payment contributions | The local run timed out during sign-in or navigation. These workflows were not verified in this run. |
+| Retry a failed load of an invoice's previous cost | The previous-cost panel now displays a retry button when the history request fails. The browser fixture initially had no invoice with legacy cost data. The rerun timed out starting the local web server. The retry remains unverified in a browser. |

@@ -2312,9 +2312,7 @@ export class V3Repository {
   }
 
   createAssignmentRateOverride(
-    principal: Principal,
-    input: OverrideInput,
-    options: { allowEndedAssignment?: boolean } = {},
+    principal: Principal, input: OverrideInput, options: { allowEndedAssignment?: boolean } = {},
   ): { id: string } {
     this.assertFinance(principal);
     this.assertLiveSession(principal);
@@ -2323,18 +2321,11 @@ export class V3Repository {
     const compensationRuleId = input.compensationRuleId === '' ? null : input.compensationRuleId;
     const internalCostRuleId = input.internalCostRuleId === '' ? null : input.internalCostRuleId;
     const clientLaborRateId = input.clientLaborRateId === '' ? null : input.clientLaborRateId;
-    const assignment = this.sqlite
-      .prepare(
-        `SELECT project_id,user_id FROM project_member WHERE id=? AND
+    const assignment = this.sqlite.prepare(
+      `SELECT project_id,user_id FROM project_member WHERE id=? AND
          (status='active' OR (?=1 AND status='inactive' AND starts_on<=? AND ends_on>=? AND ends_on>=?))`,
-      )
-      .get(
-        input.projectMemberId,
-        options.allowEndedAssignment ? 1 : 0,
-        input.effectiveFrom,
-        input.effectiveFrom,
-        input.effectiveTo ?? null,
-      ) as { project_id: string; user_id: string } | undefined;
+    ).get(input.projectMemberId, options.allowEndedAssignment ? 1 : 0, input.effectiveFrom,
+      input.effectiveFrom, input.effectiveTo ?? null) as { project_id: string; user_id: string } | undefined;
     if (!assignment) throw new V3ValidationError('Active project assignment not found');
     this.assertProjectAccess(principal, assignment.project_id);
     const compensation = compensationRuleId
@@ -2562,13 +2553,14 @@ export class V3Repository {
     workDate: string,
   ): EffectiveTimeCommercialPolicy | null {
     const row = readStatement(
-      this.sqlite,
-      `SELECT id,overtime_enabled,overtime_threshold_minutes,travel_client_billable
+        this.sqlite,
+        `SELECT id,overtime_enabled,overtime_threshold_minutes,travel_client_billable
          FROM ${datedPolicyTable(this.sqlite)}
          WHERE project_id=? AND effective_from<=?
            AND (effective_to IS NULL OR effective_to>=?)
          ORDER BY effective_from DESC,version DESC,id DESC LIMIT 1`,
-    ).get(projectId, workDate, workDate) as
+      )
+      .get(projectId, workDate, workDate) as
       | {
           id: string;
           overtime_enabled: number;
@@ -2640,6 +2632,8 @@ export class V3Repository {
       SELECT t.*,p.currency project_currency,
         EXISTS(SELECT 1 FROM invoice_source source JOIN invoice i ON i.id=source.invoice_id
           WHERE source.source_type='time' AND source.source_id=t.id AND i.state NOT IN ('void','cancelled','superseded')) held,
+        EXISTS(SELECT 1 FROM report_source rs JOIN period_report pr ON pr.id=rs.report_id
+          WHERE rs.source_type='time_entry' AND rs.source_id=t.id AND pr.state='final') final_report,
         EXISTS(SELECT 1 FROM compensation_settlement cs WHERE cs.project_id=t.project_id
           AND cs.worker_id=t.worker_id AND t.work_date BETWEEN cs.period_start AND cs.period_end
           AND cs.state IN ('settled','paid')) settled,
@@ -2651,6 +2645,7 @@ export class V3Repository {
       | (TimeRow & {
           version: number;
           held: number;
+          final_report: number;
           settled: number;
           replaced: number;
           billing_lock_id: string | null;
@@ -2672,6 +2667,7 @@ export class V3Repository {
     const common =
       row.held || row.invoice_id
         ? 'invoice_locked'
+        : row.final_report ? 'final_report'
         : row.approval_state !== 'approved' ||
             row.replaced ||
             row.billing_lock_id ||
@@ -2716,7 +2712,9 @@ export class V3Repository {
           clientBillingUnit(client.rate_basis) === 'hourly'
             ? this.clientRateAmount(row, client).toString()
             : null,
-        overrideMinor: row.client_hourly_override_minor?.toString() ?? null,
+        overrideMinor: row.client_hourly_override_currency === row.project_currency ? row.client_hourly_override_minor?.toString() ?? null : null,
+        staleOverride: row.client_hourly_override_minor != null && row.client_hourly_override_currency !== row.project_currency
+          ? {amountMinor:String(row.client_hourly_override_minor),currency:row.client_hourly_override_currency ?? null} : null,
         editable: !clientBlock,
         block: clientBlock,
       },
@@ -2726,7 +2724,9 @@ export class V3Repository {
           typeof workerRate === 'bigint' && worker?.currency === workerCurrency
             ? workerRate.toString()
             : null,
-        overrideMinor: row.worker_hourly_override_minor?.toString() ?? null,
+        overrideMinor: row.worker_hourly_override_currency === workerCurrency ? row.worker_hourly_override_minor?.toString() ?? null : null,
+        staleOverride: row.worker_hourly_override_minor != null && row.worker_hourly_override_currency !== workerCurrency
+          ? {amountMinor:String(row.worker_hourly_override_minor),currency:row.worker_hourly_override_currency ?? null} : null,
         editable: !workerBlock,
         block: workerBlock,
       },
@@ -2750,7 +2750,8 @@ export class V3Repository {
         throw new V3ValidationError('Choose a rate to edit.');
       const values = (value: string | null | undefined, side: typeof before.client) => {
         if (value === undefined) return side.overrideMinor;
-        if (!side.editable) throw new V3ConflictError(side.block ?? 'record_locked');
+        const clearingStale = value === null && side.staleOverride && ['currency_mismatch','missing_rule','not_hourly'].includes(side.block ?? '');
+        if (!side.editable && !clearingStale) throw new V3ConflictError(side.block ?? 'record_locked');
         if (
           value !== null &&
           (typeof value !== 'string' ||
@@ -2762,20 +2763,24 @@ export class V3Repository {
       };
       const client = values(input.clientRateMinor, before.client);
       const worker = values(input.workerRateMinor, before.worker);
-      if (client === before.client.overrideMinor && worker === before.worker.overrideMinor)
+      const changeClient = input.clientRateMinor !== undefined && (client !== before.client.overrideMinor || Boolean(before.client.staleOverride));
+      const changeWorker = input.workerRateMinor !== undefined && (worker !== before.worker.overrideMinor || Boolean(before.worker.staleOverride));
+      if (!changeClient && !changeWorker)
         return before;
       this.sqlite
         .prepare(
-          `UPDATE time_entry SET client_hourly_override_minor=?,client_hourly_override_currency=CASE WHEN ? THEN ? ELSE client_hourly_override_currency END,
-        worker_hourly_override_minor=?,worker_hourly_override_currency=CASE WHEN ? THEN ? ELSE worker_hourly_override_currency END,
+          `UPDATE time_entry SET client_hourly_override_minor=CASE WHEN ? THEN ? ELSE client_hourly_override_minor END,client_hourly_override_currency=CASE WHEN ? THEN ? ELSE client_hourly_override_currency END,
+        worker_hourly_override_minor=CASE WHEN ? THEN ? ELSE worker_hourly_override_minor END,worker_hourly_override_currency=CASE WHEN ? THEN ? ELSE worker_hourly_override_currency END,
         version=version+1,updated_at=? WHERE id=? AND version=?`,
         )
         .run(
+          Number(changeClient),
           client,
-          Number(input.clientRateMinor !== undefined),
+          Number(changeClient),
           client === null ? null : before.client.currency,
+          Number(changeWorker),
           worker,
-          Number(input.workerRateMinor !== undefined),
+          Number(changeWorker),
           worker === null ? null : before.worker.currency,
           timestamp(),
           entryId,
@@ -2902,34 +2907,19 @@ export class V3Repository {
   }
 
   private clientRateAmount(
-    row: Pick<TimeRow, 'category'> &
-      Partial<
-        Pick<
-          TimeRow,
-          | 'project_id'
-          | 'worker_id'
-          | 'work_date'
-          | 'client_hourly_override_minor'
-          | 'client_hourly_override_currency'
-        >
-      >,
+    row: Pick<TimeRow, 'category'> & Partial<Pick<TimeRow, 'project_id' | 'worker_id' | 'work_date' | 'client_hourly_override_minor' | 'client_hourly_override_currency'>>,
     rate: LaborRateRow,
   ): bigint {
     if (clientBillingUnit(rate.rate_basis) !== 'hourly') return BigInt(rate.unit_rate_minor ?? '0');
-    if (
-      row.client_hourly_override_minor != null &&
-      row.client_hourly_override_currency === rate.currency
-    )
+    if (row.client_hourly_override_minor != null && row.client_hourly_override_currency === rate.currency)
       return BigInt(row.client_hourly_override_minor);
     const base = BigInt(rate.hourly_rate_minor);
     if (row.category === 'overtime') {
       // Assignment extras: the person's own overtime rate or multiplier on this project.
       const extra =
         row.project_id && row.worker_id && row.work_date
-          ? new AssignmentExtrasResolver(this.sqlite, row.project_id).on(
-              row.worker_id,
-              row.work_date,
-            )?.overtimeClient
+          ? new AssignmentExtrasResolver(this.sqlite, row.project_id).on(row.worker_id, row.work_date)
+              ?.overtimeClient
           : null;
       if (extra) return overtimeRateFromExtra(extra, base) ?? base;
       if (rate.overtime_method === 'PERCENTAGE_OF_ELIGIBLE_CLIENT_OVERTIME') return base;
@@ -3006,14 +2996,15 @@ export class V3Repository {
     workDate: string,
   ): WorkerOvertimePolicy | null {
     const row = readStatement(
-      this.sqlite,
-      `SELECT worker_overtime_pay,worker_overtime_multiplier_bps,
+        this.sqlite,
+        `SELECT worker_overtime_pay,worker_overtime_multiplier_bps,
                 weekly_overtime_threshold_minutes,week_start_day,double_time_weekdays
          FROM ${datedPolicyTable(this.sqlite)}
          WHERE project_id=? AND effective_from<=?
            AND (effective_to IS NULL OR effective_to>=?)
          ORDER BY effective_from DESC,version DESC,id DESC LIMIT 1`,
-    ).get(projectId, workDate, workDate) as
+      )
+      .get(projectId, workDate, workDate) as
       | {
           worker_overtime_pay: string;
           worker_overtime_multiplier_bps: number | null;
@@ -3042,8 +3033,7 @@ export class V3Repository {
   private weeklyDerivedOvertimeMinutes(row: TimeRow): number {
     const cache = new Map<string, WeeklyOvertimeRules | null>();
     const rulesFor = (workDate: string) => {
-      if (!cache.has(workDate))
-        cache.set(workDate, this.workerOvertimePolicyFor(row.project_id, workDate));
+      if (!cache.has(workDate)) cache.set(workDate, this.workerOvertimePolicyFor(row.project_id, workDate));
       return cache.get(workDate) ?? null;
     };
     const rules = rulesFor(row.work_date);
@@ -3111,42 +3101,28 @@ export class V3Repository {
     regularRule: CompensationRuleRow;
   } | null {
     if (rule.rule_type !== 'Hourly' || rule.rate_basis === 'daily') return null;
-    if (
-      row.worker_hourly_override_minor != null &&
-      row.worker_hourly_override_currency === rule.currency
-    )
-      return null;
+    if (row.worker_hourly_override_minor != null && row.worker_hourly_override_currency === rule.currency) return null;
     let sourceCategory = row.category;
     if (row.category === 'overtime') {
-      const actual = this.sqlite
-        .prepare('SELECT category FROM time_entry WHERE id=?')
-        .get(row.id) as { category: string } | undefined;
+      const actual = this.sqlite.prepare('SELECT category FROM time_entry WHERE id=?').get(row.id) as
+        | { category: string }
+        | undefined;
       if (!actual || actual.category === 'overtime') return null;
       sourceCategory = actual.category;
     }
     if (sourceCategory !== 'regular' && sourceCategory !== 'commissioning') return null;
     const regularCandidate =
       row.category === 'overtime'
-        ? this.compensationRuleFor(
-            row.project_id,
-            row.worker_id,
-            sourceCategory,
-            row.work_date,
-            row.activity_code,
-          )
+        ? this.compensationRuleFor(row.project_id, row.worker_id, sourceCategory, row.work_date, row.activity_code)
         : rule;
     const regularRule =
-      regularCandidate &&
-      regularCandidate.rule_type === 'Hourly' &&
-      regularCandidate.rate_basis !== 'daily'
+      regularCandidate && regularCandidate.rule_type === 'Hourly' && regularCandidate.rate_basis !== 'daily'
         ? regularCandidate
         : rule;
     const regularRate = BigInt(regularRule.rate_minor);
     const extras = read?.extras ?? new AssignmentExtrasResolver(this.sqlite, row.project_id);
     const extra = extras.on(row.worker_id, row.work_date)?.overtimeWorker;
-    const policy = read
-      ? read.policyOn(row.work_date)
-      : this.workerOvertimePolicyFor(row.project_id, row.work_date);
+    const policy = read ? read.policyOn(row.work_date) : this.workerOvertimePolicyFor(row.project_id, row.work_date);
     const premiumRate = extra
       ? (overtimeRateFromExtra(extra, regularRate) ?? regularRate)
       : policy?.pay === 'multiplier' && policy.multiplierBps
@@ -3222,12 +3198,7 @@ export class V3Repository {
     rule: CompensationRuleRow,
   ): bigint | null | 'client_overtime_percentage' {
     if (rule.rule_type === 'PercentageOfEligibleClientLabor') return null;
-    if (
-      rule.rule_type === 'Hourly' &&
-      rule.rate_basis !== 'daily' &&
-      row.worker_hourly_override_minor != null &&
-      row.worker_hourly_override_currency === rule.currency
-    )
+    if (rule.rule_type === 'Hourly' && rule.rate_basis !== 'daily' && row.worker_hourly_override_minor != null && row.worker_hourly_override_currency === rule.currency)
       return BigInt(row.worker_hourly_override_minor);
     let rate = BigInt(rule.rate_minor);
     // Assignment extras: the worker's own overtime rate or multiplier on this project
@@ -3240,13 +3211,7 @@ export class V3Repository {
     if (overtimeExtra) {
       const regular =
         overtimeExtra.method === 'multiplier'
-          ? this.compensationRuleFor(
-              row.project_id,
-              row.worker_id,
-              'regular',
-              row.work_date,
-              row.activity_code,
-            )
+          ? this.compensationRuleFor(row.project_id, row.worker_id, 'regular', row.work_date, row.activity_code)
           : null;
       const regularRate =
         regular && regular.rule_type === 'Hourly' && regular.rate_basis !== 'daily'
@@ -3270,8 +3235,7 @@ export class V3Repository {
       });
     }
     const weekend =
-      rule.weekend_method &&
-      rule.weekend_method !== 'BASE' &&
+      rule.weekend_method && rule.weekend_method !== 'BASE' &&
       (row.category === 'weekend_holiday' ||
         [0, 6].includes(new Date(`${row.work_date}T00:00:00.000Z`).getUTCDay()));
     const modifier =
@@ -3329,7 +3293,12 @@ export class V3Repository {
       string,
       { rule: CompensationRuleRow; hourType: string; rate: bigint; minutes: number; exact: bigint }
     >();
-    const add = (rule: CompensationRuleRow, hourType: string, rate: bigint, minutes: number) => {
+    const add = (
+      rule: CompensationRuleRow,
+      hourType: string,
+      rate: bigint,
+      minutes: number,
+    ) => {
       const key = JSON.stringify([rule.id, hourType, rate.toString()]);
       const line = lines.get(key) ?? { rule, hourType, rate, minutes: 0, exact: 0n };
       line.minutes += minutes;
@@ -3347,11 +3316,7 @@ export class V3Repository {
         row.activity_code,
       );
       if (!rule || rule.currency !== row.project_currency) continue;
-      if (
-        rule.rule_type === 'Hourly' &&
-        rule.rate_basis !== 'daily' &&
-        rule.daily_guarantee_minutes
-      ) {
+      if (rule.rule_type === 'Hourly' && rule.rate_basis !== 'daily' && rule.daily_guarantee_minutes) {
         const key = `${rule.id}:${row.work_date}`;
         const day = guaranteeDays.get(key) ?? { rule, actual: 0 };
         day.actual += row.minutes;
@@ -3820,12 +3785,7 @@ export class V3Repository {
 
   /** Approved time of one worker, project and period as settleCompensation reads it. */
   private settlementSourceRows(
-    input: Readonly<{
-      workerId: string;
-      projectId: string;
-      periodStart: string;
-      periodEnd: string;
-    }>,
+    input: Readonly<{ workerId: string; projectId: string; periodStart: string; periodEnd: string }>,
   ): TimeRow[] {
     return this.sqlite
       .prepare(
@@ -3858,12 +3818,7 @@ export class V3Repository {
 
   /** Worker-side extras of one settlement period (see settleCompensation). */
   private settlementExtraCharges(
-    input: Readonly<{
-      workerId: string;
-      projectId: string;
-      periodStart: string;
-      periodEnd: string;
-    }>,
+    input: Readonly<{ workerId: string; projectId: string; periodStart: string; periodEnd: string }>,
     rows: readonly TimeRow[],
     held?: ClaimCoverHold[],
   ): ExtraCharge[] {
@@ -3931,11 +3886,7 @@ export class V3Repository {
     state: 'approved' | 'pending';
     charges: ExtraCharge[];
   }> {
-    const result: Array<{
-      projectId: string;
-      state: 'approved' | 'pending';
-      charges: ExtraCharge[];
-    }> = [];
+    const result: Array<{ projectId: string; state: 'approved' | 'pending'; charges: ExtraCharge[] }> = [];
     for (const projectId of new Set(rows.map((row) => row.project_id))) {
       if (new AssignmentExtrasResolver(this.sqlite, projectId).none) continue;
       const mine = rows.filter((row) => row.project_id === projectId && row.minutes > 0);
@@ -3974,10 +3925,8 @@ export class V3Repository {
         days: [...pending],
         skipMonths: skipUnless(pending),
       });
-      if (approvedCharges.length)
-        result.push({ projectId, state: 'approved', charges: approvedCharges });
-      if (pendingCharges.length)
-        result.push({ projectId, state: 'pending', charges: pendingCharges });
+      if (approvedCharges.length) result.push({ projectId, state: 'approved', charges: approvedCharges });
+      if (pendingCharges.length) result.push({ projectId, state: 'pending', charges: pendingCharges });
     }
     return result;
   }
@@ -4164,19 +4113,19 @@ export class V3Repository {
         ORDER BY e.spent_on DESC,e.created_at DESC,e.id`,
       )
       .all(workerId, periodStart, periodEnd) as Array<{
-      id: string;
-      spentOn: string;
-      vendor: string | null;
-      category: string;
-      currency: string;
-      approvalState: string;
-      reimbursementAmountMinor: string;
-      awaitingClassification: number;
-      reimbursementState: string;
-      expectedReimbursementOn: string | null;
-      reimbursedAt: string | null;
-      projectNumber: string;
-    }>;
+        id: string;
+        spentOn: string;
+        vendor: string | null;
+        category: string;
+        currency: string;
+        approvalState: string;
+        reimbursementAmountMinor: string;
+        awaitingClassification: number;
+        reimbursementState: string;
+        expectedReimbursementOn: string | null;
+        reimbursedAt: string | null;
+        projectNumber: string;
+      }>;
     return {
       activities,
       expenses: expenses.map((row) => ({
@@ -4560,8 +4509,7 @@ export class V3Repository {
     this.assertCompensationPaymentReversalAccess(principal);
     requireDate(input.reversedOn, 'Reversal date');
     const reason = input.reason?.trim() || null;
-    if (reason && reason.length > 2000)
-      throw new V3ValidationError('The reversal note must be at most 2000 characters.');
+    if (reason && reason.length > 2000) throw new V3ValidationError('The reversal note must be at most 2000 characters.');
     const idempotencyKey = requireText(input.idempotencyKey, 'Idempotency key', 240);
     return this.transaction(() => {
       const existing = this.sqlite
@@ -4712,15 +4660,13 @@ export class V3Repository {
         // customer billing has a separate project-currency conversion.
         currency: row.currency,
         amountMinor: String(row.amount_minor),
-        reimbursementAmountMinor:
-          correction?.entitlementMinor ??
-          String(
-            row.receipt_reimbursement === 1
-              ? row.commercial_classification_state === 'classified'
-                ? row.reimbursement_amount_minor
-                : row.amount_minor
-              : row.amount_minor,
-          ),
+        reimbursementAmountMinor: correction?.entitlementMinor ?? String(
+          row.receipt_reimbursement === 1
+            ? row.commercial_classification_state === 'classified'
+              ? row.reimbursement_amount_minor
+              : row.amount_minor
+            : row.amount_minor,
+        ),
         reimbursementState: row.reimbursement_state,
         reimbursementReference: row.reimbursement_reference,
         expectedReimbursementDate: row.expected_reimbursement_on,
@@ -4854,13 +4800,7 @@ export class V3Repository {
         ruleId: rule?.id ?? null,
         ruleType: rule?.rule_type ?? null,
         rateBasis: rule?.rate_basis ?? null,
-        rateMinor: rule
-          ? String(
-              row.worker_hourly_override_currency === rule.currency
-                ? (row.worker_hourly_override_minor ?? rule.rate_minor)
-                : rule.rate_minor,
-            )
-          : null,
+        rateMinor: rule ? String(row.worker_hourly_override_currency === rule.currency ? (row.worker_hourly_override_minor ?? rule.rate_minor) : rule.rate_minor) : null,
         amountMinor: amount === null ? null : amount.toString(),
         issue: !rule
           ? ('missing_rule' as const)
@@ -4975,12 +4915,7 @@ export class V3Repository {
           ? (JSON.parse(frozen.pay_rounding) as PayRoundingLine[])
           : [];
         if (lines.length)
-          result.push({
-            workerId: group.workerId,
-            projectId: group.projectId,
-            settled: true,
-            lines,
-          });
+          result.push({ workerId: group.workerId, projectId: group.projectId, settled: true, lines });
         continue;
       }
       if (!this.projectRoundsPaidHoursUp(group.projectId)) continue;
@@ -4995,12 +4930,7 @@ export class V3Repository {
         ),
       );
       if (lines.length)
-        result.push({
-          workerId: group.workerId,
-          projectId: group.projectId,
-          settled: false,
-          lines,
-        });
+        result.push({ workerId: group.workerId, projectId: group.projectId, settled: false, lines });
     }
     return result;
   }
@@ -5425,13 +5355,7 @@ export class V3Repository {
     this.assertProjectAccess(principal, projectId, true);
     if (periodStart && periodEnd) requireOrderedDateRange(periodStart, periodEnd);
     return withCommercialRuleSnapshot(this.sqlite, () =>
-      this.projectFinanceCore(
-        projectId,
-        periodStart,
-        periodEnd,
-        undefined,
-        options.includeReadyDetails,
-      ),
+      this.projectFinanceCore(projectId, periodStart, periodEnd, undefined, options.includeReadyDetails),
     );
   }
 
@@ -5501,9 +5425,7 @@ export class V3Repository {
            )
          ORDER BY t.work_date,t.worker_id,COALESCE(t.start_time,t.created_at),t.id`,
       )
-      .all(projectId, start, end) as Array<
-      TimeRow & { worker_name: string; activity_summary: string; pending_correction?: number }
-    >;
+      .all(projectId, start, end) as Array<TimeRow & { worker_name: string; activity_summary: string; pending_correction?: number }>;
     // Rule resolution is a pure read of the configuration for (project, worker, category,
     // date, activity). Entries of the same person, day and category share the answer, so it
     // is resolved once per key for this read; failures are replayed so every entry still
@@ -5513,8 +5435,7 @@ export class V3Repository {
       // Plain join (not JSON.stringify): this runs several times per entry. null and
       // undefined share one marker, as they did in the JSON key.
       let key = kind;
-      for (const arg of args)
-        key += `\u0000${arg === null || arg === undefined ? '\u0001' : String(arg)}`;
+      for (const arg of args) key += `\u0000${arg === null || arg === undefined ? '\u0001' : String(arg)}`;
       let cached = ruleResolutions.get(key);
       if (!cached) {
         try {
@@ -5532,8 +5453,7 @@ export class V3Repository {
     const overtimeRead: WorkerOvertimeRead = {
       extras: new AssignmentExtrasResolver(this.sqlite, projectId),
       policyOn: (date) => {
-        if (!payPolicies.has(date))
-          payPolicies.set(date, this.workerOvertimePolicyFor(projectId, date));
+        if (!payPolicies.has(date)) payPolicies.set(date, this.workerOvertimePolicyFor(projectId, date));
         return payPolicies.get(date) ?? null;
       },
     };
@@ -5894,13 +5814,7 @@ export class V3Repository {
                   : 'hours',
             amountMinor: sourceCompensation + additional,
             rateMinor: hourly
-              ? this.compensationAmount(
-                  { ...item.row, minutes: 60 },
-                  rule,
-                  null,
-                  false,
-                  overtimeRead,
-                )
+              ? this.compensationAmount({ ...item.row, minutes: 60 }, rule, null, false, overtimeRead)
               : null,
             currency: rule?.currency ?? project.currency,
             ruleId: rule?.id ?? null,
@@ -5926,8 +5840,7 @@ export class V3Repository {
         );
         billableMinutes += sourceBillableMinutes;
         const hourly = pricedClientSlices.filter(
-          (slice) =>
-            slice.rateMinor !== null && clientBillingUnit(slice.rate?.rate_basis) === 'hourly',
+          (slice) => slice.rateMinor !== null && clientBillingUnit(slice.rate?.rate_basis) === 'hourly',
         );
         if (hourly.length && approved) {
           const key = row.worker_id + ':' + row.work_date;
@@ -5971,19 +5884,17 @@ export class V3Repository {
           amountMinor: revenue.toString(),
           workDate: row.work_date,
           workerId: row.worker_id,
-          ...(includeReadyDetails
-            ? {
-                worker: row.worker_name,
-                description: row.activity_summary,
-                category: row.category,
-                rates: pricedClientSlices.map((slice) => ({
-                  category: slice.category === 'overtime' ? 'overtime' : row.category,
-                  minutes: slice.minutes,
-                  rateMinor: slice.rateMinor?.toString() ?? null,
-                  rateBasis: slice.rate ? clientBillingUnit(slice.rate.rate_basis) : null,
-                })),
-              }
-            : {}),
+          ...(includeReadyDetails ? {
+            worker: row.worker_name,
+            description: row.activity_summary,
+            category: row.category,
+            rates: pricedClientSlices.map((slice) => ({
+              category: slice.category === 'overtime' ? 'overtime' : row.category,
+              minutes: slice.minutes,
+              rateMinor: slice.rateMinor?.toString() ?? null,
+              rateBasis: slice.rate ? clientBillingUnit(slice.rate.rate_basis) : null,
+            })),
+          } : {}),
           // T15: the invoice composer leaves these out until the correction is approved, so
           // "Ready to invoice" (Home, Money) must not count them either.
           ...(row.pending_correction === 1 ? { waitingCorrection: true } : {}),
@@ -6026,8 +5937,7 @@ export class V3Repository {
         BigInt(String(source.workerCompensationMinor)) + amountMinor
       ).toString();
       workerCompensation += amountMinor;
-      if (collector)
-        collector.topUps.set(sourceId, (collector.topUps.get(sourceId) ?? 0n) + amountMinor);
+      if (collector) collector.topUps.set(sourceId, (collector.topUps.get(sourceId) ?? 0n) + amountMinor);
     }
     let dailyMinimumTopUp = 0n;
     if (project.client_daily_minimum_minutes !== null) {
@@ -6207,46 +6117,22 @@ export class V3Repository {
         ...expense,
         project_currency: project.currency,
       });
-      const settlementCorrection =
-        expense.reimbursement_state === 'reimbursed' || expense.reimbursement_state === 'paid'
-          ? workerEntitlementForEdit(this.sqlite, expense.id)
-          : settledExpenseCorrection(this.sqlite, expense.id);
-      const entitlementMinor =
-        settlementCorrection?.entitlementMinor ?? expense.reimbursement_amount_minor;
-      const receiptRefund =
-        expense.who_paid === 'worker' &&
-        (settlementCorrection !== null || expense.receipt_reimbursement === 1);
-      const incurredCost = settlementCorrection
-        ? settledEntitlementProjectMinor(
-            this.sqlite,
-            expense.id,
-            settlementCorrection,
-            project.currency,
+      const settlementCorrection = expense.reimbursement_state === 'reimbursed' || expense.reimbursement_state === 'paid'
+        ? workerEntitlementForEdit(this.sqlite,expense.id) : settledExpenseCorrection(this.sqlite,expense.id);
+      const entitlementMinor = settlementCorrection?.entitlementMinor ?? expense.reimbursement_amount_minor;
+      const receiptRefund = expense.who_paid === 'worker' && (settlementCorrection !== null || expense.receipt_reimbursement === 1);
+      const incurredCost = settlementCorrection ? settledEntitlementProjectMinor(this.sqlite,expense.id,settlementCorrection,project.currency) : receiptRefund
+        ? projectRefundMinor(
+            entitlementMinor, expense.amount_minor, expense.currency, project.currency, verifiedReceipt,
           )
-        : receiptRefund
-          ? projectRefundMinor(
-              entitlementMinor,
-              expense.amount_minor,
-              expense.currency,
-              project.currency,
-              verifiedReceipt,
-            )
-          : verifiedReceipt;
+        : verifiedReceipt;
       const zeroRefund = receiptRefund && entitlementMinor === '0';
-      const costProjectionMissing =
-        !isDirect &&
-        !zeroRefund &&
-        (incurredCost === null ||
-          (!settlementCorrection &&
-            expense.currency !== project.currency &&
-            verifiedReceipt === null) ||
-          (!settlementCorrection &&
-            isClassified &&
-            expense.currency === project.currency &&
-            expense.project_currency_amount_minor === null));
-      const billingProjectionMissing =
-        isBillable &&
-        expense.billing_amount_minor === null &&
+      const costProjectionMissing = !isDirect && !zeroRefund && (
+        incurredCost === null ||
+        (!settlementCorrection && expense.currency !== project.currency && verifiedReceipt === null) ||
+        (!settlementCorrection && isClassified && expense.currency === project.currency && expense.project_currency_amount_minor === null)
+      );
+      const billingProjectionMissing = isBillable && expense.billing_amount_minor === null &&
         (expense.currency !== project.currency || isClassified);
       const isUnclassified = expense.commercial_classification_state === 'unclassified';
       const projectionMissing = isUnclassified || costProjectionMissing || billingProjectionMissing;
@@ -6259,11 +6145,7 @@ export class V3Repository {
           sourceId: expense.id,
         });
       // An unclassified expense has one next step (classify it), already reported above.
-      if (
-        !isUnclassified &&
-        !stillWithRecorder &&
-        (costProjectionMissing || billingProjectionMissing)
-      )
+      if (!isUnclassified && !stillWithRecorder && (costProjectionMissing || billingProjectionMissing))
         expenseFinanceReasons.push({
           code:
             expense.currency === project.currency || verifiedReceipt !== null
@@ -6330,17 +6212,15 @@ export class V3Repository {
           amountMinor: revenue.toString(),
           spentOn: expense.spent_on,
           workerId: expense.worker_id,
-          ...(includeReadyDetails
-            ? {
-                worker: expense.worker_name,
-                description: [expense.vendor, expense.description].filter(Boolean).join(' · '),
-                category: expense.category,
-                quantity: expense.quantity,
-                unitAmountMinor: expense.unit_amount_minor,
-                receiptCurrency: expense.currency,
-                receiptAmountMinor: expense.amount_minor,
-              }
-            : {}),
+          ...(includeReadyDetails ? {
+            worker: expense.worker_name,
+            description: [expense.vendor, expense.description].filter(Boolean).join(' · '),
+            category: expense.category,
+            quantity: expense.quantity,
+            unitAmountMinor: expense.unit_amount_minor,
+            receiptCurrency: expense.currency,
+            receiptAmountMinor: expense.amount_minor,
+          } : {}),
         });
       if (
         [
@@ -6370,8 +6250,8 @@ export class V3Repository {
         recordedAmountMinor: expense.amount_minor,
         classificationState: expense.commercial_classification_state,
         reimbursementAmountMinor: entitlementMinor,
-        correctedSettlementMinor: settlementCorrection?.entitlementMinor ?? null,
-        reimbursementCurrency: settlementCorrection?.currency ?? expense.currency,
+          correctedSettlementMinor: settlementCorrection?.entitlementMinor ?? null,
+          reimbursementCurrency: settlementCorrection?.currency ?? expense.currency,
         reimbursedAmountMinor:
           expense.reimbursement_state === 'reimbursed' ? expense.reimbursement_amount_minor : null,
         reimbursementState: expense.reimbursement_state,
@@ -6436,14 +6316,7 @@ export class V3Repository {
            AND i.state IN ('issued','sent','partially_paid','paid','overdue'${periodEnd ? ",'void'" : ''})
            ${invoicePeriodFilter}${invoiceAsOfFilter}`,
       )
-      .all(...invoiceValues) as Array<{
-      id: string;
-      number: string | null;
-      start: string;
-      end: string;
-      subtotal: string;
-      total: string;
-    }>;
+      .all(...invoiceValues) as Array<{ id: string; number: string | null; start: string; end: string; subtotal: string; total: string }>;
     const invoicedSubtotal = activeInvoiceRows.reduce(
       (sum, invoice) => sum + BigInt(invoice.subtotal),
       0n,
@@ -6453,10 +6326,12 @@ export class V3Repository {
       0n,
     );
     const invoiceContributions = activeInvoiceRows.map((invoice) => ({
-      ...invoice,
-      paid: this.invoiceCollectionTotals(invoice.id, invoiceAsOf).netCollected.toString(),
+      ...invoice, paid: this.invoiceCollectionTotals(invoice.id, invoiceAsOf).netCollected.toString(),
     }));
-    const collected = invoiceContributions.reduce((sum, invoice) => sum + BigInt(invoice.paid), 0n);
+    const collected = invoiceContributions.reduce(
+      (sum, invoice) => sum + BigInt(invoice.paid),
+      0n,
+    );
     const operationalRevenue = laborRevenue + expenseRevenue + milestoneRevenue;
     // The operational value is useful for management even when the commercial
     // model bills a fixed amount or is explicitly internal. The customer-facing
@@ -6857,11 +6732,7 @@ export class V3Repository {
     principal: Principal,
     periodStart?: string,
     periodEnd?: string,
-    options: Readonly<{
-      includeArchived?: boolean;
-      unbilledOnly?: boolean;
-      includeReadyDetails?: boolean;
-    }> = {},
+    options: Readonly<{ includeArchived?: boolean; unbilledOnly?: boolean; includeReadyDetails?: boolean }> = {},
   ) {
     // One read-only rule snapshot for every project of the portfolio.
     return withCommercialRuleSnapshot(this.sqlite, () =>
@@ -6873,11 +6744,7 @@ export class V3Repository {
     principal: Principal,
     periodStart?: string,
     periodEnd?: string,
-    options: Readonly<{
-      includeArchived?: boolean;
-      unbilledOnly?: boolean;
-      includeReadyDetails?: boolean;
-    }> = {},
+    options: Readonly<{ includeArchived?: boolean; unbilledOnly?: boolean; includeReadyDetails?: boolean }> = {},
   ) {
     this.assertFinanceReadable(principal);
     if (periodStart) requireDate(periodStart, 'Period start');
@@ -6953,13 +6820,7 @@ export class V3Repository {
       return date.toISOString().slice(0, 10);
     };
     for (const project of permittedProjects) {
-      const finance = this.projectFinance(
-        principal,
-        project.id,
-        periodStart,
-        periodEnd,
-        options,
-      ) as {
+      const finance = this.projectFinance(principal, project.id, periodStart, periodEnd, options) as {
         actualMinutes: number;
         billableMinutes: number;
         revenueCandidateMinor: string;
@@ -6978,9 +6839,7 @@ export class V3Repository {
       if (options.unbilledOnly) {
         projectRows.push({
           projectId: project.id,
-          ...(options.includeReadyDetails
-            ? { projectName: project.name, projectNumber: project.project_number }
-            : {}),
+          ...(options.includeReadyDetails ? { projectName: project.name, projectNumber: project.project_number } : {}),
           currency: project.currency,
           approvedUnbilledWipMinor: finance.approvedUnbilledWipMinor,
           approvedUnbilledSources: finance.approvedUnbilledSources,
@@ -7533,20 +7392,14 @@ export class V3Repository {
             continue;
           }
           const amount = BigInt(row.amount_minor);
-          if (
-            row.source_kind === 'refund' ||
-            row.source_kind === 'company_expense' ||
-            row.source_kind === 'supplier_bill'
-          )
+          if (row.source_kind === 'refund' || row.source_kind === 'company_expense' || row.source_kind === 'supplier_bill')
             other += amount;
           else {
             directLabor += amount;
             if (row.source_kind === 'extra_worker') extrasCost += amount;
           }
         }
-      } else if (
-        sources.some((source) => source.source_type === 'time' || source.source_type === 'expense')
-      ) {
+      } else if (sources.some((source) => source.source_type === 'time' || source.source_type === 'expense')) {
         costBasis = 'old_rule';
         // The 0020 rows are written in the issue transaction: the issue time is the freeze time.
         costFrozenAt = invoice.issued_at ?? null;
@@ -8209,8 +8062,7 @@ export class V3Repository {
     if (!/^[a-z][a-z0-9_]*$/.test(reasonCode))
       throw new V3ValidationError('Payment reversal reason code is invalid');
     const reason = input.reason?.trim() || null;
-    if (reason && reason.length > 2000)
-      throw new V3ValidationError('The reversal note must be at most 2000 characters.');
+    if (reason && reason.length > 2000) throw new V3ValidationError('The reversal note must be at most 2000 characters.');
     const idempotencyKey = requireText(
       input.idempotencyKey,
       'Payment reversal idempotency key',
@@ -8491,28 +8343,20 @@ export class V3Repository {
       )
         throw new V3ValidationError('Configured worker reimbursement is required');
       const corrected = settledExpenseCorrection(this.sqlite, expense.id);
-      const expenseAmount = corrected
-        ? BigInt(
-            expense.reimbursement_state === 'reimbursed'
-              ? corrected.paidMinor
-              : corrected.entitlementMinor,
-          )
-        : BigInt(
-            expense.receipt_reimbursement === 1
-              ? expense.reimbursement_amount_minor!
-              : expense.amount_minor,
-          );
+      const expenseAmount = corrected ? BigInt(expense.reimbursement_state === 'reimbursed' ? corrected.paidMinor : corrected.entitlementMinor) : BigInt(
+        expense.receipt_reimbursement === 1
+          ? expense.reimbursement_amount_minor!
+          : expense.amount_minor,
+      );
       const amount = input.amountMinor ?? expenseAmount;
       if (amount <= 0n || amount > expenseAmount)
         throw new V3ValidationError('Reimbursement amount is outside the expense balance');
       if (expense.reimbursement_state === 'reimbursed') {
-        const recordedAmount = corrected
-          ? BigInt(corrected.paidMinor)
-          : BigInt(
-              expense.receipt_reimbursement === 1
-                ? (expense.reimbursement_amount_minor ?? expense.amount_minor)
-                : expense.amount_minor,
-            );
+        const recordedAmount = corrected ? BigInt(corrected.paidMinor) : BigInt(
+          expense.receipt_reimbursement === 1
+            ? (expense.reimbursement_amount_minor ?? expense.amount_minor)
+            : expense.amount_minor,
+        );
         if (recordedAmount !== amount || expense.reimbursement_reference !== reference)
           throw new V3ConflictError(
             'Reimbursement is already finalized with different final truth',
@@ -8714,12 +8558,8 @@ export class V3Repository {
           monthlyCutoffDay: rule.monthly_cutoff_day ?? undefined,
         },
       );
-      const start =
-        expected && expected.start < rule.effective_from ? rule.effective_from : expected?.start;
-      const end =
-        expected && rule.effective_to && expected.end > rule.effective_to
-          ? rule.effective_to
-          : expected?.end;
+      const start = expected && expected.start < rule.effective_from ? rule.effective_from : expected?.start;
+      const end = expected && rule.effective_to && expected.end > rule.effective_to ? rule.effective_to : expected?.end;
       if (!expected || start !== periodStart || end !== periodEnd)
         throw new V3ValidationError('Billing period does not match the configured cadence');
     }
@@ -9180,10 +9020,7 @@ export class V3Repository {
     snapshotVersion: number;
     snapshot: Readonly<Record<string, unknown>>;
   }> {
-    return redactInternalPeriodReports(
-      principal,
-      this.refreshPeriodReportsChecked(principal, input),
-    );
+    return redactInternalPeriodReports(principal, this.refreshPeriodReportsChecked(principal, input));
   }
 
   private refreshPeriodReportsChecked(
@@ -10441,10 +10278,7 @@ export class V3Repository {
     if (!row?.pdf_storage_key || !row.pdf_sha256 || row.pdf_byte_length === null)
       throw new V3ValidationError('Period report PDF is not ready');
     this.assertProjectAccess(principal, row.project_id, true);
-    if (
-      row.audience === 'internal' &&
-      (!canManageBilling(principal) || hidesInternalReport(principal))
-    )
+    if (row.audience === 'internal' && (!canManageBilling(principal) || hidesInternalReport(principal)))
       throw new V3AccessDeniedError('Internal report access required');
     if (row.audience === 'customer') {
       try {
@@ -10760,12 +10594,9 @@ export class V3Repository {
         periodEnd,
         periodStart,
         periodEnd,
-        periodStart,
-        periodEnd,
-        periodStart,
-        periodEnd,
-        periodStart,
-        periodEnd,
+        periodStart,periodEnd,
+        periodStart,periodEnd,
+        periodStart,periodEnd,
         periodEnd,
         periodStart,
         periodEnd,
@@ -11121,7 +10952,7 @@ export class V3Repository {
           cost.amountMinor,
         );
       }
-      const receiptCorrections = receiptCorrectionRegister(this.sqlite, periodStart, periodEnd);
+      const receiptCorrections=receiptCorrectionRegister(this.sqlite,periodStart,periodEnd);
       const expenses = expenseRows.map((expense) => {
         // T14: a confirmed conversion (Money › Currency conversions) is the verified amount.
         const verifiedProjectMinor = verifiedExpenseProjectAmountMinor(this.sqlite, expense);
@@ -11143,28 +10974,12 @@ export class V3Repository {
             },
           );
         const netProjectMinor = BigInt(verifiedProjectMinor ?? expense.amount_minor);
-        const corrected =
-          expense.reimbursement_state === 'reimbursed' || expense.reimbursement_state === 'paid'
-            ? workerEntitlementForEdit(this.sqlite, expense.id)
-            : settledExpenseCorrection(this.sqlite, expense.id);
+        const corrected = expense.reimbursement_state === 'reimbursed' || expense.reimbursement_state === 'paid'
+          ? workerEntitlementForEdit(this.sqlite,expense.id) : settledExpenseCorrection(this.sqlite,expense.id);
         const entitlement = corrected?.entitlementMinor ?? expense.reimbursement_amount_minor;
-        const refundCost = corrected
-          ? settledEntitlementProjectMinor(
-              this.sqlite,
-              expense.id,
-              corrected,
-              expense.project_currency,
-            )
-          : projectRefundMinor(
-              entitlement,
-              expense.amount_minor,
-              expense.currency,
-              expense.project_currency,
-              verifiedProjectMinor,
-            );
-        const managedRefund =
-          expense.who_paid === 'worker' &&
-          (corrected !== null || expense.receipt_reimbursement === 1);
+        const refundCost = corrected ? settledEntitlementProjectMinor(this.sqlite,expense.id,corrected,expense.project_currency) : projectRefundMinor(entitlement, expense.amount_minor,
+          expense.currency, expense.project_currency, verifiedProjectMinor);
+        const managedRefund = expense.who_paid === 'worker' && (corrected !== null || expense.receipt_reimbursement === 1);
         if (managedRefund && refundCost === null)
           throw new V3ConflictError(
             `Expense ${expense.id} needs an exact project-currency reimbursement projection`,
@@ -11172,9 +10987,7 @@ export class V3Repository {
         const companyCostMinor =
           expense.who_paid === 'client' || expense.treatment === 'client_direct'
             ? 0n
-            : managedRefund
-              ? BigInt(refundCost!)
-              : netProjectMinor;
+            : managedRefund ? BigInt(refundCost!) : netProjectMinor;
         const taxMinor = BigInt(expense.tax_amount_minor ?? 0);
         const engineCost = engineCosts.expenses.get(expense.id);
         return {
@@ -11201,23 +11014,12 @@ export class V3Repository {
           companyCostMinor: companyCostMinor.toString(),
           // R4b: the cost this pack books for the expense (finance engine), null = none.
           directCostMinor:
-            engineCost && engineCost.amountMinor !== null
-              ? engineCost.amountMinor.toString()
-              : null,
+            engineCost && engineCost.amountMinor !== null ? engineCost.amountMinor.toString() : null,
           costModel: ACCOUNTING_PACK_COST_MODEL,
           reimbursementAmountMinor: entitlement,
           reimbursementCurrency: corrected?.currency ?? expense.currency,
-          reimbursedAmountMinor:
-            corrected?.paidMinor ??
-            (['reimbursed', 'paid'].includes(expense.reimbursement_state)
-              ? expense.reimbursement_amount_minor
-              : null),
-          ...(corrected
-            ? {
-                reimbursementPayableMinor: corrected.payableMinor,
-                reimbursementRecoverableMinor: corrected.recoverableMinor,
-              }
-            : {}),
+          reimbursedAmountMinor: corrected?.paidMinor ?? (['reimbursed','paid'].includes(expense.reimbursement_state) ? expense.reimbursement_amount_minor : null),
+          ...(corrected ? {reimbursementPayableMinor:corrected.payableMinor,reimbursementRecoverableMinor:corrected.recoverableMinor} : {}),
           commercialClassificationState: expense.commercial_classification_state,
           billingAmountMinor:
             expense.billing_amount_minor === null ? null : String(expense.billing_amount_minor),
@@ -11440,26 +11242,14 @@ export class V3Repository {
           );
         const legalEntityId = projectLegalEntityAt(row.project_id, row.spent_on);
         const key = `${row.worker_id}:${row.project_id}:${legalEntityId ?? 'unassigned'}`;
-        const settled = workerEntitlementForEdit(this.sqlite, row.id);
-        const amount = settled
-          ? settledEntitlementProjectMinor(this.sqlite, row.id, settled, row.project_currency)
-          : row.receipt_reimbursement === 1
-            ? projectRefundMinor(
-                row.reimbursement_amount_minor,
-                row.amount_minor,
-                row.currency,
-                row.project_currency,
-                verifiedProjectMinor,
-              )
-            : verifiedProjectMinor;
+        const settled=workerEntitlementForEdit(this.sqlite,row.id);
+        const amount = settled ? settledEntitlementProjectMinor(this.sqlite,row.id,settled,row.project_currency) : row.receipt_reimbursement === 1
+          ? projectRefundMinor(row.reimbursement_amount_minor, row.amount_minor, row.currency,
+              row.project_currency, verifiedProjectMinor)
+          : verifiedProjectMinor;
         if (amount === null)
-          throw new V3ConflictError(
-            `Expense ${row.id} needs an exact project-currency reimbursement projection`,
-          );
-        reimbursementByWorkerProject.set(
-          key,
-          (reimbursementByWorkerProject.get(key) ?? 0n) + BigInt(amount),
-        );
+          throw new V3ConflictError(`Expense ${row.id} needs an exact project-currency reimbursement projection`);
+        reimbursementByWorkerProject.set(key, (reimbursementByWorkerProject.get(key) ?? 0n) + BigInt(amount));
       }
       const settledRows = this.sqlite
         .prepare(
@@ -12100,7 +11890,8 @@ export class V3Repository {
         0,
       );
       const unconvertedCostCount =
-        [...engineCosts.workers.values()].filter((segment) => segment.unconverted.size > 0).length +
+        [...engineCosts.workers.values()].filter((segment) => segment.unconverted.size > 0)
+          .length +
         [...engineCosts.expenses.values()].filter((cost) => cost.amountMinor === null).length;
       // Kept under its old name for the review count of the pack screen.
       const missingCostRuleCount = missingPayCount + unconvertedCostCount;
@@ -13498,12 +13289,7 @@ export class V3Repository {
     this.archiveCurrentDocument(principal, documentId, reason);
   }
 
-  private archiveCurrentDocument(
-    principal: Principal,
-    documentId: string,
-    reason: string,
-    replacementId?: string,
-  ): void {
+  private archiveCurrentDocument(principal: Principal, documentId: string, reason: string, replacementId?: string): void {
     this.assertActive(principal);
     this.assertLiveSession(principal);
     if (principal.role === 'auditor_read_only')
@@ -13551,86 +13337,42 @@ export class V3Repository {
     this.assertLiveSession(principal);
     if (principal.role !== 'owner_admin') throw new V3AccessDeniedError('Owner role required');
 
-    const original = this.sqlite
-      .prepare(
-        `SELECT d.id,d.project_id,d.artifact_type,d.artifact_classification,d.sensitivity,d.owner_id,
+    const original = this.sqlite.prepare(
+      `SELECT d.id,d.project_id,d.artifact_type,d.artifact_classification,d.sensitivity,d.owner_id,
               d.safe_filename,d.original_filename,d.version,d.created_at,d.scan_status
        FROM document d WHERE d.id=? AND ${CORRECTABLE_PROJECT_DOCUMENT_SQL}`,
-      )
-      .get(documentId) as
-      | {
-          id: string;
-          project_id: string;
-          artifact_type: string;
-          artifact_classification: string;
-          sensitivity: string;
-          owner_id: string;
-          safe_filename: string;
-          original_filename: string;
-          version: number;
-          created_at: string;
-          scan_status: string;
-        }
-      | undefined;
+    ).get(documentId) as { id: string; project_id: string; artifact_type: string; artifact_classification: string;
+      sensitivity: string; owner_id: string; safe_filename: string; original_filename: string; version: number; created_at: string; scan_status: string } | undefined;
     const scannerRequired = malwareScannerRequired();
-    if (!original || !scannerStatusAllowsPrivateDownload(original.scan_status, scannerRequired))
-      return null;
+    if (!original || !scannerStatusAllowsPrivateDownload(original.scan_status, scannerRequired)) return null;
     this.authorizeDocument(principal, documentId);
-    const candidates = this.sqlite
-      .prepare(
-        `SELECT d.id,COALESCE(d.safe_filename,d.original_filename,d.id) filename,d.version,d.scan_status
+    const candidates = this.sqlite.prepare(
+      `SELECT d.id,COALESCE(d.safe_filename,d.original_filename,d.id) filename,d.version,d.scan_status
        FROM document d WHERE d.project_id=? AND d.id<>? AND d.artifact_type IS ?
          AND d.artifact_classification=? AND d.sensitivity IS ? AND d.owner_id IN (?,?)
          AND d.supersedes_id IS NULL AND d.created_at>=? AND ${CORRECTABLE_PROJECT_DOCUMENT_SQL}
        ORDER BY d.created_at DESC,d.id`,
-      )
-      .all(
-        original.project_id,
-        documentId,
-        original.artifact_type,
-        original.artifact_classification,
-        original.sensitivity,
-        original.owner_id,
-        principal.userId,
-        original.created_at,
-      ) as Array<{
-      id: string;
-      filename: string;
-      version: number;
-      scan_status: string;
+    ).all(original.project_id,documentId,original.artifact_type,original.artifact_classification,
+      original.sensitivity,original.owner_id,principal.userId,original.created_at) as Array<{
+      id: string; filename: string; version: number; scan_status: string;
     }>;
     return {
-      id: original.id,
-      filename: original.safe_filename ?? original.original_filename,
-      version: original.version,
-      candidates: candidates
-        .filter((row) => scannerStatusAllowsPrivateDownload(row.scan_status, scannerRequired))
+      id: original.id, filename: original.safe_filename ?? original.original_filename, version: original.version,
+      candidates: candidates.filter((row) => scannerStatusAllowsPrivateDownload(row.scan_status, scannerRequired))
         .map(({ id, filename, version }) => ({ id, filename, version })),
     };
   }
 
-  replaceProjectDocument(
-    principal: Principal,
-    documentId: string,
-    replacementId: string,
-    expectedVersion: number,
-    reason: string,
-  ): void {
+  replaceProjectDocument(principal: Principal, documentId: string, replacementId: string, expectedVersion: number, reason: string): void {
     this.transaction(() => {
       const current = this.projectDocumentCorrections(principal, documentId);
-      if (
-        !current ||
-        current.version !== expectedVersion ||
-        !current.candidates.some((row) => row.id === replacementId)
-      )
+      if (!current || current.version !== expectedVersion || !current.candidates.some((row) => row.id === replacementId))
         throw new V3ConflictError('Document changed or the correction is not available');
       this.authorizeDocument(principal, replacementId);
       this.archiveCurrentDocument(principal, documentId, reason, replacementId);
-      const changed = this.sqlite
-        .prepare(
-          'UPDATE document SET supersedes_id=?,updated_at=?,version=version+1 WHERE id=? AND supersedes_id IS NULL AND archived_at IS NULL',
-        )
-        .run(documentId, timestamp(), replacementId);
+      const changed = this.sqlite.prepare(
+        'UPDATE document SET supersedes_id=?,updated_at=?,version=version+1 WHERE id=? AND supersedes_id IS NULL AND archived_at IS NULL',
+      ).run(documentId,timestamp(),replacementId);
       if (changed.changes !== 1) throw new V3ConflictError('Document changed before correction');
     });
   }

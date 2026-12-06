@@ -9,7 +9,7 @@ const minor=z.string().regex(/^(?:0|[1-9][0-9]{0,15})$/u).nullable().optional();
 const body=z.object({expectedVersion:z.number().int().positive(),clientRateMinor:minor,workerRateMinor:minor}).strict();
 const handle:RequestHandler=async ({locals,params,request,url})=>{
   if (!locals.user || !locals.session) return failure(401,'unauthorized','Sign in required.');
-  if (!['owner_admin','finance_admin'].includes(locals.user.role)) return failure(403,'forbidden','Finance access required.');
+  if (!['owner_admin','finance_admin'].includes(String(locals.user.role))) return failure(403,'forbidden','Finance access required.');
   const change=request.method==='POST';
   if(change && request.headers.get('origin')!==url.origin) return failure(403,'forbidden','Invalid request origin.');
   const input=change ? body.safeParse(await request.json().catch(()=>null)) : null;

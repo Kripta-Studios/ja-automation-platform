@@ -1506,6 +1506,10 @@
     href={`${base}/app/billing/invoices/${encodeURIComponent(invoiceId)}/preview-style`}
   /></svelte:head
 >
+{#snippet lifecycleAmount()}
+  <a href="#invoice-calculation" aria-label={`${ia('invoiceCalculation')} · ${invoiceTotalText}`}
+    onclick={() => { selectedCalculation = null; if (calculationPanel) calculationPanel.open = true; }}>{invoiceTotalText}</a>
+{/snippet}
 {#snippet balanceBlock(balance: NonNullable<typeof invoiceBalance>)}
   <details class="invoice-lifecycle__help" id="invoice-balance" data-invoice-balance open={$page.url.hash === '#invoice-balance'}>
     <summary>{moneyText(locale, 'balance')} · <strong>{paymentFormat(balance.outstandingMinor, balance.currency)}</strong></summary>
@@ -1600,7 +1604,7 @@
             {issueBlockers.length ? q('cannotIssue') : q('readyToIssue')}
           </p>
           <strong data-invoice-lifecycle-total={String(invoice.total_minor ?? '')}
-            >{invoiceTotalText}</strong
+            >{@render lifecycleAmount()}</strong
           >
           <span
             >{invoice.client_legal_name || invoice.client_name} · {invoice.period_start} → {invoice.period_end}</span
@@ -1859,7 +1863,7 @@
               ? ` · ${q('notSentYet')}`
               : ''} · {invoice.invoice_number}
           </p>
-          <strong>{invoiceTotalText}</strong>
+          <strong>{@render lifecycleAmount()}</strong>
           <span
             >{invoice.client_legal_name || invoice.client_name} · {invoice.period_start} → {invoice.period_end}</span
           >
@@ -1994,7 +1998,7 @@
                       : 'issuedTitle',
           )} · {invoice.invoice_number}
         </p>
-        <strong>{invoiceTotalText}</strong>
+        <strong>{@render lifecycleAmount()}</strong>
       </div>
       {@render balanceBlock(invoiceBalance)}
     </section>
@@ -2010,7 +2014,7 @@
           <p id="invoice-void-heading" class="invoice-lifecycle__eyebrow">
             {ia('cancelled')} · {invoice.invoice_number}
           </p>
-          <strong>{invoiceTotalText}</strong>
+          <strong>{@render lifecycleAmount()}</strong>
           <span
             >{invoice.client_legal_name || invoice.client_name} · {invoice.period_start} → {invoice.period_end}</span
           >

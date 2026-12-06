@@ -30,6 +30,7 @@ The browser scenarios are in [combined-invoice-detail.spec.ts](../tests/e2e/comb
 | Worker grouping, displayed rate and total | Opens only the invoice lines that contributed to that worker/rate group | Renderer test groups two records and excludes a third at a different rate |
 | Invoice table monetary footer | Opens the contributing records in that table and sums their saved subtotals | Renderer tests cover milestone, expenses and labor |
 | Mixed invoice, Labor subtotal and Expenses subtotal | Opens the members of the selected section and their subtotal | Browser compares the expense section's row IDs and formatted total to the disclosure |
+| Lifecycle header, draft, issued, read-only and void | Opens the full document calculation | Source mapping reviewed |
 | Document, total and tax summary | Opens the invoice amount breakdown with the selected figure identified | Browser exercises the grand total. Other summary figures share its action |
 | Customer PDF | Portal interactions are opt-in. The customer output uses the document renderer's default mode | Renderer verifies absence of portal action attributes and the historical document hash tests pass |
 

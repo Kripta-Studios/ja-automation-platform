@@ -367,6 +367,29 @@ test('Owner changes the worker and hourly prices of one Ready entry and deletes 
   const edit = row.locator('[data-ready-edit]');
   const sheet = page.locator('[data-project-record-edit-sheet="hours"]');
   await expect(row).toContainText('€700.00');
+  const nativeHref = (await edit.getAttribute('href'))!;
+  const directUrl = new URL(nativeHref, page.url());
+  expect(directUrl.pathname).toMatch(/\/finance\/ready$/);
+  expect(directUrl.searchParams.get('project')).toBe(fixture.project);
+  expect(directUrl.searchParams.get('editSource')).toBe(fixture.source);
+  expect(directUrl.searchParams.get('sourceType')).toBe('time');
+  const wrongKind = new URL(directUrl);
+  wrongKind.searchParams.set('sourceType','expense');
+  expect((await page.request.get(wrongKind.href)).status()).toBe(404);
+  const held = new URL(directUrl);
+  held.searchParams.set('editSource', fixture.excluded[0]!);
+  expect((await page.request.get(held.href)).status()).toBe(404);
+  const newTab = page.context().waitForEvent('page');
+  await edit.click({modifiers:['ControlOrMeta']});
+  const tab = await newTab;
+  const nativeSheet = tab.locator('[data-project-record-edit-sheet="hours"]');
+  await refreshed(nativeSheet.getByRole('combobox',{name:'Worker',exact:true})).toBeVisible();
+  await refreshed(nativeSheet.getByLabel(/What we charge the client per hour/)).toBeEnabled();
+  await refreshed(nativeSheet.getByLabel(/What we pay the worker per hour/)).toBeEnabled();
+  await refreshed(nativeSheet.locator('[data-owner-time-edit-submit]')).toBeVisible();
+  await refreshed(nativeSheet.locator('[data-owner-time-delete]')).toBeEnabled();
+  await tab.close();
+  await expect(sheet).toHaveCount(0);
   await edit.click();
   const worker = sheet.getByRole('combobox', {name:'Worker', exact:true});
   const original = await worker.inputValue();
@@ -388,13 +411,21 @@ test('Owner changes the worker and hourly prices of one Ready entry and deletes 
   await refreshed(sheet).toBeHidden();
   await refreshed(row).toContainText('€630.00');
   await expect(row.getByRole('checkbox')).toBeChecked();
-  await edit.click();
-  await expect(clientRate).toHaveValue('45.00');
+  await page.goto(directUrl.href);
+  await refreshed(clientRate).toHaveValue('45.00');
   await expect(workerRate).toHaveValue('30.00');
   page.once('dialog', dialog => dialog.accept());
   await sheet.locator('[data-owner-time-delete]').click();
   await refreshed(sheet).toBeHidden();
   await refreshed(row).toHaveCount(0);
+  await expect(page).toHaveURL(url => !url.searchParams.has('editSource') && url.searchParams.get('project') === fixture.project);
+  expect((await page.request.get(directUrl.href)).status()).toBe(404);
+  const financeContext = await page.context().browser()!.newContext();
+  try {
+    const finance = await financeContext.newPage();
+    await signIn(finance,'finance');
+    expect((await finance.request.get(directUrl.href)).status()).toBe(403);
+  } finally { await financeContext.close(); }
 });
 
 test('Finance Ready saves a standalone daily minimum and an individually selected milestone', async ({page},info) => {

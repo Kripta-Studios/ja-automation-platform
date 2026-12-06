@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { invalidateAll } from '$app/navigation';
+  import { afterNavigate, goto, invalidateAll, replaceState } from '$app/navigation';
+  import { page } from '$app/state';
   import { onMount } from 'svelte';
   import ProjectRecordEditSheet from '$lib/portal/sections/ProjectRecordEditSheet.svelte';
   import { base } from '$app/paths';
@@ -18,9 +19,26 @@
   let editing = $state<{
     project: string;
     row: Source;
-    rows: Source[];
     kind: 'hours' | 'expenses';
   } | null>(null);
+  function openSource(project: string, row: Source) {
+    editing = { project, row, kind: row.type === 'time' ? 'hours' : 'expenses' };
+  }
+  afterNavigate(() => {
+    if (data.kind !== 'project' || !data.canManageSources || data.editIndex < 0) return;
+    const row = data.sources[data.editIndex];
+    if (row) openSource(data.projectId, row);
+  });
+  function clearedEditorUrl() {
+    const url = new URL(page.url);
+    url.searchParams.delete('editSource');
+    url.searchParams.delete('sourceType');
+    return url;
+  }
+  function closeEditor() {
+    editing = null;
+    if (page.url.searchParams.has('editSource')) replaceState(clearedEditorUrl(), page.state);
+  }
   const choiceKey = (row: Source) => JSON.stringify([row.type, row.id, row.version, row.amount]);
   function selectedRows(project: string, rows: Source[]): Source[] {
     const saved = choices[project];
@@ -37,7 +55,9 @@
   async function sourceChanged(operation: string) {
     const changed = editing;
     const previous = changed ? choices[changed.project] : undefined;
-    await invalidateAll();
+    if (page.url.searchParams.has('editSource')) {
+      await goto(clearedEditorUrl(), { replaceState: true, invalidateAll: true, noScroll: true });
+    } else await invalidateAll();
     if (!changed) return;
     const sources = data.kind === 'project'
       ? data.sources
@@ -201,18 +221,13 @@
                     {/if}
                     {#if data.canManageSources && (row.type === 'time' || row.type === 'expense')}
                       <a
-                        href={recordHref(row.type, row.id)!}
+                        href={`${base}/app/finance/ready?${new URLSearchParams({ project: id, editSource: row.id, sourceType: row.type, lang: locale })}`}
                         class="text-button row-edit"
                         data-ready-edit={row.id}
                         onclick={(event) => {
                           if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                           event.preventDefault();
-                          editing = {
-                            project: id,
-                            row,
-                            rows: selectable,
-                            kind: row.type === 'time' ? 'hours' : 'expenses',
-                          };
+                          openSource(id, row);
                         }}
                       >
                         {copy.editDelete}
@@ -312,7 +327,7 @@
     role="owner_admin"
     {locale}
     onchanged={sourceChanged}
-    onclose={() => (editing = null)}
+    onclose={closeEditor}
   />
 {/if}
 

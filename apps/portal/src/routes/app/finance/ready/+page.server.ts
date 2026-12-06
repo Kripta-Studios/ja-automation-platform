@@ -104,6 +104,13 @@ export const load: PageServerLoad = ({ locals, url }) => {
     if (!canCreateInvoice && principal.role !== 'auditor_read_only')
       error(403, 'Finance access required');
     const projectId = url.searchParams.get('project');
+    const editId = url.searchParams.get('editSource');
+    const editType = url.searchParams.get('sourceType');
+    if (editId !== null || editType !== null) {
+      if (principal.role !== 'owner_admin') error(403, 'Owner access required');
+      if (!editId || !projectId || (editType !== 'time' && editType !== 'expense'))
+        error(404, 'Ready record not found');
+    }
     const home = url.searchParams.get('scope') === 'home';
     const currencyFilter = url.searchParams.get('currency');
     const includeArchived = includesArchivedProjectHistory(url.searchParams);
@@ -137,8 +144,11 @@ export const load: PageServerLoad = ({ locals, url }) => {
         holders,
         rulesByProject.get(projectId) ?? [],
       );
+      const editIndex = editId ? breakdown.sources.findIndex(row => row.id === editId && row.type === editType) : -1;
+      if (editId && editIndex < 0) error(404, 'Ready record not found for this project');
       return {
         kind: 'project' as const,
+        editIndex,
         canCreateInvoice,
         canManageSources,
         projectId,

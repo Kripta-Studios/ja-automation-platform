@@ -128,9 +128,18 @@ test('project week hour labels open exact entries and recompute after owner edit
   await edit(page, f.split);
   const form = sheet(page).locator('[data-owner-time-edit]');
   await form.locator('select[name="projectId"]').selectOption(f.destination);
-  await form.locator('[name="workDate"]').fill('2026-09-15');
+
   await form.locator('[name="hours"]').fill('7:00');
   await form.locator('[name="summary"]').fill('Transferred weekly source');
+  const editDay = form.locator('[name="workDate"]');
+  await editDay.fill('2025-12-31');
+  const dates = form.locator('[data-owner-time-assignment-dates]');
+  await expect(dates).toContainText('2026-01-01');
+  await dates.getByRole('button', { name: /2026-01-01/ }).click();
+  await expect(editDay).toHaveValue('2026-01-01');
+  await expect(form.locator('[name="summary"]')).toHaveValue('Transferred weekly source');
+  await expect(form.locator('[name="hours"]')).toHaveValue('7:00');
+  await editDay.fill('2026-09-15');
   await form.locator('[data-owner-time-edit-submit]').click();
   await expect(sheet(page)).toBeHidden();
   await openCategory(page, source, 'overtime', 0, []);

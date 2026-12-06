@@ -186,4 +186,4 @@ export type SyncResult =
 
 export * from './worker-message-text.ts';
 
-export { expenseDecisionFacts, type ExpenseDecisionFacts } from './expense-decisions.ts';
+export { expenseDecisionFacts, proportionalReceiptTax, type ExpenseDecisionFacts } from './expense-decisions.ts';

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { Principal } from '@ja/domain';
+import { proportionalReceiptTax, type Principal } from '@ja/domain';
 import { currentExpenseSql } from './current-expense.ts';
 import { ConflictError, ValidationError, type PortalRepository } from '../../repository.ts';
 import { V3Repository } from '../../v3-repository.ts';
@@ -42,6 +42,7 @@ export type ReceiptClientCorrection = {
   originalChargeMinor: string;
   currentChargeMinor: string;
   currentTaxMinor: string;
+  originalTaxMinor: string;
   taxCanEdit: boolean;
   collectedMinor: string;
   outstandingMinor: string;
@@ -165,6 +166,7 @@ export function listReceiptClientCorrections(
       originalChargeMinor: invoice.original,
       currentChargeMinor: current.toString(),
       currentTaxMinor: currentTax.toString(),
+      originalTaxMinor: invoice.tax,
       taxCanEdit: !blockedReason,
       collectedMinor: String(balance.netCollectedMinor),
       outstandingMinor: String(balance.netOutstandingMinor),
@@ -251,7 +253,7 @@ export function stageReceiptClientCorrection(
     const basis = current > 0n ? current : BigInt(invoice.original);
     const basisTax = current > 0n ? currentTax : BigInt(invoice.tax);
     const targetTax = input.correctedTaxMinor === undefined
-      ? (basis > 0n ? (target*basisTax+basis/2n)/basis : 0n)
+      ? proportionalReceiptTax(target,basis,basisTax)
       : BigInt(input.correctedTaxMinor);
     if (targetTax < 0n || targetTax > target)
       throw new ValidationError('Corrected tax cannot exceed the corrected gross charge');

@@ -28,3 +28,9 @@ export function expenseDecisionFacts(row: Readonly<Record<string, unknown>>): Ex
     : null;
   return { payer, reimburseWorker, chargeClient, settled };
 }
+
+
+/** Preserve the tax share when only the gross receipt charge changes, rounded to the nearest minor unit. */
+export function proportionalReceiptTax(target: bigint, sourceGross: bigint, sourceTax: bigint): bigint {
+  return sourceGross > 0n ? (target * sourceTax + sourceGross / 2n) / sourceGross : 0n;
+}

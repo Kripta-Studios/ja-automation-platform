@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ReceiptClientCorrection } from '@ja/database';
+  import { proportionalReceiptTax } from '@ja/domain';
   import { base } from '$app/paths';
   import { invalidateAll } from '$app/navigation';
   import { portalText, type PortalLocale } from '$lib/portal-i18n';
@@ -23,18 +24,24 @@
   const invoiceHref = (invoiceId: string) =>
     `${base}/app/billing/invoices/${encodeURIComponent(invoiceId)}?lang=${locale}`;
   let entered = $state('');
-  let enteredTax = $state('');
+  let enteredTax = $state<string | null>(null);
   let reason = $state('');
   let saving = $state(false);
   let failed = $state('');
-  let createdDrafts = $state<string[]>([]);
+  let createdDrafts = $state<{ version: number; ids: string[] } | null>(null);
   $effect.pre(() => {
     void charge.invoiceVersion;
     entered = minorToInputText(charge.currentChargeMinor, charge.currency);
-    enteredTax = minorToInputText(charge.currentTaxMinor ?? '0', charge.currency);
+    enteredTax = null;
   });
   const corrected = $derived(inputTextToMinor(entered, charge.currency));
-  const tax = $derived(inputTextToMinor(enteredTax, charge.currency));
+  const autoTax = $derived.by(() => {
+    if (corrected === null || corrected < 0n) return 0n;
+    const current = BigInt(charge.currentChargeMinor);
+    return proportionalReceiptTax(corrected, current > 0n ? current : BigInt(charge.originalChargeMinor),
+      BigInt((current > 0n ? charge.currentTaxMinor : charge.originalTaxMinor) ?? '0'));
+  });
+  const tax = $derived(enteredTax === null ? autoTax : inputTextToMinor(enteredTax, charge.currency));
   const taxChanged = $derived(charge.taxCanEdit && tax !== null && tax !== BigInt(charge.currentTaxMinor));
   const taxInvalid = $derived(charge.taxCanEdit && (tax === null || tax < 0n || (corrected !== null && tax > corrected)));
   const difference = $derived(
@@ -45,13 +52,14 @@
       ? charge.pendingAdjustmentIds
       : charge.pendingAdjustmentId
         ? [charge.pendingAdjustmentId]
-        : createdDrafts,
+        : createdDrafts?.version === charge.invoiceVersion ? createdDrafts.ids : [],
   );
   const valid = $derived(corrected !== null && corrected >= 0n &&
     !taxInvalid && (difference !== 0n || taxChanged));
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (!valid || saving || pending.length || charge.blocked || corrected === null) return;
+    const savedVersion = charge.invoiceVersion;
     saving = true;
     failed = '';
     try {
@@ -66,7 +74,7 @@
             invoiceId: charge.invoiceId,
             invoiceVersion: charge.invoiceVersion,
             correctedChargeMinor: corrected.toString(),
-            ...(charge.taxCanEdit && tax !== null ? { correctedTaxMinor: tax.toString() } : {}),
+            ...(charge.taxCanEdit && enteredTax !== null && tax !== null ? { correctedTaxMinor: tax.toString() } : {}),
             reason: reason.trim(),
           }),
         },
@@ -76,9 +84,9 @@
         failed = response.status === 409 ? c('refreshCorrection') : c('failedUnknown');
         return;
       }
-      createdDrafts = body.result.adjustmentInvoiceIds?.length
+      createdDrafts = { version: savedVersion, ids: body.result.adjustmentInvoiceIds?.length
         ? body.result.adjustmentInvoiceIds
-        : [String(body.result.adjustmentInvoiceId)];
+        : [String(body.result.adjustmentInvoiceId)] };
       await invalidateAll();
     } catch {
       failed = c('failedUnknown');
@@ -164,13 +172,13 @@
       </label>
       {#if charge.taxCanEdit}
         <label>{c('correctedTax', { currency: charge.currency })}
-          <input bind:value={enteredTax} inputmode="decimal" required aria-invalid={taxInvalid} data-correct-client-tax />
+          <input value={enteredTax ?? minorToInputText(autoTax.toString(), charge.currency)} oninput={(event) => enteredTax = event.currentTarget.value} inputmode="decimal" required aria-invalid={taxInvalid} data-correct-client-tax />
         </label>
       {/if}
       <button
         type="button"
         class="secondary-button"
-        onclick={() => { entered = minorToInputText('0', charge.currency); enteredTax = minorToInputText('0', charge.currency); }}
+        onclick={() => { entered = minorToInputText('0', charge.currency); enteredTax = null; }}
         data-clear-client-charge>{c('zeroCharge')}</button
       >
       {#if taxInvalid}

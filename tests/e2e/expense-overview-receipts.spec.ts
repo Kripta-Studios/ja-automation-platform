@@ -650,6 +650,9 @@ test('owner reconciles an issued 700 receipt within a 1050 invoice and changes i
       await section.locator('summary').first().click();
     await expect(charge.locator('[data-current-client-charge]')).toHaveText('€700.00');
     await expect(charge.locator('[data-correct-client-tax]')).toHaveValue('35.00');
+    await charge.locator('[data-correct-client-charge]').fill('350.00');
+    await expect(charge.locator('[data-correct-client-tax]')).toHaveValue('17.50');
+    await expect(charge.locator('[data-corrected-charge-calculation]')).toContainText('€332.50 + €17.50 = €350.00');
     await expect(charge.locator('[data-invoice-outstanding]')).toHaveText('€1,050.00');
     expect(read(invoiceId)).toMatchObject({
       subtotal_minor: 105000,

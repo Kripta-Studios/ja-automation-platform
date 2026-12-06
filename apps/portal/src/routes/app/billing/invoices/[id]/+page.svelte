@@ -1483,18 +1483,17 @@
   /></svelte:head
 >
 {#snippet balanceBlock(balance: NonNullable<typeof invoiceBalance>)}
-  <p class="invoice-lifecycle__balance" data-invoice-balance>
-    {moneyText(locale, 'balance')}:
-    <strong>{paymentFormat(balance.outstandingMinor, balance.currency)}</strong>
-    {#if BigInt(balance.collectedMinor) > 0n}
-      {' '}· {moneyText(locale, 'collected')}: {paymentFormat(balance.collectedMinor, balance.currency)}
-    {/if}
-    {#if BigInt(balance.creditedMinor ?? '0') > 0n}
-      {' '}· {q('creditNotesApplied')}: −{paymentFormat(balance.creditedMinor, balance.currency)}
-    {/if}
-  </p>
+  <details class="invoice-lifecycle__help" id="invoice-balance" data-invoice-balance open={$page.url.hash === '#invoice-balance'}>
+    <summary>{moneyText(locale, 'balance')} · <strong>{paymentFormat(balance.outstandingMinor, balance.currency)}</strong></summary>
+    <dl class="invoice-calculation" aria-label={ia('balanceCalculation')}>
+      {#if !isCreditNote}<dt>{q('total')}</dt><dd>{invoiceTotalText}</dd>{/if}
+      <dt>{moneyText(locale, 'collected')}</dt><dd>− {paymentFormat(balance.collectedMinor, balance.currency)}</dd>
+      <dt>{q('creditNotesApplied')}</dt><dd>− {paymentFormat(balance.creditedMinor ?? '0', balance.currency)}</dd>
+      <dt>{moneyText(locale, 'balance')}</dt><dd>{paymentFormat(balance.outstandingMinor, balance.currency)}</dd>
+    </dl>
+  </details>
   {#if balance.history?.length}
-    <details class="invoice-lifecycle__help" data-invoice-payment-history>
+    <details id="invoice-payment-history" class="invoice-lifecycle__help" data-invoice-payment-history open={$page.url.hash === '#invoice-payment-history'}>
       <summary>{q('historyTitle')} ({balance.history.length})</summary>
       <ul>
         {#each balance.history as item, index (index)}
@@ -2555,21 +2554,40 @@
       </p>
     </details>
   {/if}
-  {#if (canEditDraft || canCorrectIssued) && editableLines.length}
-    <details class="no-print invoice-issued-correction" data-invoice-edit-lines>
-      <summary>{ia('lineEditor')}</summary>
-      <ul>
-        {#each editableLines as line (line.id)}
-          <li><button type="button" class="secondary-button"
-            data-invoice-line-edit={String(line.id)} data-invoice-line-id={String(line.id)}
-            data-invoice-line-key={String(line.line_key ?? '')}
-            onclick={(event) => void openPreviewField('line', event.currentTarget)}>
-            {String(line.description ?? t('Invoice line'))} · {paymentMoney(line.subtotal_minor, String(invoice.currency), documentLanguage(locale))}
-          </button></li>
-        {/each}
-      </ul>
-    </details>
-  {/if}
+  <details class="no-print invoice-issued-correction" id="invoice-calculation" data-invoice-edit-lines open={$page.url.hash === '#invoice-calculation'}>
+    <summary>{ia('invoiceCalculation')} · {invoiceTotalText}</summary>
+    <ul class="invoice-calculation-lines">
+      {#each editableLines as line (line.id)}
+        {@const pricing = invoiceLineEditPricing(line)}
+        <li data-invoice-calculation-line={String(line.id)}>
+          {#if canEditDraft || canCorrectIssued}
+            <button type="button" class="secondary-button"
+              data-invoice-line-edit={String(line.id)} data-invoice-line-id={String(line.id)}
+              data-invoice-line-key={String(line.line_key ?? '')}
+              onclick={(event) => void openPreviewField('line', event.currentTarget)}>
+              {String(line.description ?? t('Invoice line'))}
+            </button>
+          {:else}
+            <strong>{String(line.description ?? t('Invoice line'))}</strong>
+          {/if}
+          <dl class="invoice-calculation">
+            <dt>{ia('lineQuantity')}</dt><dd>{pricing.quantity}</dd>
+            <dt>{ia('lineUnitPrice')}</dt><dd>{paymentFormat(pricing.unitPriceMinor, String(invoice.currency))}</dd>
+            <dt>{ia('lineSubtotal')}</dt><dd>{paymentFormat(pricing.subtotalMinor, String(invoice.currency))}</dd>
+          </dl>
+          {#if canManageInvoice && line.source_id && ['time','time_entry','expense'].includes(String(line.source_type))}
+            <a href={`${base}/app/${line.source_type === 'expense' ? 'expenses' : 'time'}/${encodeURIComponent(String(line.source_id))}?lang=${locale}`}>{t('Open source record')}</a>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    <dl class="invoice-calculation" data-invoice-calculation-totals>
+      <dt>{q('subtotal')}</dt><dd>{paymentFormat(invoice.subtotal_minor, String(invoice.currency))}</dd>
+      {#if Number(invoice.discount_minor)}<dt>{ia('discountAmount')}</dt><dd>− {paymentFormat(invoice.discount_minor, String(invoice.currency))}</dd>{/if}
+      <dt>{q('tax')}</dt><dd>{paymentFormat(invoice.tax_minor, String(invoice.currency))}</dd>
+      <dt>{q('total')}</dt><dd>{invoiceTotalText}</dd>
+    </dl>
+  </details>
   {#if correctionNotice}
     <div class="no-print invoice-correction-email" role="status" data-invoice-correction-saved>
       <p>{correctionNotice}</p>
@@ -2772,6 +2790,10 @@
 </main>
 
 <style>
+  .invoice-calculation { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem 1rem; max-width: 34rem; }
+  .invoice-calculation dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+  .invoice-calculation-lines { padding-inline-start: 1.4rem; }
+  .invoice-calculation-lines li { margin-block: .8rem; }
   .invoice-bill-to {
     display: grid;
     gap: 0.5rem;

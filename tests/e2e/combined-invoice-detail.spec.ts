@@ -92,7 +92,18 @@ test('mixed invoice displays separate labor and expenses on phone, tablet and de
   test.skip(!['phone-360', 'phone-390', 'tablet-768', 'desktop'].includes(testInfo.project.name));
   const invoice = createMixedPreviewFixture();
   await signIn(page, 'owner');
-  await page.goto(portal(`/billing/invoices/${invoice.id}`));
+  await page.goto(portal(`/billing/invoices/${invoice.id}?lang=en#invoice-calculation`));
+  const breakdown = page.locator('#invoice-calculation');
+  await expect(breakdown).toHaveJSProperty('open', true);
+  const expenseLine = breakdown.locator('[data-invoice-calculation-line]').filter({ hasText: invoice.expense }).first();
+  await expect(expenseLine).toContainText('Quantity');
+  await expect(expenseLine).toContainText('Unit price');
+  await expect(expenseLine).toContainText('Line subtotal before tax');
+  await expect(expenseLine.getByRole('link', {name:'Open source record'})).toHaveAttribute('href', /expenses\//);
+  await expenseLine.getByRole('button').click();
+  await expect(page.locator('[data-invoice-edited-line-total]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(breakdown.locator('[data-invoice-calculation-totals]')).toContainText('Tax');
   const groups = page.locator('.invoice-line-group');
   await expect(groups).toHaveCount(2);
   await expect(groups.nth(0).getByRole('heading', { name: 'Labor' })).toBeVisible();
@@ -106,4 +117,45 @@ test('mixed invoice displays separate labor and expenses on phone, tablet and de
     document: document.documentElement.scrollWidth,
   }));
   expect(width.document).toBeLessThanOrEqual(width.viewport + 1);
+});
+
+test('invoice register opens the saved amount, cost calculation and outstanding balance', async ({page}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop');
+  await signIn(page, 'finance');
+  await page.goto(portal('/billing?view=invoices&lang=en'));
+  const register = page.locator('.billing-section__invoice-register');
+  const row = register.locator('tr[data-invoice-row]').filter({has: page.locator('a[href$="#invoice-balance"]')}).first();
+  await expect(row).toBeVisible();
+  const id = await row.getAttribute('data-invoice-row');
+  await row.locator('a[href$="#invoice-calculation"]').click();
+  await expect(page).toHaveURL(new RegExp(`/billing/invoices/${id}.*#invoice-calculation$`));
+  await expect(page.locator('[data-invoice-calculation-totals]')).toBeVisible();
+  await page.goBack();
+  await row.locator('a[href$="#invoice-balance"]').first().click();
+  await expect(page.locator('#invoice-balance')).toHaveJSProperty('open', true);
+  await expect(page.locator('#invoice-balance dl')).toBeVisible();
+  await page.goBack();
+  const cost = register.locator('[data-invoice-cost] button').first();
+  await cost.click();
+  await expect(page.locator('[data-invoice-profit-panel]')).toBeVisible();
+});
+
+test('auditor can inspect invoice amounts without pricing edit or operational-source controls', async ({page}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop');
+  const db = new DatabaseSync(readE2EFixturePointer().databasePath);
+  let id: string;
+  try {
+    const row = db.prepare(`SELECT i.id FROM invoice i WHERE i.state IN ('issued','sent','overdue','paid','partially_paid')
+      AND EXISTS(SELECT 1 FROM invoice_line l WHERE l.invoice_id=i.id) LIMIT 1`).get();
+    if (!row) throw new Error('Disposable browser fixture requires an issued invoice');
+    id = String(row.id);
+  } finally { db.close(); }
+  await signIn(page, 'auditor');
+  await page.goto(portal(`/billing/invoices/${id}?lang=es#invoice-calculation`));
+  const breakdown = page.locator('#invoice-calculation');
+  await expect(breakdown.locator('summary')).toContainText('Desglose del importe');
+  await expect(breakdown.locator('[data-invoice-calculation-line]').first()).toBeVisible();
+  await expect(breakdown.locator('button, a')).toHaveCount(0);
+  await page.goto(portal(`/billing/invoices/${id}?lang=pt#invoice-balance`));
+  await expect(page.locator('#invoice-balance dl')).toHaveAccessibleName('Cálculo do saldo em aberto');
 });

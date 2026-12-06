@@ -11,6 +11,9 @@ import { pluralKey } from './plural';
 type Triple = readonly [en: string, es: string, pt: string];
 
 const copy = {
+  invoiceCalculation: ['Invoice amount breakdown', 'Desglose del importe de la factura', 'Composição do valor da fatura'],
+  balanceCalculation: ['Outstanding balance calculation', 'Cálculo del saldo pendiente', 'Cálculo do saldo em aberto'],
+  discountAmount: ['Discount', 'Descuento', 'Desconto'],
   lineEditor: ['Edit invoice lines', 'Editar líneas de factura', 'Editar itens da fatura'],
   lineQuantity: ['Quantity', 'Cantidad', 'Quantidade'],
   lineUnitPrice: ['Unit price', 'Precio unitario', 'Preço unitário'],

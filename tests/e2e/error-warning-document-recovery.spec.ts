@@ -69,6 +69,7 @@ test('document upload recovers native missing file, saves, and denies Finance sc
   const projectId = sharedActiveProjectId();
   expect(projectId).toBeTruthy();
   await form.locator('[name="projectId"]').selectOption(projectId!);
+  await form.locator('[name="documentKind"]').selectOption('other');
   await form.locator('[name="artifactType"]').fill('browser QA evidence');
   await form.locator('[name="description"]').fill('Retained document description');
   await form.scrollIntoViewIfNeeded();

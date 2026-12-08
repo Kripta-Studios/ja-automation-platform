@@ -166,7 +166,13 @@
     if (error && errorBox && !root?.contains(document.activeElement)) errorBox.focus();
   });
   onMount(() => {
-    root?.querySelector<HTMLInputElement>('input')?.focus();
+    root?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+    // The composer's sticky Total / Issue bar covers the bottom of the viewport (phones): bring
+    // the whole editor, down to Apply, into view above it.
+    const bar = (root?.closest('[data-quick-invoice]') ?? document).querySelector<HTMLElement>('.quick-invoice__actionbar');
+    const covered = bar ? Math.ceil(bar.getBoundingClientRect().height) + 12 : 12;
+    root?.style.setProperty('--line-editor-covered', `${covered}px`);
+    root?.querySelector<HTMLElement>('.line-editor__actions')?.scrollIntoView?.({ block: 'nearest' });
   });
 </script>
 
@@ -349,6 +355,7 @@
     font-size: 0.85rem;
   }
   .line-editor__actions {
+    scroll-margin-bottom: var(--line-editor-covered, 7rem);
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;

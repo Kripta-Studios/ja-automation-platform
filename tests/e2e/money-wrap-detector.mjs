@@ -2,15 +2,30 @@
 // Money-wrap detector: finds money amounts ("$19,031.25", "EUR 1,080.00", "1.080,00 €", ...)
 // that the browser renders across more than one line box (e.g. "$19,031." / "25").
 //
-// It does NOT start a server. Point it at a running portal (with a disposable demo DB):
+// It does NOT start a server. Point it at a running portal with a disposable demo DB, e.g.:
+//   seed:   JA_DATABASE_PATH=/tmp/claude-moneywrap-x/data/app.sqlite JA_DOCUMENT_ROOT=/tmp/claude-moneywrap-x/data/docs \
+//           JA_MIGRATIONS_PATH=$PWD/migrations JA_TENANT_ID=e2e-client-essential-tenant \
+//           JA_DEPLOYMENT_ID=e2e-client-essential-deployment JA_FIXTURE_RESET_DOCUMENTS=false \
+//           JA_AUTH_SECRET=e2e-only-secret-do-not-use-in-production \
+//           node --experimental-transform-types packages/database/src/demo-seed.ts
+//           then give the demo users the password below (credential `account` rows, better-auth hashPassword).
+//   serve:  same env + ORIGIN=http://127.0.0.1:47431 JA_PUBLIC_BASE_PATH=/j-aautomation JA_PORTAL_BASE_PATH=/j-aautomation/app,
+//           in apps/portal: npx vite dev --port 47431 --host 127.0.0.1 --strictPort
+//           (on a shared box wrap server+detector in /home/kripta/ja-invoice-line-edit-20261208/heavy.sh).
+// then:
 //   MONEYWRAP_BASE=http://127.0.0.1:47321/j-aautomation/app \
 //   MONEYWRAP_PASSWORD=moneywrap-local-only-password-1 \
-//   node tests/e2e/money-wrap-detector.mjs [--roles owner,finance,pm,worker] [--widths 360,390,768,1024,1280,1440]
+//   node tests/e2e/money-wrap-detector.mjs [--roles owner,finance,pm,worker] [--widths 320,360,390,414,768,1024,1280,1440]
 //        [--pages home,billing,...] [--out /tmp/claude-moneywrap-browser] [--no-shots] [--crawl]
 //        [--inflate]   (rewrite rendered amounts ~10,000x longer in-page to stress layouts)
+//        [--lang es|pt] (append ?lang= so "1.080,00 €" / "US$ 1.080,00" formats are measured)
 //
+// Every hit has a `kind`: "wrap" (the amount spans more than one line box), "clipped" (the amount
+// runs past an overflow:hidden/clip ancestor, so part of it is cut off or ellipsized) or
+// "overflow" (it runs out of its own block/flex-item box into a neighbour), or
+// "offscreen" (it runs past the right edge of the viewport with no scrolling ancestor).
 // Output: <out>/report.json (every hit) and <out>/shots/<role>-<page>-<width>-<n>.png (hit highlighted).
-// Exit code 1 when any wrapped amount is found.
+// Exit code 1 when any wrapped amount is found, 2 when none was found but some page/width could not be measured.
 import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,12 +40,14 @@ const flag = (name) => args.includes(`--${name}`);
 const base = (process.env.MONEYWRAP_BASE ?? 'http://127.0.0.1:47321/j-aautomation/app').replace(/\/$/, '');
 const password = process.env.MONEYWRAP_PASSWORD ?? 'moneywrap-local-only-password-1';
 const out = arg('out', '/tmp/claude-moneywrap-browser');
-const widths = arg('widths', '360,390,768,1024,1280,1440').split(',').map(Number);
+const widths = arg('widths', '320,360,390,414,768,1024,1280,1440').split(',').map(Number);
 const roles = arg('roles', 'owner,finance,pm,worker').split(',');
 const pageFilter = arg('pages', '')?.split(',').filter(Boolean);
 const shots = !flag('no-shots');
 const crawl = flag('crawl');
 const inflate = flag('inflate');
+const lang = arg('lang', ''); // e.g. "es" or "pt" to exercise "1.080,00 €"-style formats
+const withLang = (path) => (lang ? `${path}${path.includes('?') ? '&' : '?'}lang=${lang}` : path);
 const executablePath = process.env.JA_PLAYWRIGHT_EXECUTABLE_PATH || undefined;
 
 const emails = {
@@ -114,23 +131,23 @@ const pagesFor = {
 };
 
 const resolvers = {
-  '@first-invoice': ['/billing?view=invoices', /\/app\/billing\/invoices\/[^/?#]+$/],
-  '@first-project': ['/projects', /\/app\/projects\/[^/?#]+$/],
-  '@first-client': ['/projects?view=clients', /\/app\/clients\/[^/?#]+$/],
-  '@first-expense': ['/expenses', /\/app\/expenses\/[^/?#]+$/],
-  '@first-report': ['/reports', /\/app\/reports\/[^/?#]+$/],
+  '@first-invoice': ['/billing?view=invoices', /\/app\/billing\/invoices\/[0-9a-f]{8}-[0-9a-f-]{27}$/i],
+  '@first-project': ['/projects', /\/app\/projects\/[0-9a-f]{8}-[0-9a-f-]{27}$/i],
+  '@first-client': ['/projects?view=clients', /\/app\/clients\/[0-9a-f]{8}-[0-9a-f-]{27}$/i],
+  '@first-expense': ['/expenses', /\/app\/expenses\/[0-9a-f]{8}-[0-9a-f-]{27}$/i],
+  '@first-report': ['/reports', /\/app\/reports\/[0-9a-f]{8}-[0-9a-f-]{27}$/i],
 };
 
 // Runs inside the page. Returns every money match rendered on >1 line box.
 function detectInPage(inflate) {
   const money =
-    /(?:[$€£]|\b[A-Z]{3}\b)[\s  ]?[-−]?\d+(?:[.,  ']\d+)*|[-−]?\d+(?:[.,  ']\d+)*[\s  ]?(?:[$€£]|\b[A-Z]{3}\b)/g;
+    /(?:[$€£]|\b(?!UTC\b|GMT\b)[A-Z]{3}\b)[\s\u00a0\u202f]?[-−]?\d+(?:[.,\u00a0\u202f']\d+)*|[-−]?\d+(?:[.,\u00a0\u202f']\d+)*[\s\u00a0\u202f]?(?:[$€£]|\b(?!UTC\b|GMT\b)[A-Z]{3}\b)/g;
   if (inflate) {
     // Stress mode: rewrite every rendered amount to a much larger one in the same format
     // ("$19,031.25" -> "$190,319,031.25", "1.080,00 €" -> "19.031.080,00 €") so long values
     // are exercised without mutating the database.
     const grow = (amount) =>
-      amount.replace(/\d+(?:[.,  ']\d+)*/, (number) => {
+      amount.replace(/\d+(?:[.,\u00a0\u202f']\d+)*/, (number) => {
         const decimal = /([.,])(\d{1,2})$/.exec(number);
         const integer = decimal ? number.slice(0, -decimal[0].length) : number;
         const group = (/[^\d]/.exec(integer) ?? [decimal?.[1] === ',' ? '.' : ','])[0];
@@ -160,6 +177,44 @@ function detectInPage(inflate) {
     }
     return parts.join(' > ');
   };
+  // Group glyph rects into visual lines: a rect starts a new line only when it does not overlap
+  // (by more than half its height) the vertical band of any line already seen.
+  const lineBands = (rects) => {
+    const bands = [];
+    for (const r of [...rects].sort((a, b) => a.top - b.top)) {
+      const band = bands.find((b) => Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top) > Math.min(b.bottom - b.top, r.height) / 2);
+      if (band) {
+        band.top = Math.min(band.top, r.top);
+        band.bottom = Math.max(band.bottom, r.bottom);
+      } else bands.push({ top: r.top, bottom: r.bottom });
+    }
+    return bands.map((b) => b.top);
+  };
+  // An amount on one line can still be broken visually: cut by an overflow:hidden/clip ancestor
+  // (or ellipsized), or pushed past the viewport edge. Horizontal scroll containers (tables)
+  // are intentional and do not count.
+  const viewportWidth = document.documentElement.clientWidth;
+  const overflowKind = (el, box) => {
+    if (box.width < 0.5 || box.height < 0.5) return null;
+    for (let node = el; node && node !== document.body; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.display === 'inline' || style.display === 'contents') continue;
+      const r = node.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return null; // visually-hidden helpers
+      const outside = box.right > r.right + 1 || box.left < r.left - 1;
+      const ox = style.overflowX;
+      if (ox === 'auto' || ox === 'scroll') return null; // intentional horizontal scroller
+      if (ox !== 'visible') {
+        if (outside) return 'clipped';
+        if (node === el && style.textOverflow === 'ellipsis' && node.scrollWidth > node.clientWidth + 1) return 'clipped';
+        return null;
+      }
+      // Overflow: the amount runs out of its own box or an enclosing card/cell, so it collides
+      // with or is painted under a neighbour (e.g. an amount slid under a "Create invoice" button).
+      if (outside) return 'overflow';
+    }
+    return box.right > viewportWidth + 1 ? 'offscreen' : null;
+  };
   const hits = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   let index = 0;
@@ -178,15 +233,16 @@ function detectInPage(inflate) {
       range.setEnd(node, match.index + raw.length);
       const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
       if (!rects.length) continue;
-      const tops = [];
-      for (const r of rects) if (!tops.some((t) => Math.abs(t - r.top) < r.height / 2)) tops.push(r.top);
-      if (tops.length < 2) continue;
+      const tops = lineBands(rects);
+      const kind = tops.length >= 2 ? 'wrap' : overflowKind(parent, range.getBoundingClientRect());
+      if (!kind) continue;
       const style = getComputedStyle(parent);
       const id = `moneywrap-hit-${index++}`;
       parent.setAttribute('data-moneywrap-hit', id);
       const box = range.getBoundingClientRect();
       hits.push({
         id,
+        kind,
         amount: raw,
         lines: tops.length,
         context: (parent.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
@@ -201,16 +257,69 @@ function detectInPage(inflate) {
       });
     }
   }
+  // Second pass: amounts split over several text nodes (e.g. <span>$</span>19,031<small>.25</small>)
+  // are invisible to the per-text-node scan above, so measure small elements whose whole text is
+  // one amount but which contain more than one text node.
+  const whole = new RegExp(`^(?:${money.source})$`, 'u');
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el.closest('script,style,template,noscript') || el.childElementCount === 0) continue;
+    const text = (el.textContent ?? '').replace(/\s+/gu, ' ').trim();
+    if (text.length > 40 || !whole.test(text) || text.replace(/\D/g, '').length < 2) continue;
+    if (el.querySelector('[data-moneywrap-hit]') || el.closest('[data-moneywrap-hit]')) continue;
+    // Only glyph boxes of the text nodes count; element boxes (padding, inline-block chips)
+    // would otherwise look like extra lines.
+    const textNodes = [];
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t = tw.nextNode(); t; t = tw.nextNode()) if ((t.nodeValue ?? '').trim()) textNodes.push(t);
+    if (textNodes.length < 2) continue;
+    const rects = textNodes.flatMap((t) => {
+      const r = document.createRange();
+      r.selectNodeContents(t);
+      return [...r.getClientRects()].filter((x) => x.width > 0.5 && x.height > 0.5);
+    });
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const tops = lineBands(rects);
+    const kind = tops.length >= 2 ? 'wrap' : overflowKind(el, range.getBoundingClientRect());
+    if (!kind) continue;
+    const style = getComputedStyle(el);
+    const id = `moneywrap-hit-${index++}`;
+    el.setAttribute('data-moneywrap-hit', id);
+    const box = range.getBoundingClientRect();
+    hits.push({
+      id,
+      kind,
+      amount: text,
+      lines: tops.length,
+      context: text,
+      selector: cssPath(el) + ' (multi-node)',
+      whiteSpace: style.whiteSpace,
+      overflowWrap: style.overflowWrap,
+      wordBreak: style.wordBreak,
+      display: style.display,
+      elementWidth: Math.round(el.getBoundingClientRect().width),
+      rect: { x: box.x + scrollX, y: box.y + scrollY, w: box.width, h: box.height },
+      insideHidden: !el.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }),
+    });
+  }
   return hits;
 }
 
+// Any Playwright call can stall on a starved renderer; never wait on one for more than `ms`.
+const withTimeout = (promise, ms, what) =>
+  Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} timed out`)), ms)),
+  ]);
+
 async function signIn(page, role) {
-  await page.goto(`${base}/login`, { waitUntil: 'networkidle' });
+  // A cold `vite dev` compiles the whole shell on the first request: allow minutes, not seconds.
+  await page.goto(`${base}/login`, { waitUntil: 'networkidle', timeout: 180_000 });
   await page.locator('input[name="email"]').fill(emails[role]);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Continue to workspace' }).click();
-  await page.waitForURL((url) => !url.pathname.endsWith('/login'), { timeout: 60_000, waitUntil: 'commit' });
-  await page.waitForLoadState('networkidle');
+  await page.waitForURL((url) => !url.pathname.endsWith('/login'), { timeout: 240_000, waitUntil: 'commit' });
+  await page.waitForLoadState('networkidle', { timeout: 180_000 });
 }
 
 async function resolvePath(page, path, cache) {
@@ -219,7 +328,7 @@ async function resolvePath(page, path, cache) {
   if (!(key in cache)) {
     const [list, pattern] = resolvers[key];
     await page.goto(base + list, { waitUntil: 'networkidle' }).catch(() => {});
-    const hrefs = await page.$$eval('a[href]', (as) => as.map((a) => a.href));
+    const hrefs = await page.$$eval('a[href]', (as) => as.map((a) => a.href)).catch(() => []);
     const found = hrefs.map((h) => new URL(h)).find((u) => pattern.test(u.pathname));
     cache[key] = found ? found.pathname.replace(/^.*\/app/, '') : null;
   }
@@ -233,13 +342,22 @@ const browser = await chromium.launch({
 mkdirSync(join(out, 'shots'), { recursive: true });
 const report = [];
 const visited = [];
+// Written after every page/width so an interrupted sweep still leaves its results behind.
+const reportFile = join(out, `report${inflate ? '-inflated' : ''}${lang ? `-${lang}` : ''}.json`);
+const writeReport = () =>
+  writeFileSync(reportFile, JSON.stringify({ base, widths, inflate, visited, hits: report }, null, 2));
 for (const role of roles) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const page = await context.newPage();
+  // Under `vite dev` other people's edits push HMR updates/full reloads that would reload the
+  // page mid-measurement. Answer the HMR WebSocket locally (open but silent) so pages stay put.
+  await context.routeWebSocket(/./, () => {});
+  context.setDefaultTimeout(60_000);
+  let page = await context.newPage();
   try {
     await signIn(page, role);
   } catch (error) {
     console.error(`[${role}] sign-in failed: ${error.message}`);
+    visited.push({ role, label: 'sign-in', path: '/login', width: null, status: 'sign-in failed', hits: null });
     await context.close();
     continue;
   }
@@ -261,40 +379,74 @@ for (const role of roles) {
       continue;
     }
     for (const width of widths) {
-      await page.setViewportSize({ width, height: 900 });
-      const response = await page.goto(base + path, { waitUntil: 'networkidle' }).catch((e) => e);
-      const status = response?.status?.() ?? String(response);
-      await page.waitForTimeout(250);
-      const hits = await page.evaluate(detectInPage, inflate);
+      // A dev server shared with people editing the tree can answer 5xx for a moment and a
+      // loaded machine can crash a renderer: retry, reopen the tab, and report what was skipped.
+      let status = null;
+      let hits = null;
+      for (let attempt = 1; attempt <= 4 && hits === null; attempt++) {
+        try {
+          if (page.isClosed()) page = await context.newPage();
+          await page.setViewportSize({ width, height: 900 });
+          const response = await page.goto(base + withLang(path), { waitUntil: 'networkidle', timeout: 90_000 });
+          status = response?.status?.() ?? null;
+          if (status !== null && status >= 500 && attempt < 4) {
+            await new Promise((resolve) => setTimeout(resolve, 3000 * attempt));
+            continue;
+          }
+          await page.waitForTimeout(250);
+          hits = await withTimeout(page.evaluate(detectInPage, inflate), 60_000, 'detector');
+        } catch (error) {
+          status = `error: ${String(error.message).split('\n')[0]}`;
+          await withTimeout(page.close(), 10_000, 'close').catch(() => {});
+          if (!page.isClosed()) page = await context.newPage();
+          await new Promise((resolve) => setTimeout(resolve, 3000 * attempt));
+        }
+      }
+      if (hits === null || (typeof status === 'number' && status >= 400)) {
+        visited.push({ role, label, path, width, status, hits: null, url: page.isClosed() ? null : page.url() });
+        console.warn(`[${role}] ${label} @${width}: NOT MEASURED (status ${status})`);
+        writeReport();
+        continue;
+      }
       visited.push({ role, label, path, width, status, hits: hits.length, url: page.url() });
       let shotIndex = 0;
       for (const hit of hits) {
         let shot = null;
         if (shots && !hit.insideHidden) {
-          shot = join(out, 'shots', `${inflate ? 'inflated-' : ''}${role}-${label}-${width}-${shotIndex++}.png`);
-          await page
-            .evaluate((id) => {
+          shot = join(out, 'shots', `${inflate ? 'inflated-' : ''}${lang ? `${lang}-` : ''}${role}-${label}-${width}-${shotIndex++}.png`);
+          await withTimeout(
+            page.evaluate((id) => {
               const el = document.querySelector(`[data-moneywrap-hit="${id}"]`);
               el?.scrollIntoView({ block: 'center' });
               if (el) el.style.outline = '2px solid #e00';
-            }, hit.id)
-            .catch(() => {});
+            }, hit.id),
+            10_000,
+            'highlight',
+          ).catch(() => {});
           const el = page.locator(`[data-moneywrap-hit="${hit.id}"]`);
           const card = el.locator('xpath=ancestor-or-self::*[self::article or self::section or self::li or self::tr or self::div][1]');
-          await (await card.count() ? card.first() : el)
-            .screenshot({ path: shot, timeout: 5000 })
-            .catch(() => page.screenshot({ path: shot }));
+          await withTimeout(
+            (async () => {
+              await ((await card.count()) ? card.first() : el)
+                .screenshot({ path: shot, timeout: 5000 })
+                .catch(() => page.screenshot({ path: shot, timeout: 15_000 }));
+            })(),
+            30_000,
+            'screenshot',
+          ).catch(() => (shot = null));
         }
         report.push({ role, page: label, path, width, ...hit, shot });
       }
       console.log(`[${role}] ${label} @${width}: status ${status}, ${hits.length} wrapped amount(s)` +
-        (hits.length ? ' -> ' + hits.map((h) => JSON.stringify(h.amount)).join(', ') : ''));
+        (hits.length ? ' -> ' + hits.map((h) => `${h.kind}:${JSON.stringify(h.amount)}`).join(', ') : ''));
+      writeReport();
     }
   }
-  await context.close();
+  await withTimeout(context.close(), 30_000, 'context close').catch(() => {});
 }
-await browser.close();
-const reportFile = join(out, inflate ? 'report-inflated.json' : 'report.json');
-writeFileSync(reportFile, JSON.stringify({ base, widths, inflate, visited, hits: report }, null, 2));
+await withTimeout(browser.close(), 30_000, 'browser close').catch(() => {});
+writeReport();
 console.log(`\n${report.length} wrapped amount(s). Report: ${reportFile}`);
-process.exit(report.length ? 1 : 0);
+const skipped = visited.filter((v) => v.hits === null);
+if (skipped.length) console.log(`${skipped.length} page/width combination(s) NOT MEASURED (see "visited" in the report).`);
+process.exit(report.length ? 1 : skipped.length ? 2 : 0);

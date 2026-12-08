@@ -304,6 +304,11 @@ const SPECIAL: Record<string, Tuple> = {
   'record.back_office_edit': ['Record edited by the back office', 'Registro editado por el back office', 'Registro editado pelo back office'],
   'worker_message.send': ['Message sent to workers', 'Mensaje enviado a trabajadores', 'Mensagem enviada aos trabalhadores'],
   'worker_message.cancel': ['Message to a worker cancelled', 'Mensaje a un trabajador cancelado', 'Mensagem a um trabalhador cancelada'],
+  'document.reclassify': [
+    'Document type changed',
+    'Cambio de tipo de documento',
+    'Mudança de tipo de documento',
+  ],
   'invoice_prep.approve_on_behalf': [
     'Hours and expenses approved for invoicing',
     'Aprobación de horas y gastos para facturar',
@@ -334,6 +339,10 @@ export function auditDisplayAction(action: string, details: unknown): string {
       : {};
   if (action === 'supplier.technician.add' && 'supplierProfile' in record && !record.supplierProfile)
     return 'user.create';
+  // Owner decision 2026-12-08: a document type change is stored as the reviewed document
+  // metadata action with `change: 'document.reclassify'`.
+  if (action === 'owner.catalog.update' && record.change === 'document.reclassify')
+    return 'document.reclassify';
   if (action === 'mailbox.sessions_revoke') {
     if (record.reason === 'owner_password_reset') return 'user.password_reset';
     if (record.reason === 'self_service_password_change') return 'user.password_change';

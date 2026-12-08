@@ -165,7 +165,12 @@ describe('pre-cutover outbox quarantine', () => {
   it('preserves pending invitation and invoice delivery topics across deployment', () => {
     const value = fixture();
     try {
-      const topics = ['invitation.created', 'invoice.issued', 'invoice.email.requested'];
+      const topics = [
+        'invitation.created',
+        'invoice.issued',
+        'invoice.email.requested',
+        'project-documents.email.requested',
+      ];
       for (const topic of topics)
         insertEvent(value.sqlite, topic, topic, '2026-09-04T00:01:00.000Z');
       value.sqlite.close();
@@ -181,7 +186,7 @@ describe('pre-cutover outbox quarantine', () => {
               'SELECT count(*) count FROM outbox_event WHERE delivered_at IS NULL AND failed_at IS NULL',
             )
             .get(),
-        ).toEqual({ count: 3 });
+        ).toEqual({ count: 4 });
       } finally {
         reopened.close();
       }

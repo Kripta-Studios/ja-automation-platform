@@ -795,6 +795,18 @@
   overflow-wrap: anywhere;
 }
 
+/* Quantity, rate and amount cells are whole numbers/amounts: never split them. */
+.invoice-preview-page .invoice-paper .invoice-line-items td.amount[data-label] {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+/* Phone card mode prints the column label via ::before; it may still wrap. */
+.invoice-preview-page .invoice-paper .invoice-line-items td.amount[data-label]::before {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
 @media (max-width: 47.99rem) {
   .report-form-intro,
   .report-history-intro {

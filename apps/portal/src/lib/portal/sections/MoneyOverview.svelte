@@ -725,7 +725,7 @@
   }
   .money__cards {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
     gap: 0.75rem;
   }
   .money__metric {
@@ -744,6 +744,8 @@
   }
   .money__card {
     position: relative;
+    min-inline-size: 0;
+    container-type: inline-size;
     display: grid;
     gap: 0.3rem;
     align-content: start;
@@ -763,7 +765,8 @@
     color: var(--ja-steel, #5b6573);
   }
   .money__card strong {
-    font-size: 1.5rem;
+    font-size: min(1.5rem, max(1rem, 9cqi));
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
   .money__card strong.money__card-note {

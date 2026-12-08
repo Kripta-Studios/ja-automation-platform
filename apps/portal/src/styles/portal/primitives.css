@@ -1763,3 +1763,43 @@ body.responsive-sheet-open {
     transition: none;
   }
 }
+
+/* Money never breaks inside itself ------------------------------------------
+   A formatted amount ("$19,031.25", "EUR 1,080.00", "1.080,00 €") is one
+   token: currency symbol/code, digits, separators and decimals stay on one
+   line. Layouts give way instead (label wraps, amount drops to its own line,
+   or the font shrinks). `overflow-wrap: anywhere` on an ancestor or on a
+   component's own scoped rule would otherwise let grid/flex tracks squeeze
+   the amount until it splits (e.g. "$19,031." / "25"), so the guard wins with
+   !important. Multi-currency values render one .ja-money per currency, so
+   they still wrap between amounts. */
+.ja-money,
+[data-money] {
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Invoice document totals ("AED 185,000.00" in the quantity-total row and the grand total)
+   are rendered as calculation buttons; the editable-lines rules on the invoice page let
+   buttons wrap anywhere, so pin these amounts here. On screen the amount column of the
+   totals takes the width the amount needs, and on tablets the line table sizes its columns
+   from content (as it already does on phones) so the total cell is wide enough.
+   Print/PDF keep the shared invoice CSS. */
+#ja-invoice-document .total-amount-cell,
+#ja-invoice-document .total-row > :last-child,
+#ja-invoice-document button.invoice-calculation-target {
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+}
+@media screen {
+  .invoice-document-shell #ja-invoice-document .total-row {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+}
+@media screen and (max-width: 1100px) {
+  .invoice-document-shell #ja-invoice-document.invoice-canonical table.invoice-lines {
+    table-layout: auto;
+  }
+}

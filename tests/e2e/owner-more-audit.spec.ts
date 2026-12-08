@@ -26,7 +26,8 @@ test('Owner replaces a registered document and can retrieve both original and co
     await page.goto(portal('/documents?project=' + project + '&lang=en'));
     await page.getByText('Register a private artifact', { exact: true }).click();
     await page.locator('#doc-project').selectOption(project);
-    await page.locator('#doc-type').fill('workspace');
+    await page.locator('#doc-type-kind').selectOption('other');
+    await page.locator('#doc-type-other').fill('workspace');
     await page.locator('#doc-description').fill('Audit file ' + name);
     await page.locator('#doc-file').setInputFiles({
       name,

@@ -12,7 +12,12 @@ import { canonicalJobJson } from '../domains/jobs/job-contract.ts';
  * preview and refuses when the fingerprints differ, and the worker checks it
  * once more before talking to SMTP.
  */
-export type EmailPreviewKind = 'invoice' | 'invitation' | 'public-inquiry' | 'worker-message';
+export type EmailPreviewKind =
+  | 'invoice'
+  | 'invitation'
+  | 'public-inquiry'
+  | 'worker-message'
+  | 'project-documents';
 
 export type EmailPreviewAttachment = Readonly<{
   filename: string;
@@ -111,24 +116,154 @@ export function invoiceEmailCopy(
       };
 }
 
+/** A project file frozen for an e-mail: the name shown and sent, its size and sha256. */
+export type EmailDocumentAttachmentInput = Readonly<{
+  filename: string;
+  byteLength: number;
+  sha256: string;
+}>;
+
+/**
+ * Attachment names as sent: each project file keeps its own name, and a name already used in
+ * the same e-mail (compared without case) becomes "name (2).ext", "name (3).ext", ...
+ */
+export function uniqueAttachmentNames(
+  filenames: readonly string[],
+  taken: readonly string[] = [],
+): string[] {
+  const used = new Set(taken.map((name) => name.toLowerCase()));
+  return filenames.map((filename) => {
+    const dot = filename.lastIndexOf('.');
+    const stem = dot > 0 ? filename.slice(0, dot) : filename;
+    const extension = dot > 0 ? filename.slice(dot) : '';
+    let candidate = filename;
+    for (let index = 2; used.has(candidate.toLowerCase()); index += 1)
+      candidate = `${stem} (${index})${extension}`;
+    used.add(candidate.toLowerCase());
+    return candidate;
+  });
+}
+
+function documentAttachments(
+  documents: readonly EmailDocumentAttachmentInput[],
+  taken: readonly string[],
+): EmailPreviewAttachment[] {
+  const names = uniqueAttachmentNames(
+    documents.map((document) => document.filename),
+    taken,
+  );
+  return documents.map((document, index) => ({
+    filename: names[index]!,
+    byteLength: document.byteLength,
+    sha256: document.sha256,
+  }));
+}
+
+/** The line added to the invoice text when project files travel with it. */
+export function invoiceDocumentsLine(count: number): string {
+  return count === 1 ? 'Also attached: 1 project file.' : `Also attached: ${count} project files.`;
+}
+
+/**
+ * The invoice e-mail. Without `documents` the result is exactly the historical preview, so
+ * fingerprints of rows queued before project files existed stay valid.
+ */
 export function invoiceEmailPreview(input: {
   invoiceNumber: string;
   revisionNumber?: number | null;
   recipient: string;
   pdfSha256: string;
   pdfByteLength: number;
+  documents?: readonly EmailDocumentAttachmentInput[];
 }): EmailPreview {
+  const copy = invoiceEmailCopy(input.invoiceNumber, input.revisionNumber);
+  const pdf: EmailPreviewAttachment = {
+    filename: invoiceAttachmentFilename(input.invoiceNumber),
+    byteLength: input.pdfByteLength,
+    sha256: input.pdfSha256,
+  };
+  const documents = input.documents ?? [];
   return {
     kind: 'invoice',
     to: [input.recipient],
     cc: [],
-    ...invoiceEmailCopy(input.invoiceNumber, input.revisionNumber),
+    subject: copy.subject,
+    body: documents.length ? `${copy.body}\n\n${invoiceDocumentsLine(documents.length)}` : copy.body,
+    attachments: [pdf, ...documentAttachments(documents, [pdf.filename])],
+  };
+}
+
+export const PROJECT_DOCUMENTS_SUBJECT_MAX = 200;
+export const PROJECT_DOCUMENTS_BODY_MAX = 5000;
+
+/**
+ * The subject and text the sender typed for "Send project files". Subject: 1..200 characters,
+ * one line. Text: 1..5000 characters, line endings normalised to "\n", no other control
+ * characters except tab.
+ */
+export function projectDocumentsEmailCopy(input: {
+  subject: unknown;
+  body: unknown;
+}): { subject: string; body: string } {
+  const subject = typeof input.subject === 'string' ? input.subject.normalize('NFC').trim() : '';
+  if (
+    !subject ||
+    subject.length > PROJECT_DOCUMENTS_SUBJECT_MAX ||
+    [...subject].some((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return code < 32 || code === 127;
+    })
+  )
+    throw new Error(`Write a subject of 1 to ${PROJECT_DOCUMENTS_SUBJECT_MAX} characters on one line.`);
+  const body =
+    typeof input.body === 'string'
+      ? input.body.normalize('NFC').replace(/\r\n|\r/gu, '\n').replace(/\s+$/u, '').replace(/^\n+/u, '')
+      : '';
+  if (
+    !body.trim() ||
+    body.length > PROJECT_DOCUMENTS_BODY_MAX ||
+    [...body].some((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return (code < 32 && code !== 10 && code !== 9) || code === 127;
+    })
+  )
+    throw new Error(`Write a message of 1 to ${PROJECT_DOCUMENTS_BODY_MAX} characters.`);
+  return { subject, body };
+}
+
+/**
+ * "Send project files": the sender's own subject and text, an optional invoice PDF first,
+ * then the chosen project files in the order chosen.
+ */
+export function projectDocumentsEmailPreview(input: {
+  recipient: string;
+  subject: string;
+  body: string;
+  documents: readonly EmailDocumentAttachmentInput[];
+  invoice?: Readonly<{ invoiceNumber: string; pdfSha256: string; pdfByteLength: number }> | null;
+}): EmailPreview {
+  const copy = projectDocumentsEmailCopy(input);
+  const pdf: EmailPreviewAttachment[] = input.invoice
+    ? [
+        {
+          filename: invoiceAttachmentFilename(input.invoice.invoiceNumber),
+          byteLength: input.invoice.pdfByteLength,
+          sha256: input.invoice.pdfSha256,
+        },
+      ]
+    : [];
+  return {
+    kind: 'project-documents',
+    to: [input.recipient],
+    cc: [],
+    subject: copy.subject,
+    body: copy.body,
     attachments: [
-      {
-        filename: invoiceAttachmentFilename(input.invoiceNumber),
-        byteLength: input.pdfByteLength,
-        sha256: input.pdfSha256,
-      },
+      ...pdf,
+      ...documentAttachments(
+        input.documents,
+        pdf.map((attachment) => attachment.filename),
+      ),
     ],
   };
 }

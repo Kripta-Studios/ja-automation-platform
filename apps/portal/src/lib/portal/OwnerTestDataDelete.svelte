@@ -83,7 +83,7 @@
         currency,
       }).format(value);
     } catch {
-      return `${currency} ${minor}`;
+      return `${currency}\u00a0${minor}`;
     }
   }
   const hours = (minutes: number) => (minutes / 60).toFixed(2).replace('.', locale === 'en' ? '.' : ',');

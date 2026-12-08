@@ -9,6 +9,21 @@ import { verifyPrivatePdfArtifact } from '../../core/private-pdf-proof.ts';
 import { latestInvoiceRevision } from '../billing/invoice-current-version.ts';
 import { INVOICE_RECIPIENTS_MAX } from './invoice-snapshot-presentation.ts';
 import {
+  EMAIL_MESSAGE_ATTACHMENTS_MAX_BYTES,
+  emailDocumentAuditList,
+  freezeEmailDocuments,
+  invoiceReceiptsAppendixDocumentIds,
+  recordEmailDocumentAccess,
+  type EmailDocumentSelection,
+  type FrozenEmailDocument,
+} from '../documents/document-email.ts';
+import {
+  defaultInvoiceEmailDocumentIds,
+  invoiceEmailAttachmentOrigins,
+  type InvoiceEmailAttachmentOrigin,
+} from './invoice-billed-documents.ts';
+import { invoiceReceiptsOverflowDocument } from './invoice-receipts-overflow.ts';
+import {
   EmailConfirmationError,
   assertEmailConfirmed,
   emailPreviewFingerprint,
@@ -73,7 +88,9 @@ function deliveryStatus(row: {
         : 'queued';
 }
 
-type SendableInvoice = {
+export type SendableInvoice = {
+  invoiceId: string;
+  projectId: string;
   invoiceNumber: string;
   revisionNumber: number | null;
   pdfSha256: string;
@@ -81,10 +98,10 @@ type SendableInvoice = {
 };
 
 /** The issued invoice (or its current corrected version) with a verified, ready PDF. */
-function loadSendableInvoice(sqlite: DatabaseSync, invoiceId: string): SendableInvoice {
+export function loadSendableInvoice(sqlite: DatabaseSync, invoiceId: string): SendableInvoice {
   const invoice = sqlite
     .prepare(
-      `SELECT id,invoice_number,pdf_status,pdf_storage_key,pdf_sha256,pdf_byte_length
+      `SELECT id,project_id,invoice_number,pdf_status,pdf_storage_key,pdf_sha256,pdf_byte_length
     FROM invoice WHERE id=? AND state IN ('issued','sent','partially_paid','paid','overdue')`,
     )
     .get(invoiceId);
@@ -103,7 +120,7 @@ function loadSendableInvoice(sqlite: DatabaseSync, invoiceId: string): SendableI
   }
   if (!invoice?.invoice_number || invoice.pdf_status !== 'ready')
     throw new ValidationError('Issued invoice with ready PDF required');
-  if (Number(invoice.pdf_byte_length) > 20 * 1024 * 1024)
+  if (Number(invoice.pdf_byte_length) > EMAIL_MESSAGE_ATTACHMENTS_MAX_BYTES)
     throw new ValidationError('Invoice PDF exceeds email size limit');
   try {
     verifyPrivatePdfArtifact({
@@ -115,6 +132,8 @@ function loadSendableInvoice(sqlite: DatabaseSync, invoiceId: string): SendableI
     throw new ValidationError('Invoice PDF integrity verification failed');
   }
   return {
+    invoiceId,
+    projectId: String(invoice.project_id),
     invoiceNumber: String(invoice.invoice_number),
     revisionNumber: revision ? revision.revisionNumber : null,
     pdfSha256: String(invoice.pdf_sha256),
@@ -122,13 +141,87 @@ function loadSendableInvoice(sqlite: DatabaseSync, invoiceId: string): SendableI
   };
 }
 
-function previewFor(invoice: SendableInvoice, recipient: string): EmailPreview {
+/**
+ * Project files chosen to travel with this invoice, frozen by sha256 (document-email.ts):
+ * same project, not already in the invoice PDF, total size with the PDF within the limit.
+ * `selection` absent (a caller that posts no file list): the billed documents ticked by
+ * default (invoice-billed-documents.ts); a default file that fails its check is left out so
+ * the preview and the queue agree. An explicit empty list sends the PDF only.
+ */
+export function freezeInvoiceEmailDocuments(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  invoice: SendableInvoice,
+  selection: EmailDocumentSelection | undefined,
+  options: Readonly<{ pairedInvoiceId?: string }> = {},
+): FrozenEmailDocument[] {
+  // The receipts "second file" announced by this exact PDF (invoice-receipts-overflow.ts) is
+  // part of the invoice: always attached, right after the PDF, on every queue path. It is not
+  // a project file (no 15 MiB project-file limit, no tick) but counts toward the 18 MiB message.
+  const overflow = invoiceReceiptsOverflowDocument(sqlite, invoice.invoiceId, invoice.pdfSha256);
+  const invoiceBytes = invoice.pdfByteLength + (overflow?.byteLength ?? 0);
+  if (invoiceBytes > EMAIL_MESSAGE_ATTACHMENTS_MAX_BYTES)
+    throw new ValidationError('The invoice and its receipts file are too large for one email');
+  const withOverflow = (files: FrozenEmailDocument[]): FrozenEmailDocument[] =>
+    overflow ? [overflow, ...files] : files;
+  // A caller may post back the previewed list (pair queue): the second file is never a project file.
+  const projectIds = (ids: readonly string[] | undefined) =>
+    (ids ?? []).filter((id) => id !== overflow?.documentId);
+  const freeze = (documentIds: readonly string[]) =>
+    freezeEmailDocuments(sqlite, principal, {
+      documentIds,
+      sensitiveConfirmedIds: projectIds(selection?.sensitiveConfirmedIds),
+      projectId: invoice.projectId,
+      excludeDocumentIds: invoiceReceiptsAppendixDocumentIds(sqlite, invoice.invoiceId),
+      otherAttachmentBytes: invoiceBytes,
+    });
+  if (selection === undefined) {
+    const ids = defaultInvoiceEmailDocumentIds(sqlite, principal, invoice.invoiceId, {
+      pdfByteLength: invoiceBytes,
+      ...(options.pairedInvoiceId ? { pairedInvoiceId: options.pairedInvoiceId } : {}),
+    });
+    if (!ids.length) return withOverflow([]);
+    try {
+      return withOverflow(freeze(ids));
+    } catch (cause) {
+      if (!(cause instanceof ValidationError)) throw cause;
+      const usable = ids.filter((id) => {
+        try {
+          freeze([id]);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+      return withOverflow(usable.length ? freeze(usable) : []);
+    }
+  }
+  const chosen = projectIds(selection.documentIds);
+  if (!chosen.length) return withOverflow([]);
+  return withOverflow(
+    freezeEmailDocuments(sqlite, principal, {
+      ...selection,
+      documentIds: chosen,
+      sensitiveConfirmedIds: projectIds(selection.sensitiveConfirmedIds),
+      projectId: invoice.projectId,
+      excludeDocumentIds: invoiceReceiptsAppendixDocumentIds(sqlite, invoice.invoiceId),
+      otherAttachmentBytes: invoiceBytes,
+    }),
+  );
+}
+
+function previewFor(
+  invoice: SendableInvoice,
+  recipient: string,
+  documents: readonly FrozenEmailDocument[] = [],
+): EmailPreview {
   return invoiceEmailPreview({
     invoiceNumber: invoice.invoiceNumber,
     revisionNumber: invoice.revisionNumber,
     recipient,
     pdfSha256: invoice.pdfSha256,
     pdfByteLength: invoice.pdfByteLength,
+    ...(documents.length ? { documents } : {}),
   });
 }
 
@@ -177,8 +270,9 @@ function recipientsPreviewFor(
   invoice: SendableInvoice,
   to: readonly string[],
   cc: readonly string[],
+  documents: readonly FrozenEmailDocument[] = [],
 ): EmailPreview {
-  return { ...previewFor(invoice, to[0]!), to: [...to], cc: [...cc] };
+  return { ...previewFor(invoice, to[0]!, documents), to: [...to], cc: [...cc] };
 }
 
 type InvoiceEmailPreviewInput = Readonly<{
@@ -189,6 +283,10 @@ type InvoiceEmailPreviewInput = Readonly<{
   to?: unknown;
   cc?: unknown;
   copyMe?: boolean;
+  /** Project files to attach (ids + the sensitive ones the person ticked); absent = defaults. */
+  documents?: EmailDocumentSelection;
+  /** The other invoice of an hours + expenses pair sent together (default ticks, pair rule). */
+  pairedInvoiceId?: string;
 }>;
 
 function previewRecipients(
@@ -219,20 +317,26 @@ export function previewInvoiceEmail(
   revisionNumber: number | null;
   /** Each address gets its own e-mail (the mail worker sends one message per address). */
   separateDeliveries: true;
+  /** The project files frozen for this preview, in attachment order after the invoice PDF. */
+  documents: FrozenEmailDocument[];
 } {
   authorize(sqlite, principal);
   const { to, cc } = previewRecipients(sqlite, principal, input);
   const invoice = loadSendableInvoice(sqlite, input.invoiceId);
+  const documents = freezeInvoiceEmailDocuments(sqlite, principal, invoice, input.documents, {
+    pairedInvoiceId: input.pairedInvoiceId,
+  });
   return {
-    ...withEmailFingerprint(recipientsPreviewFor(invoice, to, cc)),
+    ...withEmailFingerprint(recipientsPreviewFor(invoice, to, cc, documents)),
     invoiceId: input.invoiceId,
     invoiceNumber: invoice.invoiceNumber,
     revisionNumber: invoice.revisionNumber,
     separateDeliveries: true,
+    documents,
   };
 }
 
-type InvoiceEmailDelivery = { id: string; status: string; recipient: string };
+type InvoiceEmailDelivery = { id: string; status: string; recipient: string; inserted?: boolean };
 
 /**
  * Inserts one confirmed delivery. `emailFingerprint` is the single-address preview the
@@ -248,8 +352,10 @@ function insertConfirmedInvoiceEmail(
   recipient: string,
   confirmedFingerprint: string,
   kind?: 'to' | 'cc',
+  documents: readonly FrozenEmailDocument[] = [],
+  origins: readonly InvoiceEmailAttachmentOrigin[] = [],
 ): InvoiceEmailDelivery {
-  const preview = previewFor(invoice, recipient);
+  const preview = previewFor(invoice, recipient, documents);
   const emailFingerprint = emailPreviewFingerprint(preview);
   const { pdfSha256, revisionNumber } = invoice;
   const key = `invoice-email:v2:${createHash('sha256')
@@ -291,6 +397,8 @@ function insertConfirmedInvoiceEmail(
         ...(revisionNumber ? { revisionNumber } : {}),
         ...(batch ? { confirmedPreviewFingerprint: confirmedFingerprint } : {}),
         ...(kind ? { recipientKind: kind } : {}),
+        // Frozen project files (document-email.ts); absent on rows without files.
+        ...(documents.length ? { projectId: invoice.projectId, documents } : {}),
       }),
       timestamp,
       timestamp,
@@ -309,8 +417,17 @@ function insertConfirmedInvoiceEmail(
     subject: preview.subject,
     attachment: preview.attachments[0]?.filename ?? null,
     ...(kind ? { recipientKind: kind } : {}),
+    ...(documents.length
+      ? {
+          projectId: invoice.projectId,
+          attachments: preview.attachments.map((attachment) => attachment.filename),
+          documents: emailDocumentAuditList(documents),
+          // Ticked by default (billed reports) or chosen by the person, with tier and reason.
+          ...(origins.length ? { attachmentOrigins: origins } : {}),
+        }
+      : {}),
   });
-  return { id, status: 'queued', recipient };
+  return { id, status: 'queued', recipient, inserted: true };
 }
 
 function assertConfirmed(preview: EmailPreview, input: Readonly<{ emailConfirmed?: unknown; emailFingerprint?: unknown }>) {
@@ -337,6 +454,9 @@ export function queueInvoiceEmail(
     recipient: string;
     emailConfirmed?: boolean;
     emailFingerprint?: string;
+    /** Absent: the billed documents ticked by default. */
+    documents?: EmailDocumentSelection;
+    pairedInvoiceId?: string;
   },
 ) {
   return runImmediateTransaction(sqlite, 'invoice-email', () => {
@@ -345,15 +465,32 @@ export function queueInvoiceEmail(
       throw new ValidationError('Email confirmation required');
     const recipient = invoiceEmailRecipient(input.recipient);
     const invoice = loadSendableInvoice(sqlite, input.invoiceId);
-    const emailFingerprint = assertConfirmed(previewFor(invoice, recipient), input);
-    return insertConfirmedInvoiceEmail(
+    const pairing = { pairedInvoiceId: input.pairedInvoiceId };
+    const documents = freezeInvoiceEmailDocuments(sqlite, principal, invoice, input.documents, pairing);
+    const emailFingerprint = assertConfirmed(previewFor(invoice, recipient, documents), input);
+    const origins = invoiceEmailAttachmentOrigins(sqlite, input.invoiceId, documents, pairing);
+    const { inserted, ...delivery } = insertConfirmedInvoiceEmail(
       sqlite,
       principal,
       input.invoiceId,
       invoice,
       recipient,
       emailFingerprint,
+      undefined,
+      documents,
+      origins,
     );
+    if (inserted)
+      recordEmailDocumentAccess(sqlite, principal, documents, {
+        projectId: invoice.projectId,
+        invoiceId: input.invoiceId,
+        topic: 'invoice.email.requested',
+        to: [recipient],
+        cc: [],
+        outboxEventIds: [delivery.id],
+        confirmedPreviewFingerprint: emailFingerprint,
+      });
+    return delivery;
   });
 }
 
@@ -372,6 +509,9 @@ export function queueConfirmedInvoiceEmailRecipients(
     cc: readonly string[];
     emailConfirmed?: boolean;
     emailFingerprint?: unknown;
+    /** Absent: the billed documents ticked by default. */
+    documents?: EmailDocumentSelection;
+    pairedInvoiceId?: string;
   }>,
 ): Array<InvoiceEmailDelivery & { kind: 'to' | 'cc' }> {
   authorize(sqlite, principal);
@@ -379,17 +519,48 @@ export function queueConfirmedInvoiceEmailRecipients(
     throw new ValidationError('Email confirmation required');
   if (!input.to.length) throw new ValidationError('Add at least one person.');
   const invoice = loadSendableInvoice(sqlite, input.invoiceId);
-  const confirmed = assertConfirmed(recipientsPreviewFor(invoice, input.to, input.cc), input);
+  const pairing = { pairedInvoiceId: input.pairedInvoiceId };
+  const documents = freezeInvoiceEmailDocuments(sqlite, principal, invoice, input.documents, pairing);
+  const confirmed = assertConfirmed(
+    recipientsPreviewFor(invoice, input.to, input.cc, documents),
+    input,
+  );
+  const origins = invoiceEmailAttachmentOrigins(sqlite, input.invoiceId, documents, pairing);
   const deliveries: Array<InvoiceEmailDelivery & { kind: 'to' | 'cc' }> = [];
+  const insertedIds: string[] = [];
+  const queued = { to: [] as string[], cc: [] as string[] };
   for (const [kind, addresses] of [
     ['to', input.to],
     ['cc', input.cc],
   ] as const)
-    for (const recipient of addresses)
-      deliveries.push({
-        ...insertConfirmedInvoiceEmail(sqlite, principal, input.invoiceId, invoice, recipient, confirmed, kind),
+    for (const recipient of addresses) {
+      const { inserted, ...delivery } = insertConfirmedInvoiceEmail(
+        sqlite,
+        principal,
+        input.invoiceId,
+        invoice,
+        recipient,
+        confirmed,
         kind,
-      });
+        documents,
+        origins,
+      );
+      if (inserted) {
+        insertedIds.push(delivery.id);
+        queued[kind].push(recipient);
+      }
+      deliveries.push({ ...delivery, kind });
+    }
+  recordEmailDocumentAccess(sqlite, principal, documents, {
+    projectId: invoice.projectId,
+    invoiceId: input.invoiceId,
+    topic: 'invoice.email.requested',
+    // Only the addresses queued now (an earlier identical request is not counted again).
+    to: queued.to,
+    cc: queued.cc,
+    outboxEventIds: insertedIds,
+    confirmedPreviewFingerprint: confirmed,
+  });
   return deliveries;
 }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { base } from '$app/paths';
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import type { PortalLocale } from '$lib/portal-i18n';
   import { contactsText, type ClientContactsCopyKey } from '../client-contacts-copy';
   import { invoiceActionsText } from '../invoice-actions-copy';
@@ -34,6 +34,7 @@
     sending = false,
     failure = '',
     notice = '',
+    extra,
   }: {
     invoiceId: string;
     locale: PortalLocale;
@@ -47,6 +48,8 @@
     sending?: boolean;
     failure?: string;
     notice?: string;
+    /** More fields before the problems and "Send" (e.g. the project files picker). */
+    extra?: Snippet;
   } = $props();
 
   const t = (key: ClientContactsCopyKey, params: Record<string, string | number> = {}) =>
@@ -369,6 +372,7 @@
       <span>{t('copyMe')}</span>
     </label>
   {/if}
+  {@render extra?.()}
 
   {#if problem}
     <div id={ids.problem} class="invoice-send-form__error" role="alert" data-invoice-send-problem={problem}>

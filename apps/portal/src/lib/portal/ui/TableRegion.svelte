@@ -2,9 +2,17 @@
   import type { Snippet } from 'svelte';
   import { page } from '$app/stores';
   import { normalizePortalLocale, portalText } from '$lib/portal-i18n';
+  import { looksLikeMoneyToken } from '$lib/portal/money-token';
 
   export type TableMobileMode = 'cards' | 'scroll';
-  export type TableCardCell = { label: string; value: string; href?: string; ariaLabel?: string };
+  export type TableCardCell = {
+    label: string;
+    value: string;
+    href?: string;
+    ariaLabel?: string;
+    /** A formatted amount: never split inside itself. Detected when omitted. */
+    money?: boolean;
+  };
   export type TableCardAction = { href: string; label: string; ariaLabel?: string };
   export type TableCardRow = {
     id?: string;
@@ -288,9 +296,17 @@
                 {cell.label}
               </span>
               {#if cell.href}
-                <a class="ui-table-region-card-value" href={cell.href} aria-label={cell.ariaLabel}>{cell.value}</a>
+                <a
+                  class="ui-table-region-card-value"
+                  class:ja-money={cell.money ?? looksLikeMoneyToken(cell.value)}
+                  href={cell.href}
+                  aria-label={cell.ariaLabel}>{cell.value}</a
+                >
               {:else}
-                <span class="ui-table-region-card-value">{cell.value}</span>
+                <span
+                  class="ui-table-region-card-value"
+                  class:ja-money={cell.money ?? looksLikeMoneyToken(cell.value)}>{cell.value}</span
+                >
               {/if}
             </div>
           {/each}
@@ -339,9 +355,11 @@
     text-decoration: none;
   }
 
+  /* break-word (not anywhere) keeps an unbreakable token's min-content, and
+     amounts carry .ja-money, so long text still breaks but money never does. */
   .ui-table-region-card-value {
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .ui-table-region-card-action:hover {

@@ -74,6 +74,8 @@ const LATER_ACTIONS = [
   'worker_message.cancel',
   'time.external_invoice_income',
   'expense.external_invoice_income',
+  // 0111 (owner project currency change)
+  'project.currency_change',
 ];
 const orderOf = (name: string) => (name === 'audit_action_registry' ? '1,2,3,4' : 'rowid');
 const NEW_COLUMNS: Record<string, string[]> = {
@@ -209,7 +211,7 @@ describe('pay currency and named extras migration102', { timeout: 180_000 }, () 
     const s = f.sqlite;
     // 0103 (owner R2 fixes), 0105 (finance engine), 0106 (back office) and 0107 (amount invoiced outside) run after 0102 on a full upgrade.
     expect(s.prepare('SELECT MAX(version) version FROM schema_migration').get()).toEqual({
-      version: 110,
+      version: 111,
     });
     expect(
       s

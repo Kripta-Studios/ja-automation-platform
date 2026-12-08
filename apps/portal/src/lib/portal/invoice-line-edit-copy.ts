@@ -106,6 +106,11 @@ const copy = {
     'No se pudo aplicar el cambio: {reason}',
     'Não foi possível aplicar a alteração: {reason}',
   ],
+  currencyCleared: [
+    'Line changes were cleared because the currency changed.',
+    'Se borraron los cambios de línea porque cambió la moneda.',
+    'As alterações de linha foram apagadas porque a moeda mudou.',
+  ],
   perHour: ['{currency}/h', '{currency}/h', '{currency}/h'],
   perUnit: ['{currency}/{unit}', '{currency}/{unit}', '{currency}/{unit}'],
 } as const satisfies Record<string, Triple>;

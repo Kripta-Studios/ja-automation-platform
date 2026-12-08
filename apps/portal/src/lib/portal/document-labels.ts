@@ -10,6 +10,9 @@ const index = (locale: PortalLocale): 0 | 1 | 2 => (locale === 'es' ? 1 : locale
 
 const KINDS: Record<string, Tuple> = {
   receipt: ['Receipt', 'Recibo', 'Recibo'],
+  service_report: ['Service report', 'Informe de servicio', 'Relatório de serviço'],
+  plc_backup: ['PLC / software backup', 'Copia PLC / software', 'Backup PLC / software'],
+  technical_document: ['Technical document', 'Documento técnico', 'Documento técnico'],
   report: ['Report file', 'Archivo de informe', 'Arquivo de relatório'],
   signed_timesheet: ['Signed timesheet', 'Hoja de horas firmada', 'Folha de horas assinada'],
   customer_signoff_evidence: ['Client sign-off', 'Firma del cliente', 'Aceite do cliente'],

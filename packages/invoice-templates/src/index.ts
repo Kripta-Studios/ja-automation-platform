@@ -1541,6 +1541,50 @@ const hoursTaxPresentation = (
   return { label: hours.length < lines.length ? label + ' ' + localized.onHours : label, hoursSubtotal };
 };
 
+/** dd/mm/yyyy of an ISO day (the invoices' date style). */
+const fxDay = (value: unknown): string | null => {
+  const match = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})/u.exec(value) : null;
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : null;
+};
+
+/** A decimal rate in the invoice language ("3.9902" -> "3,9902" in es/pt). */
+const fxRateText = (value: unknown, locale: InvoiceLanguage): string => {
+  const text = String(value ?? '');
+  return locale === 'en' ? text : text.replace('.', ',');
+};
+
+/**
+ * The per-invoice currency notice printed under the totals (fx-contract section 8), or '' when
+ * the invoice was not converted (every other invoice stays byte-identical).
+ */
+export function invoiceFxNoticeText(snapshot: InvoiceTemplateSnapshot, locale: InvoiceLanguage): string {
+  const fx = snapshot.fx as Readonly<Record<string, unknown>> | undefined;
+  if (!fx || typeof fx !== 'object' || fx.version !== 1) return '';
+  const from = currencyCode(fx.functionalCurrency);
+  const to = currencyCode(fx.documentCurrency);
+  if (!from || !to || typeof fx.rate !== 'string') return '';
+  const rate = `1 ${from} = ${fxRateText(fx.rate, locale)} ${to}`;
+  const day = fxDay(fx.rateDate);
+  const proposal = (fx.proposal ?? null) as Readonly<Record<string, unknown>> | null;
+  const peg = proposal?.peg as Readonly<Record<string, unknown>> | null | undefined;
+  const pegRate = fxRateText(peg?.rate ?? '', locale);
+  if (fx.rateSource === 'ECB_USD_PEG') {
+    if (locale === 'es')
+      return `Tarifas convertidas de ${from} a ${rate} (BCE${day ? ` ${day}` : ''}, derivado de la paridad USD ${pegRate}).`;
+    if (locale === 'pt')
+      return `Tarifas convertidas de ${from} a ${rate} (BCE${day ? ` ${day}` : ''}, derivada da paridade USD ${pegRate}).`;
+    return `Rates converted from ${from} at ${rate} (ECB${day ? ` ${day}` : ''}, derived via the USD peg ${pegRate}).`;
+  }
+  if (fx.rateSource === 'ECB') {
+    if (locale === 'es') return `Tarifas convertidas de ${from} a ${rate}, BCE${day ? ` ${day}` : ''}.`;
+    if (locale === 'pt') return `Tarifas convertidas de ${from} a ${rate}, BCE${day ? ` ${day}` : ''}.`;
+    return `Rates converted from ${from} at ${rate}, ECB${day ? ` ${day}` : ''}.`;
+  }
+  if (locale === 'es') return `Tarifas convertidas de ${from} a ${rate} (tipo acordado${day ? `, ${day}` : ''}).`;
+  if (locale === 'pt') return `Tarifas convertidas de ${from} a ${rate} (taxa acordada${day ? `, ${day}` : ''}).`;
+  return `Rates converted from ${from} at ${rate} (agreed rate${day ? `, ${day}` : ''}).`;
+}
+
 const renderTotals = (
   snapshot: InvoiceTemplateSnapshot,
   localized: InvoiceCopy,
@@ -1571,6 +1615,7 @@ const renderTotals = (
   const amount = (minor: unknown, label: string) => calculationButton(
     moneyOrDash(currency, minor, locale, localized), interactive && exactMinorUnits(minor) !== undefined ? [] : undefined, label);
   const terms = resolveTerms(snapshot);
+  const fxNotice = invoiceFxNoticeText(snapshot, locale);
 
   // Empty optional fields are left off the client document (audit T11: no "Not provided").
   const termFields = (
@@ -1604,7 +1649,8 @@ const renderTotals = (
     <div class="total-row"><span>${escape(localized.discount)}</span><span>${amount(discountMinor, localized.discount)}</span></div>
     <div class="total-row"><span>${escape(localized.subtotalLessDiscount)}</span><span>${amount(subtotalLessDiscountMinor, localized.subtotalLessDiscount)}</span></div>
     ${tax.hoursSubtotal !== undefined ? `<div class="total-row"><span>${escape(localized.hoursSubtotal)}</span><span>${amount(tax.hoursSubtotal, localized.hoursSubtotal)}</span></div>` : ''}${showTax ? `<div class="total-row"><span>${escape(tax.label)}</span><span>${amount(taxMinor, tax.label)}</span></div>` : ''}
-    <div class="total-row grand-total"><strong>${escape(localized.total)}</strong><strong>${amount(totalMinor, localized.total)}</strong></div>
+    <div class="total-row grand-total"><strong>${escape(localized.total)}</strong><strong>${amount(totalMinor, localized.total)}</strong></div>${fxNotice ? `
+    <div class="fx-notice muted" data-invoice-fx-notice="true" style="margin-top:8px;font-size:11px;line-height:1.4">${escape(fxNotice)}</div>` : ''}
   </div>
 </div>`;
 };

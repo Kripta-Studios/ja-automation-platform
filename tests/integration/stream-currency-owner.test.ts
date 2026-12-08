@@ -192,4 +192,54 @@ describe('owner changes the currency of a project with a sent invoice', () => {
         .run(new Date().toISOString(), f.p.id),
     ).toThrow(/unavailable|UNIQUE|constraint/u);
   });
+
+  it('keeps an undiscardable unissued invoice in USD instead of blocking the owner', async () => {
+    const f = setup();
+    // An approved September invoice whose sources were locked (as after an interrupted issue):
+    // the owner's discard refuses it, so the change must keep it instead of saying "void it first".
+    const kept = f.repository.createInvoiceDraft(f.finance, f.p.ruleId, '2026-09-01', '2026-09-30');
+    f.repository.approveInvoiceDraft(f.finance, kept.id);
+    f.sqlite.prepare('UPDATE invoice SET source_lock_at=? WHERE id=?').run(new Date().toISOString(), kept.id);
+    expect(() => f.repository.deleteInvoice(f.owner, kept.id, 'Probe')).toThrow();
+    const keptBefore = f.sqlite.prepare('SELECT * FROM invoice WHERE id=?').get(kept.id);
+
+    const pre = await f.check('EUR');
+    expect(pre.status).toBe(200);
+    const value = pre.body.check;
+    expect(value.blockers).toEqual([]);
+    expect(value.confirmationRequired).toBe(true);
+    expect(value.consequences.openInvoices).toBe(0);
+    expect(value.consequences.lockedOpenInvoices.map((row: Body) => row.id)).toEqual([kept.id]);
+    // EUR starts after the kept invoice's days.
+    expect(value.consequences.appliesFrom).toBe('2026-10-01');
+    // The pre-flight changed nothing.
+    expect(f.sqlite.prepare('SELECT * FROM invoice WHERE id=?').get(kept.id)).toEqual(keptBefore);
+
+    const saved = await f.save({
+      projectId: f.p.id,
+      currency: 'EUR',
+      expectedProjectVersion: value.projectVersion,
+      legalEntityId: f.eur.id,
+      confirmed: true,
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body.result).toMatchObject({ currency: 'EUR', discardedInvoices: 0, appliesFrom: '2026-10-01' });
+    expect(f.sqlite.prepare('SELECT * FROM invoice WHERE id=?').get(kept.id)).toEqual(keptBefore);
+    expect(f.sqlite.prepare('SELECT currency FROM project WHERE id=?').get(f.p.id)).toEqual({ currency: 'EUR' });
+    const oldRule = f.sqlite
+      .prepare('SELECT currency,effective_to,legal_entity_id FROM billing_rule WHERE id=?')
+      .get(f.p.ruleId) as Record<string, unknown>;
+    expect(oldRule).toMatchObject({ currency: 'USD', effective_to: '2026-09-30' });
+    // The kept invoice's month keeps its USD authority; EUR starts in October.
+    expect(
+      resolveInvoiceIssuerAuthority(f.sqlite, f.p.id, String(oldRule.legal_entity_id), 'USD', '2026-09-01', '2026-09-30'),
+    ).toBeTruthy();
+    expect(
+      resolveInvoiceIssuerAuthority(f.sqlite, f.p.id, f.eur.id, 'EUR', '2026-10-01', '2026-10-31'),
+    ).toBeTruthy();
+    const audit = f.sqlite
+      .prepare("SELECT details_json FROM audit_event WHERE action='project.currency_change' AND entity_id=?")
+      .get(f.p.id) as Record<string, string>;
+    expect(JSON.parse(audit.details_json)).toMatchObject({ shownToOwner: { keptOpenInvoices: [kept.id] } });
+  });
 });

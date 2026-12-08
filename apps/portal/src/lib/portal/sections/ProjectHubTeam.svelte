@@ -62,14 +62,14 @@
   // Office review 2026-11-30: amounts in the page's number format ("US$ 70,00", not "USD 70.00").
   const rateMoney = (amount: string): string => {
     const value = Number(amount);
-    if (!Number.isFinite(value)) return `${currency} ${amount}`;
+    if (!Number.isFinite(value)) return `${currency}\u00a0${amount}`;
     try {
       return new Intl.NumberFormat(locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-US', {
         style: 'currency',
         currency,
       }).format(value);
     } catch {
-      return `${currency} ${amount}`;
+      return `${currency}\u00a0${amount}`;
     }
   };
   type Worker = Record<string, unknown>;

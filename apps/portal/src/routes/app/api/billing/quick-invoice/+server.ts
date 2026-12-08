@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   AccessDeniedError,
   ConflictError,
+  InvoiceFxError,
   V3AccessDeniedError,
   V3ConflictError,
   V3ValidationError,
@@ -131,14 +132,52 @@ const overridesSchema = z
             description: z.string().trim().min(1).max(500).optional(),
             rateMinor: z.string().regex(/^\d{1,12}$/u).optional(),
             billedMinutes: z.number().int().min(0).max(10_000_000).optional(),
+            /** Currency the rate was typed in (per-invoice currency); absent = project currency. */
+            currency: z.string().regex(/^[A-Z]{3}$/u).optional(),
           })
           .strict(),
       )
       .max(500)
       .optional(),
+    /**
+     * Per-invoice currency (fx-api.md): print and charge this invoice in `currency` at `rate`
+     * (1 project currency = rate). null = back to the project currency.
+     */
+    fx: z
+      .object({
+        currency: z.string().regex(/^[A-Z]{3}$/u),
+        rate: z.string().trim().regex(/^\d{1,9}(?:[.,]\d{1,10})?$/u),
+        source: z.enum(['ECB', 'ECB_USD_PEG', 'manual']),
+        rateDate: z.iso.date().nullable(),
+        staleAcknowledged: z.boolean().optional(),
+        note: z.string().trim().max(500).optional(),
+      })
+      .strict()
+      .nullable()
+      .optional(),
   })
   .strict();
 type OverridesInput = z.infer<typeof overridesSchema>;
+
+/** overrides.fx as the engine reads it (undefined = not sent, null = cleared). */
+function engineFx(value: OverridesInput | undefined | null) {
+  if (!value || value.fx === undefined) return undefined;
+  if (value.fx === null) return null;
+  return {
+    currency: value.fx.currency,
+    rate: value.fx.rate,
+    source: value.fx.source,
+    rateDate: value.fx.rateDate,
+    ...(value.fx.staleAcknowledged !== undefined ? { staleAcknowledged: value.fx.staleAcknowledged } : {}),
+    ...(value.fx.note ? { note: value.fx.note } : {}),
+  };
+}
+
+/** The currency each row edit's rate was typed in (aligned with overrides.lines). */
+function engineLineCurrencies(value: OverridesInput | undefined | null) {
+  if (!value?.lines?.some((line) => line.currency !== undefined)) return undefined;
+  return value.lines.map((line) => line.currency ?? null);
+}
 
 function engineOverrides(value: OverridesInput | undefined | null) {
   if (!value) return null;
@@ -430,6 +469,18 @@ function denied(status: number, code: string, correlationId: string) {
 }
 
 function failure(caught: unknown, operation: string, correlationId: string) {
+  // Per-invoice currency: the rate changed, is stale or cannot be proposed (fx-api.md).
+  if (caught instanceof InvoiceFxError)
+    return json(
+      {
+        success: false,
+        code: caught.code,
+        message: caught.message,
+        ...(caught.proposal ? { proposal: caught.proposal } : {}),
+        correlationId,
+      },
+      { status: caught.code === 'FX_INVALID' ? 400 : 409, headers },
+    );
   if (caught instanceof BillingPreviewBusy)
     return json({ success: false, code: 'QUICK_INVOICE_UNAVAILABLE', correlationId },
       { status: 503, headers: { ...headers, 'retry-after': '1' } });
@@ -500,6 +551,8 @@ export const GET: RequestHandler = async ({ locals, url }) => {
       delete raw.repeatCharges;
     }
     let overrides: ReturnType<typeof engineOverrides> = null;
+    let fx: ReturnType<typeof engineFx> = undefined;
+    let lineEditCurrencies: ReturnType<typeof engineLineCurrencies> = undefined;
     if (raw.overrides) {
       if (raw.overrides.length > 150_000) return denied(413, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
       let decoded: unknown;
@@ -511,6 +564,8 @@ export const GET: RequestHandler = async ({ locals, url }) => {
       const checked = overridesSchema.safeParse(decoded);
       if (!checked.success) return denied(400, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
       overrides = engineOverrides(checked.data);
+      fx = engineFx(checked.data);
+      lineEditCurrencies = engineLineCurrencies(checked.data);
     }
     let leaveOut: { hours: string[]; expenses: string[]; sources?: string[] } | null = null;
     if (raw.leaveOut) {
@@ -552,6 +607,8 @@ export const GET: RequestHandler = async ({ locals, url }) => {
     const preview = await runBillingPreview(context, (current) => {
       const quote = quickInvoicePreview(current, {
         ...parsed.data, repeatCharges, overrides, excludedExpenseIds: excluded, includedExpenseIds: included, leaveOut,
+        ...(fx !== undefined ? { fx } : {}),
+        ...(lineEditCurrencies ? { lineEditCurrencies } : {}),
       });
       return { ...quote, billTo: quickInvoiceBillTo(current, parsed.data.projectId, quote.stream?.id ?? null) };
     });
@@ -597,6 +654,8 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
       ...(command.expenseInvoice ? { expenseInvoice: command.expenseInvoice } : {}),
       ...(command.extrasOn ? { extrasOn: command.extrasOn } : {}),
       overrides: engineOverrides(command.overrides),
+      ...(engineFx(command.overrides) !== undefined ? { fx: engineFx(command.overrides) } : {}),
+      ...(engineLineCurrencies(command.overrides) ? { lineEditCurrencies: engineLineCurrencies(command.overrides) } : {}),
       excludedExpenseIds: command.excludedExpenseIds ?? [],
       includedExpenseIds: command.includedExpenseIds ?? [],
       repeatCharges: command.repeatCharges ?? [],

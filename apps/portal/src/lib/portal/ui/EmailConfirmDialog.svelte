@@ -5,7 +5,10 @@
     cc: string[];
     subject: string;
     body: string;
-    attachments: { filename: string; byteLength?: number }[];
+    /** Project files carry their document id; `sensitive` ones were ticked in the form. */
+    attachments: { filename: string; byteLength?: number; documentId?: string; sensitive?: boolean }[];
+    /** All attachments together (sent when project files are attached). */
+    totalBytes?: number;
     fingerprint: string;
   };
 
@@ -76,10 +79,11 @@
       sending = false;
       if (result.type === 'failure') {
         const data = (result.data ?? {}) as Record<string, unknown>;
-        error =
+        error = t(
           (typeof data.inlineMessage === 'string' && data.inlineMessage) ||
-          (typeof data.message === 'string' && data.message) ||
-          t('The email was not sent.');
+            (typeof data.message === 'string' && data.message) ||
+            'The email was not sent.',
+        );
         onresult?.({ type: result.type, data });
         return;
       }
@@ -127,13 +131,20 @@
             {#if preview.attachments.length}
               <ul>
                 {#each preview.attachments as attachment}
-                  <li>
+                  <li data-email-attachment={attachment.documentId ?? 'invoice'}>
                     {attachment.filename}{size(attachment.byteLength)
                       ? ` (${size(attachment.byteLength)})`
-                      : ''}
+                      : ''}{#if attachment.sensitive}<span class="email-confirm__sensitive">
+                        · {t('sensitive, confirmed')}</span
+                      >{/if}
                   </li>
                 {/each}
               </ul>
+              {#if preview.attachments.length > 1 && size(preview.totalBytes)}
+                <p class="email-confirm__total" data-email-attachments-total={preview.totalBytes}>
+                  {t('Total size')}: {size(preview.totalBytes)}
+                </p>
+              {/if}
             {:else}
               {t('None')}
             {/if}
@@ -214,6 +225,13 @@
   }
   .email-confirm__note {
     margin: 0 0 0.75rem;
+  }
+  .email-confirm__total {
+    margin: 0.35rem 0 0;
+    font-weight: 600;
+  }
+  .email-confirm__sensitive {
+    font-weight: 600;
   }
   .email-confirm__error {
     color: var(--danger, #b42318);

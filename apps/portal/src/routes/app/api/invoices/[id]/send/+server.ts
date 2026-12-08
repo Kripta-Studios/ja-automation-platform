@@ -1,6 +1,6 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { json } from '@sveltejs/kit';
-import { invoiceSendForm } from '@ja/database';
+import { invoiceSendForm, listInvoiceAttachableDocuments } from '@ja/database';
 import { FINANCE_ROLES, deny, gate, headers, idSchema, withContext } from '../../lifecycle-http';
 
 /**
@@ -22,6 +22,23 @@ export const GET: RequestHandler = ({ locals, params }) => {
   if (!invoiceId.success) return deny(400, correlationId);
   return withContext(locals, correlationId, 'Invoice send form', 'The send form could not be loaded.', (context) => {
     const form = invoiceSendForm(context.sqlite, context.principal, invoiceId.data);
+    // Project files that can travel with the invoice (receipts already in its PDF are blocked),
+    // each with `defaultSelected` / `defaultReason`: the billed reports the dialog ticks on open.
+    // If that list cannot be built, the invoice can still be sent with its PDF alone: an empty
+    // list (the form then posts "PDF only") and `documentsUnavailable` (review 2026-12-08).
+    let attachable: ReturnType<typeof listInvoiceAttachableDocuments> | null = null;
+    try {
+      attachable = listInvoiceAttachableDocuments(context.sqlite, context.principal, invoiceId.data);
+    } catch (cause) {
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          event: 'invoice.send_form.documents_unavailable',
+          correlationId,
+          error: cause instanceof Error ? cause.name : 'unknown',
+        }),
+      );
+    }
     return json(
       {
         success: true,
@@ -32,6 +49,17 @@ export const GET: RequestHandler = ({ locals, params }) => {
         clientBillingEmail: form.clientBillingEmail ?? '',
         myEmail: form.ownCopyAddress ?? '',
         canAddContact: true,
+        documents: attachable?.documents ?? [],
+        documentsUnavailable: attachable === null,
+        ...(attachable ? { documentLimits: attachable.limits } : {}),
+        // The ticked list in attachment order, the per-stream setting and the receipts line.
+        documentDefaults: {
+          documentIds: attachable?.defaultDocumentIds ?? [],
+          attachBilledDocuments: attachable?.attachBilledDocuments ?? false,
+          receiptsSummary: attachable?.receiptsSummary ?? { count: 0, inPdf: true },
+        },
+        // For "Open Documents" (filtered by this project) in the attach picker.
+        documentProjectId: attachable?.projectId ?? form.projectId,
       },
       { headers },
     );

@@ -1089,7 +1089,8 @@
       numberFormat.formatToParts(1234567).find((part) => part.type === 'group')?.value ?? ',';
     const groupedMajor = major.toString().replace(/\B(?=(\d{3})+(?!\d))/g, group);
     const decimal = locale === 'en' ? '.' : ',';
-    return (negative ? '-' : '') + currency + ' ' + groupedMajor + (digits ? decimal + cents : '');
+    // U+00A0 keeps the currency code and the number on one line.
+    return (negative ? '-' : '') + currency + '\u00a0' + groupedMajor + (digits ? decimal + cents : '');
   }
 
   function hours(minutes: unknown): string {
@@ -4321,6 +4322,10 @@
     overflow-wrap: anywhere;
     font-weight: 700;
   }
+  /* Finance facts are amounts and percentages: wrap at spaces, never inside a number. */
+  .finance-facts dd {
+    overflow-wrap: normal;
+  }
   .project-facts dd a,
   .finance-facts dd a {
     color: inherit;
@@ -4782,9 +4787,9 @@
   .billing-stream {
       align-items: flex-start;
     }
+    /* Amounts stay whole; the record copy beside it takes the squeeze. */
     .record-value {
-      max-width: 8rem;
-      overflow-wrap: anywhere;
+      white-space: nowrap;
       text-align: end;
     }
     .planning-record {
@@ -4868,6 +4873,7 @@
     color: inherit;
     text-decoration: none;
     min-width: 0;
+    container-type: inline-size;
   }
   .hub-figure:hover,
   .hub-figure:focus-visible {
@@ -4878,10 +4884,11 @@
     color: var(--project-muted);
     font-size: 0.85rem;
   }
+  /* Amounts never split; a narrow tile shrinks the font instead. */
   .hub-figure strong {
-    font-size: 1.35rem;
+    font-size: min(1.35rem, max(0.9rem, 10cqi));
     line-height: 1.2;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
   }
   .hub-figure--attention {
     border-color: #f59e0b;
@@ -5021,7 +5028,7 @@
     margin: 0;
     font-size: 1.15rem;
     font-weight: 700;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
   }
   .expense-totals__note {
     color: #9a3412;
@@ -5095,7 +5102,7 @@
       padding: 0.65rem 0.75rem;
     }
     .hub-figure strong {
-      font-size: 1.1rem;
+      font-size: min(1.1rem, max(0.85rem, 10cqi));
     }
     .hub-table thead {
       display: none;
@@ -5142,5 +5149,10 @@
     padding: 0;
     display: grid;
     gap: 0.5rem;
+  }
+  @media (max-width: 420px) {
+    .hub-figures {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

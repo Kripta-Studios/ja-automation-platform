@@ -13,6 +13,8 @@ import {
 } from './invoice-email.ts';
 import { draftBillToChoice, resolveInvoiceBillTo } from '../clients/client-offices.ts';
 import { INVOICE_RECIPIENTS_MAX } from './invoice-snapshot-presentation.ts';
+import type { EmailDocumentSelection } from '../documents/document-email.ts';
+import { listInvoiceAttachableDocuments } from './invoice-billed-documents.ts';
 
 /**
  * R2 contacts and send form (plan 04, section 9):
@@ -387,6 +389,10 @@ export function queueInvoiceEmailToRecipients(
     copyMe?: boolean;
     emailConfirmed?: boolean;
     emailFingerprint?: unknown;
+    /** Project files to attach, exactly as previewed; absent = the billed documents ticked by default. */
+    documents?: EmailDocumentSelection;
+    /** The other invoice of an hours + expenses pair sent together (pair rule). */
+    pairedInvoiceId?: string;
   }>,
 ): InvoiceSendResult {
   authorizeBilling(sqlite, principal);
@@ -400,6 +406,8 @@ export function queueInvoiceEmailToRecipients(
       cc,
       emailConfirmed: input.emailConfirmed,
       emailFingerprint: input.emailFingerprint,
+      ...(input.documents ? { documents: input.documents } : {}),
+      ...(input.pairedInvoiceId ? { pairedInvoiceId: input.pairedInvoiceId } : {}),
     });
     const invoice = invoiceContext(sqlite, input.invoiceId);
     const contacts = activeContacts(sqlite, String(invoice.client_id));
@@ -413,9 +421,23 @@ export function queueInvoiceEmailToRecipients(
 }
 
 
-/** Hours and expense invoices issued together: show each message with that invoice's saved recipients. */
-export function previewInvoiceEmailPair(sqlite: DatabaseSync, principal: Principal, ids: readonly string[]) {
+/**
+ * Hours and expense invoices issued together: show each message with that invoice's saved recipients.
+ * `documents[i]` are the project files attached to invoice `ids[i]`; a file goes with one of the
+ * two invoices only. `documents[i]` absent: the billed documents ticked by default, with the pair
+ * rule (owner answer 1: the service reports go once, on the hours invoice) and never a file the
+ * other invoice already carries.
+ */
+export function previewInvoiceEmailPair(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  ids: readonly string[],
+  documents: ReadonlyArray<EmailDocumentSelection | undefined> = [],
+) {
   authorizeBilling(sqlite, principal);
+  const chosen = documents.flatMap((selection) => [...(selection?.documentIds ?? [])]);
+  if (new Set(chosen).size !== chosen.length)
+    throw new ValidationError('Attach each file to one of the two invoices only.');
   if (ids.length !== 2 || ids[0] === ids[1]) throw new ValidationError('Choose two different invoices.');
   const rows = sqlite.prepare(
     'SELECT project_id,stream_type,period_start,period_end FROM invoice WHERE id IN (?,?)',
@@ -424,11 +446,34 @@ export function previewInvoiceEmailPair(sqlite: DatabaseSync, principal: Princip
   if (!a || !b || a.project_id !== b.project_id || a.period_end < b.period_start || b.period_end < a.period_start ||
       !rows.some(row => row.stream_type === 'labor') || !rows.some(row => row.stream_type === 'expense'))
     throw new ValidationError('Choose the hours and expense invoices for the same project and period.');
-  return ids.map(invoiceId => {
+  const resolved = resolvePairDocumentSelections(sqlite, principal, ids, documents);
+  return ids.map((invoiceId, index) => {
     const form = invoiceSendForm(sqlite, principal, invoiceId);
     return previewInvoiceEmail(sqlite, principal, {
       invoiceId, to: form.to.map(item => item.email), cc: form.cc.map(item => item.email),
+      documents: resolved[index]!,
+      pairedInvoiceId: ids[1 - index]!,
     });
+  });
+}
+
+/** Explicit file lists for both invoices of a pair (absent ones become the default ticks). */
+function resolvePairDocumentSelections(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  ids: readonly string[],
+  documents: ReadonlyArray<EmailDocumentSelection | undefined>,
+): EmailDocumentSelection[] {
+  const explicit = new Set(documents.flatMap((selection) => [...(selection?.documentIds ?? [])]));
+  const taken = new Set<string>();
+  return ids.map((invoiceId, index) => {
+    const selection = documents[index];
+    if (selection) return selection;
+    const defaults = listInvoiceAttachableDocuments(sqlite, principal, invoiceId, {
+      pairedInvoiceId: ids[1 - index]!,
+    }).defaultDocumentIds.filter((id) => !explicit.has(id) && !taken.has(id));
+    defaults.forEach((id) => taken.add(id));
+    return { documentIds: defaults, sensitiveConfirmedIds: [] };
   });
 }
 
@@ -436,16 +481,43 @@ export function previewInvoiceEmailPair(sqlite: DatabaseSync, principal: Princip
 export function queueInvoiceEmailPair(
   sqlite: DatabaseSync,
   principal: Principal,
-  input: { emailConfirmed: boolean; invoices: ReadonlyArray<{ invoiceId: string; fingerprint: string }> },
+  input: {
+    emailConfirmed: boolean;
+    invoices: ReadonlyArray<{
+      invoiceId: string;
+      fingerprint: string;
+      documentIds?: readonly string[];
+      sensitiveConfirmedIds?: readonly string[];
+    }>;
+  },
 ) {
   authorizeBilling(sqlite, principal);
   if (input.emailConfirmed !== true) throw new ValidationError('Email confirmation required');
+  // `documentIds` absent: the billed documents ticked by default; `[]`: the invoice PDF only.
+  const selections = input.invoices.map((item): EmailDocumentSelection | undefined =>
+    item.documentIds
+      ? { documentIds: item.documentIds, sensitiveConfirmedIds: item.sensitiveConfirmedIds ?? [] }
+      : undefined,
+  );
   return runImmediateTransaction(sqlite, 'invoice-email-pair', () => {
-    const previews = previewInvoiceEmailPair(sqlite, principal, input.invoices.map(item => item.invoiceId));
+    const previews = previewInvoiceEmailPair(
+      sqlite,
+      principal,
+      input.invoices.map(item => item.invoiceId),
+      selections,
+    );
     return previews.map((preview, index) => {
       const queued = queueInvoiceEmailToRecipients(sqlite, principal, {
         invoiceId: preview.invoiceId, to: preview.to, cc: preview.cc, emailConfirmed: true,
         emailFingerprint: input.invoices[index]!.fingerprint,
+        // Exactly the files of the preview just rebuilt (defaults already resolved).
+        documents: {
+          documentIds: preview.documents.map((document) => document.documentId),
+          sensitiveConfirmedIds: preview.documents
+            .filter((document) => document.sensitiveConfirmed)
+            .map((document) => document.documentId),
+        },
+        pairedInvoiceId: input.invoices[1 - index]!.invoiceId,
       });
       if (queued.deliveries.some(item => item.status === 'uncertain' || item.status === 'failed'))
         throw new ConflictError('Check the delivery history of both invoices before sending again.');

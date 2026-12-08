@@ -9,6 +9,22 @@ import type { ClientCalendarEntry } from './client-work-calendar';
 import type { ProblemData } from '../problem/contract';
 export type PortalRow = Record<string, string | number | boolean | string[] | null>;
 
+/** Mirrors `DocumentClassificationView` from @ja/database (client-safe copy). */
+export type DocumentClassificationData = Readonly<{
+  id: string;
+  filename: string;
+  projectId: string;
+  version: number;
+  artifactType: string;
+  kind: string;
+  otherLabel: string;
+  workDateFrom: string | null;
+  workDateTo: string | null;
+  linkedExpenses: ReadonlyArray<Readonly<{ id: string; spentOn: string; approvalState: string }>>;
+  canReclassify: boolean;
+  blockedReason: null | 'bound_elsewhere' | 'linked_expense_owner_only' | 'not_yours';
+}>;
+
 export type ReimbursementReviewPerson = Readonly<{
   assignmentId: string;
   workerId: string;
@@ -126,6 +142,8 @@ export type PortalData = {
   selectedDocumentProject?: PortalRow | null;
   archivedDocuments?: PortalRow[];
   documentCorrection?: { id: string; filename: string; version: number; candidates: Array<{ id: string; filename: string; version: number }> } | null;
+  /** "Change type" form facts for `?reclassify=<id>` (owner decision 2026-12-08). */
+  documentClassification?: DocumentClassificationData | null;
   calendarEntries?: ClientCalendarEntry[];
   calendarMonth?: string;
   canViewWorkCalendar?: boolean;

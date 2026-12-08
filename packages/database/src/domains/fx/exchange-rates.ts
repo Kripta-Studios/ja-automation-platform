@@ -1,6 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { newId } from '@ja/domain';
-import { crossRate, formatDecimal, isCurrency, parseRate } from '@ja/money';
+import {
+  crossRate,
+  divideDecimals,
+  formatDecimal,
+  isCurrency,
+  multiplyDecimals,
+  parseRate,
+  roundDecimal,
+} from '@ja/money';
 import { recordAuditEvent } from '../../core/audit.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 
@@ -330,4 +338,122 @@ export function lastExchangeRateFetch(sqlite: DatabaseSync): {
         errorCode: row.error_code,
       }
     : null;
+}
+
+/**
+ * Currencies pegged to the US dollar that ECB does not publish: 1 USD = peg. Rates derived
+ * through a peg are labelled 'ECB_USD_PEG'. (SAR 3.75 is added only when the owner confirms.)
+ */
+export const USD_PEGS: Readonly<Record<string, string>> = Object.freeze({ AED: '3.6725' });
+
+/** Decimals of a cross rate between two ECB currencies (neither is EUR) on an invoice. */
+export const INVOICE_CROSS_RATE_DECIMALS = 6;
+/** Decimals of a rate derived through a USD peg (printed rate = applied rate). */
+export const INVOICE_PEG_RATE_DECIMALS = 4;
+
+export type InvoiceRateSource = 'ECB' | 'ECB_USD_PEG' | 'manual';
+
+export type InvoiceRateProposal = Readonly<{
+  from: string;
+  to: string;
+  /** 1 `from` = rate `to`, exact decimal text, the rate the invoice applies. */
+  rate: string;
+  source: 'ECB' | 'ECB_USD_PEG';
+  rateDate: string;
+  stale: boolean;
+  businessDaysOld: number;
+  /** ECB legs used (1 EUR = x CODE). */
+  legs: Readonly<Record<string, string>>;
+  peg: Readonly<{ pair: string; rate: string }> | null;
+}>;
+
+function ecbLegs(sqlite: DatabaseSync, rateDate: string, codes: readonly string[]): Record<string, string> {
+  const quotes = codes.filter((code) => code !== 'EUR');
+  if (!quotes.length) return {};
+  const rows = sqlite
+    .prepare(
+      `SELECT quote_currency,rate_decimal FROM exchange_rate WHERE rate_date=? AND quote_currency IN (${quotes
+        .map(() => '?')
+        .join(',')})`,
+    )
+    .all(rateDate, ...quotes) as Array<{ quote_currency: string; rate_decimal: string }>;
+  return Object.fromEntries(rows.map((row) => [row.quote_currency, row.rate_decimal]));
+}
+
+/**
+ * Proposed rate for issuing one invoice of a `from` (functional) project in `to` (document
+ * currency), for the invoice date. Uses only the stored ECB days (no network, no library):
+ *  - both published by ECB (or EUR): a direct EUR leg is the ECB text verbatim; a cross rate is
+ *    rounded half away to 6 decimals;
+ *  - one side pegged to USD (AED 3.6725): ECB USD leg × peg (or ÷ peg), rounded to 4 decimals,
+ *    source 'ECB_USD_PEG', date and staleness of the USD leg;
+ *  - otherwise null: the owner types the rate (source 'manual').
+ */
+export function proposeInvoiceExchangeRate(
+  sqlite: DatabaseSync,
+  from: string,
+  to: string,
+  documentDate: string,
+  today = new Date().toISOString().slice(0, 10),
+): InvoiceRateProposal | null {
+  if (!isCurrency(from) || !isCurrency(to) || from === to || !ISO_DATE.test(documentDate)) return null;
+  const fromPeg = USD_PEGS[from];
+  const toPeg = USD_PEGS[to];
+  if (fromPeg && toPeg) return null;
+  if (!fromPeg && !toPeg) {
+    const base = proposeExchangeRate(sqlite, from, to, documentDate, today);
+    if (!base) return null;
+    const legs = ecbLegs(sqlite, base.rateDate, [from, to]);
+    const direct = from === 'EUR' && legs[to] ? formatDecimal(parseRate(legs[to]!)!) : null;
+    const rate = direct ?? formatDecimal(roundDecimal(parseRate(base.rate)!, INVOICE_CROSS_RATE_DECIMALS));
+    return {
+      from,
+      to,
+      rate,
+      source: 'ECB',
+      rateDate: base.rateDate,
+      stale: base.stale,
+      businessDaysOld: base.businessDaysOld,
+      legs,
+      peg: null,
+    };
+  }
+  const other = fromPeg ? to : from;
+  const pegged = fromPeg ? from : to;
+  const peg = (fromPeg ?? toPeg)!;
+  // other -> USD (1 other = usdRate USD); USD itself is the peg directly.
+  let usdRate: string;
+  let rateDate: string | null = null;
+  let stale = false;
+  let businessDaysOld = 0;
+  let legs: Record<string, string> = {};
+  if (other === 'USD') usdRate = '1';
+  else {
+    const leg = proposeExchangeRate(sqlite, other, 'USD', documentDate, today);
+    if (!leg) return null;
+    usdRate = leg.rate;
+    rateDate = leg.rateDate;
+    stale = leg.stale;
+    businessDaysOld = leg.businessDaysOld;
+    legs = ecbLegs(sqlite, leg.rateDate, [other, 'USD']);
+  }
+  // 1 other = usdRate × peg pegged
+  const otherToPegged = multiplyDecimals(parseRate(usdRate)!, parseRate(peg)!, 12);
+  const exact = fromPeg ? divideDecimals({ units: 1n, scale: 0 }, otherToPegged, 12) : otherToPegged;
+  const rate = formatDecimal(roundDecimal(exact, INVOICE_PEG_RATE_DECIMALS));
+  if (rateDate === null) {
+    // USD <-> pegged: the peg itself, no ECB day involved (never stale).
+    rateDate = documentDate < today ? documentDate : today;
+  }
+  return {
+    from,
+    to,
+    rate,
+    source: 'ECB_USD_PEG',
+    rateDate,
+    stale,
+    businessDaysOld,
+    legs,
+    peg: { pair: `USD/${pegged}`, rate: peg },
+  };
 }

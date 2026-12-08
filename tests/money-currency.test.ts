@@ -18,7 +18,7 @@ import { formatPortalMoney } from '../apps/portal/src/lib/i18n/format';
 
 describe('curated currencies and minor units', () => {
   it('lists ten ISO codes with per-currency exponents', () => {
-    expect(CURRENCIES).toEqual(['USD', 'EUR', 'MXN', 'BRL', 'CAD', 'GBP', 'CHF', 'ARS', 'CNY', 'JPY']);
+    expect(CURRENCIES).toEqual(['USD', 'EUR', 'MXN', 'BRL', 'CAD', 'GBP', 'CHF', 'ARS', 'CNY', 'JPY', 'AED']);
     expect(currencyMinorDigits('JPY')).toBe(0);
     expect(currencyMinorDigits('MXN')).toBe(2);
     expect(isCurrency('MXN')).toBe(true);

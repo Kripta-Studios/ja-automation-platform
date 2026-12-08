@@ -2381,6 +2381,14 @@
     }) as BillingLedgerRow | undefined;
   }
 
+  // FX invoices: cost and profit are in the project (functional) currency, not the printed one.
+  function invoiceFinanceCurrency(invoice: Row): string {
+    const id = rowValue(invoice, 'id');
+    const ledger = ledgerForInvoice(id) as Record<string, unknown> | undefined;
+    const draft = data.draftProfit?.[id] as { currency?: unknown } | undefined;
+    return String(ledger?.functionalCurrency ?? draft?.currency ?? invoiceCurrency(invoice));
+  }
+
   // R4 (plan 08 10.2): Cost · Profit · Margin of issued invoices, from the ledger row.
   const financeWord = (key: 'costTile' | 'profit' | 'marginPct') => moneyText(locale, key);
   // R5: a back office with "sees worker pay" off gets no cost from the server; no columns either.
@@ -2686,7 +2694,7 @@
                 {
                   // Below 768 the three columns are one line: "Profit 1,545.00 EUR · 42.0%".
                   label: moneyText(locale, 'profit'),
-                  value: invoiceProfitShort(id, invoiceCurrency(invoice)),
+                  value: invoiceProfitShort(id, invoiceFinanceCurrency(invoice)),
                 },
               ]),
           {
@@ -7457,7 +7465,7 @@
                   {@const pdfStatus = invoicePdfStatus(invoice)}
                   {@const draftPreview = hasDraftPreview(invoice)}
                   {@const finance = invoiceFinance(invoiceId)}
-                  {@const financeCurrency = invoiceCurrency(invoice)}
+                  {@const financeCurrency = invoiceFinanceCurrency(invoice)}
                   {@const documentHref = `${base}/app/billing/invoices/${encodeURIComponent(invoiceId)}?lang=${locale}`}
                   {@const projectHref = invoiceProjectHref(invoice)}
                   {@const showBalance = ledger && ['issued','sent','partially_paid','overdue','paid'].includes(invoiceStateValue)}
@@ -7520,7 +7528,7 @@
                           data-invoice-status={invoiceStateValue} aria-label={invoiceStatus(invoice)} />
                       </a>
                       {#if showBalance}
-                        <a class="billing-section__project-line" href={documentHref + '#invoice-balance'}>{balanceDisplay(invoice, ledger)}</a>
+                        <a class="billing-section__project-line ja-money" href={documentHref + '#invoice-balance'}>{balanceDisplay(invoice, ledger)}</a>
                       {/if}
                       <span hidden data-invoice-pdf-status={pdfStatus}
                         data-invoice-pdf-preview={draftPreview ? 'preview' : undefined}></span>

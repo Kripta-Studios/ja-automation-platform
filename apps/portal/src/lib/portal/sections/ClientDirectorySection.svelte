@@ -1393,6 +1393,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .client-row__owed {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
   .client-row__owed.is-owed {
     color: #8a3b12;
     font-weight: 650;

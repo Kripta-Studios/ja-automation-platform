@@ -147,6 +147,39 @@
   let expenseSaving = $state(false);
   let expenseMessage = $state('');
   let extrasSaving = $state(false);
+  // "Attach billed service reports to invoice emails" per open hours/expenses stream
+  // (billing_rule.invoice_preview_defaults_json.attachBilledDocuments, absent = on).
+  const billedDocs = $derived(
+    (page.data as { billedDocumentsSettings?: { labor: boolean | null; expense: boolean | null } | null })
+      .billedDocumentsSettings ?? null,
+  );
+  const billedDocsStreams = $derived(
+    billedDocs ? (['labor', 'expense'] as const).filter((stream) => billedDocs[stream] !== null) : [],
+  );
+  let attachSaving = $state(false);
+  let attachMessage = $state('');
+  const attachCopy = $derived(
+    (
+      {
+        en: { label: 'Attach billed service reports to invoice emails', hours: 'hours invoice', expenses: 'expenses invoice', saved: 'Saved.', failed: 'Could not save. Try again.' },
+        es: { label: 'Adjuntar los informes de servicio facturados a los correos de factura', hours: 'factura de horas', expenses: 'factura de gastos', saved: 'Guardado.', failed: 'No se pudo guardar. Inténtalo de nuevo.' },
+        pt: { label: 'Anexar os relatórios de serviço faturados aos e-mails da fatura', hours: 'fatura de horas', expenses: 'fatura de despesas', saved: 'Guardado.', failed: 'Não foi possível guardar. Tenta de novo.' },
+      } as const
+    )[normalizePortalLocale(locale) as 'en' | 'es' | 'pt'] ?? {
+      label: 'Attach billed service reports to invoice emails', hours: 'hours invoice', expenses: 'expenses invoice', saved: 'Saved.', failed: 'Could not save. Try again.',
+    },
+  );
+  const submitAttachBilledDocuments: SubmitFunction = ({ formData, formElement }) => {
+    const box = formElement.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    formData.set('attachBilledDocuments', String(Boolean(box?.checked)));
+    attachSaving = true;
+    attachMessage = '';
+    return async ({ result, update }) => {
+      attachSaving = false;
+      attachMessage = result.type === 'success' ? attachCopy.saved : attachCopy.failed;
+      await update({ reset: false });
+    };
+  };
   const expenseDate = (value: string) =>
     new Date(`${value}T12:00:00Z`).toLocaleDateString(
       locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-GB',
@@ -1198,6 +1231,30 @@
           </fieldset>
         </form>
       {/if}
+    </div>
+  {/if}
+
+  {#if canEdit && billedDocsStreams.length}
+    <div class="billing-setup__expenses" data-project-attach-billed-documents>
+      {#each billedDocsStreams as stream (stream)}
+        <form method="POST" action="?/setAttachBilledDocuments" use:enhance={submitAttachBilledDocuments}>
+          <input type="hidden" name="streamType" value={stream} />
+          <label class="billing-setup__expense-option"
+            ><input
+              type="checkbox"
+              checked={billedDocs?.[stream] !== false}
+              disabled={attachSaving}
+              onchange={(event) => (event.currentTarget as HTMLInputElement).form?.requestSubmit()}
+              data-project-attach-billed-documents-stream={stream}
+            /><span
+              >{attachCopy.label}{billedDocsStreams.length > 1
+                ? ` (${stream === 'labor' ? attachCopy.hours : attachCopy.expenses})`
+                : ''}</span
+            ></label
+          >
+        </form>
+      {/each}
+      {#if attachMessage}<p class="billing-setup__muted" role="status">{attachMessage}</p>{/if}
     </div>
   {/if}
 
@@ -2625,6 +2682,10 @@
     text-align: left;
     border-bottom: 1px solid var(--line, #d0d5dd);
     overflow-wrap: anywhere;
+  }
+  /* The rate column holds amounts: never split them (names still wrap). */
+  .client-pays-table td {
+    overflow-wrap: break-word;
   }
   .billing-setup__expenses {
     margin: 0 0 0.75rem;

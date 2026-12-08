@@ -41,7 +41,14 @@ import {
   describeLineEdits,
   hourTypeEditKey,
   invoiceLineEditKeys,
+  fxKeyLine,
+  invoiceLineFx,
+  invoiceSnapshotFx,
+  invoiceFxIssueBlockers,
+  type InvoiceFxInput,
+  type InvoiceSnapshotFx,
   lineRowEdit,
+  pinLineEdits,
   resolveLineEdits,
   type InvoiceLineRowEdit,
 } from '@ja/database';
@@ -262,6 +269,11 @@ export type QuickInvoicePreview = {
   expenseChoice?: QuickInvoiceExpenseChoice | null;
   /** "Separate": the expense invoice created together with this one (exact engine dry run). */
   companion?: QuickInvoiceCompanion | null;
+  /**
+   * Per-invoice currency (fx-api.md): the applied rate and each line before / after
+   * conversion; null or absent = the invoice is in the project currency.
+   */
+  fx?: QuickInvoiceFx | null;
   /** R4 "Profit on this invoice" (owner / finance only; absent otherwise). */
   profit?: QuickInvoiceProfit;
   combinedProfit?: ReturnType<typeof combinedInvoiceProfit>;
@@ -270,6 +282,32 @@ export type QuickInvoicePreview = {
    * invoices carries them (owner answer 14), for "Put them on the hours invoice" and back.
    */
   extrasChoice?: QuickInvoiceExtrasChoice | null;
+};
+
+export type QuickInvoiceFx = {
+  functionalCurrency: string;
+  documentCurrency: string;
+  rate: string;
+  rateSource: InvoiceSnapshotFx['rateSource'];
+  rateDate: string | null;
+  stale: boolean;
+  staleAcknowledged: boolean;
+  proposal: InvoiceSnapshotFx['proposal'];
+  functionalSubtotalMinor: string;
+  functionalTaxMinor: string;
+  functionalTotalMinor: string;
+  lines: Array<{
+    sourceType: string;
+    sourceId: string | null;
+    description: string;
+    method: string;
+    fromUnitMinor: string;
+    toUnitMinor: string;
+    fromSubtotalMinor: string;
+    toSubtotalMinor: string;
+  }>;
+  bank: { ok: boolean; source: 'own' | 'issuer_group' | 'missing' };
+  blockers: string[];
 };
 
 export type QuickInvoiceExtrasChoice = {
@@ -1045,7 +1083,8 @@ function groupLines(
         workedMinutes: 0,
         overrideRate: false,
         overrideHours: false,
-        editKey: edited?.key ?? invoiceLineEditKeys(line).worker,
+        // Per-invoice currency: the key keeps the pre-conversion price (stable across rates).
+        editKey: edited?.key ?? invoiceLineEditKeys(fxKeyLine(line)).worker,
         sourceIds: [],
         workerCount: 1,
         description: '',
@@ -1197,6 +1236,13 @@ export type QuickInvoiceInput = {
   customDates?: boolean;
   /** "Change for this invoice only": applied inside the draft engine, persisted on the draft. */
   overrides?: InvoiceOverrideInput | null;
+  /**
+   * Per-invoice currency (overrides.fx, fx-api.md): undefined = keep what the draft recorded,
+   * null = back to the project currency.
+   */
+  fx?: InvoiceFxInput | null;
+  /** The currency each row edit's rate was typed in (aligned with overrides.lines). */
+  lineEditCurrencies?: readonly (string | null)[];
   /** Unclassified expenses the user left out of this invoice (they no longer block it). */
   excludedExpenseIds?: readonly string[];
   /** Project receipts explicitly picked even though their expense date falls outside the invoice dates. */
@@ -1239,6 +1285,8 @@ function leftOutSource(input: QuickInvoiceInput) {
   if (!hours.size && !expenses.size && !excluded.size && !sources.size) return null;
   return (source: InvoiceCompositionSource) =>
     sources.has(source.id) ||
+    // A removed row's daily-minimum top-up leaves with the hours it tops up.
+    (source.type === 'minimum_top_up' && sources.size > 0 && (source.selectedDependencies ?? []).some((id) => sources.has(id))) ||
     ((source.type === 'time' || source.type === 'minimum_top_up') && hours.has(source.workerId)) ||
     (source.type === 'expense' && (expenses.has(source.workerId) || excluded.has(source.id)));
 }
@@ -1296,6 +1344,23 @@ function echoedLineEdits(lines: NonNullable<InvoiceOverrideInput['lines']>): Inv
   return describeLineEdits(resolved);
 }
 
+/**
+ * Runs `work` (one split-by-PO part) with the row edits pinned over the whole previewed invoice
+ * (`lines`): a row's billed hours are spread once over all its records, and each part bills
+ * its own records' share — never the row's whole total again.
+ */
+function withPinnedLineEdits<T>(
+  context: Context,
+  input: QuickInvoiceInput,
+  lines: readonly Readonly<Record<string, unknown>>[],
+  work: () => T,
+): T {
+  const edits = input.overrides?.lines?.length ? resolveLineEdits(input.overrides.lines) : [];
+  if (!edits.some((edit) => edit.billedMinutes !== null)) return work();
+  const pinned = pinLineEdits(lines, edits);
+  return context.repository.withInvoiceOverrides({ ...input.overrides, lines: describeLineEdits(pinned) }, work);
+}
+
 /** The applied edit of a stored line, echoed on its row (absent: not edited). */
 function editEcho(marker: InvoiceLineRowEdit | null | undefined): InvoiceLineEditable['edit'] {
   if (!marker) return undefined;
@@ -1317,6 +1382,12 @@ type EngineLine = {
   sourceId: string;
   snapshotJson: string | null;
 };
+
+/** The pre-conversion unit price of a converted hour-type row (its key price); else `rate`. */
+function fxKeyRate(lines: readonly EngineLine[], sourceIds: readonly string[], rate: string): string {
+  const member = lines.find((line) => sourceIds.includes(String(line.sourceId ?? '')));
+  return (member && invoiceLineFx(member as unknown as Row)?.sourceUnitPriceMinor) ?? rate;
+}
 
 /**
  * "One line per hour type" rows exactly as the invoice prints them (same grouping function),
@@ -1346,7 +1417,7 @@ function hourTypeRowsOf(lines: readonly EngineLine[]): QuickInvoiceHourTypeRow[]
       unit,
       rate,
       amount: String(row.subtotal_minor ?? row.subtotalMinor),
-      editKey: marker?.key ?? (grouped ? hourTypeEditKey(hoursLabel ?? '', unit, rate) : invoiceLineEditKeys(row).detailed),
+      editKey: marker?.key ?? (grouped ? hourTypeEditKey(hoursLabel ?? '', unit, fxKeyRate(time, sourceIds, rate)) : invoiceLineEditKeys(row).detailed),
       sourceIds: [...new Set(sourceIds)].sort(),
       workerCount: workers,
       description,
@@ -1973,10 +2044,48 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
         .length,
       warnings: [...excluded, ...issuer],
       issuerLegalEntityId: invoice.issuer_legal_entity_id ? String(invoice.issuer_legal_entity_id) : null,
+      ...fxPreviewOf(invoice, dryRun.lines),
     },
     selection,
     reasons: collected,
     lines: dryRun.lines,
+  };
+}
+
+/** preview.fx of a dry-run draft (present only when the draft was converted). */
+function fxPreviewOf(invoice: Row, lines: readonly EngineLine[]): { fx?: QuickInvoiceFx } {
+  const fx = invoiceSnapshotFx(invoice.snapshot_json);
+  if (!fx) return {};
+  return {
+    fx: {
+      functionalCurrency: fx.functionalCurrency,
+      documentCurrency: fx.documentCurrency,
+      rate: fx.rate,
+      rateSource: fx.rateSource,
+      rateDate: fx.rateDate,
+      stale: fx.stale,
+      staleAcknowledged: fx.staleAcknowledged,
+      proposal: fx.proposal,
+      functionalSubtotalMinor: fx.functionalSubtotalMinor,
+      functionalTaxMinor: fx.functionalTaxMinor,
+      functionalTotalMinor: fx.functionalTotalMinor,
+      lines: lines.flatMap((line) => {
+        const lineFx = invoiceLineFx(line as unknown as Row);
+        if (!lineFx) return [];
+        return [{
+          sourceType: line.sourceType,
+          sourceId: line.sourceId ?? null,
+          description: line.description,
+          method: lineFx.method,
+          fromUnitMinor: lineFx.sourceUnitPriceMinor,
+          toUnitMinor: line.unitPriceMinor,
+          fromSubtotalMinor: lineFx.sourceSubtotalMinor,
+          toSubtotalMinor: line.subtotalMinor,
+        }];
+      }),
+      bank: { ok: fx.bank?.source !== 'missing', source: fx.bank?.source ?? 'missing' },
+      blockers: invoiceFxIssueBlockers(invoice.snapshot_json),
+    },
   };
 }
 
@@ -2906,8 +3015,9 @@ function splitByPurchaseOrder(
     a.poKey === null ? 1 : b.poKey === null ? -1 : a.poKey.localeCompare(b.poKey),
   )) {
     const repeatCharges = repeatsByPo.get(group.poKey ?? '') ?? [];
-    const dryRun = context.repository.withRepeatCharges(repeatCharges, () => context.repository.invoiceDraftDryRun(
-      context.principal, stream.id, preview.periodStart, preview.periodEnd, group.refs));
+    const dryRun = withPinnedLineEdits(context, input, base.lines, () =>
+      context.repository.withRepeatCharges(repeatCharges, () => context.repository.invoiceDraftDryRun(
+        context.principal, stream.id, preview.periodStart, preview.periodEnd, group.refs)));
     if (!dryRun.ok) return null;
     const invoice = dryRun.preview.invoice as Row;
     parts.push({
@@ -3093,7 +3203,8 @@ function previewProfit(context: Context, computed: Computed): QuickInvoiceProfit
   if (view.state !== 'ready') return undefined;
   return quickInvoiceProfit(context, {
     projectId: view.projectId, periodStart: view.periodStart, periodEnd: view.periodEnd,
-    subtotalMinor: view.subtotalMinor, lines: computed.lines,
+    // Profit is in the project currency: a converted invoice counts its functional income.
+    subtotalMinor: view.fx?.functionalSubtotalMinor ?? view.subtotalMinor, lines: computed.lines,
     workerExtrasWithHours: view.stream?.streamType === 'expense' && view.groups.some((group) => Boolean(group.extraKind)),
   });
 }
@@ -3250,7 +3361,47 @@ function assertCurrentReceiptSelection(context: Context, input: QuickInvoiceInpu
 export function quickInvoicePreview(context: Context, input: QuickInvoiceInput): QuickInvoicePreview {
   authorize(context);
   assertCurrentReceiptSelection(context,input);
-  return context.repository.withRepeatCharges(input.repeatCharges, () => context.repository.withExtrasPlacement(extrasOnOf(input), () => previewWithPlacement(context, input)));
+  const scoped = fxLineEdits(context, input);
+  const preview = context.repository.withInvoiceFx(scoped.input.fx, () =>
+    context.repository.withRepeatCharges(scoped.input.repeatCharges, () => context.repository.withExtrasPlacement(extrasOnOf(scoped.input), () => previewWithPlacement(context, scoped.input))));
+  return scoped.droppedRates
+    ? {
+        ...preview,
+        warnings: [
+          ...preview.warnings,
+          { code: 'line_rate_currency_changed', severity: 'info', count: scoped.droppedRates, minutes: 0, fix: null },
+        ],
+      }
+    : preview;
+}
+
+/**
+ * Per-invoice currency (fx-contract section 4): a row edit's rate typed in another currency than
+ * this invoice's (the rate was changed back or reset) is dropped; its description and hours
+ * still apply. Without currencies on the edits nothing changes.
+ */
+function fxLineEdits(context: Context, input: QuickInvoiceInput): { input: QuickInvoiceInput; droppedRates: number } {
+  const currencies = input.lineEditCurrencies;
+  const lines = input.overrides?.lines;
+  if (!currencies?.length || !lines?.length) {
+    if (input.lineEditCurrencies === undefined) return { input, droppedRates: 0 };
+    const { lineEditCurrencies: _currencies, ...rest } = input;
+    return { input: rest, droppedRates: 0 };
+  }
+  const project = context.sqlite.prepare('SELECT currency FROM project WHERE id=?').get(input.projectId) as
+    | { currency: string }
+    | undefined;
+  const effective = input.fx ? input.fx.currency : String(project?.currency ?? '');
+  let droppedRates = 0;
+  const kept = lines.map((line, index) => {
+    const currency = currencies[index];
+    if (!currency || currency === effective || line.rateMinor === undefined || line.rateMinor === null) return line;
+    droppedRates += 1;
+    const { rateMinor: _rate, ...rest } = line;
+    return rest;
+  });
+  const { lineEditCurrencies: _currencies, ...rest } = input;
+  return { input: { ...rest, overrides: { ...input.overrides!, lines: kept } }, droppedRates };
 }
 
 function previewWithPlacement(context: Context, input: QuickInvoiceInput): QuickInvoicePreview {
@@ -3360,8 +3511,11 @@ type CreateInput = QuickInvoiceInput & {
  */
 export function quickInvoiceCreate(context: Context, input: CreateInput): QuickInvoiceCreateResult {
   authorize(context);
-  // Per diem / allowance placement of this invoice: recorded on both drafts of the pair.
-  return context.repository.withRepeatCharges(input.repeatCharges, () => context.repository.withExtrasPlacement(extrasOnOf(input), () => createWithPlacement(context, input)));
+  const scoped = fxLineEdits(context, input).input as CreateInput;
+  // Per diem / allowance placement of this invoice: recorded on both drafts of the pair. The
+  // per-invoice rate is applied to every draft of this action (split parts, expense invoice).
+  return context.repository.withInvoiceFx(scoped.fx, () =>
+    context.repository.withRepeatCharges(scoped.repeatCharges, () => context.repository.withExtrasPlacement(extrasOnOf(scoped), () => createWithPlacement(context, scoped))));
 }
 
 function createWithPlacement(context: Context, input: CreateInput): QuickInvoiceCreateResult {
@@ -3523,14 +3677,15 @@ function createInTransaction(context: Context, input: CreateInput): InnerCreate 
     const ids: string[] = [];
     split.parts.forEach((part, index) => {
       const repeated = (part as QuickInvoiceSplitPart & {repeatCharges?: RepeatCharge[]}).repeatCharges;
-      const created = context.repository.withRepeatCharges(repeated,() => context.repository.createSelectedInvoiceDraft(context.principal, {
-        projectId: input.projectId,
-        billingRuleId: stream.id,
-        periodStart: preview.periodStart,
-        periodEnd: preview.periodEnd,
-        sources: splitRefs(part),
-        requestKey: `${input.requestKey}:po:${index}`,
-      }));
+      const created = withPinnedLineEdits(context, input, computed.lines, () =>
+        context.repository.withRepeatCharges(repeated,() => context.repository.createSelectedInvoiceDraft(context.principal, {
+          projectId: input.projectId,
+          billingRuleId: stream.id,
+          periodStart: preview.periodStart,
+          periodEnd: preview.periodEnd,
+          sources: splitRefs(part),
+          requestKey: `${input.requestKey}:po:${index}`,
+        })));
       const saved = sqlite
         .prepare("SELECT state,CAST(total_minor AS TEXT) total FROM invoice WHERE id=?")
         .get(created.id) as { state: string; total: string } | undefined;

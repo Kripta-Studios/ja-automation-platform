@@ -1,9 +1,14 @@
 import {
+  EMAIL_MESSAGE_ATTACHMENTS_MAX_BYTES,
+  PrivateFileProofError,
   emailPreviewFingerprint,
   hasEmailConsent,
   invitationEmailPreview,
   invoiceEmailPreview,
+  projectDocumentsEmailPreview,
   publicInquiryEmailPreview,
+  readFrozenEmailDocumentsForDelivery,
+  readVerifiedPrivateFile,
   workerMessageEmailPreview,
   type EmailPreview,
 } from '@ja/database';
@@ -28,6 +33,17 @@ import type { DatabaseSync } from 'node:sqlite';
 const CORPORATE_DOMAIN = 'j-aautomation.com';
 const MAX_WEBHOOK_BYTES = 256 * 1024;
 const SMTP_TIMEOUT_MS = 15_000;
+/**
+ * Largest raw attachment total one message may carry: the same 18 MiB budget the queue side
+ * checks (invoice PDF + project files + receipts second file). Base64 makes it about 24.9 MB
+ * on the wire, under the usual 25 MB recipient limits.
+ */
+const MAX_MESSAGE_ATTACHMENT_BYTES = EMAIL_MESSAGE_ATTACHMENTS_MAX_BYTES;
+/** Whole encoded message (base64 with CRLF every 76 characters, plus headers and text). */
+const MAX_ENCODED_MESSAGE_BYTES = Math.ceil(MAX_MESSAGE_ATTACHMENT_BYTES / 57) * 78 + 512 * 1024;
+const MAX_ATTACHMENTS = 22;
+/** Matches INVOICE_RECEIPTS_OVERFLOW_ARTIFACT_TYPE (database invoices/invoice-receipts-overflow.ts). */
+const RECEIPTS_OVERFLOW_ARTIFACT_TYPE = 'invoice_receipts_overflow';
 
 type SmtpSocket = Socket | TLSSocket;
 
@@ -39,7 +55,8 @@ export type SignedOutboxRequest = Readonly<{
     | 'invitation.created'
     | 'invoice.issued'
     | 'invoice.email.requested'
-    | 'worker-message.email.requested';
+    | 'worker-message.email.requested'
+    | 'project-documents.email.requested';
   aggregateId: string;
   idempotencyKey: string;
   attempts: number;
@@ -51,8 +68,39 @@ export type MailDelivery = Readonly<{
   subject: string;
   body: string;
   messageId: string;
-  attachment?: Readonly<{ filename: string; content: Buffer }>;
+  /** Where replies go (From stays the authenticated no-reply account). */
+  replyTo?: string;
+  /** In order: the invoice PDF (if any), then project files. Names are UTF-8 (NFC). */
+  attachments?: ReadonlyArray<MailAttachment>;
 }>;
+
+/**
+ * A failure that will fail the same way on every retry (the data no longer matches what was
+ * confirmed, a voided invoice, a used invitation, an SMTP 5xx for this message). The outbox
+ * row is failed at once instead of being retried for an hour.
+ */
+export class PermanentDeliveryError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string = code) {
+    super(message);
+    this.name = 'PermanentDeliveryError';
+    this.code = code;
+  }
+}
+
+/** A complete negative SMTP reply, with the step it answered. */
+export class SmtpRejectedError extends Error {
+  readonly smtpCode: number;
+  readonly stage: 'greeting' | 'ehlo' | 'starttls' | 'auth' | 'envelope' | 'data' | 'quit';
+  constructor(smtpCode: number, stage: SmtpRejectedError['stage']) {
+    super(`SMTP rejected command (${smtpCode})`);
+    this.name = 'SmtpRejectedError';
+    this.smtpCode = smtpCode;
+    this.stage = stage;
+  }
+}
+
+export type MailAttachment = Readonly<{ filename: string; mediaType: string; content: Buffer }>;
 
 const requiredText = (value: unknown, field: string, maximum = 512): string => {
   if (typeof value !== 'string' || !value.trim() || value.length > maximum)
@@ -110,6 +158,7 @@ export const parseSignedOutboxRequest = (body: string): SignedOutboxRequest => {
       'invoice.issued',
       'invoice.email.requested',
       'worker-message.email.requested',
+      'project-documents.email.requested',
     ].includes(topic)
   )
     throw new Error('Unsupported outbox topic');
@@ -131,6 +180,280 @@ export const parseSignedOutboxRequest = (body: string): SignedOutboxRequest => {
   };
 };
 
+type DeliveryInvoicePdf = {
+  invoiceNumber: string;
+  /** The corrected version sent (2, 3 ...), or null for the issued invoice. */
+  revisionNumber: number | null;
+  projectId: string;
+  pdfSha256: string;
+  content: Buffer;
+};
+
+/**
+ * The invoice PDF the person confirmed: the invoice must still be issued, the requester an
+ * active owner/finance user, and the bytes (read without following symlinks) must match the
+ * frozen sha256.
+ */
+const readInvoicePdfForDelivery = (
+  sqlite: DatabaseSync,
+  invoiceId: string,
+  requestedBy: string,
+  requestedRevision: unknown,
+  pdfSha256: unknown,
+  documentRoot: string | undefined,
+): DeliveryInvoicePdf => {
+  const invoice = sqlite
+    .prepare(
+      "SELECT i.project_id,i.invoice_number,i.pdf_storage_key,i.pdf_sha256,i.pdf_byte_length FROM invoice i JOIN user u ON u.id=? WHERE i.id=? AND i.state IN ('issued','sent','partially_paid','paid','overdue') AND i.pdf_status='ready' AND u.status='active' AND u.role IN ('owner_admin','finance_admin')",
+    )
+    .get(requestedBy, invoiceId) as
+    | {
+        project_id: string;
+        invoice_number: string;
+        pdf_storage_key: string;
+        pdf_sha256: string;
+        pdf_byte_length: number;
+      }
+    | undefined;
+  // A corrected invoice (migration 0092) is sent as the version that was requested.
+  const revisionNumber = Number(requestedRevision ?? 1);
+  let corrected = false;
+  if (invoice && Number.isSafeInteger(revisionNumber) && revisionNumber > 1) {
+    const version = sqlite
+      .prepare(
+        `SELECT r.invoice_number,p.storage_key,p.sha256,p.byte_length FROM invoice_revision r
+           JOIN invoice_revision_pdf p ON p.revision_id=r.id
+          WHERE r.invoice_id=? AND r.revision_number=?`,
+      )
+      .get(invoiceId, revisionNumber) as
+      | { invoice_number: string; storage_key: string; sha256: string; byte_length: number }
+      | undefined;
+    if (!version) throw new Error('Invoice PDF unavailable');
+    invoice.invoice_number = version.invoice_number;
+    invoice.pdf_storage_key = version.storage_key;
+    invoice.pdf_sha256 = version.sha256;
+    invoice.pdf_byte_length = version.byte_length;
+    corrected = true;
+  }
+  if (
+    !invoice ||
+    invoice.pdf_sha256 !== pdfSha256 ||
+    !documentRoot ||
+    !/^[a-f0-9]{64}$/u.test(invoice.pdf_sha256)
+  )
+    throw new Error('Invoice PDF unavailable');
+  const key = invoice.pdf_storage_key;
+  if (
+    !key ||
+    key.includes('\\') ||
+    key.startsWith('/') ||
+    key.split('/').some((part) => !part || part === '.' || part === '..')
+  )
+    throw new Error('Invalid invoice storage key');
+  const root = realpathSync(documentRoot);
+  let path = root;
+  for (const part of key.split('/')) {
+    path = resolve(path, part);
+    if (lstatSync(path).isSymbolicLink()) throw new Error('Invoice storage symlink rejected');
+  }
+  if (!realpathSync(path).startsWith(root + sep)) throw new Error('Invoice storage escape');
+  const stat = lstatSync(path);
+  if (
+    !stat.isFile() ||
+    stat.size !== invoice.pdf_byte_length ||
+    stat.size <= 0 ||
+    stat.size > MAX_MESSAGE_ATTACHMENT_BYTES
+  )
+    throw new Error('Invalid invoice PDF size');
+  const descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  let content: Buffer;
+  try {
+    const opened = fstatSync(descriptor);
+    if (
+      !opened.isFile() ||
+      opened.size !== stat.size ||
+      opened.dev !== stat.dev ||
+      opened.ino !== stat.ino
+    )
+      throw new Error('Invoice PDF changed during read');
+    content = readFileSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+  if (
+    content.subarray(0, 5).toString() !== '%PDF-' ||
+    createHash('sha256').update(content).digest('hex') !== invoice.pdf_sha256
+  )
+    throw new Error('Invoice PDF integrity mismatch');
+  return {
+    invoiceNumber: invoice.invoice_number,
+    revisionNumber: corrected ? revisionNumber : null,
+    projectId: invoice.project_id,
+    pdfSha256: invoice.pdf_sha256,
+    content,
+  };
+};
+
+/** A usable Reply-To address, or undefined (never a no-reply mailbox). */
+const replyAddress = (value: unknown): string | undefined => {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  try {
+    const address = recipientAddress(value, 'reply-to');
+    return /^(?:no-?reply|do-?not-?reply)@/u.test(address) ? undefined : address;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Reply-To of an invoice e-mail: the company e-mail printed on the PDF being sent (issuer
+ * settings, frozen in the issued or corrected snapshot), else the configured fallback.
+ */
+const invoiceReplyTo = (
+  sqlite: DatabaseSync,
+  invoiceId: string,
+  revisionNumber: number | null,
+  fallback: string | undefined,
+): string | undefined => {
+  const row = (
+    revisionNumber
+      ? sqlite
+          .prepare('SELECT snapshot_json FROM invoice_revision WHERE invoice_id=? AND revision_number=?')
+          .get(invoiceId, revisionNumber)
+      : sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(invoiceId)
+  ) as { snapshot_json: string | null } | undefined;
+  let printed: unknown;
+  try {
+    const snapshot = JSON.parse(row?.snapshot_json ?? '{}') as Record<string, unknown>;
+    const company = (snapshot.companyInfo ?? snapshot.company_info) as Record<string, unknown> | undefined;
+    printed = company && typeof company === 'object' ? company.email : undefined;
+  } catch {
+    printed = undefined;
+  }
+  return replyAddress(printed) ?? replyAddress(fallback);
+};
+
+type DeliveryDocument = Readonly<{
+  filename: string;
+  byteLength: number;
+  sha256: string;
+  mediaType: string;
+  content: Buffer;
+}>;
+
+/**
+ * Frozen files of an invoice e-mail, in payload order. The receipts second file of this exact
+ * invoice PDF (origin receipts_overflow, see invoice-receipts-overflow.ts) is part of the
+ * invoice: it is checked against its own record and read here; every other file goes through
+ * the project-file rules.
+ */
+const readInvoiceEmailDocuments = (
+  sqlite: DatabaseSync,
+  documentRoot: string | undefined,
+  payloadDocuments: unknown,
+  pdf: DeliveryInvoicePdf,
+  invoiceId: string,
+  requestedBy: string,
+): DeliveryDocument[] => {
+  if (payloadDocuments === undefined) return [];
+  if (!Array.isArray(payloadDocuments)) throw new Error('Invalid frozen documents');
+  const overflow = sqlite
+    .prepare(
+      `SELECT id,storage_key,sha256,byte_length,media_type,state FROM document
+        WHERE artifact_type=? AND json_extract(artifact_metadata_json,'$.invoiceId')=?
+          AND json_extract(artifact_metadata_json,'$.invoicePdfSha256')=?`,
+    )
+    .all(RECEIPTS_OVERFLOW_ARTIFACT_TYPE, invoiceId, pdf.pdfSha256) as Array<{
+    id: string;
+    storage_key: string;
+    sha256: string;
+    byte_length: number;
+    media_type: string;
+    state: string;
+  }>;
+  const overflowIds = new Set(overflow.map((row) => row.id));
+  const isOverflow = (item: unknown): boolean =>
+    Boolean(item) &&
+    typeof item === 'object' &&
+    overflowIds.has(String((item as Record<string, unknown>).documentId ?? ''));
+  const overflowItems = payloadDocuments.filter(isOverflow) as Array<Record<string, unknown>>;
+  const projectItems = payloadDocuments.filter((item) => !isOverflow(item));
+  let overflowBytes = 0;
+  const overflowFiles = new Map<string, DeliveryDocument>();
+  for (const item of overflowItems) {
+    const row = overflow.find((candidate) => candidate.id === item.documentId)!;
+    const filename = item.filename;
+    if (
+      overflowFiles.has(row.id) ||
+      typeof filename !== 'string' ||
+      !filename.trim() ||
+      filename.length > 255 ||
+      /[\u0000-\u001f\u007f/\\]/u.test(filename) ||
+      row.state !== 'committed' ||
+      row.media_type !== 'application/pdf' ||
+      item.mediaType !== 'application/pdf' ||
+      item.sha256 !== row.sha256 ||
+      Number(item.byteLength) !== Number(row.byte_length)
+    )
+      throw new PermanentDeliveryError('INVOICE_RECEIPTS_FILE_CHANGED', 'Invoice receipts file unavailable');
+    if (!documentRoot) throw new Error('Invoice receipts file unavailable');
+    let content: Buffer;
+    try {
+      content = readVerifiedPrivateFile(
+        documentRoot,
+        row.storage_key,
+        row.sha256,
+        Number(row.byte_length),
+        MAX_MESSAGE_ATTACHMENT_BYTES,
+      );
+    } catch (cause) {
+      if (cause instanceof PrivateFileProofError)
+        throw new PermanentDeliveryError('INVOICE_RECEIPTS_FILE_CHANGED', 'Invoice receipts file integrity mismatch');
+      throw cause;
+    }
+    if (content.subarray(0, 5).toString('latin1') !== '%PDF-')
+      throw new PermanentDeliveryError('INVOICE_RECEIPTS_FILE_CHANGED', 'Invoice receipts file integrity mismatch');
+    overflowBytes += content.length;
+    overflowFiles.set(row.id, {
+      filename,
+      byteLength: content.length,
+      sha256: row.sha256,
+      mediaType: 'application/pdf',
+      content,
+    });
+  }
+  const projectFiles = readFrozenEmailDocumentsForDelivery(
+    sqlite,
+    documentRoot,
+    payloadDocuments.length === projectItems.length ? payloadDocuments : projectItems,
+    {
+      projectId: pdf.projectId,
+      requestedBy,
+      otherAttachmentBytes: pdf.content.length + overflowBytes,
+    },
+  );
+  if (pdf.content.length + overflowBytes > MAX_MESSAGE_ATTACHMENT_BYTES)
+    throw new PermanentDeliveryError('MESSAGE_TOO_LARGE', 'Attachments exceed the message size limit');
+  const byId = new Map<string, DeliveryDocument>(overflowFiles);
+  for (const file of projectFiles) byId.set(file.documentId, file);
+  return payloadDocuments.map(
+    (item) => byId.get(String((item as Record<string, unknown>).documentId ?? ''))!,
+  );
+};
+
+/** Pair each built attachment with the exact name the preview (and fingerprint) carries. */
+const namedAttachments = (
+  previewed: EmailPreview,
+  files: ReadonlyArray<Readonly<{ mediaType: string; content: Buffer }>>,
+): MailAttachment[] => {
+  if (previewed.attachments.length !== files.length) throw new Error('EMAIL_PREVIEW_MISMATCH');
+  return files.map((file, index) => ({
+    filename: previewed.attachments[index]!.filename,
+    mediaType: file.mediaType,
+    content: file.content,
+  }));
+};
+
 export const resolveMailDelivery = (
   sqlite: DatabaseSync,
   request: SignedOutboxRequest,
@@ -140,6 +463,8 @@ export const resolveMailDelivery = (
     documentRoot?: string | undefined;
     publicOrigin?: string | undefined;
     publicBasePath?: string | undefined;
+    /** JA_MAIL_REPLY_TO: Reply-To for invoice / project-file e-mails with no company e-mail. */
+    replyTo?: string | undefined;
   }> = {},
 ): MailDelivery | 'already-delivered' => {
   const event = sqlite
@@ -174,7 +499,8 @@ export const resolveMailDelivery = (
   if (!hasEmailConsent(request.topic, payload)) throw new Error('EMAIL_NOT_CONFIRMED');
   // The worker may enrich an inquiry request; mail content and identity always
   // come from the database, never from a signed caller's substituted values.
-  let attachment: MailDelivery['attachment'];
+  let attachments: MailAttachment[] = [];
+  let replyTo: string | undefined;
   let recipient: string;
   let copy: { subject: string; body: string };
   // What the person saw and accepted in the confirmation dialog; recomputed
@@ -241,98 +567,105 @@ export const resolveMailDelivery = (
     copy = { subject: sent.subject, body: sent.body };
   } else if (request.topic === 'invoice.email.requested') {
     if (payload.invoiceId !== request.aggregateId) throw new Error('Invoice identity mismatch');
-    const invoice = sqlite
-      .prepare(
-        "SELECT i.invoice_number,i.pdf_storage_key,i.pdf_sha256,i.pdf_byte_length FROM invoice i JOIN user u ON u.id=? WHERE i.id=? AND i.state IN ('issued','sent','partially_paid','paid','overdue') AND i.pdf_status='ready' AND u.status='active' AND u.role IN ('owner_admin','finance_admin')",
-      )
-      .get(requiredText(payload.requestedBy, 'requestedBy'), request.aggregateId) as
-      | {
-          invoice_number: string;
-          pdf_storage_key: string;
-          pdf_sha256: string;
-          pdf_byte_length: number;
-        }
-      | undefined;
-    // A corrected invoice (migration 0092) is sent as the version that was requested.
-    const revisionNumber = Number(payload.revisionNumber ?? 1);
-    let corrected = false;
-    if (invoice && Number.isSafeInteger(revisionNumber) && revisionNumber > 1) {
-      const version = sqlite
-        .prepare(
-          `SELECT r.invoice_number,p.storage_key,p.sha256,p.byte_length FROM invoice_revision r
-             JOIN invoice_revision_pdf p ON p.revision_id=r.id
-            WHERE r.invoice_id=? AND r.revision_number=?`,
-        )
-        .get(request.aggregateId, revisionNumber) as
-        | { invoice_number: string; storage_key: string; sha256: string; byte_length: number }
-        | undefined;
-      if (!version) throw new Error('Invoice PDF unavailable');
-      invoice.invoice_number = version.invoice_number;
-      invoice.pdf_storage_key = version.storage_key;
-      invoice.pdf_sha256 = version.sha256;
-      invoice.pdf_byte_length = version.byte_length;
-      corrected = true;
-    }
-    if (
-      !invoice ||
-      invoice.pdf_sha256 !== payload.pdfSha256 ||
-      !options.documentRoot ||
-      !/^[a-f0-9]{64}$/u.test(invoice.pdf_sha256)
-    )
-      throw new Error('Invoice PDF unavailable');
-    const key = invoice.pdf_storage_key;
-    if (
-      !key ||
-      key.includes('\\') ||
-      key.startsWith('/') ||
-      key.split('/').some((part) => !part || part === '.' || part === '..')
-    )
-      throw new Error('Invalid invoice storage key');
-    const root = realpathSync(options.documentRoot);
-    let path = root;
-    for (const part of key.split('/')) {
-      path = resolve(path, part);
-      if (lstatSync(path).isSymbolicLink()) throw new Error('Invoice storage symlink rejected');
-    }
-    if (!realpathSync(path).startsWith(root + sep)) throw new Error('Invoice storage escape');
-    const stat = lstatSync(path);
-    if (
-      !stat.isFile() ||
-      stat.size !== invoice.pdf_byte_length ||
-      stat.size <= 0 ||
-      stat.size > 20 * 1024 * 1024
-    )
-      throw new Error('Invalid invoice PDF size');
-    const descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    let content: Buffer;
-    try {
-      const opened = fstatSync(descriptor);
-      if (
-        !opened.isFile() ||
-        opened.size !== stat.size ||
-        opened.dev !== stat.dev ||
-        opened.ino !== stat.ino
-      )
-        throw new Error('Invoice PDF changed during read');
-      content = readFileSync(descriptor);
-    } finally {
-      closeSync(descriptor);
-    }
-    if (
-      content.subarray(0, 5).toString() !== '%PDF-' ||
-      createHash('sha256').update(content).digest('hex') !== invoice.pdf_sha256
-    )
-      throw new Error('Invoice PDF integrity mismatch');
+    const requestedBy = requiredText(payload.requestedBy, 'requestedBy');
+    const pdf = readInvoicePdfForDelivery(
+      sqlite,
+      request.aggregateId,
+      requestedBy,
+      payload.revisionNumber,
+      payload.pdfSha256,
+      options.documentRoot,
+    );
     recipient = recipientAddress(payload.recipient, 'invoice recipient');
+    // Project files (and the receipts second file) frozen with this invoice e-mail (none on
+    // older rows).
+    if (payload.documents !== undefined && payload.projectId !== pdf.projectId)
+      throw new Error('Project identity mismatch');
+    const documents = readInvoiceEmailDocuments(
+      sqlite,
+      options.documentRoot,
+      payload.documents,
+      pdf,
+      request.aggregateId,
+      requestedBy,
+    );
+    replyTo = invoiceReplyTo(sqlite, request.aggregateId, pdf.revisionNumber, options.replyTo);
     previewed = invoiceEmailPreview({
-      invoiceNumber: invoice.invoice_number,
-      revisionNumber: corrected ? revisionNumber : null,
+      invoiceNumber: pdf.invoiceNumber,
+      revisionNumber: pdf.revisionNumber,
       recipient,
-      pdfSha256: invoice.pdf_sha256,
-      pdfByteLength: content.length,
+      pdfSha256: pdf.pdfSha256,
+      pdfByteLength: pdf.content.length,
+      ...(documents.length ? { documents } : {}),
     });
-    // Same name as the portal download: "<invoice number>.pdf".
-    attachment = { filename: previewed.attachments[0]!.filename, content };
+    // Same name as the portal download: "<invoice number>.pdf", then the project files.
+    attachments = namedAttachments(previewed, [
+      { mediaType: 'application/pdf', content: pdf.content },
+      ...documents,
+    ]);
+    copy = { subject: previewed.subject, body: previewed.body };
+  } else if (request.topic === 'project-documents.email.requested') {
+    // Project files (and optionally one invoice PDF) the sender previewed and accepted.
+    if (payload.projectId !== request.aggregateId) throw new Error('Project identity mismatch');
+    const requestedBy = requiredText(payload.requestedBy, 'requestedBy');
+    const requester = sqlite
+      .prepare('SELECT role,status FROM user WHERE id=?')
+      .get(requestedBy) as { role?: string; status?: string } | undefined;
+    if (
+      requester?.status !== 'active' ||
+      (requester.role !== 'owner_admin' && requester.role !== 'finance_admin')
+    )
+      throw new Error('Project files requester is no longer allowed');
+    if (!sqlite.prepare('SELECT 1 FROM project WHERE id=?').get(request.aggregateId))
+      throw new Error('Project is unavailable');
+    let pdf: DeliveryInvoicePdf | null = null;
+    if (payload.invoice !== undefined) {
+      const invoice = payload.invoice as Record<string, unknown> | null;
+      if (!invoice || typeof invoice !== 'object' || Array.isArray(invoice))
+        throw new Error('Invalid invoice reference');
+      pdf = readInvoicePdfForDelivery(
+        sqlite,
+        requiredText(invoice.invoiceId, 'invoiceId'),
+        requestedBy,
+        invoice.revisionNumber,
+        invoice.pdfSha256,
+        options.documentRoot,
+      );
+      if (pdf.projectId !== request.aggregateId) throw new Error('Invoice belongs to another project');
+    }
+    recipient = recipientAddress(payload.recipient, 'project files recipient');
+    const documents = readFrozenEmailDocumentsForDelivery(
+      sqlite,
+      options.documentRoot,
+      payload.documents,
+      { projectId: request.aggregateId, requestedBy, otherAttachmentBytes: pdf?.content.length ?? 0 },
+    );
+    if (!documents.length) throw new Error('Project files are missing');
+    replyTo = pdf
+      ? invoiceReplyTo(
+          sqlite,
+          requiredText((payload.invoice as Record<string, unknown>).invoiceId, 'invoiceId'),
+          pdf.revisionNumber,
+          options.replyTo,
+        )
+      : replyAddress(options.replyTo);
+    previewed = projectDocumentsEmailPreview({
+      recipient,
+      subject: typeof payload.subject === 'string' ? payload.subject : '',
+      body: typeof payload.body === 'string' ? payload.body : '',
+      documents,
+      invoice: pdf
+        ? {
+            invoiceNumber: pdf.invoiceNumber,
+            pdfSha256: pdf.pdfSha256,
+            pdfByteLength: pdf.content.length,
+          }
+        : null,
+    });
+    attachments = namedAttachments(previewed, [
+      ...(pdf ? [{ mediaType: 'application/pdf', content: pdf.content }] : []),
+      ...documents,
+    ]);
     copy = { subject: previewed.subject, body: previewed.body };
   } else if (request.topic === 'worker-message.email.requested') {
     // R5: the e-mail copy of a typed message. Sent only because the sender previewed and
@@ -386,11 +719,10 @@ export const resolveMailDelivery = (
       .prepare('SELECT kind,payload_json FROM public_inquiry WHERE id=?')
       .get(request.aggregateId) as { kind: string; payload_json: string } | undefined;
     if (!row) throw new Error('Inquiry is unavailable');
-    previewed = publicInquiryEmailPreview({
-      kind: row.kind,
-      payload: JSON.parse(row.payload_json) as Record<string, unknown>,
-      recipient,
-    });
+    const inquiry = JSON.parse(row.payload_json) as Record<string, unknown>;
+    previewed = publicInquiryEmailPreview({ kind: row.kind, payload: inquiry, recipient });
+    // Replies to the notice go to the visitor who wrote it.
+    replyTo = replyAddress(inquiry.email);
     copy = { subject: previewed.subject, body: previewed.body };
   }
   // Only what was previewed and accepted is ever sent.
@@ -400,7 +732,8 @@ export const resolveMailDelivery = (
   const digest = createHash('sha256').update(request.idempotencyKey).digest('hex').slice(0, 40);
   return {
     recipient,
-    ...(attachment ? { attachment } : {}),
+    ...(replyTo && replyTo !== recipient ? { replyTo } : {}),
+    ...(attachments.length ? { attachments } : {}),
     subject: copy.subject,
     body: copy.body,
     messageId: `<ja-${digest}@${CORPORATE_DOMAIN}>`,
@@ -484,11 +817,19 @@ const responseReader = (initialSocket: SmtpSocket): ResponseReader => {
   return { read, detach, attach };
 };
 
-const expectCode = async (reader: ResponseReader, allowed: readonly number[]) => {
+const expectCode = async (
+  reader: ResponseReader,
+  allowed: readonly number[],
+  stage: SmtpRejectedError['stage'],
+) => {
   const response = await reader.read();
-  if (!allowed.includes(response.code)) throw new Error(`SMTP rejected command (${response.code})`);
+  if (!allowed.includes(response.code)) throw new SmtpRejectedError(response.code, stage);
   return response;
 };
+
+/** RFC 5322 date with a numeric zone: "Tue, 08 Dec 2026 19:05:00 +0000". */
+export const rfc5322Date = (date: Date = new Date()): string =>
+  date.toUTCString().replace(/ GMT$/u, ' +0000');
 
 const writeLine = (socket: SmtpSocket, line: string): Promise<void> =>
   new Promise((resolve, reject) => {
@@ -545,10 +886,111 @@ const quotedPrintableBody = (value: string): string =>
     .map((line) => (line.startsWith('.') ? `.${line}` : line))
     .join('\r\n');
 
-const encodedSubject = (value: string): string =>
-  /^[\x20-\x7E]+$/u.test(value)
-    ? value
-    : `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+/**
+ * RFC 2047: non-ASCII subjects as encoded-words of at most 75 characters, split on character
+ * boundaries (45 UTF-8 bytes each, 39 for the first) and folded with CRLF + space, so no header
+ * line is over 76 characters.
+ */
+const encodedSubject = (value: string): string => {
+  if (/^[\x20-\x7E]+$/u.test(value)) return value;
+  const words: string[] = [];
+  let current = '';
+  for (const character of value) {
+    // The first word shares its line with "Subject: " (39 bytes -> 64 characters, 73 per line).
+    if (Buffer.byteLength(current + character, 'utf8') > (words.length ? 45 : 39)) {
+      words.push(current);
+      current = '';
+    }
+    current += character;
+  }
+  if (current) words.push(current);
+  return words
+    .map((word) => `=?UTF-8?B?${Buffer.from(word, 'utf8').toString('base64')}?=`)
+    .join('\r\n ');
+};
+
+/**
+ * ASCII fallback for old mail readers: accents dropped, anything else unsafe becomes "_", at
+ * most 60 characters (extension kept) so its header line stays short. The full name travels
+ * in `filename*`.
+ */
+const asciiFilename = (value: string): string => {
+  const ascii =
+    value
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/gu, '')
+      .replace(/[^A-Za-z0-9._ ()-]/gu, '_')
+      .replace(/\s+/gu, ' ')
+      .trim() || 'attachment';
+  if (ascii.length <= 60) return ascii;
+  const extension = /\.[A-Za-z0-9]{1,8}$/u.exec(ascii)?.[0] ?? '';
+  return `${ascii.slice(0, 60 - extension.length).trimEnd()}${extension}`;
+};
+
+/**
+ * RFC 2231 `filename*` (UTF-8, percent-encoded): one parameter up to 60 characters, else
+ * continuations of at most 50 characters, never inside a %XX escape, so every header line stays short.
+ */
+const extendedFilenameParameters = (value: string): string[] => {
+  const encoded = encodeURIComponent(value.normalize('NFC')).replace(
+    /[!'()*]/gu,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  if (encoded.length <= 60) return [`filename*=UTF-8''${encoded}`];
+  const tokens = encoded.match(/%[0-9A-F]{2}|[^%]/gu) ?? [];
+  const chunks: string[] = [];
+  let current = '';
+  for (const token of tokens) {
+    if (current.length + token.length > 50) {
+      chunks.push(current);
+      current = '';
+    }
+    current += token;
+  }
+  if (current) chunks.push(current);
+  return chunks.map((chunk, index) => `filename*${index}*=${index === 0 ? "UTF-8''" : ''}${chunk}`);
+};
+
+const MEDIA_TYPE = /^(?:application|image|text)\/[a-z0-9][a-z0-9.+-]{0,80}$/u;
+
+/** One base64 MIME part per attachment, with its own media type and UTF-8 name. */
+export const attachmentPartLines = (attachment: MailAttachment, boundary: string): string[] => {
+  const fallback = asciiFilename(attachment.filename).replace(/"/gu, '_');
+  return [
+    `--${boundary}`,
+    `Content-Type: ${attachment.mediaType};\r\n name="${fallback}"`,
+    `Content-Disposition: attachment;\r\n filename="${fallback}";\r\n ${extendedFilenameParameters(
+      attachment.filename,
+    ).join(';\r\n ')}`,
+    'Content-Transfer-Encoding: base64',
+    '',
+    attachment.content.toString('base64').match(/.{1,76}/gu)?.join('\r\n') ?? '',
+  ];
+};
+
+const validAttachments = (attachments: ReadonlyArray<MailAttachment>): ReadonlyArray<MailAttachment> => {
+  if (attachments.length > MAX_ATTACHMENTS) throw new Error('Too many attachments');
+  let total = 0;
+  for (const attachment of attachments) {
+    if (
+      typeof attachment.filename !== 'string' ||
+      !attachment.filename.trim() ||
+      attachment.filename.length > 255 ||
+      [...attachment.filename].some((character) => {
+        const code = character.codePointAt(0) ?? 0;
+        return code < 32 || code === 127;
+      }) ||
+      !MEDIA_TYPE.test(attachment.mediaType) ||
+      !Buffer.isBuffer(attachment.content) ||
+      attachment.content.length === 0
+    )
+      throw new Error('Invalid attachment');
+    total += attachment.content.length;
+  }
+  if (total > MAX_MESSAGE_ATTACHMENT_BYTES)
+    throw new PermanentDeliveryError('MESSAGE_TOO_LARGE', 'Attachments exceed the message size limit');
+  return attachments;
+};
 
 const smtpCredential = (value: string | undefined, field: string, maximum: number): string => {
   if (
@@ -598,7 +1040,10 @@ export const sendStalwartMail = async (
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 60_000)
     throw new Error('Invalid SMTP timeout');
   const recipient = recipientAddress(delivery.recipient, 'recipient');
+  const replyTo =
+    delivery.replyTo === undefined ? undefined : recipientAddress(delivery.replyTo, 'reply-to');
   requiredText(delivery.subject, 'subject', 512);
+  const attachments = validAttachments(delivery.attachments ?? []);
   if (
     !/^<ja-[a-z0-9-]+@j-aautomation\.com>$/u.test(delivery.messageId) &&
     !/^<[a-z0-9-]+@j-aautomation\.com>$/u.test(delivery.messageId)
@@ -616,13 +1061,13 @@ export const sendStalwartMail = async (
   const deadline = setTimeout(() => socketRef.current.destroy(), timeoutMs);
   let dataMayHaveBeenAccepted = false;
   try {
-    await expectCode(reader, [220]);
+    await expectCode(reader, [220], 'greeting');
     await writeLine(socketRef.current, 'EHLO portal.j-aautomation.com');
-    const hello = await expectCode(reader, [250]);
+    const hello = await expectCode(reader, [250], 'ehlo');
     if (!hello.lines.some((line) => /^250[ -]STARTTLS$/iu.test(line)))
       throw new Error('Local Stalwart SMTP does not advertise STARTTLS');
     await writeLine(socketRef.current, 'STARTTLS');
-    await expectCode(reader, [220]);
+    await expectCode(reader, [220], 'starttls');
     reader.detach();
     socketRef.current = await new Promise<TLSSocket>((resolve, reject) => {
       const secure = tls.connect({
@@ -662,37 +1107,29 @@ export const sendStalwartMail = async (
     });
     reader.attach(socketRef.current);
     await writeLine(socketRef.current, 'EHLO portal.j-aautomation.com');
-    const secureHello = await expectCode(reader, [250]);
+    const secureHello = await expectCode(reader, [250], 'ehlo');
     if (!secureHello.lines.some((line) => /^250[ -]AUTH(?:\s|$)/iu.test(line)))
       throw new Error('Local Stalwart SMTP does not advertise authentication');
     const authentication = Buffer.from(`\0${username}\0${password}`, 'utf8').toString('base64');
     await writeLine(socketRef.current, `AUTH PLAIN ${authentication}`);
-    await expectCode(reader, [235]);
+    await expectCode(reader, [235], 'auth');
     await writeLine(socketRef.current, `MAIL FROM:<${from}>`);
-    await expectCode(reader, [250]);
+    await expectCode(reader, [250], 'envelope');
     await writeLine(socketRef.current, `RCPT TO:<${recipient}>`);
-    await expectCode(reader, [250, 251]);
+    await expectCode(reader, [250, 251], 'envelope');
     await writeLine(socketRef.current, 'DATA');
-    await expectCode(reader, [354]);
-    const boundary = `ja-${createHash('sha256').update(delivery.messageId).digest('hex')}`;
-    const contentLines = delivery.attachment
+    await expectCode(reader, [354], 'data');
+    const boundary = `ja-${createHash('sha256').update(delivery.messageId).digest('hex').slice(0, 40)}`;
+    const contentLines = attachments.length
       ? [
-          `Content-Type: multipart/mixed; boundary="${boundary}"`,
+          `Content-Type: multipart/mixed;\r\n boundary="${boundary}"`,
           '',
           `--${boundary}`,
           'Content-Type: text/plain; charset=UTF-8',
           'Content-Transfer-Encoding: quoted-printable',
           '',
           quotedPrintableBody(delivery.body),
-          `--${boundary}`,
-          'Content-Type: application/pdf',
-          `Content-Disposition: attachment; filename="${delivery.attachment.filename.replace(/[^a-zA-Z0-9_.-]/gu, '_')}"`,
-          'Content-Transfer-Encoding: base64',
-          '',
-          delivery.attachment.content
-            .toString('base64')
-            .match(/.{1,76}/gu)
-            ?.join('\r\n') ?? '',
+          ...attachments.flatMap((attachment) => attachmentPartLines(attachment, boundary)),
           `--${boundary}--`,
         ]
       : [
@@ -702,28 +1139,31 @@ export const sendStalwartMail = async (
           quotedPrintableBody(delivery.body),
         ];
     const message = [
-      `Date: ${new Date().toUTCString()}`,
+      `Date: ${rfc5322Date()}`,
       `Message-ID: ${delivery.messageId}`,
       `From: J&A Automation <${from}>`,
+      ...(replyTo ? [`Reply-To: <${replyTo}>`] : []),
       `To: <${recipient}>`,
       `Subject: ${encodedSubject(delivery.subject)}`,
       'MIME-Version: 1.0',
       ...contentLines,
     ].join('\r\n');
+    if (Buffer.byteLength(message, 'utf8') > MAX_ENCODED_MESSAGE_BYTES)
+      throw new PermanentDeliveryError('MESSAGE_TOO_LARGE', 'Message exceeds the size limit');
     dataMayHaveBeenAccepted = true;
     await writeLine(socketRef.current, `${message}\r\n.`);
     const dataResponse = await reader.read();
     if (dataResponse.code >= 400 && dataResponse.code <= 599) {
       // A complete negative final reply proves the server did not accept DATA.
       dataMayHaveBeenAccepted = false;
-      throw new Error(`SMTP rejected command (${dataResponse.code})`);
+      throw new SmtpRejectedError(dataResponse.code, 'data');
     }
     if (dataResponse.code !== 250) throw new SmtpDeliveryUncertainError();
     // SMTP DATA 250 is the authoritative queue acceptance point. QUIT is only
     // connection hygiene: a peer may close immediately after accepting DATA,
     // and treating that close as a failed delivery would retry the same mail.
     await writeLine(socketRef.current, 'QUIT')
-      .then(() => expectCode(reader, [221]))
+      .then(() => expectCode(reader, [221], 'quit'))
       .catch(() => undefined);
   } catch (error) {
     if (dataMayHaveBeenAccepted) throw new SmtpDeliveryUncertainError();
@@ -820,18 +1260,48 @@ export const markOutboxDelivered = (
         deliveryClaim(claimId),
       );
     if (Number(result.changes) !== 1) throw new Error('Outbox delivery acknowledgement failed');
-    if (request.topic === 'invoice.email.requested') {
-      const event = sqlite
-        .prepare('SELECT payload_json FROM outbox_event WHERE id=?')
-        .get(request.eventId) as { payload_json: string };
-      const payload = JSON.parse(event.payload_json) as { requestedBy: string; recipient: string };
+    const sentPayload =
+      request.topic === 'invoice.email.requested' ||
+      request.topic === 'project-documents.email.requested'
+        ? (JSON.parse(
+            (
+              sqlite.prepare('SELECT payload_json FROM outbox_event WHERE id=?').get(request.eventId) as {
+                payload_json: string;
+              }
+            ).payload_json,
+          ) as {
+            requestedBy: string;
+            recipient: string;
+            recipientInternal?: unknown;
+            invoice?: { invoiceId?: unknown };
+          })
+        : null;
+    // The invoice was handed to the mail server: by its own e-mail, or inside a project-files
+    // e-mail that carried its PDF to a client address. A project-files copy to a portal
+    // account (own copy) does not make the invoice "sent" (review 2026-12-08).
+    const internalCopy =
+      request.topic === 'project-documents.email.requested' &&
+      (sentPayload?.recipientInternal === true ||
+        Boolean(
+          sqlite
+            .prepare('SELECT 1 FROM user WHERE email IS NOT NULL AND LOWER(email)=LOWER(?) LIMIT 1')
+            .get(String(sentPayload?.recipient ?? '')),
+        ));
+    const sentInvoiceId =
+      request.topic === 'invoice.email.requested'
+        ? request.aggregateId
+        : typeof sentPayload?.invoice?.invoiceId === 'string' && !internalCopy
+          ? sentPayload.invoice.invoiceId
+          : null;
+    if (sentPayload && sentInvoiceId) {
+      const payload = sentPayload;
       sqlite
         .prepare(
           "INSERT INTO invoice_event(id,invoice_id,event_type,reason,actor_id,occurred_at,idempotency_key) VALUES(?,?,'sent',?,?,?,?)",
         )
         .run(
           randomUUID(),
-          request.aggregateId,
+          sentInvoiceId,
           `SMTP queue accepted for ${recipientAddress(payload.recipient, 'invoice recipient')}`,
           payload.requestedBy,
           deliveredAt,
@@ -841,7 +1311,7 @@ export const markOutboxDelivered = (
         .prepare(
           "UPDATE invoice SET state=CASE WHEN state='issued' THEN 'sent' ELSE state END,sent_at=COALESCE(sent_at,?),updated_at=?,version=version+1 WHERE id=? AND state IN ('issued','sent','partially_paid','paid','overdue')",
         )
-        .run(deliveredAt, deliveredAt, request.aggregateId);
+        .run(deliveredAt, deliveredAt, sentInvoiceId);
     }
     if (request.topic === 'public-inquiry.received')
       sqlite
@@ -854,7 +1324,76 @@ export const markOutboxDelivered = (
   }
 };
 
-/** Never release a claim if SMTP acceptance is known or ambiguous. */
+export type DeliveryFailure = Readonly<{ code: string; permanent: boolean }>;
+
+const CONFIGURATION_ERROR =
+  /^(?:JA_SMTP_URL|SMTP password|SMTP username|SMTP sender|sender must|Invalid SMTP timeout|Local Stalwart submission|SMTP password file|JA_FORM_RECIPIENT|Invalid public origin|Invalid public base path)/u;
+
+/**
+ * Sort a delivery failure: retry what can get better (network, 4xx, storage, configuration,
+ * a busy database), fail at once what cannot (the stored data no longer matches what was
+ * confirmed, a 5xx from the mail server for this message's sender, recipient or content).
+ * `phase` is where it happened: `resolve` = rebuilding the confirmed e-mail from the database.
+ */
+export const classifyDeliveryFailure = (
+  error: unknown,
+  phase: 'resolve' | 'send',
+): DeliveryFailure => {
+  if (error instanceof SmtpDeliveryUncertainError)
+    return { code: 'SMTP_DELIVERY_UNCERTAIN', permanent: true };
+  if (error instanceof PermanentDeliveryError) return { code: error.code, permanent: true };
+  if (error instanceof SmtpRejectedError) {
+    if (error.smtpCode >= 500 && (error.stage === 'envelope' || error.stage === 'data'))
+      return { code: `SMTP_REJECTED_${error.smtpCode}`, permanent: true };
+    // 4xx, and 5xx to EHLO/STARTTLS/AUTH (our own account or server setup): retry.
+    return { code: `SMTP_REJECTED_${error.smtpCode}`, permanent: false };
+  }
+  const message = error instanceof Error ? error.message : '';
+  const systemCode = (error as { code?: unknown } | null)?.code;
+  if (typeof systemCode === 'string' && /^(?:E[A-Z]+|SQLITE_)/u.test(systemCode))
+    return { code: systemCode.startsWith('SQLITE_') ? 'DATABASE_UNAVAILABLE' : 'STORAGE_UNAVAILABLE', permanent: false };
+  if (/database is locked|SQLITE_BUSY/iu.test(message)) return { code: 'DATABASE_UNAVAILABLE', permanent: false };
+  if (CONFIGURATION_ERROR.test(message)) return { code: 'DELIVERY_CONFIGURATION', permanent: false };
+  if (message === 'EMAIL_PREVIEW_MISMATCH' || message === 'EMAIL_NOT_CONFIRMED')
+    return { code: message, permanent: true };
+  if (phase === 'resolve') return { code: 'DELIVERY_DATA_REJECTED', permanent: true };
+  if (/^(?:Invalid attachment|Too many attachments|Invalid message ID|Invalid recipient|Invalid subject|Invalid reply-to)/u.test(message))
+    return { code: 'MESSAGE_INVALID', permanent: true };
+  if (/^SMTP |^Local Stalwart SMTP/u.test(message)) return { code: 'SMTP_UNAVAILABLE', permanent: false };
+  return { code: 'DELIVERY_FAILED', permanent: false };
+};
+
+/**
+ * Fail an outbox row at once (permanent failure found before the SMTP claim). Only the
+ * worker's current attempt may do it: same attempt count, no claim and not finished.
+ */
+export const failOutboxEventPermanently = (
+  sqlite: DatabaseSync,
+  request: SignedOutboxRequest,
+  code: string,
+): boolean =>
+  Number(
+    sqlite
+      .prepare(
+        `UPDATE outbox_event SET failed_at=?,lease_until=NULL,last_error=?
+          WHERE id=? AND topic=? AND aggregate_id=? AND idempotency_key=? AND attempts=?
+            AND delivered_at IS NULL AND failed_at IS NULL AND last_error IS NULL`,
+      )
+      .run(
+        new Date().toISOString(),
+        `PERMANENT:${code}`.slice(0, 200),
+        request.eventId,
+        request.topic,
+        request.aggregateId,
+        request.idempotencyKey,
+        request.attempts,
+      ).changes,
+  ) === 1;
+
+/**
+ * Never release a claim if SMTP acceptance is known or ambiguous. A permanent failure (a 5xx
+ * for this message, invalid content) ends the row instead of releasing it for a retry.
+ */
 export const failOutboxDelivery = (
   sqlite: DatabaseSync,
   request: SignedOutboxRequest,
@@ -868,5 +1407,19 @@ export const failOutboxDelivery = (
         "UPDATE outbox_event SET failed_at=?,lease_until=NULL,last_error='SMTP_DELIVERY_UNCERTAIN' WHERE id=? AND delivered_at IS NULL AND failed_at IS NULL AND last_error=?",
       )
       .run(new Date().toISOString(), request.eventId, deliveryClaim(claimId));
-  } else releaseOutboxDeliveryClaim(sqlite, request, claimId);
+    return;
+  }
+  const failure = classifyDeliveryFailure(error, 'send');
+  if (failure.permanent)
+    sqlite
+      .prepare(
+        'UPDATE outbox_event SET failed_at=?,lease_until=NULL,last_error=? WHERE id=? AND delivered_at IS NULL AND failed_at IS NULL AND last_error=?',
+      )
+      .run(
+        new Date().toISOString(),
+        `PERMANENT:${failure.code}`.slice(0, 200),
+        request.eventId,
+        deliveryClaim(claimId),
+      );
+  else releaseOutboxDeliveryClaim(sqlite, request, claimId);
 };

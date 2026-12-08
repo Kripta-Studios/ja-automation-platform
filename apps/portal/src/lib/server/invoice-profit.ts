@@ -8,6 +8,8 @@
 import {
   costLinesForSources,
   groupLines,
+  invoiceFunctionalCurrencySql,
+  invoiceFunctionalSubtotalSql,
   invoiceCostLines,
   marginBps,
   type EconomicLineGroup,
@@ -115,6 +117,11 @@ export function quickInvoiceProfit(
 
 /** Estimated Cost · Profit · Margin of one draft / approved invoice in the invoice lists. */
 export type DraftInvoiceProfit = {
+  /**
+   * Currency of cost and profit: the project (functional) currency. Differs from the invoice
+   * currency only for an invoice printed in another currency (snapshot.fx).
+   */
+  currency: string;
   costMinor: string;
   profitMinor: string;
   marginBps: string | null;
@@ -143,12 +150,15 @@ export function draftInvoiceProfits(
   if (invoiceIds.length === 0) return {};
   const drafts = context.sqlite
     .prepare(
-      `SELECT id,CAST(subtotal_minor AS TEXT) subtotal_minor FROM invoice
+      // Income in the project (functional) currency, like the cost lines: an invoice printed in
+      // another currency (snapshot.fx) counts its functional subtotal.
+      `SELECT id,CAST(${invoiceFunctionalSubtotalSql()} AS TEXT) subtotal_minor,
+              ${invoiceFunctionalCurrencySql()} currency FROM invoice
         WHERE id IN (SELECT value FROM json_each(?)) AND state IN ('draft','approved')
           AND subtotal_minor>0
         ORDER BY created_at DESC,id DESC LIMIT ?`,
     )
-    .all(JSON.stringify(invoiceIds), DRAFT_PROFIT_LIMIT) as Array<{ id: string; subtotal_minor: string }>;
+    .all(JSON.stringify(invoiceIds), DRAFT_PROFIT_LIMIT) as Array<{ id: string; subtotal_minor: string; currency: string }>;
   const result: Record<string, DraftInvoiceProfit> = {};
   for (const draft of drafts) {
     try {
@@ -169,6 +179,7 @@ export function draftInvoiceProfits(
       const profit = income - total;
       const margin = marginBps(profit, income);
       result[draft.id] = {
+        currency: draft.currency,
         costMinor: total.toString(),
         profitMinor: profit.toString(),
         marginBps: margin === null ? null : margin.toString(),

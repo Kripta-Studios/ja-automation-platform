@@ -37,7 +37,7 @@ function formatPaymentMinor(
   withCurrency: boolean,
 ): string {
   const raw = String(minor ?? '0').trim();
-  if (!/^-?\d+$/.test(raw)) return withCurrency ? `— ${currency}` : '—';
+  if (!/^-?\d+$/.test(raw)) return withCurrency ? `—\u00a0${currency}` : '—';
   try {
     const amount = BigInt(raw);
     const negative = amount < 0n;
@@ -75,7 +75,7 @@ function formatPaymentMinor(
       })
       .join('');
   } catch {
-    return withCurrency ? `— ${currency}` : '—';
+    return withCurrency ? `—\u00a0${currency}` : '—';
   }
 }
 

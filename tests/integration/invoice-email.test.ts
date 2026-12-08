@@ -325,7 +325,7 @@ describe('explicit invoice email lifecycle', () => {
           ?.invoice_number,
       );
       expect(
-        (delivery as { attachment?: { filename?: string } }).attachment?.filename,
+        (delivery as { attachments?: Array<{ filename?: string }> }).attachments?.[0]?.filename,
       ).toBe(`${issuedNumber}.pdf`);
       expect(v3.invoicePdfMetadata(finance, original.id).filename).toBe(`${issuedNumber}.pdf`);
       writeFileSync(join(directory, 'invoices/email.pdf'), 'corrupt');

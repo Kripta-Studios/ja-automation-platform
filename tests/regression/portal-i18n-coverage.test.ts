@@ -30,6 +30,7 @@ import { historicalOvertimeText } from '../../apps/portal/src/lib/portal/histori
 import { hoursTaxCopyKeys, hoursTaxText } from '../../apps/portal/src/lib/portal/hours-tax-copy';
 import { quickInvoiceText } from '../../apps/portal/src/lib/portal/billing-quick-invoice-copy';
 import { contactsText } from '../../apps/portal/src/lib/portal/client-contacts-copy';
+import { documentEmailText } from '../../apps/portal/src/lib/portal/documents/document-email-copy';
 import { invoiceActionsText } from '../../apps/portal/src/lib/portal/invoice-actions-copy';
 import { conversionText } from '../../apps/portal/src/lib/portal/currency/conversion-copy';
 import { costRecalcText } from '../../apps/portal/src/lib/portal/cost-recalc-copy';
@@ -69,6 +70,7 @@ const featureTranslators: Readonly<Record<string, FeatureTranslator>> = {
   conversionsText,
   conversionText,
   costRecalcText,
+  documentEmailText,
   extrasText,
   historicalOvertimeText,
   hoursTaxText,

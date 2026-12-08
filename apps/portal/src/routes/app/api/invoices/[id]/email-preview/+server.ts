@@ -1,5 +1,10 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { AccessDeniedError, ValidationError, previewInvoiceEmail } from '@ja/database';
+import {
+  AccessDeniedError,
+  ValidationError,
+  emailDocumentIdList,
+  previewInvoiceEmail,
+} from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import { ensureInvoiceRevisionPdf } from '$lib/server/invoice-revision-pdf';
 
@@ -26,7 +31,18 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
       await ensureInvoiceRevisionPdf(context, invoiceId, Number(latest!.n)).catch(() => undefined);
     // The send form previews its To / CC lists (repeated `to` / `cc`, `copyMe=1`);
     // the billing list and corrected invoice preview one `recipient`.
+    // Project files: repeated `doc` (in attachment order) and `sensitiveOk` (ticked ones).
     const to = url.searchParams.getAll('to');
+    // No `doc` and no `docsChosen=1`: the billed documents ticked by default (the same list a
+    // `?/emailInvoice` post without `attachDocumentIds` attaches). `docsChosen=1` with no `doc`:
+    // the invoice PDF only.
+    const documentIds = emailDocumentIdList(url.searchParams.getAll('doc'));
+    const documents = documentIds.length || url.searchParams.get('docsChosen') === '1'
+      ? {
+          documentIds,
+          sensitiveConfirmedIds: emailDocumentIdList(url.searchParams.getAll('sensitiveOk')),
+        }
+      : undefined;
     const preview = previewInvoiceEmail(
       context.sqlite,
       context.principal,
@@ -36,8 +52,9 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
             to,
             cc: url.searchParams.getAll('cc'),
             copyMe: url.searchParams.get('copyMe') === '1',
+            ...(documents ? { documents } : {}),
           }
-        : { invoiceId, recipient },
+        : { invoiceId, recipient, ...(documents ? { documents } : {}) },
     );
     return json(
       {
@@ -45,10 +62,14 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
         cc: preview.cc,
         subject: preview.subject,
         body: preview.body,
-        attachments: preview.attachments.map(({ filename, byteLength }) => ({
-          filename,
-          byteLength,
-        })),
+        // [0] is the invoice PDF; then the project files in the order chosen.
+        attachments: preview.attachments.map(({ filename, byteLength }, index) => {
+          const document = index > 0 ? preview.documents[index - 1] : undefined;
+          return document
+            ? { filename, byteLength, documentId: document.documentId, sensitive: document.sensitive }
+            : { filename, byteLength };
+        }),
+        totalBytes: preview.attachments.reduce((sum, item) => sum + item.byteLength, 0),
         fingerprint: preview.fingerprint,
       },
       { headers: { 'cache-control': 'no-store' } },

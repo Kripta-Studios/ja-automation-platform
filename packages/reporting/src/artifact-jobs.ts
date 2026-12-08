@@ -151,6 +151,26 @@ export type ArtifactJobContext = Readonly<{
   localizedPdf?: LocalizedPdfJobRepository;
   /** Optional Worker-statement artifact adapter supplied by the database/application composition root. */
   workerStatement?: WorkerStatementJobRepository;
+  /**
+   * Records the receipts "second file" of an invoice whose receipts did not fit under the size
+   * limit (`invoiceReceiptsOverflowJobAdapter` in @ja/database). Without it such an invoice PDF
+   * is not published, because it would announce a file that nobody can download or e-mail.
+   */
+  invoiceReceiptsOverflow?: InvoiceReceiptsOverflowJobRepository;
+}>;
+
+export type InvoiceReceiptsOverflowJobRepository = Readonly<{
+  recordFromJob: (
+    record: Readonly<{
+      invoiceId: string;
+      storageKey: string;
+      sha256: string;
+      byteLength: number;
+      filename: string;
+      invoicePdfSha256: string;
+    }>,
+    execution: ArtifactJobExecution,
+  ) => void;
 }>;
 
 export type AccountingPackArtifactResult = Readonly<{
@@ -392,6 +412,7 @@ export function runArtifactJobs(context: ArtifactJobContext): {
       const key = `invoices/${invoiceId}/${INVOICE_TEMPLATE_VERSION}.pdf`;
       // Plan 04 §11: the receipts of the expense lines are part of the issued artifact. Snapshots
       // without a receipts appendix return the invoice bytes unchanged.
+      const separateFileName = `${String(snapshot.invoiceNumber ?? snapshot.number ?? invoiceId)}-receipts.pdf`;
       const appendix = appendInvoiceReceipts(invoiceBytes, snapshot, {
         files: () => {
           if (!context.v3.invoiceReceiptFilesFromJob)
@@ -399,16 +420,31 @@ export function runArtifactJobs(context: ArtifactJobContext): {
           return context.v3.invoiceReceiptFilesFromJob(invoiceId, execution);
         },
         read: (storageKey) => readPrivateArtifact(root, storageKey),
-        separateFileName: `${String(snapshot.invoiceNumber ?? snapshot.number ?? invoiceId)}-receipts.pdf`,
+        separateFileName,
       });
-      if (appendix.separateReceipts)
-        writeArtifact(
-          root,
-          `invoices/${invoiceId}/${INVOICE_TEMPLATE_VERSION}-receipts.pdf`,
-          appendix.separateReceipts,
-        );
+      // The receipts "second file" (plan 04 §11.6): the invoice PDF says it is sent with the
+      // invoice, so it must be recorded (downloadable, e-mailed with that PDF) before the
+      // invoice PDF is published. No recorder means no publication rather than a false note.
+      if (appendix.separateReceipts && !context.invoiceReceiptsOverflow)
+        throw new Error('INVOICE_RECEIPTS_SECOND_FILE_UNRECORDABLE');
+      const separateKey = `invoices/${invoiceId}/${INVOICE_TEMPLATE_VERSION}-receipts.pdf`;
+      const separate = appendix.separateReceipts
+        ? writeArtifact(root, separateKey, appendix.separateReceipts)
+        : null;
       const bytes = appendix.bytes;
       const metadata = writeArtifact(root, key, bytes);
+      if (separate)
+        context.invoiceReceiptsOverflow!.recordFromJob(
+          {
+            invoiceId,
+            storageKey: separateKey,
+            sha256: separate.sha256,
+            byteLength: separate.byteLength,
+            filename: separateFileName,
+            invoicePdfSha256: metadata.sha256,
+          },
+          execution,
+        );
       context.v3.recordInvoicePdfFromJob(
         invoiceId,
         key,

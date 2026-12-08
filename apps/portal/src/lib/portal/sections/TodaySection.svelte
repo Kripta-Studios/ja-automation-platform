@@ -433,7 +433,11 @@
           <div class="home-inbox-copy">
             <a class="home-inbox-source" href={row.sourceHref ?? row.href} data-home-source={row.id}>
               <span class="home-inbox-label">{row.label}</span>
-              <strong class="home-inbox-value">{row.value}</strong>
+              <strong class="home-inbox-value"
+                >{#each row.value.split(' · ') as part, partIndex (partIndex)}{#if partIndex > 0}{' · '}{/if}<span
+                    class="ja-money">{part}</span
+                  >{/each}</strong
+              >
               {#if row.detail}<span class="home-inbox-detail">{row.detail}</span>{/if}
               {#if row.sourceHref}<span>{readyDetailCopy[locale].link}</span>{/if}
             </a>
@@ -460,7 +464,7 @@
                   >
                   <a class="home-inbox-item-source" href={item.sourceHref ?? item.href}
                     aria-label={`${item.label} · ${item.value} · ${item.sourceHref ? readyDetailCopy[locale].link : row.action}`} data-home-ready-project-amount={item.id}>
-                    <strong>{item.value}</strong>
+                    <strong class="ja-money">{item.value}</strong>
                   </a>
                   <a
                     class="home-inbox-action home-inbox-action--primary"
@@ -845,9 +849,14 @@
   .home-inbox-row--danger {
     border-left-color: var(--ja-red, #b42318);
   }
+  /* The link is the copy's only child, so it owns the label | amount grid
+     (the amount column is never narrower than one whole amount; the label
+     wraps between words instead). */
   .home-inbox-source {
     display: grid;
-    gap: 0.2rem;
+    grid-template-columns: minmax(min(8rem, 100%), 14rem) minmax(min-content, 1fr);
+    align-items: baseline;
+    gap: 0.2rem 1.25rem;
     color: inherit;
     text-decoration: none;
   }
@@ -857,10 +866,7 @@
     text-underline-offset: 0.18em;
   }
   .home-inbox-copy {
-    display: grid;
-    grid-template-columns: minmax(10rem, 14rem) auto;
-    align-items: baseline;
-    gap: 0.15rem 1.25rem;
+    flex: 1 1 auto;
     min-width: 0;
   }
   .home-inbox-label {
@@ -871,7 +877,6 @@
     font-size: 1.375rem;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.01em;
-    overflow-wrap: anywhere;
   }
   .home-inbox-detail {
     grid-column: 2;
@@ -913,13 +918,21 @@
   .home-inbox-items strong {
     font-variant-numeric: tabular-nums;
   }
-  /* Phone: the project name gets the full width; amount and action share the next line. */
+  /* Phone: the project name gets the full width; amount and action share the next line,
+     and the action drops below the amount when a long amount ("AED 2,131,250.00") needs the room. */
   @media (max-width: 560px) {
     .home-inbox-items li {
-      grid-template-columns: minmax(0, 1fr) auto;
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 0.75rem;
+      row-gap: 0.5rem;
     }
     .home-inbox-items li .home-inbox-item-label {
-      grid-column: 1 / -1;
+      flex: 1 1 100%;
+    }
+    .home-inbox-items li .home-inbox-item-source {
+      flex: 0 0 auto;
+      margin-inline-end: auto;
     }
   }
   .home-inbox-action {
@@ -1042,8 +1055,8 @@
     .home-inbox-row {
       padding: 0.8rem 0.9rem;
     }
-    .home-inbox-copy {
-      grid-template-columns: 1fr;
+    .home-inbox-source {
+      grid-template-columns: minmax(0, 1fr);
       gap: 0.1rem;
     }
     .home-inbox-detail {

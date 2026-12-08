@@ -152,7 +152,8 @@
         .formatToParts(1234567)
         .find((part) => part.type === 'group')?.value ?? ',';
     const decimal = locale === 'en' ? '.' : ',';
-    return `${negative ? '-' : ''}${currency} ${major.toString().replace(/\B(?=(\d{3})+(?!\d))/g, group)}${digits ? `${decimal}${cents}` : ''}`;
+    // U+00A0 keeps the currency code and the number on one line ("USD 0.00").
+    return `${negative ? '-' : ''}${currency}\u00a0${major.toString().replace(/\B(?=(\d{3})+(?!\d))/g, group)}${digits ? `${decimal}${cents}` : ''}`;
   }
   const outstandingLabel = $derived(
     balances && balances.length
@@ -889,19 +890,23 @@
   .client-figure {
     display: grid;
     gap: 0.2rem;
+    min-width: 0;
     padding: 0.85rem 1rem;
     border: 1px solid var(--c-line);
     border-radius: 0.75rem;
     background: #fff;
+    container-type: inline-size;
   }
   .client-figure span,
   .client-figure small {
     color: var(--c-muted);
     font-size: 0.85rem;
   }
+  /* Amounts never split (several currencies wrap at " + "); a narrow tile
+     shrinks the font instead. */
   .client-figure strong {
-    font-size: 1.35rem;
-    overflow-wrap: anywhere;
+    font-size: min(1.35rem, max(0.9rem, 10cqi));
+    overflow-wrap: normal;
   }
   .client-figure--attention {
     border-color: #f59e0b;

@@ -81,6 +81,28 @@ describe('email consent cutover', () => {
           emailFingerprint: 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
         }),
       ).toBe(false);
+      // Project files sent from Documents follow the same rule.
+      expect(hasEmailConsent('project-documents.email.requested', { emailConfirmed: true })).toBe(false);
+      expect(
+        hasEmailConsent('project-documents.email.requested', {
+          emailConfirmed: true,
+          emailFingerprint: 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
+        }),
+      ).toBe(true);
+      const later = new Date().toISOString();
+      for (const [id, payload] of [
+        ['docs-unconfirmed', '{"emailConfirmed":true}'],
+        ['docs-confirmed', '{"emailConfirmed":true,"emailFingerprint":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}'],
+      ])
+        f.sqlite
+          .prepare(
+            "INSERT INTO outbox_event(id,topic,aggregate_id,idempotency_key,payload_json,available_at,created_at) VALUES(?,'project-documents.email.requested',?,?,?,?,?)",
+          )
+          .run(id!, id!, id!, payload!, later, later);
+      expect(Number(quarantineUnconfirmedEmail(f.sqlite).changes)).toBe(1);
+      expect(
+        f.sqlite.prepare("SELECT id FROM outbox_event WHERE id LIKE 'docs-%' AND failed_at IS NULL").all(),
+      ).toEqual([{ id: 'docs-confirmed' }]);
     } finally {
       closeB5LifecycleSecurityFixture(f);
     }

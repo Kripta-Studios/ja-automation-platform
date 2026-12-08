@@ -47,17 +47,17 @@
       <div class="finance-month__row" data-finance-month-currency={row.currency}>
         {#if summary.currencies.length > 1}<h3>{row.currency}</h3>{/if}
         <a href={href('income', row.currency)} data-finance-month-metric="income"
-          ><span>{m('income')}</span><strong>{money(row.incomeMinor, row.currency)}</strong></a
+          ><span>{m('income')}</span><strong><span class="ja-money">{money(row.incomeMinor, row.currency)}</span></strong></a
         >
         <a href={href('cost', row.currency)} data-finance-month-metric="cost"
-          ><span>{m('costTile')}</span><strong>{money(row.costMinor, row.currency)}</strong></a
+          ><span>{m('costTile')}</span><strong><span class="ja-money">{money(row.costMinor, row.currency)}</span></strong></a
         >
         <a
           href={href('profit', row.currency)}
           class:negative={BigInt(row.profitMinor) < 0n}
           data-finance-month-metric="profit"
           ><span>{m('profit')}</span><strong
-            >{money(row.profitMinor, row.currency)}
+            ><span class="ja-money">{money(row.profitMinor, row.currency)}</span>
             {#if row.marginBps !== null}<em>{percent(row.marginBps)}</em>{/if}</strong
           >{#if row.estimate}<small>{m('estimate')}</small>{/if}</a
         >
@@ -114,19 +114,20 @@
     text-decoration: none;
     min-height: 44px;
     min-width: 0;
+    /* Amounts never split: in a narrow tile the amount font shrinks instead. */
+    container-type: inline-size;
   }
   .finance-month__row a:hover,
   .finance-month__row a:focus-visible {
     border-color: var(--ja-ink, #1c2430);
   }
-  .finance-month__row span {
+  .finance-month__row a > span {
     font-weight: 600;
     color: var(--ja-steel, #5b6573);
   }
   .finance-month__row strong {
-    font-size: 1.25rem;
+    font-size: clamp(0.95rem, 9cqi, 1.25rem);
     font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
   }
   .finance-month__row em {
     font-style: normal;

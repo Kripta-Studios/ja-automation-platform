@@ -444,7 +444,8 @@
     const fraction = (absolute % scale).toString().padStart(digits, '0');
     const regional = locale === 'es' ? 'es-ES' : locale === 'pt' ? 'pt-BR' : 'en-US';
     const separator = locale === 'en' ? '.' : ',';
-    return `${negative ? '-' : ''}${currency} ${whole.toLocaleString(regional)}${digits ? `${separator}${fraction}` : ''}`;
+    // U+00A0 keeps the currency code and the number on one line ("USD 0.00").
+    return `${negative ? '-' : ''}${currency}\u00a0${whole.toLocaleString(regional)}${digits ? `${separator}${fraction}` : ''}`;
   }
 
   // T63 (round 2): hours read as H:MM like everywhere else (121:30 h, not 121.5 h).
@@ -1191,8 +1192,21 @@
   .reconciliation details a {
     display: block;
   }
+  /* The global `details > summary` flex row squeezed the amount next to the
+     label and help text; stack them in one column, chevron on the right. */
   .totals summary {
     cursor: pointer;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 0.6rem;
+  }
+  .totals summary > * {
+    grid-column: 1;
+  }
+  .totals summary::after {
+    grid-column: 2;
+    grid-row: 1 / span 3;
   }
   .totals details a {
     display: block;
@@ -1207,6 +1221,8 @@
     border-radius: 12px;
     background: #eff6fc;
     min-height: 76px;
+    min-width: 0;
+    container-type: inline-size;
   }
   .totals span,
   .person-totals span {
@@ -1220,10 +1236,12 @@
     color: #526379;
     font-size: 0.76rem;
   }
+  /* Amounts and hours never split; a narrow card shrinks the font instead. */
   .totals strong {
     display: block;
     margin-top: 0.3rem;
-    font-size: 1.12rem;
+    font-size: min(1.12rem, max(0.85rem, 9cqi));
+    white-space: nowrap;
   }
   .reconciliation {
     display: grid;

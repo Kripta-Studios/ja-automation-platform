@@ -52,6 +52,7 @@
   import { invalidateAll } from '$app/navigation';
   import { clockHoursFromMinutes } from '../minute-hours';
   import { reportQuickText, type ReportQuickCopyKey } from './report-quick-copy';
+  import ServiceReportHint from '../documents/ServiceReportHint.svelte';
 
   let {
     data,
@@ -2510,6 +2511,7 @@
             >{q('removePhotos')}</button
           >
         {/if}
+        <ServiceReportHint {locale} />
       </div>
       <details class="quick-more">
         <summary>{q('more')} <em>({q('optional')})</em></summary>

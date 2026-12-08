@@ -176,7 +176,13 @@ export function freezeInvoiceCostLines(
     .prepare('SELECT tenant_id,deployment_id FROM deployment_identity WHERE singleton=1')
     .get() as { tenant_id: string; deployment_id: string } | undefined;
   if (!deployment) throw new Error('Deployment identity is not configured');
-  const invoice = sqlite.prepare('SELECT project_id,currency FROM invoice WHERE id=?').get(input.invoiceId) as
+  // Cost amounts are in the project (functional) currency: an invoice printed in another
+  // currency (snapshot.fx) still freezes its costs in the functional one.
+  const invoice = sqlite
+    .prepare(
+      "SELECT project_id,COALESCE(json_extract(snapshot_json,'$.fx.functionalCurrency'),currency) currency FROM invoice WHERE id=?",
+    )
+    .get(input.invoiceId) as
     | { project_id: string; currency: string }
     | undefined;
   if (!invoice) throw new Error('Invoice not found');

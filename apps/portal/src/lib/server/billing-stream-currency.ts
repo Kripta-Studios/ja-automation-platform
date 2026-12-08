@@ -14,7 +14,10 @@
  *    consequences (`confirmed: true` + the project version). Finance keeps the old refusal.
  *    Issued invoices keep their own stored currency and amounts. Open drafts and unnumbered
  *    approved invoices are discarded (their hours and receipts go back to "not invoiced" and are
- *    rebuilt in the new currency), so no draft ever mixes currencies. Unbilled receipts lose their
+ *    rebuilt in the new currency), so no draft ever mixes currencies. An unissued invoice that
+ *    cannot be discarded (it has a number, a kept PDF or a payment) never blocks the owner: it is
+ *    kept exactly as it is in the old currency, and the new currency starts after its last day
+ *    (it can still be issued, or voided after issue, in the old currency). Unbilled receipts lose their
  *    old-currency project amounts so they are converted again. The issuing authority in the old
  *    currency ends the day after the last invoiced day (migration 0111,
  *    project_legal_entity_assignment_end) and the chosen company's record starts the next day.
@@ -71,7 +74,10 @@ export type StreamCurrencyConsequences = {
   issuedTotals: Array<{ currency: string; totalMinor: string }>;
   /** Open drafts and unnumbered approved invoices, discarded by the change (sources released). */
   openInvoices: number;
-  /** Unissued invoices that cannot be discarded (number, PDF, payment...): void them first. */
+  /**
+   * Owner: unissued invoices that cannot be discarded (number, kept PDF, payment...). They are
+   * kept exactly as they are, in the old currency, and the new currency starts after their days.
+   */
   lockedOpenInvoices: Array<{ id: string; reason: string }>;
   /** Unbilled receipts whose old-currency project amounts are cleared (to convert again). */
   unbilledReceipts: number;
@@ -165,36 +171,52 @@ function shiftDay(day: string, days: number): string {
   return value.toISOString().slice(0, 10);
 }
 
-/** Unbilled receipts carrying amounts already worked out in the project currency. */
-function projectedReceiptsSql(context: Context): string {
-  return `SELECT id FROM ${currentExpenseSql(context.sqlite)} AS expense
-     WHERE project_id=? AND invoice_id IS NULL AND approval_state NOT IN ('void','rejected')
-       AND (project_currency_amount_minor IS NOT NULL OR billing_amount_minor IS NOT NULL)`;
+/** Not held by one of the kept (old-currency, undiscardable) invoices. */
+function notKeptSql(type: 'time' | 'expense', alias: string, kept: string[]): string {
+  if (!kept.length) return '';
+  const ids = kept.map((id) => `'${id.replaceAll("'", "''")}'`).join(',');
+  return ` AND NOT EXISTS(SELECT 1 FROM invoice_source held WHERE held.source_type='${type}'
+       AND held.source_id=${alias}.id AND held.invoice_id IN (${ids}))`;
 }
 
-/** Day the new currency applies from: after the last day an old-currency invoice holds. */
-function appliesFrom(context: Context, projectId: string, current: string): string | null {
+/** Unbilled receipts carrying amounts already worked out in the project currency. */
+function projectedReceiptsSql(context: Context, kept: string[] = []): string {
+  return `SELECT id FROM ${currentExpenseSql(context.sqlite)} AS expense
+     WHERE project_id=? AND invoice_id IS NULL AND approval_state NOT IN ('void','rejected')
+       AND (project_currency_amount_minor IS NOT NULL OR billing_amount_minor IS NOT NULL)${notKeptSql('expense', 'expense', kept)}`;
+}
+
+/**
+ * Day the new currency applies from: after the last day an old-currency invoice holds. An
+ * invoice printed in another currency (snapshot.fx) belongs to its project (functional)
+ * currency: the 0111 trigger only sees invoice.currency, so this check counts it here.
+ */
+function appliesFrom(context: Context, projectId: string, current: string, kept: string[] = []): string | null {
   const last = (
     context.sqlite
       .prepare(
         `SELECT MAX(COALESCE(period_end,substr(created_at,1,10))) d FROM invoice
-          WHERE project_id=? AND state NOT IN ('draft','void') AND upper(currency)=upper(?)
-            AND NOT (state='approved' AND invoice_number IS NULL AND issued_at IS NULL)`,
+          WHERE project_id=? AND upper(COALESCE(json_extract(snapshot_json,'$.fx.functionalCurrency'),currency))=upper(?)
+            AND ((state NOT IN ('draft','void')
+                  AND NOT (state='approved' AND invoice_number IS NULL AND issued_at IS NULL))
+                 OR id IN (SELECT value FROM json_each(?)))`,
       )
-      .get(projectId, current) as { d: string | null }
+      .get(projectId, current, JSON.stringify(kept)) as { d: string | null }
   ).d;
   return last ? shiftDay(last, 1) : null;
 }
 
 /**
  * Which open invoices the owner's discard refuses (numbered, PDF kept, payments...), found by
- * running the real discard inside a transaction that is always rolled back.
+ * running the real discard inside a transaction (or savepoint) that is always rolled back.
+ * The owner's change keeps these exactly as they are in the old currency.
  */
 function lockedOpenInvoices(context: Context, ids: string[]): Array<{ id: string; reason: string }> {
   if (!ids.length || !isOwner(context)) return [];
   const locked: Array<{ id: string; reason: string }> = [];
   const sqlite = context.sqlite;
-  sqlite.exec('BEGIN IMMEDIATE');
+  const nested = (sqlite as unknown as { isTransaction: boolean }).isTransaction;
+  sqlite.exec(nested ? 'SAVEPOINT currency_dry_run_all' : 'BEGIN IMMEDIATE');
   try {
     for (const id of ids) {
       sqlite.exec('SAVEPOINT currency_dry_run');
@@ -207,7 +229,10 @@ function lockedOpenInvoices(context: Context, ids: string[]): Array<{ id: string
       sqlite.exec('RELEASE SAVEPOINT currency_dry_run');
     }
   } finally {
-    sqlite.exec('ROLLBACK');
+    if (nested) {
+      sqlite.exec('ROLLBACK TO SAVEPOINT currency_dry_run_all');
+      sqlite.exec('RELEASE SAVEPOINT currency_dry_run_all');
+    } else sqlite.exec('ROLLBACK');
   }
   return locked;
 }
@@ -264,8 +289,10 @@ function buildCheck(
     if (!openIds.length && !issued) block('financial_history', financialRecords);
     block('period_in_progress', periodsInProgress);
   }
+  // Owner: an unissued invoice the discard refuses (it has a number, a kept PDF, a payment...)
+  // never blocks the change; it stays exactly as it is, in the old currency.
   const locked = options.dryRunDiscard && owner && current !== target ? lockedOpenInvoices(context, openIds) : [];
-  if (owner) block('open_invoice_locked', locked.length);
+  const kept = locked.map((row) => row.id);
 
   const streams = context.sqlite
     .prepare(
@@ -289,7 +316,7 @@ function buildCheck(
     .all(projectId) as Array<{ assignment_id: string; effective_from: string }>;
   const authorityFrom = assignments.map((row) => row.effective_from.slice(0, 10)).sort()[0] ?? null;
   // Money recorded: the old authority ends after the last invoiced day (never replaced).
-  const from = moneyExists ? appliesFrom(context, projectId, current) : null;
+  const from = moneyExists ? appliesFrom(context, projectId, current, kept) : null;
   const newFrom = from ?? authorityFrom;
 
   const entities = context.repository.listLegalEntities(context.principal) as unknown as Row[];
@@ -393,9 +420,9 @@ function buildCheck(
     consequences: {
       issuedInvoices: issued,
       issuedTotals: issuedTotals.map((row) => ({ currency: row.currency, totalMinor: row.total })),
-      openInvoices: openIds.length,
+      openInvoices: openIds.length - kept.length,
       lockedOpenInvoices: locked,
-      unbilledReceipts: count(context, `SELECT COUNT(*) n FROM (${projectedReceiptsSql(context)})`, projectId),
+      unbilledReceipts: count(context, `SELECT COUNT(*) n FROM (${projectedReceiptsSql(context, kept)})`, projectId),
       billedReceipts: count(
         context,
         `SELECT COUNT(*) n FROM ${expenses} AS expense WHERE project_id=? AND invoice_id IS NOT NULL`,
@@ -413,7 +440,7 @@ function buildCheck(
         ? count(
             context,
             `SELECT COUNT(*) n FROM time_entry WHERE project_id=? AND invoice_id IS NULL AND work_date<?
-               AND approval_state NOT IN ('void','rejected')`,
+               AND approval_state NOT IN ('void','rejected')${notKeptSql('time', 'time_entry', kept)}`,
             projectId,
             from,
           )
@@ -422,7 +449,7 @@ function buildCheck(
         ? count(
             context,
             `SELECT COUNT(*) n FROM ${expenses} AS expense WHERE project_id=? AND invoice_id IS NULL AND spent_on<?
-               AND approval_state NOT IN ('void','rejected')`,
+               AND approval_state NOT IN ('void','rejected')${notKeptSql('expense', 'expense', kept)}`,
             projectId,
             from,
           )
@@ -490,8 +517,9 @@ const BLOCKER_TEXT: Record<StreamCurrencyBlocker, string> = {
     'This project already has amounts recorded in its currency. Only the owner can change its currency now',
   period_in_progress: 'Close the billing period in progress before changing the currency',
   no_issuer: 'No issuing company with a complete company record uses this currency yet',
+  // Kept for older clients; the owner path no longer reports it (such invoices are kept as is).
   open_invoice_locked:
-    'An unissued invoice of this project has a number, a kept PDF or a payment and cannot be discarded. Void it first',
+    'An unissued invoice of this project has a number, a kept PDF or a payment and cannot be discarded',
 };
 
 /** Save: the project and all its enabled billing streams invoice in `currency` from now on. */
@@ -521,7 +549,9 @@ export function changeStreamCurrency(
   visibleProject(context, input.projectId);
   const target = input.currency;
   return withAssignmentFinanceTransaction(context.sqlite, () => {
-    const check = buildCheck(context, input.projectId, target, { dryRunDiscard: false });
+    // Same dry run as the pre-flight, inside this transaction: the same invoices are kept.
+    const check = buildCheck(context, input.projectId, target, { dryRunDiscard: true });
+    const kept = new Set(check.consequences.lockedOpenInvoices.map((row) => row.id));
     if (check.projectVersion !== input.expectedProjectVersion)
       throw new ConflictError('The project changed while you were reviewing. Review the change again.');
     const blocker = check.blockers[0];
@@ -557,7 +587,9 @@ export function changeStreamCurrency(
 
     // 0. Owner path: open drafts / unnumbered approved invoices are discarded (their hours and
     //    receipts return to "not invoiced"), then unbilled receipts lose their old-currency
-    //    project amounts. Issued invoices are never touched.
+    //    project amounts. Issued invoices are never touched. Unissued invoices that cannot be
+    //    discarded (number, kept PDF, payment...) are kept as they are, with their hours and
+    //    receipts, in the old currency; the new currency starts after their last day.
     let discarded = 0;
     let cleared = 0;
     if (check.confirmationRequired) {
@@ -565,17 +597,18 @@ export function changeStreamCurrency(
         .prepare(`SELECT id,version FROM invoice WHERE project_id=? AND state IN ${OPEN_STATES} ORDER BY created_at,id`)
         .all(input.projectId) as Array<{ id: string; version: number }>;
       for (const invoice of open) {
+        if (kept.has(invoice.id)) continue;
         try {
           context.repository.deleteInvoice(principal, invoice.id, `${reason}: discarded, rebuild in ${target}`, Number(invoice.version));
         } catch (error) {
           throw new ConflictError(
-            `${BLOCKER_TEXT.open_invoice_locked} (${error instanceof Error ? error.message : 'locked'})`,
+            `An open invoice of this project changed while you were reviewing. Review the change again. (${error instanceof Error ? error.message : 'locked'})`,
           );
         }
         discarded += 1;
       }
       const receipts = (
-        sqlite.prepare(projectedReceiptsSql(context)).all(input.projectId) as Array<{ id: string }>
+        sqlite.prepare(projectedReceiptsSql(context, [...kept])).all(input.projectId) as Array<{ id: string }>
       ).map((row) => row.id);
       const clear = sqlite.prepare(
         `UPDATE expense SET project_currency_amount_minor=NULL,billing_amount_minor=NULL,fx_rate_bps=NULL,
@@ -583,7 +616,7 @@ export function changeStreamCurrency(
       );
       for (const id of receipts) clear.run(timestamp, id);
       cleared = receipts.length;
-      const left = count(context, `SELECT COUNT(*) n FROM (${projectedReceiptsSql(context)})`, input.projectId);
+      const left = count(context, `SELECT COUNT(*) n FROM (${projectedReceiptsSql(context, [...kept])})`, input.projectId);
       if (left)
         throw new ConflictError(
           'A receipt of this project keeps its converted amount in an edited version. Review it in Money › Currency conversions first.',
@@ -763,6 +796,7 @@ export function changeStreamCurrency(
           issuedInvoices: check.consequences.issuedInvoices,
           issuedTotals: check.consequences.issuedTotals,
           openInvoices: check.consequences.openInvoices,
+          keptOpenInvoices: check.consequences.lockedOpenInvoices.map((row) => row.id),
           unbilledReceipts: check.consequences.unbilledReceipts,
           billedReceipts: check.consequences.billedReceipts,
           settlements: check.consequences.settlements,

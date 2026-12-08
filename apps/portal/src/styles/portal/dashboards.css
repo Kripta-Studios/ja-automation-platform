@@ -87,10 +87,12 @@
   margin-top: -0.5rem;
 }
 
+/* One total per currency: each <strong> is a whole amount and never splits. */
 .dashboard-currency-totals strong {
   font-size: clamp(1.2rem, 2vw, 1.8rem);
   line-height: 1.2;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 .dashboard-metrics .attention {

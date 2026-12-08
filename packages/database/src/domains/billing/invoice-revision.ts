@@ -1,5 +1,6 @@
 import { isCurrency } from '@ja/money';
 import { invoiceHoursTax, taxableInvoiceHours } from './invoice-hours-tax.ts';
+import { functionalMinor, invoiceSnapshotFx } from './invoice-fx.ts';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, type Principal } from '@ja/domain';
@@ -417,6 +418,28 @@ export function correctIssuedInvoice(
       taxMinor: tax.toString(),
       totalMinor: total.toString(),
     };
+    // Per-invoice currency: a correction keeps the SAME rate; the functional totals move by the
+    // inverse conversion of the change, so the PO cap and P&L stay exact.
+    const revisionFx = invoiceSnapshotFx(before);
+    if (revisionFx && (deltaNet !== 0n || deltaTax !== 0n)) {
+      const functionalSubtotal = BigInt(revisionFx.functionalSubtotalMinor) + (deltaNet === 0n ? 0n : functionalMinor(deltaNet, revisionFx));
+      const functionalTax = BigInt(revisionFx.functionalTaxMinor) + (deltaTax === 0n ? 0n : functionalMinor(deltaTax, revisionFx));
+      const functional = {
+        functionalSubtotalMinor: functionalSubtotal.toString(),
+        functionalTaxMinor: functionalTax.toString(),
+        functionalTotalMinor: (functionalSubtotal + functionalTax).toString(),
+      };
+      after.fx = { ...revisionFx, ...functional };
+      after.calculation = {
+        ...object(after.calculation),
+        functional: {
+          currency: revisionFx.functionalCurrency,
+          subtotalMinor: functional.functionalSubtotalMinor,
+          taxMinor: functional.functionalTaxMinor,
+          totalMinor: functional.functionalTotalMinor,
+        },
+      };
+    }
     after.version = {
       number: revisionNumber,
       replacesCalculationHash: current.calculationHash,

@@ -206,6 +206,7 @@ for (const viewport of ['phone-390', 'desktop'] as const) {
       const project = await projectFor(form);
       expect(project).toBeTruthy();
       await form.locator('[name="projectId"]').selectOption(project!);
+      await form.locator('[name="documentKind"]').selectOption('other');
       await form.locator('[name="artifactType"]').fill('Browser QA evidence');
       await form.locator('[name="artifactClassification"]').selectOption('finance');
       await form.locator('[name="sensitivity"]').selectOption('sensitive');

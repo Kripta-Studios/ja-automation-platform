@@ -4935,6 +4935,18 @@ const exact: Record<string, readonly [string, string]> = {
     'No se pudo guardar el documento de forma segura. Consulta la lista de documentos antes de intentarlo de nuevo.',
     'Não foi possível armazenar o documento com segurança. Verifique a lista de documentos antes de tentar novamente.',
   ],
+  'problem.document.typeInvalid': [
+    'Elige qué es este documento, por ejemplo Informe de servicio.',
+    'Escolha o que é este documento, por exemplo Relatório de serviço.',
+  ],
+  'problem.document.workDateInvalid': [
+    'Indica el día de trabajo, o una fecha Desde y Hasta con Hasta igual o posterior a Desde (92 días como máximo).',
+    'Informe o dia de trabalho, ou uma data De e Até com Até igual ou posterior a De (no máximo 92 dias).',
+  ],
+  'problem.document.reclassifyConfirmExpense': [
+    'Este archivo es el recibo de un gasto. Marca la confirmación para cambiar su tipo; el gasto conserva el archivo.',
+    'Este arquivo é o recibo de uma despesa. Marque a confirmação para mudar o tipo; a despesa mantém o arquivo.',
+  ],
   'problem.document.idRequired': [
     'Selecciona un documento antes de continuar.',
     'Selecione um documento antes de continuar.',
@@ -8847,8 +8859,29 @@ const actionExact: Record<string, readonly [string, string]> = {
   ],
   'action.documents.deleted': ['Documento eliminado.', 'Documento excluído.'],
   'action.documents.replaced': ['Versión corregida registrada.', 'Versão corrigida registrada.'],
+  'action.documents.reclassified': ['Tipo de documento guardado.', 'Tipo de documento salvo.'],
   'action.documents.archived': ['Documento archivado.', 'Documento arquivado.'],
   'action.documents.restored': ['Documento restaurado.', 'Documento restaurado.'],
+  'action.documents.email.queued': [
+    'Correo con los archivos en cola. Todavía no se ha enviado.',
+    'E-mail com os arquivos na fila. Ainda não foi enviado.',
+  ],
+  'action.documents.email.accepted': [
+    'El servidor de correo ya aceptó este correo. No se envió otra vez.',
+    'O servidor de e-mail já aceitou este e-mail. Não foi enviado de novo.',
+  ],
+  'action.documents.email.sending': [
+    'El correo con los archivos se está enviando.',
+    'O e-mail com os arquivos está sendo enviado.',
+  ],
+  'action.documents.email.retrying': [
+    'Error de envío. El sistema reintentará automáticamente.',
+    'Erro no envio. O sistema tentará novamente automaticamente.',
+  ],
+  'action.documents.email.failed': [
+    'El envío falló y requiere intervención del administrador.',
+    'O envio falhou e requer ação do administrador.',
+  ],
   'action.validation.documentArchive': [
     'El motivo es opcional. Puedes usar hasta 500 caracteres.',
     'O motivo é opcional. Use até 500 caracteres.',
@@ -9502,8 +9535,14 @@ function englishActionMessage(key: string): string {
     'action.validation.documentIdRequired': 'Document ID required.',
     'action.documents.deleted': 'Document deleted.',
     'action.documents.replaced': 'Corrected version registered.',
+    'action.documents.reclassified': 'Document type saved.',
     'action.documents.archived': 'Document archived.',
     'action.documents.restored': 'Document restored.',
+    'action.documents.email.queued': 'Email with the files queued. It has not been sent yet.',
+    'action.documents.email.accepted': 'The mail server already accepted this email. It was not sent again.',
+    'action.documents.email.sending': 'The email with the files is being sent.',
+    'action.documents.email.retrying': 'Email delivery error; automatic retry pending.',
+    'action.documents.email.failed': 'Email failed; administrator action required.',
     'action.validation.documentArchive': 'The reason is optional. Use up to 500 characters.',
     'action.validation.expenseFields': 'Check expense fields.',
     'action.validation.receiptTypeOrSize': 'Receipt must be JPG, PNG or PDF under 10 MB.',
@@ -11757,6 +11796,11 @@ const problemEnglish: Record<string, string> = {
   'problem.document.storageUnavailable':
     'The document could not be stored safely. Check the document list before trying again.',
   'problem.document.idRequired': 'Select a document before continuing.',
+  'problem.document.typeInvalid': 'Choose what this document is, for example Service report.',
+  'problem.document.workDateInvalid':
+    'Enter the work day, or a From and To date with To on or after From (92 days at most).',
+  'problem.document.reclassifyConfirmExpense':
+    'This file is the receipt of an expense. Tick the confirmation to change its type; the expense keeps the file.',
   'problem.time.weekChanged':
     'The week changed after you opened it. Review its current drafts before submitting.',
   'problem.time.linkedMealChanged':

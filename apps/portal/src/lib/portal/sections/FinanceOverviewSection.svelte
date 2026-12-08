@@ -4629,6 +4629,7 @@
     border: 1px solid var(--portal-border, #dfdedc);
     border-radius: 0.6rem;
     background: color-mix(in srgb, var(--portal-surface, #fff) 90%, var(--portal-wash, #f2f2f1));
+    container-type: inline-size;
   }
 
   .finance-overview__metric span {
@@ -4637,10 +4638,12 @@
     line-height: 1.25;
   }
 
+  /* Amounts (Intl, non-breaking spaces) never split: no break-anywhere here,
+     and a narrow tile shrinks the font instead. Text still wraps at spaces. */
   .finance-overview__metric strong {
     color: var(--portal-ink, #20201d);
-    font-size: 1.15rem;
-    overflow-wrap: anywhere;
+    font-size: min(1.15rem, max(0.9rem, 9cqi));
+    overflow-wrap: normal;
   }
 
   .finance-overview__metric small,

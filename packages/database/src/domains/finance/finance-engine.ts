@@ -54,6 +54,15 @@ import {
   type EconomicRateSource,
 } from './economic-lines.ts';
 import { hasR4CostSnapshotSchema, hasR4OverheadSchema } from './finance-engine-schema.ts';
+import {
+  currentInvoiceFunctionalAmountSql,
+  functionalShareMinor,
+  invoiceFunctionalCurrencySql,
+  invoiceFxInverseRate,
+  invoiceLineFunctionalMinor,
+  invoiceSnapshotFx,
+  type InvoiceSnapshotFx,
+} from '../billing/invoice-fx.ts';
 import { costPayCurrency, payRoundingEnabled } from './pay-terms-adapter.ts';
 
 export const ISSUED_INVOICE_STATES: ReadonlySet<string> = new Set([
@@ -100,7 +109,28 @@ type InvoiceRow = {
   subtotal: string;
   credit_note: number;
   has_period_lines: number;
+  /** Printed in another currency (snapshot.fx): the invoice snapshot, else null. */
+  fx_snapshot: string | null;
+  /** Current functional (project currency) subtotal of an fx invoice, else null. */
+  functional_subtotal: string | null;
 };
+
+/**
+ * Income of an invoice printed in another currency (fx-contract section 5): the amount stays
+ * in the document currency, the converted amount is its frozen functional value at the
+ * invoice's own rate. Nothing for an invoice in the project currency (lines unchanged).
+ */
+function invoiceFxIncome(fx: InvoiceSnapshotFx | null, functionalMinor: bigint) {
+  if (!fx) return {};
+  return {
+    currency: fx.documentCurrency,
+    convertedMinor: functionalMinor.toString(),
+    rate: invoiceFxInverseRate(fx.rate),
+    rateDate: fx.rateDate ?? null,
+    rateSource: 'confirmed' as const,
+    confirmedRateSource: fx.rateSource === 'ECB' ? ('ECB' as const) : ('manual' as const),
+  };
+}
 
 type LineRow = {
   id: string;
@@ -339,6 +369,9 @@ export class FinanceEngine {
                      ELSE 0 END AS has_period_lines,
                 CAST(COALESCE((SELECT r.subtotal_minor FROM invoice_revision r WHERE r.invoice_id=i.id
                   ORDER BY r.revision_number DESC LIMIT 1),i.subtotal_minor) AS TEXT) subtotal,
+                CASE WHEN json_extract(i.snapshot_json,'$.fx.version') IS NULL THEN NULL ELSE i.snapshot_json END fx_snapshot,
+                CASE WHEN json_extract(i.snapshot_json,'$.fx.version') IS NULL THEN NULL
+                     ELSE CAST(${currentInvoiceFunctionalAmountSql('i', 'subtotal', 'NULL')} AS TEXT) END functional_subtotal,
                 EXISTS(SELECT 1 FROM invoice_adjustment ia WHERE ia.adjustment_invoice_id=i.id
                   AND ia.adjustment_type='credit') credit_note
            FROM invoice i CROSS JOIN period
@@ -364,6 +397,7 @@ export class FinanceEngine {
       if (invoice.credit_note !== 1) continue;
       const date = iso(invoice.issued_at ?? invoice.period_end);
       if (!ISSUED_INVOICE_STATES.has(invoice.state) || !inPeriod(date)) continue;
+      const creditFx = invoiceSnapshotFx(invoice.fx_snapshot);
       push({
         workerId: null,
         invoiceId: invoice.id,
@@ -385,6 +419,12 @@ export class FinanceEngine {
         basis: 'invoiced',
         termSource: 'invoice',
         flags: [],
+        ...invoiceFxIncome(
+          creditFx,
+          creditFx
+            ? BigInt(invoice.functional_subtotal ?? functionalShareMinor(BigInt(invoice.subtotal), creditFx).toString())
+            : 0n,
+        ),
       });
     }
 
@@ -417,6 +457,7 @@ export class FinanceEngine {
       const state: EconomicLineState = frozen ? 'frozen' : 'final';
       const basis: EconomicLineBasis = frozen ? 'invoiced' : 'not_invoiced';
       const fallbackDate = iso(invoice.issued_at ?? invoice.period_end);
+      const fx = invoiceSnapshotFx(invoice.fx_snapshot);
       const rows = this.sqlite
         .prepare(
           `SELECT id,invoice_id,description,quantity_numerator,quantity_denominator,
@@ -426,10 +467,14 @@ export class FinanceEngine {
         )
         .all(invoice.id) as LineRow[];
       let linesTotal = 0n;
+      let linesFunctional = 0n;
       for (const row of rows) {
         const snapshot = parse(row.snapshot_json);
         const amount = BigInt(row.subtotal_minor);
         linesTotal += amount;
+        const lineFunctional = fx ? invoiceLineFunctionalMinor(row, amount, fx) : amount;
+        linesFunctional += lineFunctional;
+        const fxIncome = invoiceFxIncome(fx, lineFunctional);
         const common = {
           invoiceId: invoice.id,
           side: 'income' as const,
@@ -458,6 +503,7 @@ export class FinanceEngine {
             unitMinor: row.unit_price_minor,
             amountMinor: amount.toString(),
             convertedMinor: amount.toString(),
+            ...fxIncome,
           });
         } else if (row.source_type === 'expense') {
           const info = expenseInfo(row.source_id);
@@ -477,6 +523,7 @@ export class FinanceEngine {
             ...quantityOf(amount, billedQuantity),
             amountMinor: amount.toString(),
             convertedMinor: amount.toString(),
+            ...fxIncome,
           });
         } else if (row.source_type === 'billing_adjustment' && snapshot.extraKind) {
           const units = Array.isArray(snapshot.extraUnits) ? snapshot.extraUnits.map(String) : [];
@@ -491,7 +538,15 @@ export class FinanceEngine {
           const pieces = exact
             ? units.map((unit) => ({ unit, amount: rate, quantity: 1 }))
             : [{ unit: units[0] ?? fallbackDate, amount, quantity: Math.max(units.length, 1) }];
-          for (const piece of pieces) {
+          // fx: each piece's functional share; the last one keeps the line's exact total.
+          let functionalLeft = lineFunctional;
+          const pieceFunctional = pieces.map((piece, index) => {
+            const value =
+              index === pieces.length - 1 || !fx ? functionalLeft : functionalShareMinor(piece.amount, fx);
+            functionalLeft -= value;
+            return value;
+          });
+          for (const [index, piece] of pieces.entries()) {
             const date = month ? `${piece.unit.slice(0, 7)}-01` : iso(piece.unit);
             if (!inPeriod(date)) continue;
             push({
@@ -507,6 +562,7 @@ export class FinanceEngine {
               unitMinor: exact ? rate.toString() : null,
               amountMinor: piece.amount.toString(),
               convertedMinor: piece.amount.toString(),
+              ...invoiceFxIncome(fx, pieceFunctional[index]!),
             });
           }
         } else {
@@ -530,6 +586,7 @@ export class FinanceEngine {
             unitMinor: amount.toString(),
             amountMinor: amount.toString(),
             convertedMinor: amount.toString(),
+            ...fxIncome,
           });
         }
       }
@@ -558,6 +615,10 @@ export class FinanceEngine {
           basis,
           termSource: 'invoice',
           flags: [],
+          ...invoiceFxIncome(
+            fx,
+            fx ? BigInt(invoice.functional_subtotal ?? linesFunctional.toString()) - linesFunctional : 0n,
+          ),
         });
     }
 
@@ -1268,7 +1329,7 @@ export class FinanceEngine {
            FROM invoice_source src
            JOIN invoice i ON i.id=src.invoice_id
            JOIN finance_internal_cost_snapshot s ON s.source_kind=src.source_type AND s.source_id=src.source_id
-            AND s.source_version=src.source_version AND s.currency=i.currency
+            AND s.source_version=src.source_version AND s.currency=${invoiceFunctionalCurrencySql('i')}
             AND (src.source_hash IS NULL OR s.source_hash=src.source_hash)
           WHERE src.invoice_id=? AND src.source_type=? AND src.source_id=?
           ORDER BY s.created_at DESC LIMIT 1`,

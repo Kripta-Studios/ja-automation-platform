@@ -30,6 +30,12 @@ export type InvoiceLineEdit = {
   rateMinor?: string;
   /** New billed quantity in minutes for hourly rows (spread over the members in proportion). */
   billedMinutes?: number;
+  /**
+   * Currency `rateMinor` was typed in. Sent only while the invoice is converted to another
+   * currency (overrides.fx): absent = the project currency. The engine ignores a rateMinor whose
+   * currency is not the invoice's current one (description and hours still apply).
+   */
+  currency?: string;
 };
 
 /** Extra fields the preview adds to every composer row (hour-type rows and labor groups). */

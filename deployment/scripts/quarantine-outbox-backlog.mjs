@@ -10,6 +10,7 @@ const SUPPORTED_TOPICS = new Set([
   'invitation.created',
   'invoice.issued',
   'invoice.email.requested',
+  'project-documents.email.requested',
 ]);
 
 const argument = (name, fallback) => {

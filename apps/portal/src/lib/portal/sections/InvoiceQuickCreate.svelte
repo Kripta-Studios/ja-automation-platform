@@ -58,6 +58,8 @@
   import InvoiceLineEditor, { type InvoiceLineEditorResult } from './InvoiceLineEditor.svelte';
   import type { InvoiceLineEdit, InvoiceLineEditable } from '$lib/portal/invoice-line-edits';
   import { invoiceLineEditFormat, type InvoiceLineEditCopyKey } from '$lib/portal/invoice-line-edit-copy';
+  import InvoiceFxPanel from './InvoiceFxPanel.svelte';
+  import type { FxApplied, FxOverride, FxRow } from '$lib/portal/invoice-fx';
   import ProjectInvoiceExtraPicker from './ProjectInvoiceExtraPicker.svelte';
   import QuickInvoiceAttention, {
     type AttentionClient,
@@ -233,6 +235,8 @@
     extras?: ExtraDaysAdjustment[];
     /** Per-line edits (description / hours / rate) keyed by the row's editKey, all layouts. */
     lines?: InvoiceLineEdit[];
+    /** This invoice in another currency at one rate (fx-api.md); absent = the project currency. */
+    fx?: FxOverride | null;
   };
   type Entry = { ref: { type: 'time'; id: string; version: number }; date: string; minutes: number; state: string; summary: string };
   type Preview = {
@@ -247,6 +251,8 @@
     periodEnd: string;
     mode: 'period' | 'selection';
     currency: string;
+    /** Per-invoice conversion in force (currency above = its document currency). */
+    fx?: FxApplied | null;
   hourTypeRows?: HourTypeRow[];
   defaultLineGrouping?: 'worker' | 'detailed' | 'hour_type';
     groups: Group[];
@@ -788,7 +794,7 @@
             }),
           })
         : await fetch(`${api}?${params}`, { signal: current.signal, headers: { accept: 'application/json' } });
-      const body = (await response.json()) as { success?: boolean; preview?: Preview; detail?: string };
+      const body = (await response.json()) as { success?: boolean; preview?: Preview; detail?: string; message?: string };
       if (controller !== current) return;
       if ([400, 409, 422].includes(response.status) && sent && lastGoodOverrides) {
         // An invoice-only change the engine refused (e.g. more than 1.5 × the hours worked):
@@ -796,7 +802,7 @@
         const previous = lastGoodOverrides;
         lastGoodOverrides = null;
         overrides = previous;
-        overrideError = body.detail ?? t('hoursInvalid');
+        overrideError = body.detail ?? body.message ?? t('hoursInvalid');
         controller = null;
         previewLoading = false;
         void loadPreview();
@@ -1241,13 +1247,15 @@
     const po = purchaseNo.trim() || overrides.purchaseNo;
     const extras = overrides.extras ?? [];
     const lines = activeLineEdits();
-    if (!overrides.people.length && !overrides.tax && !po && !extras.length && !lines.length) return null;
+    const fx = overrides.fx ?? null;
+    if (!overrides.people.length && !overrides.tax && !po && !extras.length && !lines.length && !fx) return null;
     return {
       people: overrides.people,
       tax: overrides.tax,
       purchaseNo: po || null,
       ...(extras.length ? { extras } : {}),
       ...(lines.length ? { lines } : {}),
+      ...(fx ? { fx } : {}),
     };
   }
 
@@ -1267,14 +1275,22 @@
           ...(echoed.extras?.length ? { extras: echoed.extras.map((item) => ({ ...item })) } : {}),
           // Line edits stay as the composer keeps them (all layouts; only the current one is sent).
           ...(overrides.lines?.length ? { lines: overrides.lines } : {}),
+          ...(overrides.fx ? { fx: overrides.fx } : {}),
         }
-      : { ...noOverrides(), purchaseNo: overrides.purchaseNo, ...(overrides.lines?.length ? { lines: overrides.lines } : {}) };
+      : {
+          ...noOverrides(),
+          purchaseNo: overrides.purchaseNo,
+          ...(overrides.lines?.length ? { lines: overrides.lines } : {}),
+          ...(overrides.fx ? { fx: overrides.fx } : {}),
+        };
     lastGoodOverrides = JSON.parse(JSON.stringify(overrides)) as Overrides;
   }
 
   function resetOverrides(keepSelectedUnits = false): void {
     const extras = keepSelectedUnits ? overrides.extras : undefined;
-    overrides = { ...noOverrides(), ...(extras?.length ? { extras } : {}) };
+    // Other dates of the same project keep the invoice currency chosen here.
+    const fx = keepSelectedUnits ? overrides.fx : undefined;
+    overrides = { ...noOverrides(), ...(extras?.length ? { extras } : {}), ...(fx ? { fx } : {}) };
     leaveOut = { hours: [], expenses: [] };
     lastGoodOverrides = null;
     overrideError = '';
@@ -1420,10 +1436,9 @@
       }
       // Any invoice-only change for this line is superseded by the corrected record.
       if (group.editKey) {
-        const bucket = lineBucket(lineGrouping);
         overrides = {
           ...overrides,
-          lines: (overrides.lines ?? []).filter((item) => !(item.key === group.editKey && lineBucket(item.layout) === bucket)),
+          lines: (overrides.lines ?? []).filter((item) => !sameRow(item, group.editKey!, group.sourceIds ?? [])),
         };
       }
       setPersonOverride(group.workerId, group.category ?? null, {
@@ -1496,17 +1511,142 @@
       .filter((line) => lineBucket(line.layout) === bucket)
       .map((line) => ({ ...line, layout: lineGrouping }));
   }
-  function lineEditOf(key: string): InvoiceLineEdit | undefined {
-    if (!key) return undefined;
-    const bucket = lineBucket(lineGrouping);
-    return overrides.lines?.find((line) => line.key === key && lineBucket(line.layout) === bucket);
+  /**
+   * Whether `item` is the edit of the row `key` + `sourceIds`. Records that join the selection
+   * after an edit form a second row with the same original key: an edit belongs to the row whose
+   * records it lists (no records listed: any row with that key).
+   */
+  function sameRow(item: InvoiceLineEdit, key: string, sourceIds: readonly string[] = []): boolean {
+    if (item.key !== key || lineBucket(item.layout) !== lineBucket(lineGrouping)) return false;
+    if (!sourceIds.length || !item.sourceIds?.length) return true;
+    return item.sourceIds.some((id) => sourceIds.includes(id));
   }
+  function lineEditOf(key: string, sourceIds: readonly string[] = []): InvoiceLineEdit | undefined {
+    if (!key) return undefined;
+    return overrides.lines?.find((line) => sameRow(line, key, sourceIds));
+  }
+  /** Row identity on screen (editor, focus): the key plus its first record. */
+  const rowId = (prefix: string, key: string, sourceIds: readonly string[] = []) =>
+    `${prefix}|${key}${sourceIds.length ? `#${[...sourceIds].sort()[0]}` : ''}`;
+  /** "Line changes were cleared because the currency changed." under the total, until the next change. */
+  let currencyNotice = $state('');
   function clearLineEdits(): void {
     lineOriginals = {};
     removedLines = [];
     lineEditError = '';
     lineNotice = null;
+    currencyNotice = '';
   }
+  /**
+   * Rates and amounts typed in the old currency would be read in the new one: drop every line
+   * edit and every person's invoice-only rate (their invoice-only hours stay). Removed rows stay
+   * removed (no money in them). Returns whether anything was dropped.
+   */
+  function dropCurrencyBoundEdits(): boolean {
+    const hadLines = (overrides.lines?.length ?? 0) > 0;
+    const hasRate = (person: PersonOverride) =>
+      person.rate !== undefined || (person.rateMinor !== undefined && person.rateMinor !== null);
+    const hadRates = overrides.people.some(hasRate);
+    const hadFx = Boolean(overrides.fx);
+    if (!hadLines && !hadRates && !hadFx) return false;
+    // The project's new currency may be the one this invoice was converted to: convert again.
+    const { lines: _dropped, fx: _fx, ...rest } = overrides;
+    overrides = {
+      ...rest,
+      people: overrides.people
+        .map((person) => ({ ...person, rate: undefined, rateMinor: undefined }))
+        .filter((person) => person.billedHours !== undefined || (person.billedMinutes !== undefined && person.billedMinutes !== null)),
+    };
+    lineOriginals = {};
+    lineEditError = '';
+    lineNotice = null;
+    editing = '';
+    lastGoodOverrides = null;
+    return hadLines || hadRates;
+  }
+  /** The project's invoice currency changed (Invoice currency switch): re-price the composer. */
+  async function onCurrencyChanged(): Promise<void> {
+    currencyNotice = dropCurrencyBoundEdits() ? li('currencyCleared') : '';
+    await reloadProjects();
+    await loadPreview();
+  }
+  /**
+   * "Invoice in another currency" applied, changed or reset (fx null). Row edits keep their
+   * description and hours; a typed rate stays only while the invoice currency stays the same.
+   * Resolves the reason when the server refused it (the previous state is back on screen).
+   */
+  async function applyFx(fx: FxOverride | null): Promise<string | null> {
+    const target = fx?.currency ?? null;
+    const before = { overrides: JSON.parse(JSON.stringify(overrides)) as Overrides, originals: lineOriginals };
+    let dropped = 0;
+    const lines = (overrides.lines ?? [])
+      .map((item) => {
+        const { currency, ...rest } = item;
+        if (rest.rateMinor !== undefined && (currency ?? null) !== target) {
+          delete rest.rateMinor;
+          dropped++;
+        }
+        return rest.rateMinor !== undefined && target ? { ...rest, currency: target } : rest;
+      })
+      .filter((item) => item.description !== undefined || item.rateMinor !== undefined || item.billedMinutes !== undefined);
+    const { lines: _lines, fx: _fx, ...rest } = overrides;
+    overrides = { ...rest, ...(lines.length ? { lines } : {}), ...(fx ? { fx } : {}) };
+    // Values remembered before an edit were in the old currency.
+    lineOriginals = {};
+    editing = '';
+    lineSaving = true;
+    overrideError = '';
+    await loadPreview();
+    lineSaving = false;
+    if (overrideError) {
+      const reason = overrideError;
+      overrideError = '';
+      return reason;
+    }
+    if (previewFailed) {
+      overrides = before.overrides;
+      lineOriginals = before.originals;
+      void loadPreview();
+      return t('previewFailed');
+    }
+    currencyNotice = dropped ? li('currencyCleared') : '';
+    return null;
+  }
+  /** The composer rows in the project currency, for the conversion preview. */
+  const fxRows = $derived.by((): FxRow[] => {
+    if (!shown || preview?.fx) return [];
+    const hourRows: FxRow[] =
+      lineGrouping === 'hour_type' && shown.hourTypeRows
+        ? shown.hourTypeRows.map((row, index) => ({
+            id: `h${index}|${row.editKey ?? row.label}`,
+            name: hourTypeName(row),
+            hourly: row.unit === 'hourly',
+            minutes: Math.round(row.quantity * 60),
+            unitMinor: row.rate,
+            amountMinor: row.amount,
+          }))
+        : labor.map((group, index) => ({
+            id: `l${index}|${lineKey(group)}`,
+            name: group.label,
+            hourly: group.unit === 'hourly',
+            minutes: group.minutes,
+            unitMinor: group.unitPriceMinor,
+            amountMinor: group.amountMinor,
+          }));
+    const other = [...fees, ...expenses].map((group, index) => ({
+      id: `o${index}|${group.kind}|${group.label}`,
+      name: group.label,
+      hourly: false,
+      minutes: 0,
+      unitMinor: null,
+      amountMinor: group.amountMinor,
+    }));
+    return [...hourRows, ...other];
+  });
+  const fxAllowed = $derived(
+    ['owner_admin', 'finance_admin'].includes(preview?.capabilities.role || role) &&
+      ['labor', 'expense', 'milestone'].includes(preview?.stream?.streamType ?? ''),
+  );
   const hourTypeName = (row: HourTypeRow) =>
     row.hoursLabel ? lg(row.hoursLabel as InvoiceLineGroupingCopyKey) : row.label;
   const unitText = (unit: string) => translateControlledValue(locale, 'billingStream', unit);
@@ -1515,10 +1655,13 @@
     if (!row.editKey) return null;
     const hourly = row.unit === 'hourly';
     const minutes = Math.round(row.quantity * 60);
-    const edited = Boolean(lineEditOf(row.editKey) || row.edit);
-    const name = edited && row.description ? row.description : hourTypeName(row);
+    const edited = Boolean(lineEditOf(row.editKey, row.sourceIds ?? []) || row.edit);
+    // Only a typed description renames the row; a rate or hours change keeps its hour-type name
+    // (and the editor starts from it, so an untouched Description is never sent as typed text).
+    const typed = lineEditOf(row.editKey, row.sourceIds ?? [])?.description ?? row.edit?.description;
+    const name = typed || hourTypeName(row);
     return {
-      id: `hour_type|${row.editKey}`,
+      id: rowId('hour_type', row.editKey, row.sourceIds ?? []),
       key: row.editKey,
       name,
       description: name,
@@ -1540,12 +1683,15 @@
     if (!group.editKey && !(hourly && group.workerId)) return null;
     const key = group.editKey ?? '';
     const minutes = hourly ? group.minutes : Math.round((group.units ?? 0) * 60);
-    const edited = Boolean(lineEditOf(key) || group.edit);
+    const edited = Boolean(lineEditOf(key, group.sourceIds ?? []) || group.edit);
+    // The row shows the worker's name until a description is typed for it (never one stored
+    // line's raw "date · name · hours · activity" text).
+    const typed = (key ? lineEditOf(key, group.sourceIds ?? [])?.description : undefined) ?? group.edit?.description;
     return {
-      id: key ? `labor|${key}` : `person|${lineKey(group)}`,
+      id: key ? rowId('labor', key, group.sourceIds ?? []) : `person|${lineKey(group)}`,
       key,
-      name: edited && group.description ? group.description : group.label,
-      description: group.description || group.label,
+      name: typed || group.label,
+      description: typed || group.label,
       minutes,
       rateMinor: group.unitPriceMinor ?? '0',
       amountMinor: group.amountMinor,
@@ -1579,6 +1725,7 @@
 
   async function applyLineEdit(line: EditableLine, result: InvoiceLineEditorResult): Promise<void> {
     if (lineSaving) return;
+    currencyNotice = '';
     const workerId = line.group?.workerId;
     const category = line.group?.category ?? null;
     const before = { overrides: JSON.parse(JSON.stringify(overrides)) as Overrides, originals: lineOriginals };
@@ -1590,7 +1737,7 @@
         ...(line.hourly && result.minutes !== line.minutes ? { billedHours: undefined, billedMinutes: result.minutes } : {}),
       });
     } else {
-      const existing = lineEditOf(line.key);
+      const existing = lineEditOf(line.key, line.sourceIds);
       const original =
         lineOriginals[line.id] ??
         (existing ? null : { description: line.description.trim(), minutes: line.minutes, rateMinor: line.rateMinor });
@@ -1611,10 +1758,12 @@
         if (result.rateMinor !== base.rateMinor) next.rateMinor = result.rateMinor;
         if (line.hourly && result.minutes !== base.minutes) next.billedMinutes = result.minutes;
       }
+      // While converted, a typed rate is in the invoice's currency (sent with it, fx-api.md).
+      if (next.rateMinor !== undefined && overrides.fx) next.currency = overrides.fx.currency;
+      else delete next.currency;
       if (original && !lineOriginals[line.id]) lineOriginals = { ...lineOriginals, [line.id]: original };
       const changed = next.description !== undefined || next.rateMinor !== undefined || next.billedMinutes !== undefined;
-      const bucket = lineBucket(lineGrouping);
-      const others = (overrides.lines ?? []).filter((item) => !(item.key === line.key && lineBucket(item.layout) === bucket));
+      const others = (overrides.lines ?? []).filter((item) => !sameRow(item, line.key, line.sourceIds));
       overrides = { ...overrides, lines: changed ? [...others, next] : others };
       // One change per field: the line edit replaces this person's invoice-only rate / hours.
       if (workerId) {
@@ -1642,10 +1791,9 @@
 
   async function resetLineEdit(line: EditableLine): Promise<void> {
     if (line.key) {
-      const bucket = lineBucket(lineGrouping);
       overrides = {
         ...overrides,
-        lines: (overrides.lines ?? []).filter((item) => !(item.key === line.key && lineBucket(item.layout) === bucket)),
+        lines: (overrides.lines ?? []).filter((item) => !sameRow(item, line.key, line.sourceIds)),
       };
       const { [line.id]: _dropped, ...rest } = lineOriginals;
       lineOriginals = rest;
@@ -2430,6 +2578,17 @@
   {/if}
 {/snippet}
 
+{#snippet fxPanel(current: Preview)}
+  <InvoiceFxPanel
+    {locale}
+    functionalCurrency={current.fx?.functionalCurrency ?? current.currency}
+    applied={current.fx ?? null}
+    rows={fxRows}
+    disabled={previewLoading || creating || issuing || fixing}
+    onApply={applyFx}
+  />
+{/snippet}
+
 <div class="quick-invoice" data-quick-invoice bind:this={quickRoot}>
   <p class="quick-invoice__intro">{t('intro')}</p>
   {#if replacement}<p class="quick-invoice__muted" role="status" data-quick-invoice-replacement>{t('replacementPrefilled')}</p>{/if}
@@ -2441,7 +2600,7 @@
           <div class="quick-invoice__chosen" data-quick-invoice-project={project.id}>
             <div>
               <strong>{project.number} · {project.name}</strong>
-              <span>{project.client} · <QuickInvoiceCurrency {locale} {projectId} currency={project.currency} issuerId={preview?.issuerLegalEntityId} openStream={onStreamSettings && preview?.stream ? () => onStreamSettings?.(preview!.stream!.id) : undefined} /></span>
+              <span>{project.client} · <QuickInvoiceCurrency {locale} {projectId} currency={project.currency} onChanged={onCurrencyChanged} issuerId={preview?.issuerLegalEntityId} openStream={onStreamSettings && preview?.stream ? () => onStreamSettings?.(preview!.stream!.id) : undefined} /></span>
             </div>
             <button
               type="button"
@@ -2640,7 +2799,7 @@
                   <span
                     >{done.purchaseNo ? `PO ${done.purchaseNo}` : done.label ? '' : '—'}{done.purchaseNo || !done.label
                       ? ' · '
-                      : ''}{journeyMoney(done.totalMinor, doneCurrency, locale)}</span
+                      : ''}<span class="ja-money">{journeyMoney(done.totalMinor, doneCurrency, locale)}</span></span
                   >
                 </li>
               {/each}
@@ -2706,6 +2865,11 @@
                 {t('datesUsed')}: {rangeText(preview.periodStart, preview.periodEnd)}
               </p>
             {/if}
+            {#if currencyNotice}
+              <p class="quick-invoice__currency-notice" role="status" data-quick-invoice-currency-cleared>{currencyNotice}</p>
+            {/if}
+            <!-- Converted but nothing to show (e.g. blocked): keep the way back to the project currency. -->
+            {#if !shown && preview.fx && fxAllowed}{@render fxPanel(preview)}{/if}
 
             {#if shown}
               <div
@@ -2714,7 +2878,7 @@
                 data-quick-invoice-shown-total={shown.totalMinor}
               >
                 <span>{preview.projected && shown === preview.projected ? t('ifApproved') : split ? t('amountHeadingSplit') : t('amountHeading')}</span>
-                <strong><QuickInvoiceCurrency display={money(split ? split.totalMinor : shown.totalMinor)} {locale} {projectId} currency={preview.currency} issuerId={preview?.issuerLegalEntityId} openStream={onStreamSettings && preview?.stream ? () => onStreamSettings?.(preview!.stream!.id) : undefined} /></strong>
+                <strong><QuickInvoiceCurrency display={money(split ? split.totalMinor : shown.totalMinor)} {locale} {projectId} currency={preview.fx?.functionalCurrency ?? preview.currency} onChanged={onCurrencyChanged} issuerId={preview?.issuerLegalEntityId} openStream={onStreamSettings && preview?.stream ? () => onStreamSettings?.(preview!.stream!.id) : undefined} /></strong>
                 <MetricExplanation label={t('explainTotal')} text={split
                   ? quickInvoiceFormat(locale, 'splitCalculation', { parts: split.parts.map(part => money(part.totalMinor)).join(' + '), total: money(split.totalMinor) })
                   : quickInvoiceFormat(locale, 'totalCalculation', { subtotal: money(shown.subtotalMinor), tax: money(shown.taxMinor), total: money(shown.totalMinor) })} />
@@ -2726,6 +2890,7 @@
                   >
                 {/if}
               </div>
+              {#if fxAllowed && (preview.fx || (shown === preview && preview.state === 'ready'))}{@render fxPanel(preview)}{/if}
               {#if shown !== preview.projected}
                 {#each [{ id: 'main', profit: preview.profit, currency: preview.currency }, { id: 'expense', profit: preview.companion?.profit, currency: preview.companion?.currency ?? preview.currency }] as row (row.id)}
                 {#if row.profit}
@@ -2765,18 +2930,18 @@
                   {#if profitOpen === row.id && !profit.noPay.length && !profit.unconverted.length}
                     <dl class="quick-invoice__profit-calc" data-quick-invoice-profit-calc>
                       <dt>{moneyText(locale, 'income')}</dt>
-                      <dd>{journeyMoney(profit.incomeMinor, row.currency, locale)}</dd>
+                      <dd class="ja-money">{journeyMoney(profit.incomeMinor, row.currency, locale)}</dd>
                       <dt>{moneyText(locale, 'costTile')}</dt>
-                      <dd>{journeyMoney(profit.costMinor, row.currency, locale)}</dd>
+                      <dd class="ja-money">{journeyMoney(profit.costMinor, row.currency, locale)}</dd>
                       <dt>{moneyText(locale, 'profit')}</dt>
-                      <dd>{journeyMoney(profit.profitMinor, row.currency, locale)}</dd>
+                      <dd class="ja-money">{journeyMoney(profit.profitMinor, row.currency, locale)}</dd>
                     </dl>
                     <ul class="quick-invoice__profit-lines">
                       {#each profit.groups as group (group.key)}
                         <li>
                           {profitLineText(group)}
                           {#if group.currency !== group.convertedCurrency && group.convertedMinor !== null}<small
-                              >= {journeyMoney(group.convertedMinor, group.convertedCurrency, locale)}</small
+                              >= <span class="ja-money">{journeyMoney(group.convertedMinor, group.convertedCurrency, locale)}</span></small
                             >{/if}
                         </li>
                       {/each}
@@ -2807,7 +2972,7 @@
                           ? ` · ${hours(part.people.reduce((total, person) => total + person.minutes, 0))} h`
                           : ''}</span
                       >
-                      <strong>{money(part.totalMinor)}</strong>
+                      <strong class="ja-money">{money(part.totalMinor)}</strong>
                     </li>
                   {/each}
                 </ul>
@@ -2947,7 +3112,7 @@
                         </td>
                       </tr>
                     {/if}
-                    {#each lineGrouping === 'hour_type' ? (shown.hourTypeRows ?? []) : [] as row, index (row.editKey ?? `hour-type-${index}`)}
+                    {#each lineGrouping === 'hour_type' ? (shown.hourTypeRows ?? []) : [] as row, index (row.editKey ? `${row.editKey}#${(row.sourceIds ?? []).join(',')}` : `hour-type-${index}`)}
                       {@const line = shown === preview ? hourTypeLine(row) : null}
                       <tr data-quick-invoice-hour-type-row data-line-id={line?.id}>
                         <td><span class="quick-invoice__line-label">{line?.name ?? hourTypeName(row)}</span>
@@ -4147,6 +4312,14 @@
     min-height: 2.75rem;
     min-width: 0;
   }
+  .quick-invoice__currency-notice {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid var(--ja-status-warning, #b45309);
+    border-radius: 0.4rem;
+    background: color-mix(in srgb, var(--ja-status-warning, #b45309) 8%, var(--ja-surface, #fff));
+    font-weight: 600;
+  }
   .quick-invoice__muted {
     margin: 0;
     color: var(--ja-text-muted, #6b6b62);
@@ -4463,7 +4636,7 @@
   .quick-invoice__facts dd {
     margin: 0;
     font-weight: 600;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .quick-invoice__warnings {
     padding: 0.75rem;
@@ -4520,7 +4693,7 @@
     align-items: center;
     gap: 0.25rem 0.75rem;
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .quick-invoice__split small {
     color: var(--ja-text-muted, #6b6b62);
@@ -4688,7 +4861,7 @@
     border-left: 3px solid #0f766e;
     background: var(--ja-surface, #f6f7f9);
     border-radius: 6px;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .quick-invoice__profit p {
     margin: 0;

@@ -25,6 +25,21 @@ export {
 } from './core/email-preview.ts';
 export { createProjectWithCopiedSettings } from './domains/commercial/new-project-settings.ts';
 export {
+  DOCUMENT_KINDS,
+  SERVICE_REPORT_ARTIFACT_TYPE,
+  artifactTypeForKind,
+  documentClassificationFacts,
+  isDocumentKind,
+  listServiceReportsForProject,
+  ownTimeEntryIdsForPeriod,
+  parseWorkPeriod,
+  serviceReportMetadata,
+  type DocumentClassificationView,
+  type DocumentKind,
+  type DocumentWorkPeriod,
+  type ServiceReportListing,
+} from './domains/documents/document-work-kind.ts';
+export {
   ProjectBillingSetupRepository,
   percentToBasisPoints,
   projectCalendarDate,
@@ -1280,6 +1295,7 @@ export {
   invoiceLineEditKeys,
   lineMinutes,
   lineRowEdit,
+  pinLineEdits,
   resolveLineEdits,
   spreadLineMinutes,
   workerEditKey,
@@ -1383,6 +1399,24 @@ export * from './domains/invoices/client-contact-archive-schema.ts';
 export * from './domains/invoices/owner-invoice-lifecycle.ts';
 export * from './domains/invoices/invoice-delete-for-good.ts';
 export * from './domains/invoices/invoice-contacts.ts';
+// Project files sent by e-mail (with an invoice or from Documents).
+export * from './domains/documents/document-email.ts';
+// Billed documents (service reports of what is billed) ticked by default on invoice e-mails.
+export * from './domains/invoices/invoice-billed-documents.ts';
+export * from './domains/documents/project-documents-email.ts';
+export {
+  PrivateFileProofError,
+  readVerifiedPrivateFile,
+} from './core/private-file-read.ts';
+export {
+  PROJECT_DOCUMENTS_BODY_MAX,
+  PROJECT_DOCUMENTS_SUBJECT_MAX,
+  invoiceDocumentsLine,
+  projectDocumentsEmailCopy,
+  projectDocumentsEmailPreview,
+  uniqueAttachmentNames,
+  type EmailDocumentAttachmentInput,
+} from './core/email-preview.ts';
 
 export {
   RECEIPTS_APPENDIX_MEDIA_TYPES,
@@ -1562,3 +1596,5 @@ export { repeatableInvoiceLines, resolveRepeatCharges, type RepeatCharge } from 
 export { currentExpenseSql, correctedExpenseIds } from './domains/expenses/current-expense.ts';
 
 export { listReceiptClientCorrections, stageReceiptClientCorrection, saveReceiptWithClientCorrections, type ReceiptClientCorrection, type ReceiptClientCorrectionInput } from './domains/expenses/receipt-client-correction.ts';
+export * from './domains/billing/invoice-fx.ts';
+export * from './domains/invoices/invoice-receipts-overflow.ts';

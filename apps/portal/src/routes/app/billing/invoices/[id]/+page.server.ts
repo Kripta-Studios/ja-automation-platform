@@ -7,7 +7,7 @@ import { actionFail, actionSuccess } from '$lib/server/actions/action-message';
 import { decimalToMinor } from '$lib/server/action-utils';
 import { formObject } from '$lib/server/action-utils';
 import { base } from '$app/paths';
-import { ConflictError, ValidationError, canRecalculateInvoiceCost } from '@ja/database';
+import { ConflictError, ValidationError, canRecalculateInvoiceCost, listInvoiceEmailHistory } from '@ja/database';
 import { ensureInvoiceRevisionPdf } from '$lib/server/invoice-revision-pdf';
 import { queueInvoiceEmailFromDialog } from '$lib/server/invoice-email-form';
 import { quickInvoiceBillTo } from '$lib/server/quick-invoice-bill-to';
@@ -90,6 +90,15 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
         : null;
     // "Put them on the hours / expenses invoice" on an open draft (plan 04 §6.5); null otherwise.
     const extrasMove = state === 'draft' ? invoiceExtrasMoveOffer(context, params.id) : null;
+    // Who got this invoice by e-mail, with which project files (owner / finance only).
+    let emailHistory: ReturnType<typeof listInvoiceEmailHistory> = [];
+    if (!['draft', 'approved'].includes(state) && ['owner_admin', 'finance_admin'].includes(context.principal.role)) {
+      try {
+        emailHistory = listInvoiceEmailHistory(context.sqlite, context.principal, params.id);
+      } catch {
+        emailHistory = [];
+      }
+    }
     return {
       user: locals.user,
       preview,
@@ -98,6 +107,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       balance,
       extrasMove,
       costRecalc,
+      emailHistory,
       documentSnapshot: invoiceDocumentSnapshot(preview, locale),
     };
   } catch {

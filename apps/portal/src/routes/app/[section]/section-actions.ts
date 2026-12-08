@@ -3,6 +3,7 @@ import { approvalActions } from '$lib/server/actions/approval-actions';
 import { accessActions } from '$lib/server/actions/access-actions';
 import { billingActions } from '$lib/server/actions/billing-actions';
 import { documentActions } from '$lib/server/actions/document-actions';
+import { documentEmailActions } from '$lib/server/actions/document-email-actions';
 import { expenseActions } from '$lib/server/actions/expense-actions';
 import { ratesActions } from '$lib/server/actions/rates-actions';
 import { financeActions } from '$lib/server/actions/finance-actions';
@@ -164,8 +165,10 @@ export const sectionActions: Actions = {
   markAllNotificationsRead: notificationActions.markAllNotificationsRead,
   archiveDocument: documentActions.archiveDocument,
   replaceProjectDocument: documentActions.replaceProjectDocument,
+  reclassifyDocument: documentActions.reclassifyDocument,
   restoreDocument: documentActions.restoreDocument,
   deleteDocument: documentActions.deleteDocument,
+  emailProjectDocuments: documentEmailActions.emailProjectDocuments,
   ['delete' + 'Draft']: reportActions.deleteDraft,
   withdrawLinkedDrafts: reportActions.withdrawLinkedDrafts,
   ['create' + 'CorrectionDraft']: reportActions.createCorrectionDraft,

@@ -1,4 +1,4 @@
-import { invoiceTitleOf, purchaseReferenceOrNull } from '@ja/database';
+import { invoiceFunctionalCurrency, invoiceSnapshotFx, invoiceTitleOf, purchaseReferenceOrNull } from '@ja/database';
 import type { InvoiceTemplateSnapshot } from '@ja/reporting';
 
 type Row = Readonly<Record<string, unknown>>;
@@ -29,6 +29,15 @@ function titleEntry(snapshot: unknown): { invoiceTitle?: string } {
   return title ? { invoiceTitle: title } : {};
 }
 
+/**
+ * `{ fx }` when the invoice is printed in another currency than the project (fx-contract
+ * section 8: the conversion notice under the totals), else nothing (output unchanged).
+ */
+function fxEntry(snapshot: unknown): { fx?: Record<string, unknown> } {
+  const fx = invoiceSnapshotFx(snapshot);
+  return fx ? { fx: { ...fx } } : {};
+}
+
 export function draftInvoiceTemplateSnapshot(
   preview: Preview,
   locale: 'en' | 'es' | 'pt',
@@ -52,7 +61,9 @@ export function draftInvoiceTemplateSnapshot(
     throw new Error('A canonical issuing legal-entity revision is required for draft PDF preview');
   if (validateForDownload && invoice.canonical_assignment_matches !== 1)
     throw new Error('The canonical issuing revision is not effective for this project and period');
-  if (validateForDownload && invoice.canonical_currency !== invoice.currency)
+  // The issuing authority is in the project (functional) currency, also for an invoice printed
+  // in another currency.
+  if (validateForDownload && invoice.canonical_currency !== invoiceFunctionalCurrency(invoice))
     throw new Error('The canonical issuing currency does not match this invoice');
   const address = [
     invoice.canonical_address_line1,
@@ -133,6 +144,7 @@ export function draftInvoiceTemplateSnapshot(
     lineGrouping: invoice.line_grouping === 'detailed' || invoice.line_grouping === 'hour_type' ? invoice.line_grouping : 'worker',
     // R2: the title typed on the draft (snapshot only); absent = no key, output unchanged.
     ...titleEntry(invoice.snapshot_json),
+    ...fxEntry(invoice.snapshot_json),
     lines,
   };
 }
@@ -214,5 +226,7 @@ export function invoiceDocumentSnapshot(
     ...(frozen.version && typeof frozen.version === 'object' ? { version: frozen.version } : {}),
     // R2: the title frozen at issue, printed like the PDF; absent = no key.
     ...titleEntry(frozen),
+    // The rate frozen at issue (absent on invoices in the project currency).
+    ...fxEntry(frozen),
   };
 }

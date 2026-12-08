@@ -8,6 +8,7 @@ import { CORRECTABLE_PROJECT_DOCUMENT_SQL } from './domains/documents/project-do
 import { assertNotBackOffice } from './core/back-office-read.ts';
 import {
   currentInvoiceColumnSql,
+  invoiceRevisionsAvailable,
   invoiceVersions,
 } from './domains/billing/invoice-current-version.ts';
 import { quarantineUnconfirmedEmail } from './core/email-policy.ts';
@@ -163,6 +164,13 @@ import { assertNoSupplierFinancialAccess } from './domains/workforce/supplier-ac
 import { validateEffectiveTimeEntry } from './domains/time/time-entry-repository.ts';
 import { ProjectCompensationAllocator } from './domains/compensation/project-compensation-allocator.ts';
 import { hasR4CostSnapshotSchema } from './domains/finance/finance-engine-schema.ts';
+import {
+  currentInvoiceFunctionalAmountSql,
+  functionalShareMinor,
+  invoiceFunctionalCurrencySql,
+  invoiceSnapshotFx,
+  type InvoiceSnapshotFx,
+} from './domains/billing/invoice-fx.ts';
 import {
   ACCOUNTING_PACK_COST_MODEL,
   WORKER_COST_SOURCE_PREFIX,
@@ -3950,8 +3958,9 @@ export class V3Repository {
     if (basis === 'ISSUED_ELIGIBLE_LABOR' || basis === 'COLLECTED_ELIGIBLE_LABOR') {
       const invoiceRows = this.sqlite
         .prepare(
+          // fx invoices: the line's functional (project currency) value.
           `SELECT i.id,CAST(i.total_minor AS TEXT) total_minor,
-                  CAST(il.subtotal_minor AS TEXT) line_subtotal
+                  CAST(COALESCE(CAST(json_extract(il.snapshot_json,'$.fx.functionalSubtotalMinor') AS INTEGER),il.subtotal_minor) AS TEXT) line_subtotal
            FROM invoice_source s
            JOIN invoice i ON i.id=s.invoice_id
            JOIN invoice_line il ON il.invoice_id=i.id AND il.source_type='time' AND il.source_id=s.source_id
@@ -6320,17 +6329,31 @@ export class V3Repository {
     const invoiceValues: DbValue[] = [projectId];
     if (periodStart && periodEnd) invoiceValues.push(periodStart, periodEnd);
     if (periodEnd) invoiceValues.push(invoiceAsOf, invoiceAsOf);
-    const activeInvoiceRows = this.sqlite
+    // Amounts in the project (functional) currency: an invoice printed in another currency
+    // (snapshot.fx) counts its frozen functional amounts (identical SQL result without fx).
+    const activeInvoiceRowsWithFx = this.sqlite
       .prepare(
         `SELECT i.id,${currentInvoiceColumnSql(this.sqlite, 'i', 'invoice_number')} number,
-                i.period_start start,i.period_end end,CAST(${currentInvoiceColumnSql(this.sqlite, 'i', 'subtotal_minor')} AS TEXT) subtotal,
-                CAST(${currentInvoiceColumnSql(this.sqlite, 'i', 'total_minor')} AS TEXT) total
+                i.period_start start,i.period_end end,
+                CAST(${currentInvoiceFunctionalAmountSql('i', 'subtotal', currentInvoiceColumnSql(this.sqlite, 'i', 'subtotal_minor'), invoiceRevisionsAvailable(this.sqlite))} AS TEXT) subtotal,
+                CAST(${currentInvoiceFunctionalAmountSql('i', 'total', currentInvoiceColumnSql(this.sqlite, 'i', 'total_minor'), invoiceRevisionsAvailable(this.sqlite))} AS TEXT) total,
+                CASE WHEN json_extract(i.snapshot_json,'$.fx.version') IS NULL THEN NULL ELSE i.snapshot_json END fx_snapshot,
+                CAST(${currentInvoiceColumnSql(this.sqlite, 'i', 'total_minor')} AS TEXT) document_total
          FROM invoice i
          WHERE i.project_id=?
            AND i.state IN ('issued','sent','partially_paid','paid','overdue'${periodEnd ? ",'void'" : ''})
            ${invoicePeriodFilter}${invoiceAsOfFilter}`,
       )
-      .all(...invoiceValues) as Array<{ id: string; number: string | null; start: string; end: string; subtotal: string; total: string }>;
+      .all(...invoiceValues)
+      .map((row) => {
+        const { fx_snapshot, document_total, ...invoice } = row as {
+          id: string; number: string | null; start: string; end: string; subtotal: string; total: string;
+          fx_snapshot: string | null; document_total: string;
+        };
+        return { invoice, fx: invoiceSnapshotFx(fx_snapshot), documentTotal: BigInt(document_total) };
+      });
+    const activeInvoiceRows = activeInvoiceRowsWithFx.map((row) => row.invoice);
+    const fxByInvoice = new Map(activeInvoiceRowsWithFx.map((row) => [row.invoice.id, row] as const));
     const invoicedSubtotal = activeInvoiceRows.reduce(
       (sum, invoice) => sum + BigInt(invoice.subtotal),
       0n,
@@ -6339,9 +6362,18 @@ export class V3Repository {
       (sum, invoice) => sum + BigInt(invoice.total),
       0n,
     );
-    const invoiceContributions = activeInvoiceRows.map((invoice) => ({
-      ...invoice, paid: this.invoiceCollectionTotals(invoice.id, invoiceAsOf).netCollected.toString(),
-    }));
+    const invoiceContributions = activeInvoiceRows.map((invoice) => {
+      const paid = this.invoiceCollectionTotals(invoice.id, invoiceAsOf).netCollected;
+      const fxRow = fxByInvoice.get(invoice.id);
+      // Payments of an fx invoice are in its document currency: count their functional share.
+      const functionalPaid = fxRow?.fx
+        ? functionalShareMinor(paid, fxRow.fx, {
+            documentMinor: fxRow.documentTotal,
+            functionalMinor: BigInt(invoice.total),
+          })
+        : paid;
+      return { ...invoice, paid: functionalPaid.toString() };
+    });
     const collected = invoiceContributions.reduce(
       (sum, invoice) => sum + BigInt(invoice.paid),
       0n,
@@ -7121,7 +7153,10 @@ export class V3Repository {
                 CAST(${currentInvoiceColumnSql(this.sqlite, 'i', 'total_minor')} AS TEXT) total_minor,
                 i.state,i.voided_at,i.version,i.legal_entity_revision_id,br.legal_entity_id,
                 p.project_number,p.name project_name,c.id client_id,c.client_number,c.display_name client_name,
-                p.po_number
+                p.po_number,
+                ${invoiceFunctionalCurrencySql('i')} functional_currency,
+                CAST(${currentInvoiceFunctionalAmountSql('i', 'subtotal', currentInvoiceColumnSql(this.sqlite, 'i', 'subtotal_minor'), invoiceRevisionsAvailable(this.sqlite))} AS TEXT) functional_subtotal_minor,
+                CASE WHEN json_extract(i.snapshot_json,'$.fx.version') IS NULL THEN 0 ELSE 1 END has_fx
          FROM invoice i JOIN project p ON p.id=i.project_id JOIN client c ON c.id=p.client_id
               JOIN billing_rule br ON br.id=i.billing_rule_id
          WHERE ${clauses.join(' AND ')} ORDER BY i.issued_at DESC,i.created_at DESC`,
@@ -7151,6 +7186,10 @@ export class V3Repository {
       client_number: string;
       client_name: string;
       po_number: string | null;
+      /** Project (functional) currency: = currency unless printed in another one (snapshot.fx). */
+      functional_currency: V3Currency;
+      functional_subtotal_minor: string;
+      has_fx: number;
     }>;
     return invoices.map((invoice) => {
       const paymentRows = this.sqlite
@@ -7246,7 +7285,7 @@ export class V3Repository {
             source.source_type,
             source.source_id,
             source.source_version,
-            invoice.currency,
+            invoice.functional_currency,
           ) as Array<{
           event_type: string;
           amount: string;
@@ -7262,7 +7301,7 @@ export class V3Repository {
             source.source_type,
             source.source_id,
             source.source_version,
-            invoice.currency,
+            invoice.functional_currency,
             source.source_hash,
             source.source_hash,
           ) as { amount_minor: string } | undefined;
@@ -7324,7 +7363,7 @@ export class V3Repository {
             // fallback is therefore historical source truth, never a live rate.
             if (
               frozenDirectCost === null &&
-              row.currency !== invoice.currency &&
+              row.currency !== invoice.functional_currency &&
               row.project_currency_amount_minor === null
             ) {
               directCostMissingSourceIds.push(source.source_id);
@@ -7460,7 +7499,9 @@ export class V3Repository {
           : outstanding - appliedCredit > 0n
             ? outstanding - appliedCredit
             : 0n;
-      const contribution = BigInt(invoice.subtotal_minor) - directCost;
+      // Direct cost is in the project (functional) currency: so is the contribution.
+      const functionalSubtotal = BigInt(invoice.functional_subtotal_minor);
+      const contribution = functionalSubtotal - directCost;
       const directCostComplete = directCostMissingSourceIds.length === 0;
       const creditBalance = BigInt(invoice.total_minor) < 0n;
       const creditStateAsOf = creditBalance
@@ -7509,11 +7550,18 @@ export class V3Repository {
         contributionMinor: directCostComplete ? contribution.toString() : null,
         contributionMarginBps: !directCostComplete
           ? null
-          : BigInt(invoice.subtotal_minor) < 0n
+          : functionalSubtotal < 0n
             ? null
-            : BigInt(invoice.subtotal_minor) === 0n
+            : functionalSubtotal === 0n
               ? '0'
-              : divideRounded(contribution * 10_000n, BigInt(invoice.subtotal_minor)).toString(),
+              : divideRounded(contribution * 10_000n, functionalSubtotal).toString(),
+        // Printed in another currency: cost, contribution and margin are in this currency.
+        ...(invoice.has_fx === 1
+          ? {
+              functionalCurrency: invoice.functional_currency,
+              functionalSubtotalMinor: invoice.functional_subtotal_minor,
+            }
+          : {}),
         grossPaymentsMinor: grossPayments.toString(),
         paymentReversalsMinor: reversed.toString(),
         netCollectedMinor: netCollected.toString(),
@@ -7590,7 +7638,11 @@ export class V3Repository {
       .get() as { tenant_id: string; deployment_id: string } | undefined;
     if (!deployment) throw new V3ConflictError('Deployment identity is not configured');
     const invoice = this.sqlite
-      .prepare("SELECT project_id,currency FROM invoice WHERE id=? AND state='approved'")
+      // Costs are in the project (functional) currency, also for an invoice printed in another
+      // currency (snapshot.fx).
+      .prepare(
+        `SELECT project_id,${invoiceFunctionalCurrencySql()} currency FROM invoice WHERE id=? AND state='approved'`,
+      )
       .get(invoiceId) as { project_id: string; currency: V3Currency } | undefined;
     if (!invoice) throw new V3ConflictError('Approved invoice is required to freeze direct costs');
     const sources = this.sqlite
@@ -10697,9 +10749,93 @@ export class V3Repository {
       }
       // The ledger UI retains void history. The Accounting Pack includes only
       // invoices active at its cut; masterLedger evaluates later voids as of end.
-      const ledger = this.masterLedger(principal, { start: periodStart, end: periodEnd }).filter(
-        (row) => row.billingStatus !== 'void' && row.paymentStatus !== 'void',
-      );
+      // An invoice printed in another currency (snapshot.fx) is booked in its project
+      // (functional) currency at its frozen functional amounts; the printed (document) amounts
+      // stay visible next to them. Invoices without fx are untouched.
+      const packFxCache = new Map<string, InvoiceSnapshotFx | null>();
+      const packFxOf = (invoiceId: string): InvoiceSnapshotFx | null => {
+        if (!packFxCache.has(invoiceId))
+          packFxCache.set(
+            invoiceId,
+            invoiceSnapshotFx(
+              (
+                this.sqlite
+                  .prepare(
+                    `SELECT CASE WHEN json_extract(snapshot_json,'$.fx.version') IS NULL THEN NULL ELSE snapshot_json END s
+                       FROM invoice WHERE id=?`,
+                  )
+                  .get(invoiceId) as { s: string | null } | undefined
+              )?.s ?? null,
+            ),
+          );
+        return packFxCache.get(invoiceId)!;
+      };
+      const packMinor = (invoiceId: string, value: string | number | bigint): string => {
+        const fx = packFxOf(invoiceId);
+        return fx ? functionalShareMinor(BigInt(value), fx).toString() : String(value);
+      };
+      const ledger = this.masterLedger(principal, { start: periodStart, end: periodEnd })
+        .filter((row) => row.billingStatus !== 'void' && row.paymentStatus !== 'void')
+        .map((row) => {
+          const fx = packFxOf(row.invoiceId);
+          if (!fx) return row;
+          const amounts = this.sqlite
+            .prepare(
+              `SELECT CAST(${currentInvoiceFunctionalAmountSql('i', 'subtotal', currentInvoiceColumnSql(this.sqlite, 'i', 'subtotal_minor'), invoiceRevisionsAvailable(this.sqlite))} AS TEXT) subtotal,
+                      CAST(${currentInvoiceFunctionalAmountSql('i', 'tax', currentInvoiceColumnSql(this.sqlite, 'i', 'tax_minor'), invoiceRevisionsAvailable(this.sqlite))} AS TEXT) tax,
+                      CAST(${currentInvoiceFunctionalAmountSql('i', 'total', currentInvoiceColumnSql(this.sqlite, 'i', 'total_minor'), invoiceRevisionsAvailable(this.sqlite))} AS TEXT) total
+                 FROM invoice i WHERE i.id=?`,
+            )
+            .get(row.invoiceId) as { subtotal: string; tax: string; total: string };
+          const share = (value: string) => functionalShareMinor(BigInt(value), fx);
+          const collected =
+            row.payments.reduce((sum, payment) => sum + share(payment.grossAmountMinor), 0n) -
+            row.paymentReversals.reduce((sum, reversal) => sum + share(reversal.amountMinor), 0n);
+          const outstanding = BigInt(amounts.total) - collected;
+          const appliedCredit = share(row.appliedCreditMinor);
+          return {
+            ...row,
+            currency: fx.functionalCurrency as V3Currency,
+            subtotalMinor: amounts.subtotal,
+            taxMinor: amounts.tax,
+            totalMinor: amounts.total,
+            collectedMinor: collected.toString(),
+            outstandingMinor: outstanding.toString(),
+            appliedCreditMinor: appliedCredit.toString(),
+            netOutstandingMinor: (row.netOutstandingMinor === '0'
+              ? 0n
+              : outstanding - appliedCredit > 0n
+                ? outstanding - appliedCredit
+                : 0n
+            ).toString(),
+            documentCurrency: row.currency,
+            documentSubtotalMinor: row.subtotalMinor,
+            documentTaxMinor: row.taxMinor,
+            documentTotalMinor: row.totalMinor,
+            fxRate: fx.rate,
+            fxRateDate: fx.rateDate,
+          } as typeof row;
+        });
+      const packDocument = (row: (typeof ledger)[number]) => {
+        const document = row as typeof row & {
+          documentCurrency?: string;
+          documentSubtotalMinor?: string;
+          documentTaxMinor?: string;
+          documentTotalMinor?: string;
+          fxRate?: string;
+          fxRateDate?: string | null;
+        };
+        return document.documentCurrency
+          ? {
+              documentCurrency: document.documentCurrency,
+              documentNetMinor: document.documentSubtotalMinor,
+              documentTaxMinor: document.documentTaxMinor,
+              documentGrossMinor: document.documentTotalMinor,
+              fxRate: document.fxRate,
+              fxRateDate: document.fxRateDate ?? null,
+            }
+          : null;
+      };
       const deployment = this.sqlite
         .prepare('SELECT tenant_id,deployment_id FROM deployment_identity WHERE singleton=1')
         .get() as { tenant_id: string; deployment_id: string } | undefined;
@@ -10740,6 +10876,8 @@ export class V3Repository {
         taxMinor: row.taxMinor,
         grossMinor: row.totalMinor,
         status: row.paymentStatus,
+        // fx invoice: the printed amounts (document currency) and the rate used.
+        ...(packDocument(row) ?? {}),
       }));
       const eventDateInRange = (value: string, label: string, includeBefore = false): boolean => {
         try {
@@ -10776,6 +10914,21 @@ export class V3Repository {
         invoice_currency: V3Currency;
         client_name: string;
       }>;
+      // fx invoice: payments are booked at their functional value (document amounts kept).
+      for (const payment of allPaymentEventRows) {
+        const fx = packFxOf(payment.invoice_id);
+        if (!fx) continue;
+        Object.assign(payment, {
+          document_currency: payment.currency,
+          document_amount_minor: payment.amount_minor,
+          amount_minor: packMinor(payment.invoice_id, payment.amount_minor),
+          currency: fx.functionalCurrency as V3Currency,
+          invoice_currency: fx.functionalCurrency as V3Currency,
+          total_minor:
+            ledger.find((invoice) => invoice.invoiceId === payment.invoice_id)?.totalMinor ??
+            packMinor(payment.invoice_id, payment.total_minor),
+        });
+      }
       const paymentRows = allPaymentEventRows.filter((payment) =>
         eventDateInRange(payment.received_at, 'Payment received date'),
       );
@@ -10806,6 +10959,20 @@ export class V3Repository {
         invoice_currency: V3Currency;
         client_name: string;
       }>;
+      for (const reversal of allPaymentReversalRows) {
+        const fx = packFxOf(reversal.invoice_id);
+        if (!fx) continue;
+        Object.assign(reversal, {
+          document_currency: reversal.currency,
+          document_amount_minor: reversal.amount_minor,
+          amount_minor: packMinor(reversal.invoice_id, reversal.amount_minor),
+          currency: fx.functionalCurrency as V3Currency,
+          invoice_currency: fx.functionalCurrency as V3Currency,
+          total_minor:
+            ledger.find((invoice) => invoice.invoiceId === reversal.invoice_id)?.totalMinor ??
+            packMinor(reversal.invoice_id, reversal.total_minor),
+        });
+      }
       const paymentReversalRows = allPaymentReversalRows.filter((reversal) =>
         eventDateInRange(reversal.effective_at, 'Payment reversal effective date'),
       );
@@ -11730,7 +11897,11 @@ export class V3Repository {
           (sum, row) => sum + BigInt(row.allocated_minor ?? 0),
           0n,
         );
-        const invoiceSubtotal = BigInt(invoice.subtotalMinor);
+        // The manifest is in the printed (document) currency, also for an fx invoice.
+        const invoiceSubtotal = BigInt(
+          (invoice as typeof invoice & { documentSubtotalMinor?: string }).documentSubtotalMinor ??
+            invoice.subtotalMinor,
+        );
         if (allocatedManifestTotal !== (invoiceSubtotal < 0n ? -invoiceSubtotal : invoiceSubtotal))
           sourceMismatches.push({
             invoiceId: invoice.invoiceId,
@@ -12107,7 +12278,10 @@ export class V3Repository {
               ) ??
               invoice.issueDate ??
               periodStart,
-            amountMinor: source.allocated_net_minor,
+            amountMinor:
+              source.allocated_net_minor === null
+                ? source.allocated_net_minor
+                : packMinor(invoice.invoiceId, source.allocated_net_minor),
             currency: invoice.currency,
             legalEntityId: invoice.legalEntityId,
             payload: { invoiceId: invoice.invoiceId, ...source },
@@ -12123,7 +12297,10 @@ export class V3Repository {
               ) ??
               invoice.issueDate ??
               periodStart,
-            amountMinor: manifest.allocated_minor,
+            amountMinor:
+              manifest.allocated_minor === null
+                ? manifest.allocated_minor
+                : packMinor(invoice.invoiceId, manifest.allocated_minor),
             currency: invoice.currency,
             legalEntityId: invoice.legalEntityId,
             payload: {

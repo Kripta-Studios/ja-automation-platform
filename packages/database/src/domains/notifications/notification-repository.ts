@@ -574,7 +574,7 @@ export class NotificationRepository {
                 (SELECT COALESCE(sum(t.minutes),0) FROM time_entry t WHERE t.project_id=p.id AND t.approval_state IN ('approved','locked')) labor_minutes,
                 (SELECT CAST(COALESCE(sum(CASE WHEN e.project_currency_amount_minor IS NOT NULL THEN e.project_currency_amount_minor WHEN e.currency=p.currency THEN e.amount_minor ELSE 0 END),0) AS TEXT) FROM expense e WHERE e.project_id=p.id AND e.approval_state IN ('approved','locked') AND e.category='travel') travel_minor,
                 (SELECT CAST(COALESCE(sum(CASE WHEN e.project_currency_amount_minor IS NOT NULL THEN e.project_currency_amount_minor WHEN e.currency=p.currency THEN e.amount_minor ELSE 0 END),0) AS TEXT) FROM expense e WHERE e.project_id=p.id AND e.approval_state IN ('approved','locked') AND e.category<>'travel') other_minor,
-                (SELECT CAST(COALESCE(sum(i.total_minor),0) AS TEXT) FROM invoice i WHERE i.project_id=p.id AND i.state IN ('approved','issued','sent','partially_paid','paid','overdue')) invoiced_minor
+                (SELECT CAST(COALESCE(sum(COALESCE(CAST(json_extract(i.snapshot_json,'$.fx.functionalTotalMinor') AS INTEGER),i.total_minor)),0) AS TEXT) FROM invoice i WHERE i.project_id=p.id AND i.state IN ('approved','issued','sent','partially_paid','paid','overdue')) invoiced_minor
            FROM project p
           ORDER BY p.id`,
       )

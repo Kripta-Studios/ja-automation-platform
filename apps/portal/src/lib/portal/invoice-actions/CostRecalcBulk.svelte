@@ -183,7 +183,11 @@
                 <tr data-cost-recalc-row={row.invoiceId}>
                   <td>{row.invoiceNumber ?? row.invoiceId}</td>
                   <td>{costText(row.current, row.currency)}</td>
-                  <td>{blockKey ? t(blockKey) : costText(row.recalculated, row.currency)}</td>
+                  <td
+                    >{#if blockKey}{t(blockKey)}{:else}<span class="ja-money"
+                        >{costText(row.recalculated, row.currency)}</span
+                      >{/if}</td
+                  >
                 </tr>
               {/each}
             </tbody>
@@ -300,6 +304,11 @@
     padding: 0.35rem 0.5rem;
     border-bottom: 1px solid var(--line, #d8d6cf);
     overflow-wrap: anywhere;
+  }
+  /* Cost columns are amounts; the table scrolls inside its wrapper instead. */
+  .cost-recalc-dialog__table td:nth-child(2) {
+    white-space: nowrap;
+    overflow-wrap: normal;
   }
   .cost-recalc-dialog__field {
     display: grid;

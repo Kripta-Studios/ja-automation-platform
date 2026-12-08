@@ -73,7 +73,7 @@
         Number(minor) / 10 ** digits,
       );
     } catch {
-      return `${code} ${minor}`.trim();
+      return `${code}\u00a0${minor}`.trim();
     }
   }
   function formatDate(value: string): string {

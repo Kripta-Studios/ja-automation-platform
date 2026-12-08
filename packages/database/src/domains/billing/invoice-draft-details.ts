@@ -12,6 +12,11 @@ import {
   effectivePurchaseReference,
 } from './issuer-document-settings.ts';
 import { runImmediateTransaction } from '../../core/transaction.ts';
+import {
+  invoiceFunctionalCurrency,
+  invoiceSnapshotFx,
+  readIssuerDocumentSettingsForDocument,
+} from './invoice-fx.ts';
 
 type Row = Record<string, unknown>;
 export const INVOICE_DRAFT_ISSUER_FIELDS_COMPANY_WIDE =
@@ -128,11 +133,20 @@ export function updateInvoiceDraftDetails(
       throw new errors.validation(
         'Discount cannot be changed in the preview. Update the commercial billing terms and regenerate the draft so totals and tax are recalculated.',
       );
-    const settings = readIssuerDocumentSettings(
-      sqlite,
-      String(invoice.issuer_legal_entity_id),
-      String(invoice.currency),
-    );
+    // An invoice printed in another currency (snapshot.fx) reads the bank details of that
+    // currency; the issuer itself stays in the project (functional) currency.
+    const settings = invoiceSnapshotFx(invoice.snapshot_json)
+      ? readIssuerDocumentSettingsForDocument(
+          sqlite,
+          String(invoice.issuer_legal_entity_id),
+          invoiceFunctionalCurrency(invoice),
+          String(invoice.currency),
+        ).settings
+      : readIssuerDocumentSettings(
+          sqlite,
+          String(invoice.issuer_legal_entity_id),
+          String(invoice.currency),
+        );
     const presentation = issuerSettingsPresentation(settings);
     const baselineTerms: Row = {
       ...presentation.termsAndInstructions,

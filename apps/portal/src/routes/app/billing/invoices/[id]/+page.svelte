@@ -55,6 +55,9 @@
   import CostRecalcAction from '$lib/portal/invoice-actions/CostRecalcAction.svelte';
   import InvoiceTitleField from '$lib/portal/invoice-actions/InvoiceTitleField.svelte';
   import InvoiceSendPanel from '$lib/portal/invoice-actions/InvoiceSendPanel.svelte';
+  import InvoiceEmailHistory, {
+    type InvoiceEmailHistoryEntry,
+  } from '$lib/portal/invoice-actions/InvoiceEmailHistory.svelte';
   import { snapshotInvoiceTitle } from '$lib/portal/invoice-actions/invoice-actions-logic';
 
   type Row = Record<string, unknown>;
@@ -1961,6 +1964,11 @@
           onsent={(message) => (lifecycleNotice = message)}
         />
       {/if}
+      <!-- Who got this invoice by e-mail, with which project files (owner request 2026-12-08). -->
+      <InvoiceEmailHistory
+        entries={((data as { emailHistory?: InvoiceEmailHistoryEntry[] }).emailHistory ?? [])}
+        {locale}
+      />
       <InvoiceAfterIssueActions
         {invoiceId}
         invoiceNumber={String(invoice.invoice_number ?? '')}
@@ -3215,6 +3223,11 @@
     margin: 0;
     text-align: right;
     overflow-wrap: anywhere;
+  }
+  /* The total is one amount: keep it whole; the label beside it wraps instead. */
+  .invoice-issue-dialog dd[data-invoice-issue-confirm-total] {
+    white-space: nowrap;
+    overflow-wrap: normal;
   }
   .invoice-issue-dialog__total {
     padding-top: 0.5rem;

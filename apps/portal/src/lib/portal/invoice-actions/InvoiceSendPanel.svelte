@@ -5,6 +5,12 @@
   import { invoiceActionsText } from '../invoice-actions-copy';
   import InvoiceSendForm from './InvoiceSendForm.svelte';
   import { readSendFormData, type SendFormData } from './invoice-actions-logic';
+  import {
+    readAttachableDocuments,
+    readDocumentEmailLimits,
+    type AttachableDocumentOption,
+    type DocumentEmailLimits,
+  } from '../documents/document-email-logic';
 
   /**
    * The send form on the invoice page: loads the client's active contacts once it is opened
@@ -34,6 +40,16 @@
     contactsText(locale, key, params);
 
   let loaded = $state<SendFormData | null>(null);
+  /** Project files that may go with the invoice (owner / finance only; null = not offered). */
+  let attach = $state<{
+    documents: AttachableDocumentOption[];
+    limits: DocumentEmailLimits;
+    projectId: string;
+    /** Files the server ticks on open (billed reports), in attachment order. */
+    defaults: string[];
+    /** Receipts already inside the invoice PDF (summary line). */
+    receiptsInPdf: number;
+  } | null>(null);
   let loadedFor = '';
   let loadFailed = $state(false);
 
@@ -42,6 +58,7 @@
     loadedFor = invoiceId;
     const requested = invoiceId;
     loaded = null;
+    attach = null;
     loadFailed = false;
     try {
       const response = await fetch(
@@ -51,6 +68,28 @@
       const body = await response.json().catch(() => null);
       if (requested !== invoiceId) return;
       loaded = response.ok ? readSendFormData(body) : null;
+      const row = (body ?? {}) as Record<string, unknown>;
+      attach =
+        loaded && Array.isArray(row.documents)
+          ? {
+              documents: readAttachableDocuments(row.documents),
+              limits: readDocumentEmailLimits(row.documentLimits),
+              projectId: typeof row.documentProjectId === 'string' ? row.documentProjectId : '',
+              defaults: Array.isArray((row.documentDefaults as Record<string, unknown> | undefined)?.documentIds)
+                ? ((row.documentDefaults as Record<string, unknown>).documentIds as unknown[]).filter(
+                    (id): id is string => typeof id === 'string',
+                  )
+                : [],
+              receiptsInPdf: Math.max(
+                0,
+                Number(
+                  ((row.documentDefaults as Record<string, unknown> | undefined)?.receiptsSummary as
+                    | Record<string, unknown>
+                    | undefined)?.count ?? 0,
+                ) || 0,
+              ),
+            }
+          : null;
       loadFailed = !loaded;
     } catch {
       if (requested === invoiceId) loadFailed = true;
@@ -75,6 +114,11 @@
       canAddContact={loaded.canAddContact}
       alreadySentTo={loaded.alreadySentTo}
       idPrefix={inline ? 'billing-send' : 'invoice-page-send'}
+      documents={attach?.documents ?? null}
+      documentLimits={attach?.limits}
+      documentProjectId={attach?.projectId ?? ''}
+      defaultDocumentIds={attach?.defaults ?? []}
+      receiptsInPdf={attach?.receiptsInPdf ?? 0}
       {onsent}
     />
   {:else if loadFailed}

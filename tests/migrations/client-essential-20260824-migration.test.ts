@@ -889,7 +889,7 @@ describe('additive Client Essential 2026-08-24 migration contract', () => {
       .get() as { migration_version: number; migration_name: string } | undefined;
 
     expect({ version, metadata: metadata ?? null }).toEqual({
-      version: 110,
+      version: 111,
       metadata: { migration_version: 28, migration_name: 'client_essential_20260824' },
     });
     expect(sqlite.prepare('SELECT version FROM schema_migration ORDER BY version').all()).toEqual(
@@ -917,6 +917,7 @@ describe('additive Client Essential 2026-08-24 migration contract', () => {
         { version: 108 },
         { version: 109 },
         { version: 110 },
+        { version: 111 },
       ],
     );
   });
@@ -1895,7 +1896,7 @@ describe('additive Client Essential 2026-08-24 migration contract', () => {
     expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     expect(integrityCheck(sqlite)).toBe('ok');
     expect(sqlite.prepare('SELECT MAX(version) AS version FROM schema_migration').get()).toEqual({
-      version: 110,
+      version: 111,
     });
   });
 
@@ -1998,6 +1999,7 @@ describe('additive Client Essential 2026-08-24 migration contract', () => {
       { migration_version: 108 },
       { migration_version: 109 },
       { migration_version: 110 },
+      { migration_version: 111 },
     ]);
     expect(() =>
       sqlite
@@ -2061,6 +2063,10 @@ describe('additive Client Essential 2026-08-24 migration contract', () => {
         )
         .all(),
     ).toEqual([
+      // 0111: the owner-only end of an assignment (currency change).
+      { name: 'project_legal_entity_assignment_end_insert_guard' },
+      { name: 'project_legal_entity_assignment_end_no_delete' },
+      { name: 'project_legal_entity_assignment_end_no_update' },
       { name: 'project_legal_entity_assignment_insert_guard' },
       { name: 'project_legal_entity_assignment_no_delete' },
       { name: 'project_legal_entity_assignment_no_replace' },

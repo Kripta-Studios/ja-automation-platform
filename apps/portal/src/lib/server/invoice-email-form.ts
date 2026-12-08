@@ -1,6 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Principal } from '@ja/domain';
-import { queueInvoiceEmail, queueInvoiceEmailToRecipients } from '@ja/database';
+import {
+  emailDocumentIdList,
+  queueInvoiceEmail,
+  queueInvoiceEmailToRecipients,
+  type EmailDocumentSelection,
+} from '@ja/database';
 
 /** "a@x.example,b@x.example" as posted by the confirmation dialog (no address contains a comma). */
 const addressList = (value: unknown): string[] =>
@@ -8,6 +13,34 @@ const addressList = (value: unknown): string[] =>
     .split(/[,\n]/u)
     .map((address) => address.trim())
     .filter(Boolean);
+
+/**
+ * Project files chosen in the send form, exactly as previewed. The dialog posts one hidden
+ * field each (comma-separated ids, at most 20): `attachDocumentIds` and
+ * `sensitiveConfirmedDocumentIds` (the sensitive files the person ticked). `...[]` names are
+ * accepted too.
+ * - Field present, even empty: exactly that list (empty = the invoice PDF only).
+ * - Field absent (legacy or programmatic caller): undefined, so the server attaches the billed
+ *   documents ticked by default (invoice-billed-documents.ts), the same list the email-preview
+ *   GET without `doc` / `docsChosen` shows.
+ */
+export function invoiceEmailDocumentSelection(
+  object: Record<string, unknown>,
+): EmailDocumentSelection | undefined {
+  const field = Object.hasOwn(object, 'attachDocumentIds')
+    ? object.attachDocumentIds
+    : Object.hasOwn(object, 'attachDocumentIds[]')
+      ? object['attachDocumentIds[]']
+      : undefined;
+  if (field === undefined) return undefined;
+  const documentIds = emailDocumentIdList(field);
+  return {
+    documentIds,
+    sensitiveConfirmedIds: emailDocumentIdList(
+      object.sensitiveConfirmedDocumentIds ?? object['sensitiveConfirmedDocumentIds[]'],
+    ),
+  };
+}
 
 /**
  * Queues the invoice e-mail the person just accepted in EmailConfirmDialog (owner rule
@@ -26,12 +59,14 @@ export function queueInvoiceEmailFromDialog(
 ): { status: string; recipient: string; firstName?: string; more?: number } {
   const emailConfirmed = object.emailConfirmed === 'true';
   const emailFingerprint = String(object.emailFingerprint ?? '');
+  const documents = invoiceEmailDocumentSelection(object);
   if (object.to === undefined)
     return queueInvoiceEmail(sqlite, principal, {
       invoiceId,
       recipient: String(object.recipient ?? ''),
       emailConfirmed,
       emailFingerprint,
+      ...(documents ? { documents } : {}),
     });
   const sent = queueInvoiceEmailToRecipients(sqlite, principal, {
     invoiceId,
@@ -39,6 +74,7 @@ export function queueInvoiceEmailFromDialog(
     cc: addressList(object.cc),
     emailConfirmed,
     emailFingerprint,
+    ...(documents ? { documents } : {}),
   });
   const statuses = sent.deliveries.map((delivery) => delivery.status);
   return {

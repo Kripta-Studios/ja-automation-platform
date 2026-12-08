@@ -29,7 +29,8 @@ test('Owner uploads financial evidence through the form and operational roles ca
   }
   expect(projectId).toBeTruthy();
   await project.selectOption(projectId!);
-  await page.getByRole('textbox', { name: 'Artifact type', exact: true }).fill('payroll');
+  await page.locator('[name="documentKind"]').selectOption('other');
+  await page.getByRole('textbox', { name: 'Type name', exact: true }).fill('payroll');
   await page.getByLabel('Document access', { exact: true }).selectOption('finance');
   await page
     .getByRole('textbox', { name: 'Description', exact: true })

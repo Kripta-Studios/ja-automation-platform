@@ -26,6 +26,13 @@
   import ActualPdfPreview from '$lib/portal/ui/ActualPdfPreview.svelte';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
   import ProblemNotice from '$lib/portal/ui/ProblemNotice.svelte';
+  import DocumentKindFields from '$lib/portal/documents/DocumentKindFields.svelte';
+  import DocumentReclassifyPanel from '$lib/portal/documents/DocumentReclassifyPanel.svelte';
+  import DocumentSendBar from '$lib/portal/documents/DocumentSendBar.svelte';
+  import DocumentSendCheckbox from '$lib/portal/documents/DocumentSendCheckbox.svelte';
+  import DocumentSendRowButton from '$lib/portal/documents/DocumentSendRowButton.svelte';
+  import { documentKindCopy, workPeriodText } from '$lib/portal/documents/document-kind-copy';
+  import { localToday as documentLocalToday } from '$lib/portal/ui/time-entry-clock';
   import { requestRecoveryMessage } from '$lib/portal/guided-recovery/events';
   import {
     documentDownloadFallback,
@@ -373,6 +380,14 @@
       navigation.cancel();
   });
   const documentPage = $derived(data.documents ?? []);
+  // "Send project files" (owner and finance; the server re-checks every file).
+  const canSendDocuments = $derived(data.user.role === 'owner_admin' || data.user.role === 'finance_admin');
+  const documentSendRow = (document: Record<string, unknown>) => ({
+    id: String(document.id),
+    projectId: document.project_id ? String(document.project_id) : '',
+    projectLabel: String(document.project_number ?? ''),
+    filename: String(document.original_filename ?? document.safe_filename ?? ''),
+  });
   // Clients card list on Projects (scale): render a first batch; the Clients directory pages.
   const CLIENT_CARD_STEP = 10;
   let clientCardLimit = $state(CLIENT_CARD_STEP);
@@ -4246,7 +4261,8 @@
           collapsible
           title={translate(isAuditor ? 'Review private artifacts' : 'Register a private artifact')}
           class="document-upload-panel"
-          expanded={documentResult?.actionName === 'uploadPrivateDocument'}
+          expanded={documentResult?.actionName === 'uploadPrivateDocument' ||
+            $page.url.searchParams.has('kind')}
         >
           <div class="panel-title">
             <div>
@@ -4301,22 +4317,26 @@
                       {/each}
                     </select>
                   </Field>
-                  <Field
-                    id="doc-type"
-                    label={translate('Artifact type')}
-                    required
-                    data-field="artifactType"
-                  >
-                    <input
-                      id="doc-type"
-                      name="artifactType"
-                      placeholder={translate('PLC backup, engineering report')}
-                      value={documentResult?.actionName === 'uploadPrivateDocument'
-                        ? (documentFormValues.artifactType ?? '')
-                        : ''}
-                      required
-                    />
-                  </Field>
+                  <DocumentKindFields
+                    {locale}
+                    idPrefix="doc-type"
+                    today={documentLocalToday()}
+                    initialKind={documentResult?.actionName === 'uploadPrivateDocument'
+                      ? (documentFormValues.documentKind ?? '')
+                      : ($page.url.searchParams.get('kind') ?? '')}
+                    initialOtherLabel={documentResult?.actionName === 'uploadPrivateDocument'
+                      ? (documentFormValues.artifactType ?? '')
+                      : ''}
+                    initialFrom={documentResult?.actionName === 'uploadPrivateDocument'
+                      ? (documentFormValues.workDateFrom ?? '')
+                      : ''}
+                    initialTo={documentResult?.actionName === 'uploadPrivateDocument'
+                      ? (documentFormValues.workDateTo ?? '')
+                      : ''}
+                    initialMode={documentResult?.actionName === 'uploadPrivateDocument'
+                      ? (documentFormValues.workDateMode ?? '')
+                      : ''}
+                  />
                   {#if canManageProjects}
                     <Field
                       id="doc-classification"
@@ -4422,6 +4442,16 @@
               <a href={documentListHref({ correct: '' })}>{translate('Back')}</a>
             </div>
           {/if}
+          {#if $page.url.searchParams.has('reclassify')}
+            <DocumentReclassifyPanel
+              {locale}
+              {form}
+              view={data.documentClassification}
+              remedyLinks={globalRemedyLinks}
+              backHref={documentListHref({ reclassify: '' })}
+              today={documentLocalToday()}
+            />
+          {/if}
           <div class="panel-title">
             <div>
               <h2>{translate('Private project documents')}</h2>
@@ -4449,6 +4479,7 @@
               {translate(documentTotal === 1 ? 'file' : 'files')}</span
             >
           </div>
+          {#if canSendDocuments}<DocumentSendBar {locale} senderName={personDisplayName(data.user.name, data.user.email)} />{/if}
           {#if data.documentList && data.documentList.total > 0}
             <form
               method="GET"
@@ -4523,6 +4554,7 @@
               class="invoice-row document-entry"
             >
               <div>
+                {#if canSendDocuments && document.project_id}<DocumentSendCheckbox row={documentSendRow(document)} {locale} />{/if}
                 <a class="document-name" data-document-name
                   target="_blank" rel="noopener noreferrer"
                   href={`${base}/app/api/documents/${String(document.id)}?view=1`}
@@ -4538,7 +4570,10 @@
                 <small
                   >{document.project_number
                     ? String(document.project_number)
-                    : translate('Private')} · {documentKindText(document.artifact_type, locale)} ·
+                    : translate('Private')} · {documentKindText(document.artifact_type, locale)}{#if document.work_date_from}
+                    · <span data-document-work-period>{documentKindCopy(locale, 'workPeriod', {
+                      range: workPeriodText(locale, document.work_date_from, document.work_date_to),
+                    })}</span>{/if} ·
                   {document.byte_length == null
                     ? ''
                     : humanFileSize(document.byte_length, locale)}</small
@@ -4577,11 +4612,21 @@
                       void transferPrivateDocument(event, document, 'download');
                   }}>{translate('Download')}</a
                 >
+                {#if canSendDocuments && document.project_id}<DocumentSendRowButton row={documentSendRow(document)} {locale} />{/if}
                 {#if data.user.role === 'owner_admin' && document.supersedes_id}
                   <a class="preview-link" href={base + '/app/api/documents/' + encodeURIComponent(String(document.supersedes_id))}>{projectCopy(locale, 'previousFile')}</a>
                 {/if}
                 {#if data.user.role === 'owner_admin' && document.can_replace}
                   <a class="preview-link" href={documentListHref({ correct: String(document.id), project: String(document.project_id) })}>{projectCopy(locale, 'correctDocument')}</a>
+                {/if}
+                {#if document.can_reclassify === true}
+                  <a
+                    class="preview-link"
+                    data-document-change-type
+                    href={documentListHref({ reclassify: String(document.id) })}
+                    aria-label={`${documentKindCopy(locale, 'changeType')} · ${String(document.safe_filename ?? document.original_filename ?? '')}`}
+                    >{documentKindCopy(locale, 'changeType')}</a
+                  >
                 {/if}
                 {#if data.user.role === 'owner_admin' || (data.user.role !== 'auditor_read_only' && (data.user.id === document.owner_id || document.can_archive === true))}
                   <details

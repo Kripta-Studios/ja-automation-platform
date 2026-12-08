@@ -14,6 +14,8 @@ export const CURRENCIES = [
   'ARS',
   'CNY',
   'JPY',
+  // Document currency for per-invoice conversion (not published by ECB; derived via the USD peg).
+  'AED',
 ] as const;
 
 export type Currency = (typeof CURRENCIES)[number];
@@ -30,6 +32,7 @@ export const CURRENCY_MINOR_DIGITS: Readonly<Record<Currency, number>> = Object.
   ARS: 2,
   CNY: 2,
   JPY: 0,
+  AED: 2,
 });
 
 export function isCurrency(value: unknown): value is Currency {
@@ -268,4 +271,51 @@ export function impliedRate(source: Money, target: Money, scale = 10): string {
       scale,
     ),
   );
+}
+
+/**
+ * Multiply two exact decimals, rounding half away from zero once to `scale` decimals
+ * (used for a pegged cross rate: EUR->USD (ECB) x USD->AED (peg)).
+ */
+export function multiplyDecimals(left: ExactDecimal, right: ExactDecimal, scale = 10): ExactDecimal {
+  if (left.units <= 0n || right.units <= 0n) throw new RangeError('Rates must be positive');
+  if (!Number.isInteger(scale) || scale < 0 || scale > MAX_RATE_SCALE)
+    throw new RangeError('Unsupported rate scale');
+  const product = left.units * right.units;
+  const productScale = left.scale + right.scale;
+  const units =
+    productScale >= scale
+      ? divideRounded(product, 10n ** BigInt(productScale - scale))
+      : product * 10n ** BigInt(scale - productScale);
+  return normalizeDecimal({ units, scale });
+}
+
+/**
+ * The source amount (in `to`) that converts to `target` at `rate` (1 `to` = rate target
+ * currency units), rounded half away from zero once. Used to keep the functional value of an
+ * amount typed in the document currency: convertInverseExact(AED 1,885.38, '3.9902', 'EUR')
+ * -> EUR 472.50.
+ */
+export function convertInverseExact(target: Money, rate: string | ExactDecimal, to: Currency): Money {
+  if (!isCurrency(target.currency) || !isCurrency(to)) throw new RangeError('Unsupported currency');
+  if (target.currency === to) throw new RangeError('Source and target currency are the same');
+  const parsed = typeof rate === 'string' ? parseRate(rate) : rate;
+  if (!parsed || parsed.units <= 0n) throw new RangeError('Rate must be a positive decimal');
+  const targetDigits = BigInt(CURRENCY_MINOR_DIGITS[target.currency]);
+  const toDigits = BigInt(CURRENCY_MINOR_DIGITS[to]);
+  // to_minor = target_minor / 10^targetDigits / rate * 10^toDigits
+  const numerator = target.minorUnits * 10n ** BigInt(parsed.scale) * 10n ** toDigits;
+  const denominator = parsed.units * 10n ** targetDigits;
+  return money(to, divideRounded(numerator, denominator));
+}
+
+/** Round an exact decimal half away from zero to at most `scale` decimals. */
+export function roundDecimal(value: ExactDecimal, scale: number): ExactDecimal {
+  if (!Number.isInteger(scale) || scale < 0 || scale > MAX_RATE_SCALE)
+    throw new RangeError('Unsupported rate scale');
+  if (value.scale <= scale) return normalizeDecimal(value);
+  return normalizeDecimal({
+    units: divideRounded(value.units, 10n ** BigInt(value.scale - scale)),
+    scale,
+  });
 }

@@ -294,6 +294,9 @@ async function build(baseBytes, prepared, options) {
   const doc = baseBytes
     ? await PDFDocument.load(baseBytes, { updateMetadata: false })
     : await PDFDocument.create({ updateMetadata: false });
+  // The second file carries its own name, so two invoices with the same receipts never produce
+  // byte-identical files (each is recorded as its own document).
+  if (!baseBytes && options.title) doc.setTitle(String(options.title));
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const tools = writer(doc, font, bold);
@@ -354,7 +357,7 @@ if (merged.byteLength > input.maxBytes && hasImages) {
 }
 const result = { manifest: manifestOf(prepared) };
 if (merged.byteLength > input.maxBytes) {
-  const receiptsOnly = await build(null, prepared, { receipts: true });
+  const receiptsOnly = await build(null, prepared, { receipts: true, title: input.separateFileName });
   const appended = prepared.filter((entry) => entry.status === 'appended');
   const sha = createHash('sha256').update(receiptsOnly).digest('hex');
   merged = await build(invoiceBytes, prepared, {

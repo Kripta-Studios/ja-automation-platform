@@ -223,10 +223,10 @@
               <dt>{t[label]}</dt>
               <dd>
                 <details data-cash-amount={key} data-total-minor={group[key]}>
-                  <summary aria-label={t[label] + ' · ' + paymentMoney(group[key],group.currency,locale)}>{paymentMoney(group[key],group.currency,locale)}</summary>
+                  <summary aria-label={t[label] + ' · ' + paymentMoney(group[key],group.currency,locale)}><span class="ja-money">{paymentMoney(group[key],group.currency,locale)}</span></summary>
                   <ul>
                     {#each data.movements.filter(item => group.ids.includes(item.id) && contributesToCashMetric(item,key)) as item}
-                      <li><a href={movementHref(item)} data-source-minor={item.amountMinor}>{item.date ?? t.undated} · {item.party} · {t[item.kind]} · {paymentMoney(item.amountMinor,item.currency,locale)}</a></li>
+                      <li><a href={movementHref(item)} data-source-minor={item.amountMinor}>{item.date ?? t.undated} · {item.party} · {t[item.kind]} · <span class="ja-money">{paymentMoney(item.amountMinor,item.currency,locale)}</span></a></li>
                     {:else}<li>{t.none}</li>{/each}
                   </ul>
                 </details>
@@ -241,7 +241,7 @@
                 <h3>{t[item.kind]} · {item.party}</h3>
                 <p>{item.project}</p>
                 <p>
-                  <strong><a href={movementHref(item)}>{paymentMoney(item.amountMinor, item.currency, locale)}</a></strong> · {item.basis ===
+                  <strong class="ja-money"><a href={movementHref(item)}>{paymentMoney(item.amountMinor, item.currency, locale)}</a></strong> · {item.basis ===
                   'actual'
                     ? t.actualBasis
                     : item.basis === 'expected'

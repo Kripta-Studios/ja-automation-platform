@@ -10,6 +10,7 @@ import { quickInvoiceCreate, quickInvoicePreview } from '../../apps/portal/src/l
 import { quickInvoiceIssue } from '../../apps/portal/src/lib/server/billing-quick-invoice-fixes.ts';
 import { invoiceDocumentSnapshot } from '../../apps/portal/src/lib/server/invoice-draft-preview.ts';
 import { amountMinorFor } from '../../apps/portal/src/lib/portal/invoice-line-edits.ts';
+import { setAssignmentPurchaseOrder } from '../../apps/portal/src/lib/server/assignment-po.ts';
 
 /**
  * New invoice row edits (owner request 2026-12-08): every composer row — one per hour type,
@@ -329,5 +330,126 @@ describe('New invoice row edits', () => {
         overrides: { lines: [{ key: 'nonsense', layout: 'hour_type', sourceIds: [], rateMinor: '1' }] },
       }),
     ).toThrow(/invalid/iu);
+  });
+
+  it('bills an hours-edited hour-type row once over a split by PO (each PO its own share)', () => {
+    const env = setup();
+    const member = (workerId: string) =>
+      env.f.sqlite.prepare('SELECT id,version FROM project_member WHERE project_id=? AND user_id=?').get(env.f.project.id, workerId) as {
+        id: string; version: number;
+      };
+    const [w1, w2] = env.workers;
+    const a = member(w1!.userId);
+    setAssignmentPurchaseOrder(env.context, { projectId: env.f.project.id, assignmentId: a.id, version: a.version, poNumber: 'PO-A' });
+    const b = member(w2!.userId);
+    setAssignmentPurchaseOrder(env.context, { projectId: env.f.project.id, assignmentId: b.id, version: b.version, poNumber: 'PO-B' });
+    const base = quickInvoicePreview(env.context, env.input);
+    const row = base.hourTypeRows![0]!;
+    expect(row.workerCount).toBe(2);
+    // 24 h → 30 h: 10 h + 10 h for worker 1 (PO-A), 10 h for worker 2 (PO-B).
+    const overrides = { lines: [{ key: row.editKey, layout: 'hour_type' as const, sourceIds: row.sourceIds, billedMinutes: 30 * 60 }] };
+    const preview = quickInvoicePreview(env.context, { ...env.input, overrides });
+    expect(preview.subtotalMinor).toBe(amountMinorFor(30 * 60, '4500'));
+    expect(preview.split?.parts).toHaveLength(2);
+    const splitSubtotal = preview.split!.parts.reduce((sum, part) => sum + BigInt(part.subtotalMinor), 0n);
+    expect(splitSubtotal.toString()).toBe(preview.subtotalMinor);
+    expect(preview.split!.totalMinor).toBe(preview.totalMinor);
+    const created = quickInvoiceCreate(env.context, {
+      ...env.input, overrides, expectedTotalMinor: preview.split!.totalMinor, expectedSplit: preview.split!.signature,
+      requestKey: 'line-edit-split', lineGrouping: 'hour_type',
+    });
+    if (!created.ok) throw new Error(created.reason);
+    expect(created.invoiceIds).toHaveLength(2);
+    const minutes = created.invoiceIds!.flatMap((id) => timeLines(env, id).map((line) => (line.n * 60) / line.d));
+    expect(minutes.reduce((x, y) => x + y, 0)).toBe(30 * 60);
+    // A rebuilt part keeps its own share.
+    for (const id of created.invoiceIds!) {
+      const before = totals(env, id);
+      const rebuilt = env.f.repository.refreshInvoiceDraft(env.owner, id, before.version);
+      expect(totals(env, rebuilt.id).subtotal).toBe(before.subtotal);
+    }
+  });
+
+  it('a draft-page rate or hours change wins over the row edit without re-spreading its hours', () => {
+    const env = setup();
+    const row = env.preview.hourTypeRows![0]!;
+    const overrides = {
+      lines: [{ key: row.editKey, layout: 'hour_type' as const, sourceIds: row.sourceIds, billedMinutes: 30 * 60, rateMinor: '5000' }],
+    };
+    const preview = quickInvoicePreview(env.context, { ...env.input, overrides });
+    const created = quickInvoiceCreate(env.context, {
+      ...env.input, overrides, expectedTotalMinor: preview.totalMinor, requestKey: 'line-edit-draft-page', lineGrouping: 'hour_type',
+    });
+    if (!created.ok) throw new Error(created.reason);
+    const w2 = env.workers[1]!.userId;
+    const lineOf = (invoiceId: string, sourceId: string) =>
+      env.f.sqlite.prepare("SELECT id FROM invoice_line WHERE invoice_id=? AND source_id=? AND source_type='time'").get(invoiceId, sourceId) as { id: string };
+    const minutesBy = (invoiceId: string) =>
+      Object.fromEntries(timeLines(env, invoiceId).map((line) => [line.source_id, [(line.n * 60) / line.d, line.price]]));
+    expect(Object.values(minutesBy(created.invoiceId))).toEqual([[600, '5000'], [600, '5000'], [600, '5000']]);
+    // Hours of worker 2 changed on the draft page: 5 h, the others keep 10 h each at the row rate.
+    const hours = env.f.repository.updateInvoiceDraftLine(env.owner, created.invoiceId, {
+      expectedVersion: totals(env, created.invoiceId).version, lineId: lineOf(created.invoiceId, env.entries[w2]![0]!).id, billedMinutes: 300,
+    });
+    const afterHours = minutesBy(hours.id);
+    expect(afterHours[env.entries[w2]![0]!]).toEqual([300, '5000']);
+    for (const id of env.entries[env.workers[0]!.userId]!) expect(afterHours[id]).toEqual([600, '5000']);
+    // Rate of worker 2 changed on the draft page: 60.00, keeping the 5 h; the others unchanged.
+    const rate = env.f.repository.updateInvoiceDraftLine(env.owner, hours.id, {
+      expectedVersion: totals(env, hours.id).version, lineId: lineOf(hours.id, env.entries[w2]![0]!).id, rateMinor: '6000',
+    });
+    const afterRate = minutesBy(rate.id);
+    expect(afterRate[env.entries[w2]![0]!]).toEqual([300, '6000']);
+    for (const id of env.entries[env.workers[0]!.userId]!) expect(afterRate[id]).toEqual([600, '5000']);
+    expect(totals(env, rate.id).subtotal).toBe(String(2 * 10 * 5000 + 5 * 6000));
+  });
+
+  it('stores only the edits of rows on the draft, pinned per line', () => {
+    const env = setup();
+    const [first, second] = env.preview.groups.filter((group) => group.kind === 'labor');
+    const edits = [
+      { key: first!.editKey!, layout: 'worker' as const, sourceIds: first!.sourceIds!, billedMinutes: first!.minutes + 60 },
+      { key: second!.editKey!, layout: 'worker' as const, sourceIds: second!.sourceIds!, rateMinor: '4000' },
+    ];
+    const leaveOut = { hours: [], expenses: [], sources: second!.sourceIds! };
+    const preview = quickInvoicePreview(env.context, { ...env.input, overrides: { lines: edits }, leaveOut });
+    const created = quickInvoiceCreate(env.context, {
+      ...env.input, overrides: { lines: edits }, leaveOut, expectedTotalMinor: preview.totalMinor, requestKey: 'line-edit-stored',
+      lineGrouping: 'worker',
+    });
+    if (!created.ok) throw new Error(created.reason);
+    const snapshot = JSON.parse(String((env.f.sqlite.prepare('SELECT snapshot_json s FROM invoice WHERE id=?').get(created.invoiceId) as { s: string }).s));
+    expect(snapshot.lineEdits).toHaveLength(1);
+    expect(snapshot.lineEdits[0]).toMatchObject({ key: first!.editKey, billedMinutes: first!.minutes + 60 });
+    expect(Object.values(snapshot.lineEdits[0].memberMinutes).reduce((a: number, b) => a + Number(b), 0)).toBe(first!.minutes + 60);
+  });
+
+  it('keeps each day\'s date when a worker row is renamed in the "per day and worker" layout', () => {
+    const env = setup();
+    const first = env.preview.groups.find((group) => group.kind === 'labor' && group.sourceIds!.length === 2)!;
+    const edits = [{ key: first.editKey!, layout: 'detailed' as const, sourceIds: first.sourceIds!, description: 'Lead engineer' }];
+    const preview = quickInvoicePreview(env.context, { ...env.input, overrides: { lines: edits } });
+    const created = quickInvoiceCreate(env.context, {
+      ...env.input, overrides: { lines: edits }, expectedTotalMinor: preview.totalMinor, requestKey: 'line-edit-detailed',
+      lineGrouping: 'detailed',
+    });
+    if (!created.ok) throw new Error(created.reason);
+    const descriptions = (env.f.sqlite
+      .prepare(`SELECT description FROM invoice_line WHERE invoice_id=? AND source_type='time' AND source_id IN (${first.sourceIds!.map(() => '?').join(',')}) ORDER BY description`)
+      .all(created.invoiceId, ...first.sourceIds!) as Array<{ description: string }>).map((line) => line.description);
+    expect(descriptions).toEqual(['2026-08-03 · Lead engineer', '2026-08-04 · Lead engineer']);
+  });
+
+  it('never re-spreads an hours edit over fewer records when a person is left out afterwards', () => {
+    const env = setup();
+    const row = env.preview.hourTypeRows![0]!;
+    const overrides = { lines: [{ key: row.editKey, layout: 'hour_type' as const, sourceIds: row.sourceIds, billedMinutes: 30 * 60, rateMinor: '5000' }] };
+    const preview = quickInvoicePreview(env.context, {
+      ...env.input, overrides, leaveOut: { hours: [env.workers[1]!.userId], expenses: [] },
+    });
+    expect(preview.state).toBe('ready');
+    // Worker 1's 16 h at the edited rate, not the row's 30 h.
+    expect(preview.subtotalMinor).toBe(amountMinorFor(16 * 60, '5000'));
+    expect(preview.hourTypeRows![0]!.edit?.billedMinutes).toBeUndefined();
   });
 });

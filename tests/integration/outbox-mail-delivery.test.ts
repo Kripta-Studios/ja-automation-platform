@@ -195,7 +195,7 @@ const signedRequest = (overrides: Record<string, unknown> = {}) => ({
 
 describe('signed outbox mail delivery', () => {
   it.each([451, 550] as const)(
-    'keeps definitive SMTP %i DATA rejection retryable without false acceptance',
+    'SMTP %i DATA rejection: 4xx stays retryable, 5xx fails at once, never a false acceptance',
     async (code) => {
       const smtp = await startTestSmtp({ rejectAfterData: code });
       const { sqlite } = database();
@@ -231,13 +231,15 @@ describe('signed outbox mail delivery', () => {
         expect(rejection).not.toBeInstanceOf(SmtpDeliveryUncertainError);
         expect((rejection as Error).message).toContain(String(code));
         failOutboxDelivery(sqlite, request, 'rejected-claim', rejection, false);
-        expect(
-          sqlite
-            .prepare(
-              "SELECT delivered_at,failed_at,last_error FROM outbox_event WHERE id='event-1'",
-            )
-            .get(),
-        ).toMatchObject({ delivered_at: null, failed_at: null, last_error: null });
+        const row = sqlite
+          .prepare("SELECT delivered_at,failed_at,last_error FROM outbox_event WHERE id='event-1'")
+          .get() as { delivered_at: string | null; failed_at: string | null; last_error: string | null };
+        expect(row.delivered_at).toBeNull();
+        if (code === 451) expect(row).toMatchObject({ failed_at: null, last_error: null });
+        else {
+          expect(row.failed_at).toEqual(expect.any(String));
+          expect(row.last_error).toBe('PERMANENT:SMTP_REJECTED_550');
+        }
         expect(smtp.acceptedMessages()).toBe(0);
       } finally {
         sqlite.close();
@@ -538,7 +540,7 @@ describe('signed outbox mail delivery', () => {
           subject: 'Invoice 123',
           body: 'Invoice attached',
           messageId: '<ja-fixture@j-aautomation.com>',
-          attachment: { filename: 'Invoice-123.pdf', content },
+          attachments: [{ filename: 'Invoice-123.pdf', mediaType: 'application/pdf', content }],
         },
         {
           smtpUrl: `smtp://127.0.0.1:${smtp.port}`,
@@ -550,6 +552,10 @@ describe('signed outbox mail delivery', () => {
       expect(smtp.acceptedMessages()).toBe(1);
       expect(smtp.lastMessage()).toContain('multipart/mixed');
       expect(smtp.lastMessage()).toContain('filename="Invoice-123.pdf"');
+      expect(smtp.lastMessage()).toContain("filename*=UTF-8''Invoice-123.pdf");
+      expect(smtp.lastMessage().replace(/\r\n[ \t]+/gu, ' ')).toContain(
+        'Content-Type: application/pdf; name="Invoice-123.pdf"',
+      );
       expect(smtp.lastMessage()).toContain(content.toString('base64'));
     } finally {
       await smtp.close();

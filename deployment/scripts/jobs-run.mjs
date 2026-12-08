@@ -15,6 +15,7 @@ import {
   createDatabase,
   exchangeRateRefreshDue,
   fxRefreshConfig,
+  invoiceReceiptsOverflowJobAdapter,
   refreshExchangeRates,
   LocalizedPdfRepository,
   PortalRepository,
@@ -279,6 +280,7 @@ async function runCycle() {
     const result = runArtifactJobs({
       repository,
       v3,
+      invoiceReceiptsOverflow: invoiceReceiptsOverflowJobAdapter(sqlite),
       documentRoot: root,
       verifyBackup: () => {
         const evidence = JSON.parse(
@@ -361,7 +363,36 @@ async function runCycle() {
               // enough time for its durable acknowledgement to reach us.
               signal: AbortSignal.timeout(30_000),
             });
-            if (!response.ok) throw new Error(`Outbox webhook returned HTTP ${response.status}`);
+            if (!response.ok) {
+              // Keep the portal's machine code (no recipient or content) in last_error.
+              const detail = await response
+                .json()
+                .catch(() => null)
+                .then((value) => (value && typeof value === 'object' ? value : {}));
+              const code =
+                typeof detail.code === 'string' && /^[A-Z0-9_:]{1,80}$/u.test(detail.code)
+                  ? detail.code
+                  : null;
+              // 422 + permanent: the portal found a failure no retry can fix (data changed
+              // after confirmation, an SMTP 5xx for this message). Fail it now instead of
+              // retrying for an hour; the portal normally did this already.
+              if (response.status === 422 && detail.permanent === true)
+                sqlite
+                  .prepare(
+                    `UPDATE outbox_event SET failed_at=?,lease_until=NULL,last_error=?
+                      WHERE id=? AND attempts=? AND delivered_at IS NULL AND failed_at IS NULL
+                        AND (last_error IS NULL OR last_error NOT LIKE 'DELIVERY_IN_PROGRESS:%')`,
+                  )
+                  .run(
+                    new Date().toISOString(),
+                    `PERMANENT:${code ?? 'DELIVERY_REJECTED'}`,
+                    event.id,
+                    event.attempts,
+                  );
+              throw new Error(
+                `Outbox webhook returned HTTP ${response.status}${code ? ` ${code}` : ''}`,
+              );
+            }
           });
     const combined = { ...result, outbox, fx };
     log(

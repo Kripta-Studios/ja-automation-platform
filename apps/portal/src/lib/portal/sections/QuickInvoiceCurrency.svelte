@@ -40,6 +40,7 @@
       issuedInvoices: number;
       issuedTotals: Array<{ currency: string; totalMinor: string }>;
       openInvoices: number;
+      lockedOpenInvoices?: Array<{ id: string; reason: string }>;
       unbilledReceipts: number;
       billedReceipts: number;
       settlements: number;
@@ -111,6 +112,7 @@
       moneyTitle: (old: string) => `This project already has money recorded in ${old}:`,
       issued: (n: number, old: string) => `${n} issued invoice${n === 1 ? '' : 's'} stay in ${old} with ${n === 1 ? 'its' : 'their'} totals, payments and credit notes unchanged.`,
       drafts: (n: number, cur: string) => `${n} open draft${n === 1 ? '' : 's'} will be discarded; ${n === 1 ? 'its' : 'their'} hours and receipts return to “not invoiced” so you can rebuild ${n === 1 ? 'it' : 'them'} in ${cur}.`,
+      kept: (n: number, old: string) => `${n} unsent invoice${n === 1 ? '' : 's'} with a number, PDF or payment stay${n === 1 ? 's' : ''} as ${n === 1 ? 'it is' : 'they are'}, in ${old}.`,
       receiptsReset: (n: number, cur: string) => `${n} receipt${n === 1 ? '' : 's'} not invoiced yet lose ${n === 1 ? 'its' : 'their'} converted amount and must be converted to ${cur} again (Money › Currency conversions or this invoice).`,
       receiptsBilled: (n: number) => `${n} receipt${n === 1 ? '' : 's'} already invoiced stay as billed.`,
       settled: (n: number, old: string) => `${n} approved or settled pay record${n === 1 ? '' : 's'} stay in ${old}.`,
@@ -171,6 +173,7 @@
       moneyTitle: (old: string) => `Este proyecto ya tiene importes registrados en ${old}:`,
       issued: (n: number, old: string) => `${n} factura${n === 1 ? '' : 's'} emitida${n === 1 ? '' : 's'} sigue${n === 1 ? '' : 'n'} en ${old}, con sus totales, cobros y abonos sin cambios.`,
       drafts: (n: number, cur: string) => `Se descartará${n === 1 ? '' : 'n'} ${n} borrador${n === 1 ? '' : 'es'} abierto${n === 1 ? '' : 's'}; sus horas y recibos vuelven a “sin facturar” para rehacerlo${n === 1 ? '' : 's'} en ${cur}.`,
+      kept: (n: number, old: string) => `${n === 1 ? 'Se conserva' : 'Se conservan'} tal cual, en ${old}, ${n} factura${n === 1 ? '' : 's'} sin enviar con número, PDF o pago.`,
       receiptsReset: (n: number, cur: string) => `${n} recibo${n === 1 ? '' : 's'} sin facturar pierde${n === 1 ? '' : 'n'} su importe convertido y hay que convertirlo${n === 1 ? '' : 's'} de nuevo a ${cur} (Dinero › Conversiones de moneda o esta factura).`,
       receiptsBilled: (n: number) => `${n} recibo${n === 1 ? '' : 's'} ya facturado${n === 1 ? '' : 's'} se queda${n === 1 ? '' : 'n'} como se facturó.`,
       settled: (n: number, old: string) => `${n} pago${n === 1 ? '' : 's'} aprobado${n === 1 ? '' : 's'} o liquidado${n === 1 ? '' : 's'} sigue${n === 1 ? '' : 'n'} en ${old}.`,
@@ -231,6 +234,7 @@
       moneyTitle: (old: string) => `Este projeto já tem valores registados em ${old}:`,
       issued: (n: number, old: string) => `${n} fatura${n === 1 ? '' : 's'} emitida${n === 1 ? '' : 's'} continua${n === 1 ? '' : 'm'} em ${old}, com totais, pagamentos e notas de crédito sem alterações.`,
       drafts: (n: number, cur: string) => `${n} rascunho${n === 1 ? '' : 's'} aberto${n === 1 ? '' : 's'} ${n === 1 ? 'será descartado' : 'serão descartados'}; as horas e recibos voltam a “por faturar” para ${n === 1 ? 'o' : 'os'} refazeres em ${cur}.`,
+      kept: (n: number, old: string) => `${n} fatura${n === 1 ? '' : 's'} por enviar com número, PDF ou pagamento ${n === 1 ? 'fica' : 'ficam'} como ${n === 1 ? 'está' : 'estão'}, em ${old}.`,
       receiptsReset: (n: number, cur: string) => `${n} recibo${n === 1 ? '' : 's'} por faturar perde${n === 1 ? '' : 'm'} o valor convertido e tem de ser convertido de novo para ${cur} (Dinheiro › Conversões de moeda ou esta fatura).`,
       receiptsBilled: (n: number) => `${n} recibo${n === 1 ? '' : 's'} já faturado${n === 1 ? '' : 's'} fica${n === 1 ? '' : 'm'} como foi faturado.`,
       settled: (n: number, old: string) => `${n} pagamento${n === 1 ? '' : 's'} aprovado${n === 1 ? '' : 's'} ou liquidado${n === 1 ? '' : 's'} continua${n === 1 ? '' : 'm'} em ${old}.`,
@@ -357,7 +361,7 @@
   }
 </script>
 
-<button type="button" class="currency-trigger" popovertarget={id} aria-expanded={open} aria-controls={id} aria-label={`${display ?? currency} · ${copy.title}`}>
+<button type="button" class="currency-trigger" class:ja-money={!!display} popovertarget={id} aria-expanded={open} aria-controls={id} aria-label={`${display ?? currency} · ${copy.title}`}>
   {display ?? currency}
 </button>
 <span bind:this={panel} {id} popover="auto" role="dialog" aria-label={copy.title} class="currency-panel" ontoggle={(event) => { open = event.newState === 'open'; if (!open) { reset(); selected = ''; done = ''; } }}>
@@ -440,8 +444,9 @@
         {@const c = check.consequences}
         <span class="paragraph warning">
           <b>{copy.moneyTitle(check.current)}</b>
-          {#if c.issuedInvoices}<span class="item">{copy.issued(c.issuedInvoices, check.current)}{#each c.issuedTotals as total (total.currency)}{' '}({formatTotal(total)}){/each}</span>{/if}
+          {#if c.issuedInvoices}<span class="item">{copy.issued(c.issuedInvoices, check.current)}{#each c.issuedTotals as total (total.currency)}{' '}(<span class="ja-money">{formatTotal(total)}</span>){/each}</span>{/if}
           {#if c.openInvoices}<span class="item">{copy.drafts(c.openInvoices, check.target)}</span>{/if}
+          {#if c.lockedOpenInvoices?.length}<span class="item">{copy.kept(c.lockedOpenInvoices.length, check.current)}</span>{/if}
           {#if c.unbilledReceipts}<span class="item">{copy.receiptsReset(c.unbilledReceipts, check.target)} <a href={`${base}/app/finance/conversions?lang=${locale}`}>{copy.conversions}</a></span>{/if}
           {#if c.billedReceipts}<span class="item">{copy.receiptsBilled(c.billedReceipts)}</span>{/if}
           {#if c.settlements}<span class="item">{copy.settled(c.settlements, check.current)}</span>{/if}
@@ -504,7 +509,7 @@
     box-sizing: border-box;
   }
   .currency-panel .paragraph { display: block; margin: .65rem 0; }
-  .currency-panel .item { display: block; margin: .45rem 0; overflow-wrap: anywhere; }
+  .currency-panel .item { display: block; margin: .45rem 0; overflow-wrap: break-word; }
   .currency-panel .note { display: block; margin-top: .25rem; font-size: .88rem; color: var(--ja-text-secondary, #475569); }
   .currency-panel .problem { color: var(--ja-danger, #b42318); }
   .currency-panel .ok { color: var(--ja-status-success, #15803d); }

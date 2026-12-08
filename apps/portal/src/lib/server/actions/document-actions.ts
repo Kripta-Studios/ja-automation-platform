@@ -5,6 +5,13 @@ import {
   V3ConflictError,
   V3NotFoundError,
   V3ValidationError,
+  SERVICE_REPORT_ARTIFACT_TYPE,
+  artifactTypeForKind,
+  isDocumentKind,
+  ownTimeEntryIdsForPeriod,
+  parseWorkPeriod,
+  serviceReportMetadata,
+  type DocumentWorkPeriod,
 } from '@ja/database';
 import { openPortalRepository } from '$lib/server/portal-repository';
 import {
@@ -135,6 +142,13 @@ function documentValues(object: Record<string, unknown>) {
       'documentId',
       'reason',
       'viewportScrollY',
+      'documentKind',
+      'workDateMode',
+      'workDateFrom',
+      'workDateTo',
+      'linkTimeEntries',
+      'version',
+      'confirmLinkedExpense',
     ]
       .filter((field) => typeof object[field] === 'string')
       .map((field) => [field, String(object[field]).slice(0, 5_000)]),
@@ -160,6 +174,68 @@ function documentInputFailure(
   });
 }
 
+type DocumentTypeChoice =
+  | Readonly<{ ok: true; kind: string | null; artifactType: string; period: DocumentWorkPeriod | null }>
+  | Readonly<{ ok: false; problem: 'type' | 'workDate'; fields: readonly string[] }>;
+
+/**
+ * The "Type" and "Work date" fields (owner decision 2026-12-08). A form without `documentKind`
+ * keeps the earlier free-text artifact type; "Other" keeps its own name in `artifactType`.
+ */
+function documentTypeChoice(object: Record<string, unknown>): DocumentTypeChoice {
+  const rawKind = String(object.documentKind ?? '').trim();
+  const freeText = String(object.artifactType ?? '').trim();
+  if (!rawKind) return { ok: true, kind: null, artifactType: freeText, period: null };
+  if (!isDocumentKind(rawKind)) return { ok: false, problem: 'type', fields: ['documentKind'] };
+  let artifactType: string;
+  try {
+    artifactType = artifactTypeForKind(rawKind, freeText);
+  } catch {
+    return { ok: false, problem: 'type', fields: ['artifactType'] };
+  }
+  if (rawKind !== SERVICE_REPORT_ARTIFACT_TYPE)
+    return { ok: true, kind: rawKind, artifactType, period: null };
+  try {
+    const period = parseWorkPeriod(
+      object.workDateFrom,
+      object.workDateMode === 'period' ? object.workDateTo : '',
+    );
+    return { ok: true, kind: rawKind, artifactType, period };
+  } catch {
+    return {
+      ok: false,
+      problem: 'workDate',
+      fields: object.workDateMode === 'period' ? ['workDateFrom', 'workDateTo'] : ['workDateFrom'],
+    };
+  }
+}
+
+function documentTypeFailure(
+  choice: Extract<DocumentTypeChoice, { ok: false }>,
+  actionName: string,
+  values: Record<string, string>,
+) {
+  return choice.problem === 'type'
+    ? documentInputFailure(
+        400,
+        'DOCUMENT_TYPE_INVALID',
+        'problem.document.typeInvalid',
+        'Choose what this document is, for example Service report.',
+        actionName,
+        values,
+        choice.fields,
+      )
+    : documentInputFailure(
+        400,
+        'DOCUMENT_WORK_DATE_INVALID',
+        'problem.document.workDateInvalid',
+        'Enter the work day, or a From and To date with To on or after From (92 days at most).',
+        actionName,
+        values,
+        choice.fields,
+      );
+}
+
 export const documentActions = {
   uploadPrivateDocument: async ({ locals, request, params }: PortalActionEvent) => {
     if (params.section !== 'documents')
@@ -167,11 +243,13 @@ export const documentActions = {
     const object = await formObject(request);
     const file = object.file;
     const projectId = String(object.projectId ?? '').trim();
-    const artifactType = String(object.artifactType ?? '').trim();
     const description = String(object.description ?? '').trim();
     const sensitivity = String(object.sensitivity ?? 'internal');
     const artifactClassification = String(object.artifactClassification ?? 'standard');
     const values = documentValues(object);
+    const typeChoice = documentTypeChoice(object);
+    if (!typeChoice.ok) return documentTypeFailure(typeChoice, 'uploadPrivateDocument', values);
+    const { artifactType, period: workPeriod } = typeChoice;
     if (!['standard', 'finance'].includes(artifactClassification))
       return documentInputFailure(
         400,
@@ -271,6 +349,21 @@ export const documentActions = {
           'contact_document_owner',
         );
       const sha256 = createHash('sha256').update(bytes).digest('hex');
+      // A service report carries its work period and, when the uploader has hours on the
+      // project in that period, the ids of those time entries.
+      const artifactMetadata = workPeriod
+        ? serviceReportMetadata(
+            workPeriod,
+            object.linkTimeEntries === 'on'
+              ? ownTimeEntryIdsForPeriod(
+                  context.sqlite,
+                  context.principal.userId,
+                  projectId,
+                  workPeriod,
+                )
+              : [],
+          )
+        : undefined;
 
       const reservation = context.v3.reserveUpload(context.principal, {
         projectId,
@@ -279,6 +372,7 @@ export const documentActions = {
         description,
         artifactClassification: artifactClassification === 'finance' ? 'finance' : undefined,
         sensitivity: sensitivity as 'internal' | 'sensitive' | 'customer_private',
+        ...(artifactMetadata ? { artifactMetadata } : {}),
       });
       reservationId = reservation.reservationId;
 
@@ -351,6 +445,85 @@ export const documentActions = {
           await removePrivateFileIfPresent(root, createdStorageKey).catch(() => undefined);
       }
       return documentActionFailure(error, 'uploadPrivateDocument', values);
+    } finally {
+      context.sqlite.close();
+    }
+  },
+  /** "Change type" from the Documents list: type + work period only, audited, bytes unchanged. */
+  reclassifyDocument: async ({ locals, request, params }: PortalActionEvent) => {
+    if (params.section !== 'documents')
+      return actionFail(404, 'action.navigation.wrongSection', {}, 'Wrong section');
+    const object = await formObject(request);
+    const documentId = String(object.documentId ?? '').trim();
+    const values = documentValues(object);
+    if (!documentId)
+      return documentInputFailure(
+        400,
+        'DOCUMENT_ID_REQUIRED',
+        'problem.document.idRequired',
+        'Select a document before continuing.',
+        'reclassifyDocument',
+        values,
+        ['documentId'],
+      );
+    const typeChoice = documentTypeChoice(object);
+    if (!typeChoice.ok) return documentTypeFailure(typeChoice, 'reclassifyDocument', values);
+    if (!typeChoice.kind)
+      return documentTypeFailure(
+        { ok: false, problem: 'type', fields: ['documentKind'] },
+        'reclassifyDocument',
+        values,
+      );
+    const reason = String(object.reason ?? '').trim();
+    if (reason.length > 500)
+      return documentInputFailure(
+        400,
+        'DOCUMENT_ARCHIVE_REASON_REQUIRED',
+        'problem.document.archiveReasonRequired',
+        'The reason is optional. Use up to 500 characters.',
+        'reclassifyDocument',
+        values,
+        ['reason'],
+      );
+    const context = openPortalRepository(locals);
+    try {
+      context.repository.reclassifyDocument(context.principal, {
+        documentId,
+        expectedVersion: Number(object.version),
+        kind: typeChoice.kind,
+        otherLabel: String(object.artifactType ?? ''),
+        workDateFrom: typeChoice.period?.workDateFrom,
+        workDateTo: typeChoice.period?.workDateTo,
+        linkTimeEntries: object.linkTimeEntries === 'on',
+        confirmLinkedExpense: object.confirmLinkedExpense === 'on',
+        reason,
+      });
+      return actionSuccess('action.documents.reclassified', {}, 'Document type saved.');
+    } catch (error) {
+      if (error instanceof V3ConflictError && /receipt of an expense/i.test(error.message))
+        return documentInputFailure(
+          409,
+          'DOCUMENT_RECLASSIFY_CONFIRM_EXPENSE',
+          'problem.document.reclassifyConfirmExpense',
+          'This file is the receipt of an expense. Tick the confirmation to change its type; the expense keeps the file.',
+          'reclassifyDocument',
+          values,
+          ['confirmLinkedExpense'],
+          'review_documents',
+        );
+      if (error instanceof V3ValidationError && /work (date|period)/i.test(error.message))
+        return documentTypeFailure(
+          { ok: false, problem: 'workDate', fields: ['workDateFrom'] },
+          'reclassifyDocument',
+          values,
+        );
+      if (error instanceof V3ValidationError && /typed as a receipt|name is reserved/i.test(error.message))
+        return documentTypeFailure(
+          { ok: false, problem: 'type', fields: ['documentKind'] },
+          'reclassifyDocument',
+          values,
+        );
+      return documentActionFailure(error, 'reclassifyDocument', values);
     } finally {
       context.sqlite.close();
     }

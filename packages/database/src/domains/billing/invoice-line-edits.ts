@@ -29,6 +29,13 @@ export type InvoiceLineEditInput = Readonly<{
   description?: string | null;
   rateMinor?: string | null;
   billedMinutes?: number | null;
+  /**
+   * Server-side only (never accepted from the browser): the exact billed minutes of each member
+   * line, by its detailed key (`d|…`). Written when the edit is first applied over the whole row,
+   * so a split-by-PO part or a rebuilt draft bills each line exactly once and never re-spreads
+   * the row's total over fewer lines.
+   */
+  memberMinutes?: Readonly<Record<string, number>> | null;
 }>;
 
 export type ResolvedLineEdit = Readonly<{
@@ -38,6 +45,8 @@ export type ResolvedLineEdit = Readonly<{
   description: string | null;
   rateMinor: bigint | null;
   billedMinutes: number | null;
+  /** See `InvoiceLineEditInput.memberMinutes`; null: not pinned yet (spread on apply). */
+  memberMinutes: Readonly<Record<string, number>> | null;
 }>;
 
 export type InvoiceLineEditKeys = Readonly<{ hour_type: string; worker: string; detailed: string }>;
@@ -100,11 +109,24 @@ export function resolveLineEdits(input: ReadonlyArray<InvoiceLineEditInput> | nu
         throw new InvoiceLineEditValidationError('Billed hours must be zero or more');
       billedMinutes = item.billedMinutes;
     }
+    let memberMinutes: Record<string, number> | null = null;
+    if (billedMinutes !== null && item.memberMinutes !== undefined && item.memberMinutes !== null) {
+      const entries = typeof item.memberMinutes === 'object' && !Array.isArray(item.memberMinutes)
+        ? (Object.entries(item.memberMinutes) as Array<[string, unknown]>)
+        : null;
+      if (!entries || entries.length > MAX_SOURCE_IDS * 4 || entries.some(([key, value]) =>
+        !key.startsWith('d|') || !KEY_PATTERN.test(key) || typeof value !== 'number' || !Number.isSafeInteger(value) ||
+        value < 0 || value > MAX_BILLED_MINUTES))
+        throw new InvoiceLineEditValidationError('Invoice line change is invalid');
+      memberMinutes = Object.fromEntries(
+        entries.map(([key, value]) => [key, value as number] as const).sort(([a], [b]) => a.localeCompare(b)),
+      );
+    }
     if (description === null && rateMinor === null && billedMinutes === null) continue;
     const identity = `${item.key}\u0000${sourceIds.join(',')}`;
     if (seen.has(identity)) throw new InvoiceLineEditValidationError('The same invoice line was changed twice');
     seen.add(identity);
-    edits.push({ key: item.key, layout: item.layout, sourceIds, description, rateMinor, billedMinutes });
+    edits.push({ key: item.key, layout: item.layout, sourceIds, description, rateMinor, billedMinutes, memberMinutes });
   }
   return edits;
 }
@@ -118,6 +140,7 @@ export function describeLineEdits(edits: readonly ResolvedLineEdit[]) {
     ...(edit.description !== null ? { description: edit.description } : {}),
     ...(edit.rateMinor !== null ? { rateMinor: edit.rateMinor.toString() } : {}),
     ...(edit.billedMinutes !== null ? { billedMinutes: edit.billedMinutes } : {}),
+    ...(edit.billedMinutes !== null && edit.memberMinutes ? { memberMinutes: { ...edit.memberMinutes } } : {}),
   }));
 }
 
@@ -223,7 +246,33 @@ export type PlannedLineEdit<T extends LineLike> = Readonly<{
   /** New stored description (worker / detailed rows; absent: unchanged). */
   description?: string;
   marker: InvoiceLineRowEdit;
+  /** The edit this line is a member of. */
+  edit: ResolvedLineEdit;
 }>;
+
+const DAY_PREFIX = /^\d{4}-\d{2}-\d{2} · /u;
+
+const editId = (edit: ResolvedLineEdit) =>
+  createHash('sha256').update(`${edit.key}\u0000${edit.sourceIds.join(',')}`).digest('hex').slice(0, 16);
+
+/** Whether `members` are exactly the records the edit lists (no list: any). */
+function sameRecords(members: readonly LineLike[], edit: ResolvedLineEdit): boolean {
+  if (!edit.sourceIds.length) return true;
+  const memberSources = new Set(members.map((line) => text(line.source_id ?? line.sourceId)));
+  return memberSources.size === edit.sourceIds.length && edit.sourceIds.every((id) => memberSources.has(id));
+}
+
+/** Lines of `lines` that are members of `edit` (same matching as `planLineEdits`). */
+function membersOf<T extends LineLike>(lines: readonly T[], edit: ResolvedLineEdit, claimed?: ReadonlySet<T>): T[] {
+  const sources = new Set(edit.sourceIds);
+  return lines.filter((line) => {
+    if (claimed?.has(line)) return false;
+    if (text(line.source_type ?? line.sourceType) !== 'time') return false;
+    const keys = invoiceLineEditKeys(line);
+    if (keys.hour_type !== edit.key && keys.worker !== edit.key && keys.detailed !== edit.key) return false;
+    return !sources.size || sources.has(text(line.source_id ?? line.sourceId));
+  });
+}
 
 /**
  * Which stored time lines each edit changes, and how. A line matches an edit when one of its
@@ -236,30 +285,40 @@ export function planLineEdits<T extends LineLike>(
 ): PlannedLineEdit<T>[] {
   const claimed = new Set<T>();
   const planned: PlannedLineEdit<T>[] = [];
-  const timeLines = lines.filter((line) => text(line.source_type ?? line.sourceType) === 'time');
   for (const edit of edits) {
-    const sources = new Set(edit.sourceIds);
-    const members = timeLines.filter((line) => {
-      if (claimed.has(line)) return false;
-      const keys = invoiceLineEditKeys(line);
-      if (keys.hour_type !== edit.key && keys.worker !== edit.key && keys.detailed !== edit.key) return false;
-      return !sources.size || sources.has(text(line.source_id ?? line.sourceId));
-    });
+    const members = membersOf(lines, edit, claimed);
     if (!members.length) continue;
     members.forEach((line) => claimed.add(line));
     const units = new Set(members.map((line) => text(snapshotOf(line).customerBillingUnit) || 'hourly'));
     if (edit.billedMinutes !== null && (units.size !== 1 || !units.has('hourly')))
       throw new InvoiceLineEditValidationError('Hours can be changed on hourly lines only; change the rate instead.');
     const current = members.map(lineMinutes);
-    let parts: number[] | null = null;
-    if (edit.billedMinutes !== null) {
-      const worked = members.reduce(
-        (sum, line) => {
-          const snapshot = snapshotOf(line);
-          return sum + Number(snapshot.workedMinutes ?? snapshot.commercialSliceMinutes ?? lineMinutes(line));
-        },
-        0,
-      );
+    const workedOf = (line: T) => {
+      const snapshot = snapshotOf(line);
+      return Number(snapshot.workedMinutes ?? snapshot.commercialSliceMinutes ?? lineMinutes(line));
+    };
+    let parts: Array<number | undefined> | null = null;
+    if (edit.billedMinutes !== null && edit.memberMinutes) {
+      // Pinned when first applied over the whole row: each line keeps its own share (a PO part
+      // or a rebuilt draft never re-spreads the row's total over fewer lines). A line without a
+      // pinned share (its hours were changed on the draft page since) keeps its priced minutes.
+      const pinned = edit.memberMinutes;
+      parts = members.map((line) => pinned[invoiceLineEditKeys(line).detailed]);
+      const pinnedIndexes = parts.flatMap((value, index) => (value === undefined ? [] : [index]));
+      const sum = pinnedIndexes.reduce((total, index) => total + parts![index]!, 0);
+      const worked = pinnedIndexes.reduce((total, index) => total + workedOf(members[index]!), 0);
+      const base = pinnedIndexes.reduce((total, index) => total + current[index]!, 0);
+      // Largest-remainder rounding can put one minute more on a line than its exact share.
+      if (sum > Math.ceil(Math.max(worked, base) * 1.5) + pinnedIndexes.length)
+        throw new InvoiceLineEditValidationError(
+          'Billed hours can be at most 1.5 × the hours worked; add a manual line for more',
+        );
+    } else if (edit.billedMinutes !== null && sameRecords(members, edit)) {
+      // First application over the whole row: spread its total once, in proportion. (A row that
+      // no longer adds up exactly the records it was edited with — one was left out or
+      // returned since — keeps its priced hours: its total is never re-spread over fewer lines,
+      // and the screen shows the hours it really bills.)
+      const worked = members.reduce((sum, line) => sum + workedOf(line), 0);
       if (edit.billedMinutes > Math.ceil(Math.max(worked, current.reduce((a, b) => a + b, 0)) * 1.5))
         throw new InvoiceLineEditValidationError(
           'Billed hours can be at most 1.5 × the hours worked; add a manual line for more',
@@ -267,7 +326,10 @@ export function planLineEdits<T extends LineLike>(
       parts = spreadLineMinutes(edit.billedMinutes, current);
     }
     const layout = layoutOfKey(edit.key);
-    const id = createHash('sha256').update(`${edit.key}\u0000${edit.sourceIds.join(',')}`).digest('hex').slice(0, 16);
+    const id = editId(edit);
+    const appliedMinutes = parts
+      ? parts.reduce<number>((total, value, index) => total + (value ?? current[index]!), 0)
+      : null;
     members.forEach((line, index) => {
       const marker: InvoiceLineRowEdit = {
         key: edit.key,
@@ -276,17 +338,121 @@ export function planLineEdits<T extends LineLike>(
         keys: invoiceLineEditKeys(line),
         ...(edit.description !== null ? { description: edit.description } : {}),
         ...(edit.rateMinor !== null ? { rateMinor: edit.rateMinor.toString() } : {}),
-        ...(edit.billedMinutes !== null ? { billedMinutes: edit.billedMinutes } : {}),
+        // The row's hours on THIS invoice (a split-by-PO part bills its own share).
+        ...(appliedMinutes !== null ? { billedMinutes: appliedMinutes } : {}),
       };
+      // A worker row shown in the "per day and worker" layout prints one line per day: each
+      // keeps its date in front of the typed text.
+      const day = layout === 'worker' && edit.layout === 'detailed'
+        ? (DAY_PREFIX.exec(text(line.description))?.[0] ?? '')
+        : '';
+      const minutes = parts ? parts[index] : undefined;
       planned.push({
         line,
-        ...(parts ? { minutes: parts[index]! } : {}),
+        ...(minutes !== undefined ? { minutes } : {}),
         ...(edit.rateMinor !== null ? { rateMinor: edit.rateMinor } : {}),
         // An hour-type row keeps its lines' own wording; the grouped row prints the new label.
-        ...(edit.description !== null && layout !== 'hour_type' ? { description: edit.description } : {}),
+        ...(edit.description !== null && layout !== 'hour_type' ? { description: `${day}${edit.description}` } : {}),
         marker,
+        edit,
       });
     });
   }
   return planned;
+}
+
+/**
+ * The edits as they were applied, to store with the draft (snapshot `lineEdits`): only the
+ * edits that changed a line of this invoice, each narrowed to the records it changed here,
+ * with the billed minutes of every member line pinned (see `memberMinutes`). Edits of rows
+ * that are not on this invoice (removed, another PO part) are not kept.
+ */
+export function appliedLineEdits<T extends LineLike>(planned: readonly PlannedLineEdit<T>[]): ResolvedLineEdit[] {
+  const byEdit = new Map<ResolvedLineEdit, PlannedLineEdit<T>[]>();
+  for (const item of planned) byEdit.set(item.edit, [...(byEdit.get(item.edit) ?? []), item]);
+  return [...byEdit.entries()].map(([edit, items]) => {
+    const sourceIds = edit.sourceIds.length
+      ? [...new Set(items.map((item) => text(item.line.source_id ?? item.line.sourceId)))].sort()
+      : [];
+    if (edit.billedMinutes === null) return { ...edit, sourceIds };
+    const memberMinutes: Record<string, number> = {};
+    for (const item of items)
+      if (item.minutes !== undefined) memberMinutes[invoiceLineEditKeys(item.line).detailed] = item.minutes;
+    const billedMinutes = Object.values(memberMinutes).reduce((a, b) => a + b, 0);
+    return Object.keys(memberMinutes).length
+      ? { ...edit, sourceIds, billedMinutes, memberMinutes }
+      : { ...edit, sourceIds, billedMinutes: null, memberMinutes: null };
+  }).filter((edit) => edit.description !== null || edit.rateMinor !== null || edit.billedMinutes !== null);
+}
+
+/**
+ * The edits in force pinned over `lines` (the whole invoice they were previewed on), so the
+ * same edits can be applied to a subset of those lines (a split-by-PO part) without spreading a
+ * row's billed hours again.
+ */
+export function pinLineEdits(lines: readonly LineLike[], edits: readonly ResolvedLineEdit[]): ResolvedLineEdit[] {
+  const pinned = new Map<ResolvedLineEdit, Record<string, number>>();
+  const claimed = new Set<LineLike>();
+  for (const edit of edits) {
+    const members = membersOf(lines, edit, claimed);
+    members.forEach((line) => claimed.add(line));
+    if (edit.billedMinutes === null || edit.memberMinutes) continue;
+    const id = editId(edit);
+    const minutes: Record<string, number> = {};
+    for (const line of members)
+      if (lineRowEdit(line)?.id === id) minutes[invoiceLineEditKeys(line).detailed] = lineMinutes(line);
+    if (Object.keys(minutes).length) pinned.set(edit, minutes);
+  }
+  return edits.map((edit) => (pinned.has(edit) ? { ...edit, memberMinutes: pinned.get(edit)! } : edit));
+}
+
+/**
+ * A draft-page change of one person's rate or hours wins over the New invoice row edit it
+ * touches (`lines`: the draft's current lines; `changed`: the lines of the edited person and
+ * category). A rate change takes those records out of the row edit; an hours change only
+ * drops their pinned hours (the row's description and rate still apply).
+ */
+export function rebaseLineEdits(
+  lines: readonly LineLike[],
+  edits: readonly ResolvedLineEdit[],
+  changed: readonly LineLike[],
+  change: Readonly<{ rate: boolean; hours: boolean }>,
+): ResolvedLineEdit[] {
+  if (!change.rate && !change.hours) return [...edits];
+  const pinnedEdits = pinLineEdits(lines, edits);
+  const touched = new Set(changed);
+  const claimed = new Set<LineLike>();
+  const result: ResolvedLineEdit[] = [];
+  for (const edit of pinnedEdits) {
+    const members = membersOf(lines, edit, claimed);
+    members.forEach((line) => claimed.add(line));
+    const hit = members.filter((line) => touched.has(line));
+    if (!hit.length) {
+      result.push(edit);
+      continue;
+    }
+    const hitKeys = new Set(hit.map((line) => invoiceLineEditKeys(line).detailed));
+    let sourceIds = edit.sourceIds.length
+      ? [...edit.sourceIds]
+      : [...new Set(members.map((line) => text(line.source_id ?? line.sourceId)))].sort();
+    if (change.rate) {
+      const hitSources = new Set(hit.map((line) => text(line.source_id ?? line.sourceId)));
+      sourceIds = sourceIds.filter((id) => !hitSources.has(id));
+    }
+    let memberMinutes = edit.memberMinutes;
+    let billedMinutes = edit.billedMinutes;
+    if (memberMinutes) {
+      memberMinutes = Object.fromEntries(Object.entries(memberMinutes).filter(([key]) => !hitKeys.has(key)));
+      billedMinutes = Object.values(memberMinutes).reduce((a, b) => a + b, 0);
+      if (!Object.keys(memberMinutes).length) {
+        memberMinutes = null;
+        billedMinutes = null;
+      }
+    }
+    if (!sourceIds.length) continue;
+    const next = { ...edit, sourceIds, memberMinutes, billedMinutes };
+    if (next.description === null && next.rateMinor === null && next.billedMinutes === null) continue;
+    result.push(next);
+  }
+  return result;
 }

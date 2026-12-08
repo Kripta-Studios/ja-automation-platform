@@ -7,7 +7,13 @@ import { ACCOUNTING_PACK_COST_FX_SCHEMA, canManageBilling, type Principal } from
 import { applyBasisPoints, hourlyRateForMinutes, money, type Currency } from '@ja/money';
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-external-mark.ts';
-import { currentInvoiceColumnSql } from '../billing/invoice-current-version.ts';
+import { currentInvoiceColumnSql, invoiceRevisionsAvailable } from '../billing/invoice-current-version.ts';
+import {
+  currentInvoiceFunctionalAmountSql,
+  functionalShareMinor,
+  invoiceFunctionalCurrencySql,
+  invoiceSnapshotFx,
+} from '../billing/invoice-fx.ts';
 import { projectCurrencyAtSql } from '../projects/project-currency-at.ts';
 import { canonicalJson as canonicalJsonValue, sha256 } from '../../core/canonical-json.ts';
 import {
@@ -186,9 +192,32 @@ const HISTORICAL_INVOICE_STATES = new Set(['issued', 'sent', 'partially_paid', '
  * Finalized packs keep the values sealed in their own snapshot.
  */
 function currentInvoiceAmountsSql(sqlite: DatabaseSync, alias: string): string {
-  return `CAST(${currentInvoiceColumnSql(sqlite, alias, 'subtotal_minor')} AS TEXT) subtotal_minor,
-          CAST(${currentInvoiceColumnSql(sqlite, alias, 'tax_minor')} AS TEXT) tax_minor,
-          CAST(${currentInvoiceColumnSql(sqlite, alias, 'total_minor')} AS TEXT) total_minor`;
+  // An invoice printed in another currency (snapshot.fx) is booked in the pack of its project
+  // (functional) currency at its frozen functional amounts; other invoices: same SQL result.
+  const revisions = invoiceRevisionsAvailable(sqlite);
+  const amount = (column: 'subtotal' | 'tax' | 'total') =>
+    currentInvoiceFunctionalAmountSql(
+      alias,
+      column,
+      currentInvoiceColumnSql(sqlite, alias, `${column}_minor`),
+      revisions,
+    );
+  return `CAST(${amount('subtotal')} AS TEXT) subtotal_minor,
+          CAST(${amount('tax')} AS TEXT) tax_minor,
+          CAST(${amount('total')} AS TEXT) total_minor`;
+}
+
+/** SQL: the fx snapshot of an invoice alias, or NULL (no conversion). */
+function invoiceFxSnapshotSql(alias: string): string {
+  return `CASE WHEN json_extract(${alias}.snapshot_json,'$.fx.version') IS NULL THEN NULL ELSE ${alias}.snapshot_json END`;
+}
+
+/** A document-currency amount of an fx invoice in the pack (functional) currency; else as is. */
+function packMinorText(value: unknown, fxSnapshot: unknown): string | undefined {
+  if (value === null || value === undefined) return value as undefined;
+  const fx = invoiceSnapshotFx(fxSnapshot);
+  if (!fx || !/^-?\d+$/u.test(String(value))) return String(value);
+  return functionalShareMinor(BigInt(String(value)), fx).toString();
 }
 
 const accountingPackError = (message: string): never => {
@@ -1009,7 +1038,7 @@ function validateAuthoritativeSourceItems(
                   i.tenant_id,i.deployment_id,i.legal_entity_revision_id
              FROM invoice i
              JOIN billing_rule br ON br.id=i.billing_rule_id
-            WHERE i.currency=? AND br.legal_entity_id=?
+            WHERE ${invoiceFunctionalCurrencySql('i')}=? AND br.legal_entity_id=?
               AND i.state IN ('issued','sent','partially_paid','paid','overdue','void')
               AND i.issued_at IS NOT NULL`,
         )
@@ -2025,7 +2054,7 @@ function validateAuthoritativeSourceItems(
       if (kind === 'invoice') {
         const row = rowFor(
           `SELECT i.version,${currentInvoiceAmountsSql(sqlite, 'i')},
-                  i.currency,i.state,
+                  ${invoiceFunctionalCurrencySql('i')} currency,i.state,
                   i.voided_at,i.issued_at,i.created_at,i.project_id,i.tenant_id,i.deployment_id,
                   i.legal_entity_revision_id,br.legal_entity_id billing_legal_entity_id
              FROM invoice i LEFT JOIN billing_rule br ON br.id=i.billing_rule_id WHERE i.id=?`,
@@ -2119,7 +2148,7 @@ function validateAuthoritativeSourceItems(
         const row = rowFor(
           `SELECT CAST(p.amount_minor AS TEXT) amount_minor,p.currency,p.received_at,p.invoice_id,p.tenant_id,p.deployment_id,
                   p.legal_entity_revision_id,i.project_id,i.state,i.voided_at,i.issued_at,
-                  i.currency invoice_currency,
+                  ${invoiceFunctionalCurrencySql('i')} invoice_currency,${invoiceFxSnapshotSql('i')} invoice_fx_snapshot,
                   i.tenant_id invoice_tenant_id,i.deployment_id invoice_deployment_id,
                   i.legal_entity_revision_id invoice_legal_entity_revision_id,
                   br.legal_entity_id billing_legal_entity_id
@@ -2168,13 +2197,17 @@ function validateAuthoritativeSourceItems(
           paymentScopeMatches &&
           invoiceIsInScope(invoiceScopeRow, `${kind}:${sourceId}`);
         expectedVersion = 1;
-        expectedAmount = rowValue<string>(row, 'amount_minor');
-        expectedCurrency = rowValue<string>(row, 'currency');
+        // fx invoice: the payment (document currency) counts at its functional value.
+        const paymentFx = rowValue<string | null>(row, 'invoice_fx_snapshot') ?? null;
+        expectedAmount = packMinorText(rowValue<string>(row, 'amount_minor'), paymentFx);
+        expectedCurrency = paymentFx
+          ? rowValue<string>(row, 'invoice_currency')
+          : rowValue<string>(row, 'currency');
         sourceDate = rowValue<string>(row, 'received_at');
         sourceProjectId = rowValue<string>(row, 'project_id');
         if (row && !paymentIds.has(sourceId)) {
           paymentIds.add(sourceId);
-          collectedMinor += BigInt(rowValue<string>(row, 'amount_minor') ?? '0');
+          collectedMinor += BigInt(packMinorText(rowValue<string>(row, 'amount_minor') ?? '0', paymentFx) ?? '0');
         }
       } else if (kind === 'payment_reversal') {
         const row = rowFor(
@@ -2187,7 +2220,8 @@ function validateAuthoritativeSourceItems(
                      WHERE all_reversals.original_payment_id=r.original_payment_id) AS TEXT)
                      cumulative_reversal_minor,
                    i.project_id,i.state,i.voided_at,
-                   i.currency invoice_currency,i.tenant_id invoice_tenant_id,
+                   ${invoiceFunctionalCurrencySql('i')} invoice_currency,${invoiceFxSnapshotSql('i')} invoice_fx_snapshot,
+                   i.tenant_id invoice_tenant_id,
                   i.deployment_id invoice_deployment_id,
                   i.legal_entity_revision_id invoice_legal_entity_revision_id,
                   br.legal_entity_id billing_legal_entity_id
@@ -2244,13 +2278,16 @@ function validateAuthoritativeSourceItems(
             BigInt(rowValue<string>(row, 'original_payment_amount_minor') ?? '0') &&
           invoiceIsInScope(invoiceScopeRow, `${kind}:${sourceId}`);
         expectedVersion = 1;
-        expectedAmount = rowValue<string>(row, 'amount_minor');
-        expectedCurrency = rowValue<string>(row, 'currency');
+        const reversalFx = rowValue<string | null>(row, 'invoice_fx_snapshot') ?? null;
+        expectedAmount = packMinorText(rowValue<string>(row, 'amount_minor'), reversalFx);
+        expectedCurrency = reversalFx
+          ? rowValue<string>(row, 'invoice_currency')
+          : rowValue<string>(row, 'currency');
         sourceDate = rowValue<string>(row, 'effective_at');
         sourceProjectId = rowValue<string>(row, 'project_id');
         if (row && !paymentReversalIds.has(sourceId)) {
           paymentReversalIds.add(sourceId);
-          collectedMinor -= BigInt(rowValue<string>(row, 'amount_minor') ?? '0');
+          collectedMinor -= BigInt(packMinorText(rowValue<string>(row, 'amount_minor') ?? '0', reversalFx) ?? '0');
         }
       } else if (kind === 'compensation_settlement') {
         const row = rowFor(
@@ -2420,7 +2457,8 @@ function validateAuthoritativeSourceItems(
                        CAST(s.allocated_gross_minor AS TEXT) allocated_gross_minor,
                        s.source_hash,s.locked_at,
                        i.issued_at,i.state,i.voided_at,
-                       i.project_id,i.currency,i.tenant_id,i.deployment_id,i.legal_entity_revision_id,
+                       i.project_id,${invoiceFunctionalCurrencySql('i')} currency,${invoiceFxSnapshotSql('i')} invoice_fx_snapshot,
+                       i.tenant_id,i.deployment_id,i.legal_entity_revision_id,
                        br.legal_entity_id billing_legal_entity_id
                  FROM invoice_source s JOIN invoice i ON i.id=s.invoice_id
                  LEFT JOIN billing_rule br ON br.id=i.billing_rule_id
@@ -2517,7 +2555,10 @@ function validateAuthoritativeSourceItems(
               allocationMatches &&
               (!operationalRequired || Boolean(operational));
             expectedVersion = sourceVersion ?? undefined;
-            expectedAmount = rowValue<string | null>(row, 'allocated_net_minor');
+            expectedAmount = packMinorText(
+              rowValue<string | null>(row, 'allocated_net_minor'),
+              rowValue<string | null>(row, 'invoice_fx_snapshot'),
+            );
             // locked_at proves immutability, not accounting-period ownership.
             // Bind the source to its authoritative operational business date,
             // exactly as the commercial-manifest sibling is bound below.
@@ -2540,7 +2581,8 @@ function validateAuthoritativeSourceItems(
                        CAST(m.remaining_minor AS TEXT) remaining_minor,
                        m.reason_code,m.source_hash,m.created_at,m.locked_at,i.issued_at,
                        i.state,i.voided_at,
-                       i.project_id,i.currency,i.tenant_id,i.deployment_id,i.legal_entity_revision_id,
+                       i.project_id,${invoiceFunctionalCurrencySql('i')} currency,${invoiceFxSnapshotSql('i')} invoice_fx_snapshot,
+                       i.tenant_id,i.deployment_id,i.legal_entity_revision_id,
                        br.legal_entity_id billing_legal_entity_id
                  FROM invoice_commercial_source_manifest m JOIN invoice i ON i.id=m.invoice_id
                  LEFT JOIN billing_rule br ON br.id=i.billing_rule_id
@@ -2621,7 +2663,10 @@ function validateAuthoritativeSourceItems(
               manifestAllocationMatches &&
               (!operationalRequired || Boolean(operational));
             expectedVersion = sourceVersion ?? 1;
-            expectedAmount = rowValue<string | null>(row, 'allocated_minor');
+            expectedAmount = packMinorText(
+              rowValue<string | null>(row, 'allocated_minor'),
+              rowValue<string | null>(row, 'invoice_fx_snapshot'),
+            );
             // The allocation becomes immutable at issue, but its effective
             // business date remains the authoritative source date. Manifest
             // created_at is merely implementation metadata and cannot move a
@@ -2900,10 +2945,13 @@ function validateAuthoritativeSourceItems(
   for (const invoiceId of invoiceIds) {
     const invoice = rowFor(
       `SELECT ${currentInvoiceAmountsSql(sqlite, 'invoice')},currency,project_id,stream_type,
-              state,issued_at,voided_at
+              state,issued_at,voided_at,${invoiceFxSnapshotSql('invoice')} invoice_fx_snapshot
          FROM invoice WHERE id=?`,
       invoiceId,
     );
+    // Payments are in the document currency; the amounts above are functional for an fx invoice.
+    const invoiceFx = rowValue<string | null>(invoice, 'invoice_fx_snapshot') ?? null;
+    const packAmount = (value: string): bigint => BigInt(packMinorText(value, invoiceFx) ?? '0');
     const invoiceCurrency = rowValue<string>(invoice, 'currency');
     const invoiceProjectId = rowValue<string>(invoice, 'project_id');
     const persistedPayments = sqlite
@@ -2946,7 +2994,7 @@ function validateAuthoritativeSourceItems(
       if (payment.currency !== invoiceCurrency)
         reasons.push(`payment:${payment.id}:invoice_currency_mismatch`);
       if (sourceDateAtOrBeforePeriodEndFor(payment.received_at, invoiceProjectId))
-        invoiceOutstanding -= BigInt(payment.amount_minor);
+        invoiceOutstanding -= packAmount(payment.amount_minor);
       if (
         sourceDateInPeriodFor(payment.received_at, invoiceProjectId) &&
         !declaredPaymentIds.has(payment.id)
@@ -2971,7 +3019,7 @@ function validateAuthoritativeSourceItems(
           `payment_reversal:${reversal.id}:cumulative_reversal_exceeds_original_payment`,
         );
       if (sourceDateAtOrBeforePeriodEndFor(reversal.effective_at, invoiceProjectId))
-        invoiceOutstanding += BigInt(reversal.amount_minor);
+        invoiceOutstanding += packAmount(reversal.amount_minor);
       if (
         sourceDateInPeriodFor(reversal.effective_at, invoiceProjectId) &&
         !declaredReversalIds.has(reversal.id)

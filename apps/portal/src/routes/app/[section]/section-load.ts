@@ -9,6 +9,10 @@ import {
 import { viewerWorkTimeZone, withResolvedMissingTime } from '$lib/server/notification-reminders';
 import { invoiceSourceHolders } from '$lib/server/invoice-source-holders';
 import { approvedExpensesWaiting } from '$lib/server/approved-expenses-waiting';
+import {
+  documentClassificationFor,
+  withDocumentClassificationFacts,
+} from '$lib/server/document-classification-load';
 import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
@@ -1050,17 +1054,25 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           documentCorrection: context.principal.role === 'owner_admin' && url.searchParams.get('correct')
             ? context.v3.projectDocumentCorrections(context.principal, url.searchParams.get('correct')!)
             : null,
-          ...pageDocuments(
-            context.repository
-              .listDocuments(
-                context.principal,
-                selectedDocumentProject ? String(selectedDocumentProject.id) : undefined,
-              )
-              .filter(
-                (document) =>
-                  !document.project_id || scope.projectIds.has(String(document.project_id)),
-              ) as PortalRow[],
-            url.searchParams,
+          // "Change type" (owner decision 2026-12-08): type + work date of one document.
+          documentClassification: documentClassificationFor(
+            context,
+            url.searchParams.get('reclassify'),
+          ),
+          ...withDocumentClassificationFacts(
+            context,
+            pageDocuments(
+              context.repository
+                .listDocuments(
+                  context.principal,
+                  selectedDocumentProject ? String(selectedDocumentProject.id) : undefined,
+                )
+                .filter(
+                  (document) =>
+                    !document.project_id || scope.projectIds.has(String(document.project_id)),
+                ) as PortalRow[],
+              url.searchParams,
+            ),
           ),
           // Owner-only: archived documents (bytes retained) listed for restore.
           archivedDocuments:

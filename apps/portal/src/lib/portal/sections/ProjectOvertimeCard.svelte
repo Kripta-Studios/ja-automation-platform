@@ -527,7 +527,7 @@
   .overtime-facts dd {
     margin: 0.1rem 0 0;
     font-weight: 600;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .overtime-muted,
   .overtime-group small,
@@ -618,7 +618,8 @@
     gap: 0.5rem;
     padding: 0.5rem 0.75rem;
     min-width: 0;
-    overflow-wrap: anywhere;
+    /* break-word, not anywhere: amounts keep their width (never split). */
+    overflow-wrap: break-word;
   }
   .overtime-sides-row + .overtime-sides-row {
     border-top: 1px solid var(--project-line, #e4e4e2);

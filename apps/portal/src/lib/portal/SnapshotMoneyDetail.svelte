@@ -24,11 +24,11 @@
 </script>
 
 <details data-report-money={metric}>
-  <summary aria-label={label + ' · ' + money(total)}><strong>{money(total)}</strong></summary>
+  <summary aria-label={label + ' · ' + money(total)}><strong class="ja-money">{money(total)}</strong></summary>
   <p>{copy[0] + (report.snapshotVersion ? ' · v' + report.snapshotVersion : '')}</p>
   <ul>
     {#each lines as line}<li data-source-minor={line.amount}>
-        <span>{line.label}</span><b>{money(line.amount)}</b>
+        <span>{line.label}</span><b class="ja-money">{money(line.amount)}</b>
       </li>{/each}
   </ul>
   {#if sum !== String(total)}<p>{copy[1]} · {money(sum)}</p>{/if}
@@ -51,6 +51,13 @@
     align-items: baseline;
     gap: 0.5rem;
     padding-block: 0.3rem;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+  }
+  /* The label takes the squeeze (wraps between words); the amount stays whole. */
+  li > span {
+    min-width: 0;
+  }
+  li > b {
+    flex-shrink: 0;
   }
 </style>

@@ -61,6 +61,8 @@ import {
   V3AccessDeniedError,
   projectCalendarDate,
   issuerHasCanonicalRevision,
+  billedDocumentsSettings,
+  setAttachBilledDocuments,
 } from '@ja/database';
 import { actionFail, actionFailure, actionSuccess } from '$lib/server/actions/action-message';
 import { createInvoiceDraftResolvingPeriod } from '$lib/server/invoice-draft';
@@ -340,6 +342,8 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       clientBillingInterval: clientInterval,
       // Owner request 2026-11-26: expenses on the same invoice or on a separate invoice.
       expenseInvoice: financeVisible ? projectExpenseInvoiceView(context.sqlite, params.id) : null,
+      // "Attach billed reports automatically" per stream (`null`: no open rule for that stream).
+      billedDocumentsSettings: financeVisible ? billedDocumentsSettings(context.sqlite, params.id) : null,
       // Owner request 2026-11-25: optional per-person extras (per diem, allowance, overtime).
       assignmentExtras:
         (context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin') &&
@@ -1656,6 +1660,67 @@ export const actions: Actions = {
         {},
         reason,
         { ...extras, code: 'EXTRAS_PLACEMENT_FAILED', ...(reason ? { expenseInvoiceMessage: reason } : {}) },
+      );
+    } finally {
+      context?.sqlite.close();
+    }
+  },
+  /**
+   * Billing setup "Attach billed reports automatically" for the hours (`labor`) or expenses
+   * stream: fields `streamType` and `attachBilledDocuments` ('true' | 'false'). Audited.
+   */
+  setAttachBilledDocuments: async ({ request, locals, params }) => {
+    const data = await request.formData();
+    const extras = { action: 'setAttachBilledDocuments', actionName: 'setAttachBilledDocuments' };
+    if (!locals.user)
+      return actionFail(401, 'action.error.unauthenticated', {}, undefined, {
+        ...extras,
+        code: 'PROJECT_DETAIL_SIGN_IN_REQUIRED',
+      });
+    const streamType = String(data.get('streamType') ?? '');
+    const value = String(data.get('attachBilledDocuments') ?? '');
+    if ((streamType !== 'labor' && streamType !== 'expense') || (value !== 'true' && value !== 'false'))
+      return actionFail(400, 'action.error.validation', {}, 'Choose on or off', {
+        ...extras,
+        code: 'ATTACH_BILLED_DOCUMENTS_INVALID',
+      });
+    let context: ReturnType<typeof openPortalRepository> | undefined;
+    try {
+      context = openPortalRepository(locals);
+      const saved = setAttachBilledDocuments(context.sqlite, context.principal, {
+        projectId: params.id,
+        streamType,
+        attach: value === 'true',
+      });
+      return {
+        ...actionSuccess('action.projects.projectUpdated', {}, 'Saved'),
+        ...extras,
+        attachBilledDocuments: saved.attachBilledDocuments,
+        streamType,
+      };
+    } catch (cause) {
+      const status =
+        cause instanceof AccessDeniedError || cause instanceof V3AccessDeniedError
+          ? 403
+          : cause instanceof ConflictError
+            ? 409
+            : cause instanceof ValidationError
+              ? 400
+              : 500;
+      if (status === 500) {
+        console.error('Attach billed documents setting failed', cause);
+        return actionFail(500, 'action.error.unavailable', {}, undefined, {
+          ...extras,
+          code: 'ATTACH_BILLED_DOCUMENTS_FAILED',
+        });
+      }
+      const reason = cause instanceof Error ? cause.message : undefined;
+      return actionFail(
+        status,
+        status === 409 ? 'action.error.conflict' : status === 403 ? 'action.error.forbidden' : 'action.error.validation',
+        {},
+        reason,
+        { ...extras, code: 'ATTACH_BILLED_DOCUMENTS_FAILED', ...(reason ? { expenseInvoiceMessage: reason } : {}) },
       );
     } finally {
       context?.sqlite.close();

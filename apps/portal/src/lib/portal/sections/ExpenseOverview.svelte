@@ -303,7 +303,7 @@
       >
       <strong class="ov-big">
         {#each overview.sums as [currency, minor], index (currency)}
-          {index ? ' · ' : ''}<a data-expense-total-currency={currency} href={href({ ...reset, currency })} aria-label={`${c('periodTotal')} · ${currency} · ${money(minor, currency, tag)}`}>{money(minor, currency, tag)}</a>
+          {index ? ' · ' : ''}<a class="ja-money" data-expense-total-currency={currency} href={href({ ...reset, currency })} aria-label={`${c('periodTotal')} · ${currency} · ${money(minor, currency, tag)}`}>{money(minor, currency, tag)}</a>
         {:else}—{/each}
       </strong>
       <span class="ov-muted" data-expense-overview-count>{c('items', { n: overview.count })}</span>
@@ -666,10 +666,11 @@
   .ov-cat-row .ov-amount {
     justify-content: flex-end;
   }
+  /* Each currency total is one .ja-money token; the line wraps between them. */
   .ov-big {
     font-size: 1.6rem;
     font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
   }
   .ov-badges {
     display: flex;

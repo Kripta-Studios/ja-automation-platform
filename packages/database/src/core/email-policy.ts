@@ -8,6 +8,8 @@ export const CONFIRMABLE_EMAIL_TOPICS = Object.freeze([
   'public-inquiry.received',
   // R5: the e-mail copy of a typed message, previewed and accepted by the sender.
   'worker-message.email.requested',
+  // Project files (and optionally an invoice PDF) sent by Finance or the owner, previewed first.
+  'project-documents.email.requested',
 ] as const);
 
 /**
@@ -29,7 +31,7 @@ export function quarantineUnconfirmedEmail(sqlite: DatabaseSync, now = new Date(
       `UPDATE outbox_event SET failed_at=?,lease_until=NULL,last_error='EMAIL_NOT_CONFIRMED'
     WHERE delivered_at IS NULL AND failed_at IS NULL
       AND COALESCE(last_error,'') NOT LIKE 'DELIVERY_IN_PROGRESS:%'
-      AND (topic NOT IN ('invitation.created','invoice.email.requested','public-inquiry.received','worker-message.email.requested')
+      AND (topic NOT IN ('invitation.created','invoice.email.requested','public-inquiry.received','worker-message.email.requested','project-documents.email.requested')
         OR CASE WHEN json_valid(payload_json) THEN
              COALESCE(json_type(payload_json,'$.emailConfirmed'),'') != 'true'
              OR COALESCE(json_type(payload_json,'$.emailFingerprint'),'') != 'text'

@@ -1284,7 +1284,7 @@
               })}
             >
               <span>{translate(agingLabels[bucket])}</span>
-              <strong
+              <strong class="ja-money"
                 >{paymentMoney(
                   summary.buckets[bucket].toString(),
                   summary.currency,
@@ -1643,7 +1643,7 @@
     color: inherit;
     text-decoration: none;
     font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .collections-ledger__buckets a:hover,
   .collections-ledger__buckets a:focus-visible,

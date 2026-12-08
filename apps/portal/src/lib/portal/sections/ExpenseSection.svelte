@@ -38,6 +38,7 @@
   import ProjectRecordEditSheet from './ProjectRecordEditSheet.svelte';
   import InvoiceAllowanceEntry from './InvoiceAllowanceEntry.svelte';
   import ExpenseOverview from './ExpenseOverview.svelte';
+  import ServiceReportHint from '../documents/ServiceReportHint.svelte';
   import ExpenseUndoList from '../ExpenseUndoList.svelte';
   import { readReceipt } from './expense-receipt-reader';
   import { expenseStatusLabel, expenseStatusOf, expenseStatusVariant } from './expense-status';
@@ -1469,6 +1470,7 @@
         />
         <span class="xp-receipt-cta">{c('pickReceipts')}</span>
       </label>
+      <ServiceReportHint {locale} />
       {#if bulkError && bulkDuplicateKeys.length}
         <div class="xp-error" role="alert" tabindex="-1" data-operational-form-error data-bulk-duplicate>
           <p>{c('duplicateReceiptRows', { rows: bulkDuplicateLabels })}</p>
@@ -1957,6 +1959,7 @@
             >{c('receiptRemove')}</button
           >
         {/if}
+        {#if mode === 'create'}<ServiceReportHint {locale} />{/if}
       </div>
 
       <label class="xp-field">

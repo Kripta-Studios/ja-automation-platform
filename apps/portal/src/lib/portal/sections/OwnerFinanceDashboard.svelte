@@ -103,7 +103,7 @@
             href={href(key)}
             class="overview-card"
             data-finance-metric={key}
-            ><span>{t[key]}</span><strong>{money(current?.[key] ?? '0')}</strong><small
+            ><span>{t[key]}</span><strong class="ja-money">{money(current?.[key] ?? '0')}</strong><small
               >{t.view} <DirectionIcon size={14} /></small
             ></a
           >{/each}
@@ -147,9 +147,9 @@
               <div class="month-values">
                 {#each trendKeys as key}<a
                     href={href(key as CashFilter, month.from, month.to)}
-                    >{t[key as 'incoming' | 'outgoing']}: {money(
-                      month[key as 'incoming' | 'outgoing'] ?? '0',
-                    )}</a
+                    >{t[key as 'incoming' | 'outgoing']}: <span class="ja-money"
+                      >{money(month[key as 'incoming' | 'outgoing'] ?? '0')}</span
+                    ></a
                   >{/each}
               </div>
             </div>{/each}
@@ -209,7 +209,7 @@
       >
       <div class="donut-legend">
         {#each keys as key}<a href={href(key)}
-            ><span><i data-tone={key}></i>{t[key]}</span><strong
+            ><span><i data-tone={key}></i>{t[key]}</span><strong class="ja-money"
               >{money(current?.[key] ?? '0')}</strong
             ></a
           >{/each}{#if total === 0n}<p>{t.noData}</p>{/if}
@@ -304,6 +304,7 @@
     display: grid;
     gap: 12px;
     border-top: 3px solid var(--ja-primary);
+    container-type: inline-size;
   }
   .overview-card:nth-child(2),
   .overview-card:nth-child(3) {
@@ -316,9 +317,9 @@
     font-size: 0.85rem;
     color: var(--ja-text-secondary);
   }
+  /* Amounts never split (.ja-money); a narrow card shrinks the font instead. */
   .overview-card strong {
-    font-size: clamp(1.2rem, 2vw, 1.7rem);
-    overflow-wrap: anywhere;
+    font-size: min(clamp(1.2rem, 2vw, 1.7rem), max(0.95rem, 10cqi));
     font-variant-numeric: tabular-nums;
   }
   small {
@@ -397,7 +398,11 @@
   .month-values {
     display: grid;
     font-size: 0.8125rem;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    container-type: inline-size;
+  }
+  .month-values .ja-money {
+    font-size: min(1em, max(0.6875rem, 12cqi));
   }
   .month-values a {
     padding: 8px 0;
@@ -447,9 +452,6 @@
     align-items: center;
     gap: 8px;
   }
-  .donut-legend strong {
-    overflow-wrap: anywhere;
-  }
   @media (max-width: 1100px) {
     .overview-cards {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -475,6 +477,12 @@
     }
     .donut-content {
       gap: 12px;
+    }
+  }
+  /* Small phones: two cards per row leave ~100px for "AED 7,600,000.00"; stack them. */
+  @media (max-width: 420px) {
+    .overview-cards {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

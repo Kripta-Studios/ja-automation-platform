@@ -68,7 +68,9 @@ export const documentEmailActions = {
           'DOCUMENT_EMAIL_DELIVERY_UNCERTAIN',
         );
       return {
-        ...actionSuccess(`action.documents.email.${status}`, {}, 'Email request recorded'),
+        ...(status === 'queued'
+          ? actionSuccess('action.documents.email.queued', {}, 'Email request recorded')
+          : actionSuccess(`action.documents.email.${status}`, {}, 'Email request recorded')),
         ...extra,
         email: status,
         deliveries: result.deliveries,

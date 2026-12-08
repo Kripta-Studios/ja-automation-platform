@@ -298,14 +298,14 @@
               {#if cell.href}
                 <a
                   class="ui-table-region-card-value"
-                  class:ja-money={cell.money ?? looksLikeMoneyToken(cell.value)}
+                  class:ja-money={('money' in cell ? cell.money : undefined) ?? looksLikeMoneyToken(cell.value)}
                   href={cell.href}
                   aria-label={cell.ariaLabel}>{cell.value}</a
                 >
               {:else}
                 <span
                   class="ui-table-region-card-value"
-                  class:ja-money={cell.money ?? looksLikeMoneyToken(cell.value)}>{cell.value}</span
+                  class:ja-money={('money' in cell ? cell.money : undefined) ?? looksLikeMoneyToken(cell.value)}>{cell.value}</span
                 >
               {/if}
             </div>

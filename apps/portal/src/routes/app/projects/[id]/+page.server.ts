@@ -226,6 +226,16 @@ function projectExpenseListRows(
   }
 }
 
+/** Optional billing-setup data: a failure here must never take the whole project page down. */
+function safeBilledDocumentsSettings(...args: Parameters<typeof billedDocumentsSettings>): ReturnType<typeof billedDocumentsSettings> | null {
+  try {
+    return billedDocumentsSettings(...args);
+  } catch (cause) {
+    console.error('[project-detail] billedDocumentsSettings failed', cause);
+    return null;
+  }
+}
+
 export const load: PageServerLoad = ({ locals, params, url }) => {
   if (!locals.user) redirect(303, '/j-aautomation/app/login');
   const context = openPortalRepository(locals);
@@ -343,7 +353,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       // Owner request 2026-11-26: expenses on the same invoice or on a separate invoice.
       expenseInvoice: financeVisible ? projectExpenseInvoiceView(context.sqlite, params.id) : null,
       // "Attach billed reports automatically" per stream (`null`: no open rule for that stream).
-      billedDocumentsSettings: financeVisible ? billedDocumentsSettings(context.sqlite, params.id) : null,
+      billedDocumentsSettings: financeVisible ? safeBilledDocumentsSettings(context.sqlite, params.id) : null,
       // Owner request 2026-11-25: optional per-person extras (per diem, allowance, overtime).
       assignmentExtras:
         (context.principal.role === 'owner_admin' || context.principal.role === 'finance_admin') &&
@@ -1680,7 +1690,7 @@ export const actions: Actions = {
     const streamType = String(data.get('streamType') ?? '');
     const value = String(data.get('attachBilledDocuments') ?? '');
     if ((streamType !== 'labor' && streamType !== 'expense') || (value !== 'true' && value !== 'false'))
-      return actionFail(400, 'action.error.validation', {}, 'Choose on or off', {
+      return actionFail(400, 'action.error.invalid', {}, 'Choose on or off', {
         ...extras,
         code: 'ATTACH_BILLED_DOCUMENTS_INVALID',
       });

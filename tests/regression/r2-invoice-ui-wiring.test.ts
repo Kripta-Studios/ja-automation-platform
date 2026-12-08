@@ -156,7 +156,8 @@ describe('no e-mail without the confirmation dialog (Álvaro, 2026-12-04)', () =
     const form = read(`${dir}/InvoiceSendForm.svelte`);
     expect(existsSync(resolve(process.cwd(), `${dir}/InvoiceSendConfirmDialog.svelte`))).toBe(false);
     expect(form).toContain('<EmailConfirmDialog');
-    expect(form).toContain('fetchEmailPreview(invoiceEmailPreviewUrl(base, invoiceId, current))');
+    // 2026-12-08: the same shared preview URL, plus the ticked project files (doc= query).
+    expect(form).toMatch(/fetchEmailPreview\(\s*withDocumentPreviewQuery\(invoiceEmailPreviewUrl\(base, invoiceId, current\)/u);
     expect(form).toContain('action="?/emailInvoice"');
     // The dialog posts exactly the lists it showed, never the form's current state.
     expect(form).toContain("to: preview.to.join(',')");

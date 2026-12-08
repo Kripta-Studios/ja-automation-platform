@@ -190,6 +190,8 @@ describe('outbox writers', () => {
       .sort();
     expect(writers).toEqual([
       'apps/portal/src/lib/server/public-form.ts',
+      // 2026-12-08: owner/finance "Send project files", only after the confirmed preview fingerprint.
+      'packages/database/src/domains/documents/project-documents-email.ts',
       'packages/database/src/domains/invoices/invoice-email.ts',
       // R5: the e-mail copy of a typed message to workers.
       'packages/database/src/domains/notifications/worker-message-repository.ts',

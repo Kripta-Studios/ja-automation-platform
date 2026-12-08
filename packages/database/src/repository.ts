@@ -79,6 +79,12 @@ import {
   type ResolvedInvoiceOverrides,
 } from './domains/billing/invoice-line-overrides.ts';
 import {
+  InvoiceLineEditValidationError,
+  describeLineEdits,
+  planLineEdits,
+  type ResolvedLineEdit,
+} from './domains/billing/invoice-line-edits.ts';
+import {
   extrasSeparateStreams,
   invoiceExtrasOn,
   isExtrasOn,
@@ -7988,7 +7994,7 @@ export class PortalRepository {
       if (error instanceof InvoiceOverrideValidationError) throw new ValidationError(error.message);
       throw error;
     }
-    if (!resolved || !hasInvoiceOverrides(resolved)) return work();
+    if (!resolved || (!hasInvoiceOverrides(resolved) && !resolved.lines?.length)) return work();
     const previous = this.invoiceOverrideScope;
     this.invoiceOverrideScope = { value: resolved, explicit: true };
     try {
@@ -11482,6 +11488,14 @@ export class PortalRepository {
         for (const source of coveredSources.values())
           this.insertInvoiceSource(id, 'time', source.id, source.version);
       }
+      // Rows edited on New invoice (description, billed hours, rate), before the draft's own
+      // line edits so a later edit on the draft page still wins.
+      let appliedLineEdits: Record<string, unknown>[] = [];
+      if (overrides?.lines?.length) {
+        const applied = this.applyComposerLineEdits(id, overrides.lines);
+        subtotal = add(subtotal, money(rule.currency, applied.deltaMinor));
+        appliedLineEdits = applied.changes;
+      }
       if (Object.keys(keptPricing).length) {
         for (const row of this.sqlite.prepare('SELECT * FROM invoice_line WHERE invoice_id=? ORDER BY rowid').all(id)) {
           const edit = keptPricing[invoiceLineKey(row)];
@@ -11522,35 +11536,46 @@ export class PortalRepository {
           principal?.userId ??
           this.invoiceOverrideScope.value.people[0]?.createdBy ??
           this.invoiceOverrideScope.value.invoiceCreatedBy;
-        if (!actor) throw new ValidationError('Invoice overrides require a signed-in user');
-        let changes: ReturnType<typeof persistInvoiceOverrides>;
-        try {
-          changes = persistInvoiceOverrides(this.sqlite, {
-            invoiceId: id,
-            desired: this.invoiceOverrideScope.value,
-            actorUserId: actor,
-            worked: billedPlan?.worked ?? new Map(),
-            timestamp,
-          });
-        } catch (error) {
-          if (error instanceof Error && /invoice overrides/iu.test(error.message))
-            throw new ConflictError('Invoice-only changes can be made on an unissued draft only');
-          throw error;
+        if (!actor && hasInvoiceOverrides(this.invoiceOverrideScope.value))
+          throw new ValidationError('Invoice overrides require a signed-in user');
+        let changes: ReturnType<typeof persistInvoiceOverrides> = { created: [], superseded: [] };
+        let extraChanges: ReturnType<typeof persistInvoiceExtraAdjustments> = { created: [], superseded: [] };
+        // An inherited scope with row edits only (e.g. a job rebuild) has no rows to write.
+        if (actor) {
+          try {
+            changes = persistInvoiceOverrides(this.sqlite, {
+              invoiceId: id,
+              desired: this.invoiceOverrideScope.value,
+              actorUserId: actor,
+              worked: billedPlan?.worked ?? new Map(),
+              timestamp,
+            });
+          } catch (error) {
+            if (error instanceof Error && /invoice overrides/iu.test(error.message))
+              throw new ConflictError('Invoice-only changes can be made on an unissued draft only');
+            throw error;
+          }
+          try {
+            extraChanges = persistInvoiceExtraAdjustments(this.sqlite, {
+              invoiceId: id,
+              desired: this.invoiceOverrideScope.value.extras ?? [],
+              actorUserId: actor,
+              timestamp,
+            });
+          } catch (error) {
+            if (error instanceof InvoiceOverrideValidationError) throw new ValidationError(error.message);
+            if (error instanceof Error && /invoice extra adjustments/iu.test(error.message))
+              throw new ConflictError('Invoice-only changes can be made on an unissued draft only');
+            throw error;
+          }
         }
-        let extraChanges: ReturnType<typeof persistInvoiceExtraAdjustments>;
-        try {
-          extraChanges = persistInvoiceExtraAdjustments(this.sqlite, {
-            invoiceId: id,
-            desired: this.invoiceOverrideScope.value.extras ?? [],
-            actorUserId: actor,
-            timestamp,
+        if (principal && appliedLineEdits.length)
+          this.audit(principal, 'invoice.draft_details_update', 'invoice', id, {
+            field: 'composer_line_edits',
+            projectId: rule.project_id,
+            edits: describeLineEdits(this.invoiceOverrideScope.value.lines ?? []),
+            lines: appliedLineEdits,
           });
-        } catch (error) {
-          if (error instanceof InvoiceOverrideValidationError) throw new ValidationError(error.message);
-          if (error instanceof Error && /invoice extra adjustments/iu.test(error.message))
-            throw new ConflictError('Invoice-only changes can be made on an unissued draft only');
-          throw error;
-        }
         // The reason is printed nowhere; it is kept here and on the adjustment row.
         if (principal && (extraChanges.created.length || extraChanges.superseded.length))
           this.audit(principal, 'invoice.extra_days_adjust', 'invoice', id, {
@@ -11629,6 +11654,8 @@ export class PortalRepository {
             ...keptBillTo,
             ...(Object.keys(keptPricing).length ? { linePricing: keptPricing } : {}),
             ...(keptDraft.lineDescriptions ? { lineDescriptions: keptDraft.lineDescriptions } : {}),
+            // Composer row edits, applied again when the draft is rebuilt (loadInvoiceOverrides).
+            ...(overrides?.lines?.length ? { lineEdits: describeLineEdits(overrides.lines) } : {}),
             termsAndInstructions: {
               ...presentation.termsAndInstructions,
               pastDueNotice: rule.past_due_notice,
@@ -15739,32 +15766,102 @@ export class PortalRepository {
    * The draft's own edits (dates, PO, notes, header texts, descriptions) are kept.
    */
   private applyDraftLinePricing(
-    line: Record<string, unknown>, edit: { quantity?: string; rateMinor?: string },
+    line: Record<string, unknown>, edit: { quantity?: string; rateMinor?: string; minutes?: number },
+    extra?: { description?: string; snapshot?: Record<string, unknown> },
   ): bigint {
-    const change = correctLine(line, {
-      quantity: edit.quantity,
-      unitPriceMinor: edit.rateMinor === undefined ? undefined : BigInt(edit.rateMinor),
-    }, { validation: ValidationError }, true);
-    if (!change) return 0n;
-    const updated = change.after;
+    // Billed minutes (composer row edits) set the hourly quantity exactly: minutes / 60.
+    const base = edit.minutes === undefined ? line : { ...line, quantity_numerator: edit.minutes, quantity_denominator: 60 };
+    const priced = edit.quantity !== undefined || edit.rateMinor !== undefined || edit.minutes !== undefined;
+    const change = priced
+      ? correctLine(base, {
+          quantity: edit.quantity,
+          unitPriceMinor: edit.rateMinor !== undefined
+            ? BigInt(edit.rateMinor)
+            : edit.minutes !== undefined ? BigInt(String(line.unit_price_minor)) : undefined,
+        }, { validation: ValidationError }, true)
+      : null;
+    if (!change && !extra) return 0n;
+    const updated = change?.after ?? line;
     const snapshot = invoicePresentationObject(line.snapshot_json);
     // Keep source unit keys intact so the same worked day or receipt cannot be billed again.
-    snapshot.invoicePricingOverridden = true;
-    if (snapshot.capApplied && change.deltaNet > 0n && BigInt(String(updated.subtotal_minor)) > BigInt(String(snapshot.originalSubtotalMinor)))
+    if (change) snapshot.invoicePricingOverridden = true;
+    if (extra?.snapshot) Object.assign(snapshot, extra.snapshot);
+    const deltaNet = change?.deltaNet ?? 0n;
+    if (snapshot.capApplied && deltaNet > 0n && BigInt(String(updated.subtotal_minor)) > BigInt(String(snapshot.originalSubtotalMinor)))
       throw new ValidationError('The edited line exceeds the amount available under the project cap.');
-    if (snapshot.capApplied) snapshot.allocatedSubtotalMinor = String(updated.subtotal_minor);
+    if (snapshot.capApplied && change) snapshot.allocatedSubtotalMinor = String(updated.subtotal_minor);
     this.sqlite.prepare(`UPDATE invoice_line
       SET description=?,quantity_numerator=?,quantity_denominator=?,unit_price_minor=?,subtotal_minor=?,
           unit_amount_minor=CASE WHEN unit_amount_minor IS NULL THEN NULL ELSE ? END,
           net_amount_minor=CASE WHEN net_amount_minor IS NULL THEN NULL ELSE ? END,
           gross_amount_minor=CASE WHEN gross_amount_minor IS NULL THEN NULL ELSE ?+COALESCE(tax_amount_minor,tax_minor,0) END,
           snapshot_json=? WHERE id=?`).run(
-      String(updated.description), Number(updated.quantity_numerator), Number(updated.quantity_denominator),
+      extra?.description ?? String(updated.description), Number(updated.quantity_numerator), Number(updated.quantity_denominator),
       BigInt(String(updated.unit_price_minor)), safeInteger(BigInt(String(updated.subtotal_minor))),
       BigInt(String(updated.unit_price_minor)), BigInt(String(updated.subtotal_minor)), BigInt(String(updated.subtotal_minor)),
       JSON.stringify(snapshot), String(line.id),
     );
-    return change.deltaNet;
+    return deltaNet;
+  }
+
+  /**
+   * New invoice row edits (owner request 2026-12-08): the planned changes are written on the
+   * freshly priced time lines of draft `invoiceId` exactly like a draft line edit, and each
+   * changed line is marked (`rowEdit`) so the printed row groups and reads as edited. Returns
+   * the net change and what changed (audit). Tax and the manifest are computed afterwards.
+   */
+  private applyComposerLineEdits(
+    invoiceId: string,
+    edits: readonly ResolvedLineEdit[],
+  ): { deltaMinor: bigint; changes: Record<string, unknown>[] } {
+    const lines = this.sqlite
+      .prepare("SELECT * FROM invoice_line WHERE invoice_id=? AND source_type='time' ORDER BY rowid")
+      .all(invoiceId) as Record<string, unknown>[];
+    let plan: ReturnType<typeof planLineEdits<Record<string, unknown>>>;
+    try {
+      plan = planLineEdits(lines, edits);
+    } catch (error) {
+      if (error instanceof InvoiceLineEditValidationError) throw new ValidationError(error.message);
+      throw error;
+    }
+    let deltaMinor = 0n;
+    const changes: Record<string, unknown>[] = [];
+    for (const item of plan) {
+      const snapshot = invoicePresentationObject(item.line.snapshot_json);
+      const delta = this.applyDraftLinePricing(
+        item.line,
+        {
+          ...(item.rateMinor !== undefined ? { rateMinor: item.rateMinor.toString() } : {}),
+          ...(item.minutes !== undefined ? { minutes: item.minutes } : {}),
+        },
+        {
+          ...(item.description !== undefined ? { description: item.description } : {}),
+          snapshot: {
+            rowEdit: item.marker,
+            ...(item.minutes !== undefined
+              ? {
+                  commercialBilledMinutes: item.minutes,
+                  workedMinutes: Number(snapshot.workedMinutes ?? snapshot.commercialSliceMinutes ?? snapshot.minutes ?? 0),
+                }
+              : {}),
+          },
+        },
+      );
+      deltaMinor += delta;
+      changes.push({
+        lineId: item.line.id,
+        sourceId: item.line.source_id,
+        key: item.marker.key,
+        before: {
+          quantityNumerator: item.line.quantity_numerator,
+          quantityDenominator: item.line.quantity_denominator,
+          unitPriceMinor: String(item.line.unit_price_minor),
+          subtotalMinor: String(item.line.subtotal_minor),
+        },
+        deltaMinor: delta.toString(),
+      });
+    }
+    return { deltaMinor, changes };
   }
 
   editDraftInvoiceLine(
@@ -15972,6 +16069,8 @@ export class PortalRepository {
             removeQuantity: item.removeQuantity ?? null,
             reason: item.reason,
           })),
+          // Rows edited on New invoice stay edited.
+          ...(existing?.lines?.length ? { lines: describeLineEdits(existing.lines) } : {}),
         },
         () => this.refreshInvoiceDraft(principal, invoiceId, input.expectedVersion),
       );

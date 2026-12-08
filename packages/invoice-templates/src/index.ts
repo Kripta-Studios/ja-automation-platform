@@ -1699,6 +1699,9 @@ function groupInvoiceTimeLines(
     unitPrice: unknown;
     kind: 'time' | 'minimum';
     hoursLabel?: string;
+    /** New invoice row edit of this row: its exact printed text (no day range added). */
+    editedDescription?: string;
+    rowEdit?: Readonly<Record<string, unknown>>;
   };
   const groups = new Map<string, Group>();
   const names = new Map<string, string>();
@@ -1726,23 +1729,34 @@ function groupInvoiceTimeLines(
       if (!stripActivity && summary && parts.length > 1 && parts.at(-1)!.trim() === summary) parts.pop();
       const hoursLabel = String(lineValue(line, 'hoursLabel') ?? '');
       const english = hoursLabels[hoursLabel];
-      if (layout === 'hour_type' && (!english || !description.split(' · ').includes(english))) {
+      // A row edited on New invoice (owner request 2026-12-08) stays one row of its own, with
+      // the description typed there.
+      const marker = rowEditOf(nested, layout);
+      if (layout === 'hour_type' && !marker && (!english || !description.split(' · ').includes(english))) {
         // A custom description or an older line keeps the exact wording chosen on the draft.
         output.push(line);
         continue;
       }
-      const label = layout === 'hour_type'
-        ? (language === 'en' ? english! : HOURS_LABEL_WORDS[english!]![language === 'es' ? 0 : 1])
+      const edited = typeof marker?.description === 'string' && marker.description ? marker.description : undefined;
+      const standard = layout === 'hour_type'
+        ? (english ? (language === 'en' ? english : HOURS_LABEL_WORDS[english]![language === 'es' ? 0 : 1]) : description)
         : parts.join(' · ');
-      if (label && !names.has(String(worker))) names.set(String(worker), parts[0]!);
+      const label = edited ?? standard;
+      if (standard && !(layout === 'worker' && marker) && !names.has(String(worker))) names.set(String(worker), parts[0]!);
       const category = String(lineValue(line, 'commercialCategory', 'category') ?? 'regular');
       const unit = billedUnit(line) ?? 'hourly';
-      const key = layout === 'hour_type'
-        ? JSON.stringify([hoursLabel, unit, String(price)])
-        : `time|${String(worker)}|${category}|${unit}|${String(price)}|${label}`;
+      const key = marker
+        ? JSON.stringify(['edit', layout, String(marker.id)])
+        : layout === 'hour_type'
+          ? JSON.stringify([hoursLabel, unit, String(price)])
+          : `time|${String(worker)}|${category}|${unit}|${String(price)}|${label}`;
       let group = groups.get(key);
       if (!group) {
-        group = { index: output.length, members: [], label, days: [], unit, unitPrice: price, kind: 'time', hoursLabel };
+        group = {
+          index: output.length, members: [], label, days: [], unit, unitPrice: price, kind: 'time', hoursLabel,
+          ...(edited ? { editedDescription: edited } : {}),
+          ...(marker ? { rowEdit: marker } : {}),
+        };
         groups.set(key, group);
         output.push(group);
       }
@@ -1802,10 +1816,12 @@ function groupInvoiceTimeLines(
         ? [names.get(worker), group.label].filter(Boolean).join(' · ')
         : group.label;
     const range = dayRangeText(group.days, language);
+    const sourceIds = [...new Set(group.members.map((member) => String(lineValue(member, 'source_id', 'sourceId') ?? '')))].filter(Boolean);
+    const workerIds = [...new Set(group.members.map((member) => String(lineValue(member, 'worker_id', 'workerId') ?? '')))].filter(Boolean);
     return {
       source_type: typeOf(first),
       source_id: '',
-      description: [label, range].filter(Boolean).join(' · '),
+      description: group.editedDescription ?? [label, range].filter(Boolean).join(' · '),
       quantity_numerator: num.toString(),
       quantity_denominator: den.toString(),
       unit_price_minor: String(group.unitPrice),
@@ -1814,8 +1830,23 @@ function groupInvoiceTimeLines(
       ...(layout === 'worker' ? { worker_id: worker } : { hoursLabel: group.hoursLabel }),
       ...((first as InspectedLine)[inspection] ? { [inspection]: { ids: inspectionIds(group.members), editable: false } } : {}),
       groupedLineCount: group.members.length,
+      /** Records and people the row adds up (New invoice row edits). */
+      groupSourceIds: sourceIds,
+      groupWorkerIds: workerIds,
+      ...(group.rowEdit ? { rowEdit: group.rowEdit } : {}),
     };
   });
+}
+
+/** The New invoice row edit of a stored line, when it was made for this layout. */
+function rowEditOf(
+  snapshot: Readonly<Record<string, unknown>>,
+  layout: 'worker' | 'hour_type',
+): Readonly<Record<string, unknown>> | null {
+  const value = snapshot.rowEdit;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const marker = value as Readonly<Record<string, unknown>>;
+  return typeof marker.id === 'string' && marker.layout === layout ? marker : null;
 }
 
 /** Render the selected registry contract without recalculating source values. */

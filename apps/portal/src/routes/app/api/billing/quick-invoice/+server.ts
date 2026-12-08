@@ -58,6 +58,8 @@ const scopeSchema = z
   .strict()
   .refine((value) => value.periodEnd >= value.periodStart, { path: ['periodEnd'] });
 const idSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/u);
+/** A composition source id (time entries, receipts, daily-minimum top-ups "…:daily-minimum"). */
+const sourceIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_:.-]{0,399}$/u);
 const decimal = z.string().trim().regex(/^\d{1,10}(?:[.,]\d{1,2})?$/u);
 /** A day (YYYY-MM-DD) or, for a monthly allowance, a month (YYYY-MM). */
 const extraUnit = z.union([z.iso.date(), z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/u)]);
@@ -115,6 +117,25 @@ const overridesSchema = z
       )
       .max(200)
       .optional(),
+    /**
+     * Rows edited on New invoice (owner request 2026-12-08): description, billed minutes and
+     * rate of one printed row, by the row's `editKey` (see lib/portal/invoice-line-edits.ts).
+     */
+    lines: z
+      .array(
+        z
+          .object({
+            key: z.string().min(3).max(600).regex(/^[hwd]\|[^\p{Cc}]+$/u),
+            layout: z.enum(['hour_type', 'worker', 'detailed']),
+            sourceIds: z.array(sourceIdSchema).max(2000).default([]),
+            description: z.string().trim().min(1).max(500).optional(),
+            rateMinor: z.string().regex(/^\d{1,12}$/u).optional(),
+            billedMinutes: z.number().int().min(0).max(10_000_000).optional(),
+          })
+          .strict(),
+      )
+      .max(500)
+      .optional(),
   })
   .strict();
 type OverridesInput = z.infer<typeof overridesSchema>;
@@ -145,6 +166,18 @@ function engineOverrides(value: OverridesInput | undefined | null) {
             addQuantity: item.addNights ?? null,
             removeQuantity: item.removeNights ?? null,
             reason: item.reason ?? null,
+          })),
+        }
+      : {}),
+    ...(value.lines?.length
+      ? {
+          lines: value.lines.map((line) => ({
+            key: line.key,
+            layout: line.layout,
+            sourceIds: line.sourceIds,
+            ...(line.description !== undefined ? { description: line.description } : {}),
+            ...(line.rateMinor !== undefined ? { rateMinor: line.rateMinor } : {}),
+            ...(line.billedMinutes !== undefined ? { billedMinutes: line.billedMinutes } : {}),
           })),
         }
       : {}),
@@ -185,6 +218,8 @@ const scopeFields = {
     .object({
       hours: z.array(idSchema).max(200).default([]),
       expenses: z.array(idSchema).max(200).default([]),
+      /** Records of rows removed on New invoice (they stay open for a later invoice). */
+      sources: z.array(sourceIdSchema).max(5000).optional(),
     })
     .strict()
     .optional(),
@@ -466,7 +501,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
     }
     let overrides: ReturnType<typeof engineOverrides> = null;
     if (raw.overrides) {
-      if (raw.overrides.length > 20_000) return denied(413, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
+      if (raw.overrides.length > 150_000) return denied(413, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
       let decoded: unknown;
       try {
         decoded = JSON.parse(raw.overrides);
@@ -477,9 +512,9 @@ export const GET: RequestHandler = async ({ locals, url }) => {
       if (!checked.success) return denied(400, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
       overrides = engineOverrides(checked.data);
     }
-    let leaveOut: { hours: string[]; expenses: string[] } | null = null;
+    let leaveOut: { hours: string[]; expenses: string[]; sources?: string[] } | null = null;
     if (raw.leaveOut) {
-      if (raw.leaveOut.length > 20_000) return denied(413, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
+      if (raw.leaveOut.length > 150_000) return denied(413, 'QUICK_INVOICE_SELECTION_INVALID', correlationId);
       let decoded: unknown;
       try {
         decoded = JSON.parse(raw.leaveOut);

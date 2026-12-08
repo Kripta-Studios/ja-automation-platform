@@ -38,8 +38,15 @@ import {
   type InvoiceCompositionSourceRef,
   type InvoiceOverrideInput,
   type ReadinessReason,
+  describeLineEdits,
+  hourTypeEditKey,
+  invoiceLineEditKeys,
+  lineRowEdit,
+  resolveLineEdits,
+  type InvoiceLineRowEdit,
 } from '@ja/database';
-import { groupInvoiceLinesByHourType } from '@ja/reporting';
+import { groupInvoiceLinesByHourType, groupInvoiceLinesByWorker } from '@ja/reporting';
+import type { InvoiceLineEdit, InvoiceLineEditable } from '../portal/invoice-line-edits';
 import { periodForCadence, type BillingCadence } from '@ja/billing-engine';
 import type { openPortalRepository } from './portal-repository';
 import { personDisplayName } from '../portal/display-name';
@@ -136,7 +143,17 @@ export type QuickInvoiceGroup = {
    * 2026-11-29): listed as "Extras not billed yet".
    */
   notBilledYet?: boolean;
-};
+} & Partial<InvoiceLineEditable>;
+
+/** One printed row of the "one line per hour type" layout, editable on New invoice. */
+export type QuickInvoiceHourTypeRow = {
+  label: string;
+  hoursLabel?: string;
+  quantity: number;
+  unit: string;
+  rate: string;
+  amount: string;
+} & InvoiceLineEditable;
 
 /**
  * Per person: which parts this invoice can bill, and which the user left out (owner request
@@ -170,6 +187,8 @@ export type QuickInvoiceOverrides = {
     removeNights?: number;
     reason: string;
   }>;
+  /** Rows edited on this screen (see invoice-line-edits.ts); absent when none. */
+  lines?: InvoiceLineEdit[];
 };
 
 export type QuickInvoicePreview = {
@@ -181,7 +200,7 @@ export type QuickInvoicePreview = {
   periodEnd: string;
   mode: 'period' | 'selection';
   currency: string;
-  hourTypeRows?: { label: string; hoursLabel?: string; quantity: number; unit: string; rate: string; amount: string }[];
+  hourTypeRows?: QuickInvoiceHourTypeRow[];
   defaultLineGrouping?: 'worker' | 'detailed' | 'hour_type';
   groups: QuickInvoiceGroup[];
   subtotalMinor: string;
@@ -228,8 +247,8 @@ export type QuickInvoicePreview = {
   hourRecords?: (Pick<InvoiceCompositionSource, 'id' | 'workerId' | 'workerName' | 'date' | 'minutes' | 'category' | 'summary' | 'approvalState' | 'financeAccepted' | 'billabilityState' | 'billingState' | 'invoicedOutside' | 'containingInvoice'> & { repeatLines: { invoiceId: string; revision: number; lineId: string; description: string; amountMinor: string }[] })[];
   rateSources?: { workerId:string; name:string; date:string; category?:string }[];
   components?: QuickInvoicePersonComponents[];
-  /** People whose hours / expenses are left out (echoed). */
-  leaveOut?: { hours: string[]; expenses: string[] } | null;
+  /** People whose hours / expenses, and rows (their records), left out (echoed). */
+  leaveOut?: { hours: string[]; expenses: string[]; sources?: string[] } | null;
   /** Tax profiles the invoice may use (issuer + currency of the stream). */
   taxOptions: Array<{ id: string; name: string; basisPoints: number }>;
   /** The stream's own tax profile (null: none). */
@@ -321,7 +340,7 @@ export type QuickInvoiceSplit = {
 
 export type QuickInvoiceProjection = {
   state: 'ready' | 'blocked' | 'empty' | 'existing';
-  hourTypeRows?: { label: string; hoursLabel?: string; quantity: number; unit: string; rate: string; amount: string }[];
+  hourTypeRows?: QuickInvoiceHourTypeRow[];
   defaultLineGrouping?: 'worker' | 'detailed' | 'hour_type';
   groups: QuickInvoiceGroup[];
   subtotalMinor: string;
@@ -979,6 +998,7 @@ function groupLines(
     unitPriceMinor: string;
     subtotalMinor: string;
     sourceType: string;
+    sourceId?: string;
     snapshotJson: string | null;
   }>,
 ): QuickInvoiceGroup[] {
@@ -1006,7 +1026,11 @@ function groupLines(
         String(snapshot.commercialCategory ?? snapshot.category ?? 'regular'),
       );
       const unit = String(snapshot.customerBillingUnit ?? 'hourly');
-      key = `labor:${worker}:${category}:${unit}:${line.unitPriceMinor}`;
+      // A row edited on this screen stays one row of its own, under its original key.
+      const marker = lineRowEdit(line);
+      const edited = marker && marker.layout !== 'hour_type' ? marker : null;
+      key = edited ? `labor-edit:${edited.id}` : `labor:${worker}:${category}:${unit}:${line.unitPriceMinor}`;
+      const edit = editEcho(edited);
       group = {
         kind: 'labor',
         label: personDisplayName(names.get(worker)) || '—',
@@ -1021,6 +1045,11 @@ function groupLines(
         workedMinutes: 0,
         overrideRate: false,
         overrideHours: false,
+        editKey: edited?.key ?? invoiceLineEditKeys(line).worker,
+        sourceIds: [],
+        workerCount: 1,
+        description: '',
+        ...(edit ? { edit } : {}),
       };
     } else if (line.sourceType === 'expense') {
       key = `expense:${line.description}:${groups.size}`;
@@ -1097,6 +1126,11 @@ function groupLines(
         Number(snapshot.workedMinutes ?? snapshot.commercialSliceMinutes ?? snapshot.minutes ?? 0);
       if (snapshot.overrideRateMinor !== undefined) current.overrideRate = true;
       if (snapshot.overrideBilledMinutes !== undefined) current.overrideHours = true;
+      const marker = lineRowEdit(line);
+      if (marker?.rateMinor !== undefined) current.overrideRate = true;
+      if (marker?.billedMinutes !== undefined) current.overrideHours = true;
+      if (current.sourceIds && line.sourceId && !current.sourceIds.includes(line.sourceId))
+        current.sourceIds = [...current.sourceIds, line.sourceId].sort();
     }
     if (line.sourceType === 'billing_adjustment')
       current.minutes += Number(snapshot.topUpMinutes ?? 0);
@@ -1173,7 +1207,15 @@ export type QuickInvoiceInput = {
    * People whose hours / expenses are left out of this invoice (owner request 2026-11-25).
    * Their records are not selected, so they stay open for a later invoice.
    */
-  leaveOut?: { hours: readonly string[]; expenses: readonly string[] } | null;
+  leaveOut?: {
+    hours: readonly string[];
+    expenses: readonly string[];
+    /**
+     * Records (composition source ids: time, minimum_top_up, expense) of rows removed on this
+     * screen (owner request 2026-12-08). Not selected, so they stay open for a later invoice.
+     */
+    sources?: readonly string[];
+  } | null;
   /**
    * Expenses on a separate invoice or on this one (owner request 2026-11-26): 'setting' = the
    * project's setting (its streams, else the client default). Absent: the project's current
@@ -1193,8 +1235,10 @@ function leftOutSource(input: QuickInvoiceInput) {
   const hours = new Set(input.leaveOut?.hours ?? []);
   const expenses = new Set(input.leaveOut?.expenses ?? []);
   const excluded = new Set(input.excludedExpenseIds ?? []);
-  if (!hours.size && !expenses.size && !excluded.size) return null;
+  const sources = new Set(input.leaveOut?.sources ?? []);
+  if (!hours.size && !expenses.size && !excluded.size && !sources.size) return null;
   return (source: InvoiceCompositionSource) =>
+    sources.has(source.id) ||
     ((source.type === 'time' || source.type === 'minimum_top_up') && hours.has(source.workerId)) ||
     (source.type === 'expense' && (expenses.has(source.workerId) || excluded.has(source.id)));
 }
@@ -1203,7 +1247,8 @@ function hasOverrides(input: QuickInvoiceInput): boolean {
   const value = input.overrides;
   return Boolean(
     value &&
-      ((value.people?.length ?? 0) > 0 || value.tax || value.purchaseNo?.trim() || (value.extras?.length ?? 0) > 0),
+      ((value.people?.length ?? 0) > 0 || value.tax || value.purchaseNo?.trim() || (value.extras?.length ?? 0) > 0 ||
+        (value.lines?.length ?? 0) > 0),
   );
 }
 
@@ -1236,7 +1281,94 @@ function normalizedOverrides(input: QuickInvoiceInput): QuickInvoiceOverrides | 
           })),
         }
       : {}),
+    ...(value.lines?.length ? { lines: echoedLineEdits(value.lines) } : {}),
   };
+}
+
+/** The row edits as the engine reads them, echoed so the screen sends them back unchanged. */
+function echoedLineEdits(lines: NonNullable<InvoiceOverrideInput['lines']>): InvoiceLineEdit[] {
+  let resolved: ReturnType<typeof resolveLineEdits>;
+  try {
+    resolved = resolveLineEdits(lines);
+  } catch (error) {
+    throw new ValidationError(error instanceof Error ? error.message : 'Invoice line change is invalid');
+  }
+  return describeLineEdits(resolved);
+}
+
+/** The applied edit of a stored line, echoed on its row (absent: not edited). */
+function editEcho(marker: InvoiceLineRowEdit | null | undefined): InvoiceLineEditable['edit'] {
+  if (!marker) return undefined;
+  const edit = {
+    ...(marker.description ? { description: marker.description } : {}),
+    ...(marker.rateMinor !== undefined ? { rateMinor: String(marker.rateMinor) } : {}),
+    ...(marker.billedMinutes !== undefined ? { billedMinutes: Number(marker.billedMinutes) } : {}),
+  };
+  return Object.keys(edit).length ? edit : undefined;
+}
+
+type EngineLine = {
+  description: string;
+  quantityNumerator: number;
+  quantityDenominator: number;
+  unitPriceMinor: string;
+  subtotalMinor: string;
+  sourceType: string;
+  sourceId: string;
+  snapshotJson: string | null;
+};
+
+/**
+ * "One line per hour type" rows exactly as the invoice prints them (same grouping function),
+ * each with its edit key, the records it adds up and the edit applied to it.
+ */
+function hourTypeRowsOf(lines: readonly EngineLine[]): QuickInvoiceHourTypeRow[] {
+  const time = lines.filter((line) => line.sourceType === 'time');
+  return groupInvoiceLinesByHourType(time).map((row) => {
+    const grouped = row.groupedLineCount !== undefined;
+    const marker = (grouped ? (row.rowEdit as InvoiceLineRowEdit | undefined) : lineRowEdit(row)) ?? null;
+    const unit = String(row.customerBillingUnit ?? parseSnapshot(row.snapshotJson).customerBillingUnit ?? 'hourly');
+    const rate = String(row.unit_price_minor ?? row.unitPriceMinor);
+    const hoursLabel = typeof row.hoursLabel === 'string' ? row.hoursLabel : undefined;
+    const sourceIds = grouped
+      ? ((row.groupSourceIds as string[] | undefined) ?? [])
+      : [String(row.sourceId ?? row.source_id ?? '')].filter(Boolean);
+    const workers = grouped
+      ? ((row.groupWorkerIds as string[] | undefined) ?? []).length
+      : parseSnapshot(row.snapshotJson).worker_id ? 1 : 0;
+    const description = String(row.description);
+    const edit = editEcho(marker);
+    return {
+      label: description,
+      // An edited description is printed as typed: the screen shows `label`, not the hour type.
+      ...(hoursLabel && !edit?.description ? { hoursLabel } : {}),
+      quantity: Number(row.quantity_numerator ?? row.quantityNumerator) / Number(row.quantity_denominator ?? row.quantityDenominator),
+      unit,
+      rate,
+      amount: String(row.subtotal_minor ?? row.subtotalMinor),
+      editKey: marker?.key ?? (grouped ? hourTypeEditKey(hoursLabel ?? '', unit, rate) : invoiceLineEditKeys(row).detailed),
+      sourceIds: [...new Set(sourceIds)].sort(),
+      workerCount: workers,
+      description,
+      ...(edit ? { edit } : {}),
+    };
+  });
+}
+
+/** Printed text of each composer labor group: the "one line per worker" row it is part of. */
+function withLaborDescriptions(groups: QuickInvoiceGroup[], lines: readonly EngineLine[]): QuickInvoiceGroup[] {
+  const printed = groupInvoiceLinesByWorker(lines.filter((line) => line.sourceType === 'time')).map((row) => ({
+    description: String(row.description ?? ''),
+    sourceIds: row.groupedLineCount !== undefined
+      ? ((row.groupSourceIds as string[] | undefined) ?? [])
+      : [String(row.sourceId ?? row.source_id ?? '')],
+  }));
+  return groups.map((group) => {
+    if (group.kind !== 'labor' || !group.sourceIds) return group;
+    const mine = new Set(group.sourceIds);
+    const row = printed.find((candidate) => candidate.sourceIds.length && candidate.sourceIds.every((id) => mine.has(id)));
+    return { ...group, description: group.edit?.description ?? row?.description ?? group.label };
+  });
 }
 
 type Computed = {
@@ -1820,15 +1952,8 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
       currency: dryRun.totals.currency,
       defaultLineGrouping: invoice.line_grouping === 'hour_type' || invoice.line_grouping === 'detailed'
         ? invoice.line_grouping : 'worker',
-      hourTypeRows: groupInvoiceLinesByHourType(dryRun.lines.filter(line => line.sourceType === 'time')).map(line => ({
-        label: String(line.description),
-        hoursLabel: typeof line.hoursLabel === 'string' ? line.hoursLabel : undefined,
-        quantity: Number(line.quantity_numerator ?? line.quantityNumerator) / Number(line.quantity_denominator ?? line.quantityDenominator),
-        unit: String(line.customerBillingUnit ?? parseSnapshot(line.snapshotJson).customerBillingUnit ?? 'hourly'),
-        rate: String(line.unit_price_minor ?? line.unitPriceMinor),
-        amount: String(line.subtotal_minor ?? line.subtotalMinor),
-      })),
-      groups: withWorkedMinutes(groupLines(context, dryRun.lines), dryRun.overrides),
+      hourTypeRows: hourTypeRowsOf(dryRun.lines),
+      groups: withLaborDescriptions(withWorkedMinutes(groupLines(context, dryRun.lines), dryRun.overrides), dryRun.lines),
       subtotalMinor: dryRun.totals.subtotalMinor,
       taxMinor: dryRun.totals.taxMinor,
       totalMinor: dryRun.totals.totalMinor,
@@ -2637,7 +2762,11 @@ function compute(context: Context, input: QuickInvoiceInput): Computed {
         ])).values()],
       components: personComponents(input, preview, inventory),
       leaveOut: input.leaveOut
-        ? { hours: [...input.leaveOut.hours], expenses: [...input.leaveOut.expenses] }
+        ? {
+            hours: [...input.leaveOut.hours],
+            expenses: [...input.leaveOut.expenses],
+            ...(input.leaveOut.sources?.length ? { sources: [...input.leaveOut.sources] } : {}),
+          }
         : null,
       ...taxChoices(context, stream?.id ?? null),
       split,

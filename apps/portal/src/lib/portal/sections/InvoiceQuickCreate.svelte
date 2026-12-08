@@ -55,6 +55,9 @@
   import InvoiceRepeatCharge from './InvoiceRepeatCharge.svelte';
   import type { QuickInvoicePreview } from '../../server/billing-quick-invoice';
   import InvoiceWorkerRates from './InvoiceWorkerRates.svelte';
+  import InvoiceLineEditor, { type InvoiceLineEditorResult } from './InvoiceLineEditor.svelte';
+  import type { InvoiceLineEdit, InvoiceLineEditable } from '$lib/portal/invoice-line-edits';
+  import { invoiceLineEditFormat, type InvoiceLineEditCopyKey } from '$lib/portal/invoice-line-edit-copy';
   import ProjectInvoiceExtraPicker from './ProjectInvoiceExtraPicker.svelte';
   import QuickInvoiceAttention, {
     type AttentionClient,
@@ -142,13 +145,22 @@
     taxMinor: string;
     totalMinor: string;
     sourceCount: number;
-  hourTypeRows?: { label: string; hoursLabel?: string; quantity: number; unit: string; rate: string; amount: string }[];
+  hourTypeRows?: HourTypeRow[];
   defaultLineGrouping?: 'worker' | 'detailed' | 'hour_type';
     groups: Group[];
     warnings: Warning[];
     provisionalNumber: string | null;
     existingInvoice: { id: string; state: string; number: string | null } | null;
   };
+  /** One line per hour type (preview.hourTypeRows) plus the per-line edit fields. */
+  type HourTypeRow = {
+    label: string;
+    hoursLabel?: string;
+    quantity: number;
+    unit: string;
+    rate: string;
+    amount: string;
+  } & Partial<InvoiceLineEditable>;
   type Warning = {
     code: string;
     severity: 'blocker' | 'excluded' | 'issue' | 'info';
@@ -181,7 +193,7 @@
     /** Days (YYYY-MM-DD) or months (YYYY-MM) the extras line charges. */
     unitList?: string[];
     notBilledYet?: boolean;
-  };
+  } & Partial<InvoiceLineEditable>;
   type ComponentPart = { available: boolean; included: boolean };
   type PersonComponents = {
     workerId: string;
@@ -219,6 +231,8 @@
     tax: { mode: 'profile'; taxProfileId: string } | { mode: 'exempt' } | null;
     purchaseNo: string | null;
     extras?: ExtraDaysAdjustment[];
+    /** Per-line edits (description / hours / rate) keyed by the row's editKey, all layouts. */
+    lines?: InvoiceLineEdit[];
   };
   type Entry = { ref: { type: 'time'; id: string; version: number }; date: string; minutes: number; state: string; summary: string };
   type Preview = {
@@ -233,7 +247,7 @@
     periodEnd: string;
     mode: 'period' | 'selection';
     currency: string;
-  hourTypeRows?: { label: string; hoursLabel?: string; quantity: number; unit: string; rate: string; amount: string }[];
+  hourTypeRows?: HourTypeRow[];
   defaultLineGrouping?: 'worker' | 'detailed' | 'hour_type';
     groups: Group[];
     subtotalMinor: string;
@@ -286,7 +300,7 @@
     };
     projected: {
       state: string;
-    hourTypeRows?: { label: string; hoursLabel?: string; quantity: number; unit: string; rate: string; amount: string }[];
+    hourTypeRows?: HourTypeRow[];
   defaultLineGrouping?: 'worker' | 'detailed' | 'hour_type';
     groups: Group[];
       subtotalMinor: string;
@@ -474,11 +488,13 @@
   const noOverrides = (): Overrides => ({ people: [], tax: null, purchaseNo: null });
   let overrides = $state<Overrides>(noOverrides());
   /** People whose hours / expenses are left out of this invoice (they stay open). */
-  let leaveOut = $state<{ hours: string[]; expenses: string[] }>({ hours: [], expenses: [] });
+  let leaveOut = $state<{ hours: string[]; expenses: string[]; sources?: string[] }>({ hours: [], expenses: [] });
   const x = (key: AssignmentExtrasCopyKey, params: Record<string, string | number> = {}) =>
     extrasText(locale, key, params);
-  function leaveOutPayload(): { hours: string[]; expenses: string[] } | null {
-    return leaveOut.hours.length || leaveOut.expenses.length ? leaveOut : null;
+  function leaveOutPayload(): { hours: string[]; expenses: string[]; sources?: string[] } | null {
+    const sources = leaveOut.sources ?? [];
+    if (!leaveOut.hours.length && !leaveOut.expenses.length && !sources.length) return null;
+    return { hours: leaveOut.hours, expenses: leaveOut.expenses, ...(sources.length ? { sources } : {}) };
   }
   const PARTS: ReadonlyArray<readonly [ComponentKey, AssignmentExtrasCopyKey]> = [
     ['hours', 'componentHours'],
@@ -753,7 +769,9 @@
     const left = leaveOutPayload();
     if (left) params.set('leaveOut', JSON.stringify(left));
     try {
-      const response = repeatCharges.length || includedExpenses.length || excludedExpenses.length
+      // Line edits and removed rows carry record ids: POST keeps them out of the URL (header limits).
+      const response = repeatCharges.length || includedExpenses.length || excludedExpenses.length ||
+        sent?.lines?.length || left?.sources?.length
         ? await fetch(api, {
             method: 'POST',
             signal: current.signal,
@@ -1222,12 +1240,14 @@
   function overridesPayload(): Overrides | null {
     const po = purchaseNo.trim() || overrides.purchaseNo;
     const extras = overrides.extras ?? [];
-    if (!overrides.people.length && !overrides.tax && !po && !extras.length) return null;
+    const lines = activeLineEdits();
+    if (!overrides.people.length && !overrides.tax && !po && !extras.length && !lines.length) return null;
     return {
       people: overrides.people,
       tax: overrides.tax,
       purchaseNo: po || null,
       ...(extras.length ? { extras } : {}),
+      ...(lines.length ? { lines } : {}),
     };
   }
 
@@ -1245,8 +1265,10 @@
           tax: echoed.tax,
           purchaseNo: overrides.purchaseNo,
           ...(echoed.extras?.length ? { extras: echoed.extras.map((item) => ({ ...item })) } : {}),
+          // Line edits stay as the composer keeps them (all layouts; only the current one is sent).
+          ...(overrides.lines?.length ? { lines: overrides.lines } : {}),
         }
-      : { ...noOverrides(), purchaseNo: overrides.purchaseNo };
+      : { ...noOverrides(), purchaseNo: overrides.purchaseNo, ...(overrides.lines?.length ? { lines: overrides.lines } : {}) };
     lastGoodOverrides = JSON.parse(JSON.stringify(overrides)) as Overrides;
   }
 
@@ -1257,6 +1279,7 @@
     lastGoodOverrides = null;
     overrideError = '';
     editing = '';
+    clearLineEdits();
   }
 
   function setPersonOverride(workerId: string, category: string | null, patch: Partial<PersonOverride>): void {
@@ -1396,6 +1419,13 @@
         }
       }
       // Any invoice-only change for this line is superseded by the corrected record.
+      if (group.editKey) {
+        const bucket = lineBucket(lineGrouping);
+        overrides = {
+          ...overrides,
+          lines: (overrides.lines ?? []).filter((item) => !(item.key === group.editKey && lineBucket(item.layout) === bucket)),
+        };
+      }
       setPersonOverride(group.workerId, group.category ?? null, {
         rate: undefined,
         rateMinor: undefined,
@@ -1422,6 +1452,291 @@
     editing = '';
     await loadPreview();
   }
+
+  // ---- Per-line edits on the composer (owner request 2026-12-08) ----
+  // Every hours row (one per hour type, per worker, per day and worker) can change its
+  // description, hours, rate or amount for this invoice, or be removed (its records stay open).
+  type LineLayout = InvoiceLineEdit['layout'];
+  /** One editable row as the composer shows it, whatever the layout. */
+  type EditableLine = {
+    /** `${bucket}|${editKey}`; the editor / focus target of the row. */
+    id: string;
+    /** editKey from the preview ('' = an engine without line edits: person override fallback). */
+    key: string;
+    name: string;
+    description: string;
+    minutes: number;
+    rateMinor: string;
+    amountMinor: string;
+    hourly: boolean;
+    unitLabel: string;
+    workerCount: number;
+    sourceIds: string[];
+    quantityText: string;
+    edited: boolean;
+    group?: Group;
+  };
+  const li = (key: InvoiceLineEditCopyKey, params: Record<string, string | number> = {}) =>
+    invoiceLineEditFormat(locale, key, params);
+  /** Worker and day layouts show the same rows here (labor groups), so they share their edits. */
+  const lineBucket = (layout: LineLayout): 'hour_type' | 'labor' => (layout === 'hour_type' ? 'hour_type' : 'labor');
+  /** Values of a row before its first edit on this page (to tell what changed). */
+  let lineOriginals = $state<Record<string, { description: string; minutes: number; rateMinor: string }>>({});
+  /** Rows removed from this invoice (their sources travel in leaveOut.sources). */
+  let removedLines = $state<Array<{ id: string; name: string; detail: string; amountMinor: string; sourceIds: string[] }>>([]);
+  let lineSaving = $state(false);
+  let lineEditError = $state('');
+  /** A message under one row (e.g. "the only line left"), or '__all' under the hours rows. */
+  let lineNotice = $state<{ id: string; text: string } | null>(null);
+
+  /** Line edits of the layout on screen, sent with every preview / create / issue. */
+  function activeLineEdits(): InvoiceLineEdit[] {
+    const bucket = lineBucket(lineGrouping);
+    return (overrides.lines ?? [])
+      .filter((line) => lineBucket(line.layout) === bucket)
+      .map((line) => ({ ...line, layout: lineGrouping }));
+  }
+  function lineEditOf(key: string): InvoiceLineEdit | undefined {
+    if (!key) return undefined;
+    const bucket = lineBucket(lineGrouping);
+    return overrides.lines?.find((line) => line.key === key && lineBucket(line.layout) === bucket);
+  }
+  function clearLineEdits(): void {
+    lineOriginals = {};
+    removedLines = [];
+    lineEditError = '';
+    lineNotice = null;
+  }
+  const hourTypeName = (row: HourTypeRow) =>
+    row.hoursLabel ? lg(row.hoursLabel as InvoiceLineGroupingCopyKey) : row.label;
+  const unitText = (unit: string) => translateControlledValue(locale, 'billingStream', unit);
+
+  function hourTypeLine(row: HourTypeRow): EditableLine | null {
+    if (!row.editKey) return null;
+    const hourly = row.unit === 'hourly';
+    const minutes = Math.round(row.quantity * 60);
+    const edited = Boolean(lineEditOf(row.editKey) || row.edit);
+    const name = edited && row.description ? row.description : hourTypeName(row);
+    return {
+      id: `hour_type|${row.editKey}`,
+      key: row.editKey,
+      name,
+      description: name,
+      minutes,
+      rateMinor: row.rate,
+      amountMinor: row.amount,
+      hourly,
+      unitLabel: unitText(row.unit),
+      workerCount: row.workerCount ?? 1,
+      sourceIds: row.sourceIds ?? [],
+      quantityText: hourly ? `${hours(minutes)} h` : `${row.quantity} ${unitText(row.unit)}`,
+      edited,
+    };
+  }
+
+  function laborLine(group: Group): EditableLine | null {
+    const hourly = group.unit === 'hourly';
+    if (!hourly && !group.units) return null;
+    if (!group.editKey && !(hourly && group.workerId)) return null;
+    const key = group.editKey ?? '';
+    const minutes = hourly ? group.minutes : Math.round((group.units ?? 0) * 60);
+    const edited = Boolean(lineEditOf(key) || group.edit);
+    return {
+      id: key ? `labor|${key}` : `person|${lineKey(group)}`,
+      key,
+      name: edited && group.description ? group.description : group.label,
+      description: group.description || group.label,
+      minutes,
+      rateMinor: group.unitPriceMinor ?? '0',
+      amountMinor: group.amountMinor,
+      hourly,
+      unitLabel: group.unit ? unitText(group.unit) : '',
+      workerCount: group.workerCount ?? 1,
+      sourceIds: group.sourceIds ?? [],
+      quantityText: hourly ? `${hours(minutes)} h` : `${group.units} ${group.unit ? unitText(group.unit) : ''}`,
+      edited,
+      group,
+    };
+  }
+
+  /** Every editor of a row opens under it; focus comes back to the row's Edit button. */
+  function openHourTypeLine(line: EditableLine): void {
+    lineEditError = '';
+    lineNotice = null;
+    editing = editing === line.id ? '' : line.id;
+  }
+  function openLaborLine(line: EditableLine): void {
+    lineEditError = '';
+    lineNotice = null;
+    if (line.group) openLine(line.group);
+  }
+  async function closeLineEditor(id: string): Promise<void> {
+    editing = '';
+    lineEditError = '';
+    await tick();
+    quickRoot?.querySelector<HTMLElement>(`[data-line-edit-open="${CSS.escape(id)}"]`)?.focus();
+  }
+
+  async function applyLineEdit(line: EditableLine, result: InvoiceLineEditorResult): Promise<void> {
+    if (lineSaving) return;
+    const workerId = line.group?.workerId;
+    const category = line.group?.category ?? null;
+    const before = { overrides: JSON.parse(JSON.stringify(overrides)) as Overrides, originals: lineOriginals };
+    if (!line.key) {
+      // Engine without line edits: the rate / hours of this person's line, as before.
+      if (!workerId) return;
+      setPersonOverride(workerId, category, {
+        ...(result.rateMinor !== line.rateMinor ? { rate: undefined, rateMinor: result.rateMinor } : {}),
+        ...(line.hourly && result.minutes !== line.minutes ? { billedHours: undefined, billedMinutes: result.minutes } : {}),
+      });
+    } else {
+      const existing = lineEditOf(line.key);
+      const original =
+        lineOriginals[line.id] ??
+        (existing ? null : { description: line.description.trim(), minutes: line.minutes, rateMinor: line.rateMinor });
+      const base = original ?? { description: line.description.trim(), minutes: line.minutes, rateMinor: line.rateMinor };
+      const next: InvoiceLineEdit = {
+        // Edited before this page knew the original values: keep the earlier changes.
+        ...(original ? {} : existing),
+        key: line.key,
+        layout: lineGrouping,
+        sourceIds: existing?.sourceIds?.length ? existing.sourceIds : line.sourceIds,
+      };
+      if (original) {
+        if (result.description !== original.description) next.description = result.description;
+        if (result.rateMinor !== original.rateMinor) next.rateMinor = result.rateMinor;
+        if (line.hourly && result.minutes !== original.minutes) next.billedMinutes = result.minutes;
+      } else {
+        if (result.description !== base.description) next.description = result.description;
+        if (result.rateMinor !== base.rateMinor) next.rateMinor = result.rateMinor;
+        if (line.hourly && result.minutes !== base.minutes) next.billedMinutes = result.minutes;
+      }
+      if (original && !lineOriginals[line.id]) lineOriginals = { ...lineOriginals, [line.id]: original };
+      const changed = next.description !== undefined || next.rateMinor !== undefined || next.billedMinutes !== undefined;
+      const bucket = lineBucket(lineGrouping);
+      const others = (overrides.lines ?? []).filter((item) => !(item.key === line.key && lineBucket(item.layout) === bucket));
+      overrides = { ...overrides, lines: changed ? [...others, next] : others };
+      // One change per field: the line edit replaces this person's invoice-only rate / hours.
+      if (workerId) {
+        setPersonOverride(workerId, category, {
+          ...(next.rateMinor !== undefined ? { rate: undefined, rateMinor: undefined } : {}),
+          ...(next.billedMinutes !== undefined ? { billedHours: undefined, billedMinutes: undefined } : {}),
+        });
+      }
+    }
+    lineSaving = true;
+    lineEditError = '';
+    await loadPreview();
+    lineSaving = false;
+    if (overrideError || previewFailed) {
+      lineEditError = li('editFailed', { reason: overrideError || t('previewFailed') });
+      if (previewFailed) {
+        overrides = before.overrides;
+        lineOriginals = before.originals;
+        void loadPreview();
+      }
+      return;
+    }
+    await closeLineEditor(line.id);
+  }
+
+  async function resetLineEdit(line: EditableLine): Promise<void> {
+    if (line.key) {
+      const bucket = lineBucket(lineGrouping);
+      overrides = {
+        ...overrides,
+        lines: (overrides.lines ?? []).filter((item) => !(item.key === line.key && lineBucket(item.layout) === bucket)),
+      };
+      const { [line.id]: _dropped, ...rest } = lineOriginals;
+      lineOriginals = rest;
+    }
+    if (line.group?.workerId && (line.group.overrideRate || line.group.overrideHours)) {
+      const clear = { rate: undefined, rateMinor: undefined, billedHours: undefined, billedMinutes: undefined };
+      setPersonOverride(line.group.workerId, line.group.category ?? null, clear);
+      setPersonOverride(line.group.workerId, null, clear);
+    }
+    editing = '';
+    lineNotice = null;
+    await loadPreview();
+    await tick();
+    quickRoot?.querySelector<HTMLElement>(`[data-line-edit-open="${CSS.escape(line.id)}"]`)?.focus();
+  }
+
+  /** Rows the invoice would keep if this one went (hours of the layout on screen, extras, expenses). */
+  function linesLeftWithout(): number {
+    const hourRows = lineGrouping === 'hour_type' && shown?.hourTypeRows ? shown.hourTypeRows.length : labor.length;
+    return hourRows - 1 + fees.length + expenses.length;
+  }
+
+  async function removeLine(line: EditableLine): Promise<void> {
+    if (!line.sourceIds.length || lineSaving) return;
+    if (linesLeftWithout() <= 0) {
+      lineNotice = { id: line.id, text: li('lastLine') };
+      return;
+    }
+    lineNotice = null;
+    // A record split over two rows (e.g. regular + overtime of one day) leaves with both.
+    const removing = new Set(line.sourceIds);
+    const visible = lineGrouping === 'hour_type' && shown?.hourTypeRows
+      ? shown.hourTypeRows.map((row) => hourTypeLine(row))
+      : labor.map((group) => laborLine(group));
+    const shared = visible
+      .filter((other): other is EditableLine => Boolean(other) && other!.id !== line.id)
+      .filter((other) => other.sourceIds.some((id) => removing.has(id)))
+      .map((other) => other.name);
+    const before = { leaveOut, removedLines };
+    removedLines = [
+      ...removedLines,
+      { id: line.id, name: line.name, detail: line.quantityText, amountMinor: line.amountMinor, sourceIds: line.sourceIds },
+    ];
+    leaveOut = { ...leaveOut, sources: [...new Set([...(leaveOut.sources ?? []), ...line.sourceIds])] };
+    if (editing === line.id || (line.group && editing === lineKey(line.group))) editing = '';
+    lineSaving = true;
+    await loadPreview();
+    lineSaving = false;
+    if (previewFailed || overrideError) {
+      const reason = overrideError || t('previewFailed');
+      leaveOut = before.leaveOut;
+      removedLines = before.removedLines;
+      overrideError = '';
+      await loadPreview();
+      lineNotice = { id: line.id, text: li('editFailed', { reason }) };
+      return;
+    }
+    if (shared.length) lineNotice = { id: '__all', text: li('removedShared', { names: shared.join(', ') }) };
+    await tick();
+    quickRoot?.querySelector<HTMLElement>(`[data-line-undo-remove="${CSS.escape(line.id)}"]`)?.focus();
+  }
+
+  async function undoRemoveLine(id: string): Promise<void> {
+    removedLines = removedLines.filter((row) => row.id !== id);
+    const keep = new Set(removedLines.flatMap((row) => row.sourceIds));
+    leaveOut = { ...leaveOut, sources: [...keep] };
+    lineNotice = null;
+    await loadPreview();
+    await tick();
+    quickRoot?.querySelector<HTMLElement>(`[data-line-edit-open="${CSS.escape(id)}"]`)?.focus();
+  }
+
+  /** "Invoice lines" changed: edits of the other layout wait (sent again when switched back). */
+  function changeLayout(next: 'worker' | 'detailed' | 'hour_type'): void {
+    const from = lineBucket(lineGrouping);
+    chosenLayout = next;
+    editing = '';
+    lineNotice = null;
+    lineEditError = '';
+    if (lineBucket(next) !== from && overrides.lines?.length) schedulePreview(0);
+  }
+  const otherLayoutEdits = $derived.by(() => {
+    const bucket = lineBucket(lineGrouping);
+    const waiting = (overrides.lines ?? []).filter((line) => lineBucket(line.layout) !== bucket);
+    if (!waiting.length) return null;
+    const layout = waiting[0]!.layout;
+    return {
+      count: waiting.length,
+      layout: lg(layout === 'hour_type' ? 'byType' : layout === 'detailed' ? 'byDay' : 'label'),
+    };
+  });
 
   function openTax(): void {
     if (editing === 'tax') {
@@ -1502,7 +1817,11 @@
   }
 
   const overrideCount = $derived(
-    overrides.people.length + (overrides.tax ? 1 : 0) + (overrides.extras?.length ?? 0),
+    overrides.people.length +
+      (overrides.tax ? 1 : 0) +
+      (overrides.extras?.length ?? 0) +
+      (overrides.lines?.filter((line) => lineBucket(line.layout) === lineBucket(lineGrouping)).length ?? 0) +
+      removedLines.length,
   );
 
   // R3 "Days on this invoice": add or remove per diem / allowance days.
@@ -1859,6 +2178,8 @@
   const lineGrouping = $derived(chosenLayout ?? shown?.defaultLineGrouping ?? 'worker');
   const labor = $derived(shown?.groups.filter((g) => g.kind === 'labor') ?? []);
   const fees = $derived(shown?.groups.filter((g) => g.kind === 'fee' && !g.notBilledYet) ?? []);
+  /** Line edit / remove buttons: off while anything re-prices or saves. */
+  const lineDisabled = $derived(previewLoading || creating || issuing || fixing || lineSaving);
   const lateExtras = $derived(shown?.groups.filter((g) => g.kind === 'fee' && g.notBilledYet) ?? []);
   const expenses = $derived(shown?.groups.filter((g) => g.kind === 'expense') ?? []);
   const blocking = $derived(preview?.attention.filter((item) => item.blocks !== 'none') ?? []);
@@ -2021,6 +2342,75 @@
       {/key}
     </section>
   {/if}
+{/snippet}
+
+{#snippet lineActions(line: EditableLine, expanded: boolean, open: () => void)}
+  <span class="quick-invoice__line-actions">
+    <button
+      type="button"
+      class="quick-invoice__line-action"
+      aria-expanded={expanded}
+      aria-label={li('editLine', { name: line.name })}
+      disabled={lineDisabled}
+      onclick={open}
+      data-line-edit-open={line.id}
+      data-quick-invoice-line-change
+    >
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"
+        ><path
+          d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        /></svg
+      >
+      <span>{li('edit')}</span>
+    </button>
+    {#if line.sourceIds.length}
+      <button
+        type="button"
+        class="quick-invoice__line-action quick-invoice__line-action--danger"
+        aria-label={li('removeLine', { name: line.name })}
+        disabled={lineDisabled}
+        onclick={() => removeLine(line)}
+        data-line-remove={line.id}
+      >
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"
+          ><path
+            d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          /></svg
+        >
+        <span>{li('remove')}</span>
+      </button>
+    {/if}
+  </span>
+{/snippet}
+
+{#snippet editedBadge(line: EditableLine)}
+  <span class="quick-invoice__edited" data-line-edited={line.id}>
+    <span class="quick-invoice__badge" data-quick-invoice-override>{li('editedBadge')}</span>
+    <button
+      type="button"
+      class="quick-invoice__linkbtn quick-invoice__reset"
+      aria-label={li('resetLine', { name: line.name })}
+      disabled={lineDisabled}
+      onclick={() => resetLineEdit(line)}
+      data-line-reset={line.id}>{li('reset')}</button
+    >
+  </span>
+{/snippet}
+
+{#snippet lineNoticeRow(text: string)}
+  <tr class="quick-invoice__edit-row">
+    <td colspan="2"><p class="quick-invoice__amber" role="alert" data-line-notice>{text}</p></td>
+  </tr>
 {/snippet}
 
 {#snippet streamSettingsLink()}
@@ -2530,7 +2920,7 @@
             {#if shown && labor.length}
               <fieldset class="quick-invoice__expchoice" data-quick-invoice-line-grouping disabled={creating || issuing}>
                 <label>{lg('title')}
-                  <select value={lineGrouping} onchange={(e) => chosenLayout = e.currentTarget.value as typeof lineGrouping} data-quick-invoice-line-layout>
+                  <select value={lineGrouping} onchange={(e) => changeLayout(e.currentTarget.value as typeof lineGrouping)} data-quick-invoice-line-layout>
                     <option value="hour_type">{lg('byType')}</option>
                     <option value="worker">{lg('label')}</option>
                     <option value="detailed">{lg('byDay')}</option>
@@ -2546,32 +2936,73 @@
             {#if shown}
               <table class="quick-invoice__lines" aria-label={t('lines')}>
                 <tbody>
-                  {#if labor.length}
+                  {#if labor.length || removedLines.length}
                     <tr class="quick-invoice__group-row"><th colspan="2">{t('hours')}</th></tr>
-                    {#each lineGrouping === 'hour_type' ? (shown.hourTypeRows ?? []) : [] as row}
-                      <tr data-quick-invoice-hour-type-row>
-                        <td><span class="quick-invoice__line-label">{row.hoursLabel ? lg(row.hoursLabel as InvoiceLineGroupingCopyKey) : row.label}</span>
+                    {#if otherLayoutEdits}
+                      <tr class="quick-invoice__edit-row">
+                        <td colspan="2">
+                          <p class="quick-invoice__muted" role="status" data-line-edit-layout-note>
+                            {li('layoutKept', { count: otherLayoutEdits.count, layout: otherLayoutEdits.layout })}
+                          </p>
+                        </td>
+                      </tr>
+                    {/if}
+                    {#each lineGrouping === 'hour_type' ? (shown.hourTypeRows ?? []) : [] as row, index (row.editKey ?? `hour-type-${index}`)}
+                      {@const line = shown === preview ? hourTypeLine(row) : null}
+                      <tr data-quick-invoice-hour-type-row data-line-id={line?.id}>
+                        <td><span class="quick-invoice__line-label">{line?.name ?? hourTypeName(row)}</span>
                           <small>{row.unit === 'hourly' ? hours(Math.round(row.quantity * 60)) + ' h' : row.quantity + ' ' + translateControlledValue(locale, 'billingStream', row.unit)} × {money(row.rate)}</small>
+                          {#if line?.edited}{@render editedBadge(line)}{/if}
+                          {#if line}{@render lineActions(line, editing === line.id, () => openHourTypeLine(line))}{/if}
                         </td>
                         <td class="quick-invoice__money">{money(row.amount)}</td>
                       </tr>
+                      {#if line && lineNotice?.id === line.id}{@render lineNoticeRow(lineNotice.text)}{/if}
+                      {#if line && editing === line.id}
+                        <tr class="quick-invoice__edit-row">
+                          <td colspan="2">
+                            <InvoiceLineEditor
+                              {locale}
+                              idPrefix={`quick-invoice-line-edit-${index}`}
+                              name={line.name}
+                              currency={preview.currency}
+                              unitLabel={line.unitLabel}
+                              hourly={line.hourly}
+                              description={line.description}
+                              minutes={line.minutes}
+                              rateMinor={line.rateMinor}
+                              workerCount={line.workerCount}
+                              saving={lineSaving}
+                              disabled={lineDisabled}
+                              error={lineEditError}
+                              money={(minor) => money(minor)}
+                              onApply={(result) => applyLineEdit(line, result)}
+                              onCancel={() => closeLineEditor(line.id)}
+                            />
+                          </td>
+                        </tr>
+                      {/if}
                     {/each}
                     {#each lineGrouping === 'hour_type' && shown.hourTypeRows ? [] : labor as group, index (index)}
                       {@const key = lineKey(group)}
-                      <tr data-quick-invoice-line={key}>
+                      {@const line = shown === preview && lineGrouping !== 'hour_type' ? laborLine(group) : null}
+                      <tr data-quick-invoice-line={key} data-line-id={line?.id}>
                         <td>
-                          <span class="quick-invoice__line-label">{group.label}</span>
+                          <span class="quick-invoice__line-label">{line?.name ?? group.label}</span>
                           <small
                             >{groupDetail(group)} · {hours(group.minutes)} h{#if group.unitPriceMinor}{` × ${money(group.unitPriceMinor)}`}{/if}{#if group.overrideHours && group.workedMinutes !== undefined}
                               {' '}· {quickInvoiceFormat(locale, 'lineWorked', { hours: hours(group.workedMinutes) })}{/if}</small
                           >
-                          {#if group.overrideRate || group.overrideHours}<span class="quick-invoice__badge" data-quick-invoice-override
+                          {#if line && (line.edited || group.overrideRate || group.overrideHours)}
+                            {@render editedBadge(line)}
+                          {:else if group.overrideRate || group.overrideHours}<span class="quick-invoice__badge" data-quick-invoice-override
                               >{t('invoiceOnlyBadge')}</span
                             >{/if}
+                          {#if line}{@render lineActions(line, editing === key, () => openLaborLine(line))}{/if}
                         </td>
                         <td class="quick-invoice__money">
                           {money(group.amountMinor)}
-                          {#if group.workerId && group.unit === 'hourly' && shown === preview}
+                          {#if !line && group.workerId && group.unit === 'hourly' && shown === preview}
                             <button
                               type="button"
                               class="quick-invoice__change"
@@ -2584,23 +3015,31 @@
                           {/if}
                         </td>
                       </tr>
+                      {#if line && lineNotice?.id === line.id}{@render lineNoticeRow(lineNotice.text)}{/if}
                       {#if editing === key}
                         <tr class="quick-invoice__edit-row">
                           <td colspan="2">
+                            <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
                             <div
                               class="quick-invoice__edit"
                               id={`quick-invoice-edit-${index}`}
                               role="group"
                               aria-label={quickInvoiceFormat(locale, 'lineChangeTitle', { name: group.label, detail: groupDetail(group) })}
+                              onkeydown={(event) => {
+                                if (event.key === 'Escape' && edit.scope === 'record') {
+                                  event.preventDefault();
+                                  void closeLineEditor(line?.id ?? '');
+                                }
+                              }}
                               data-quick-invoice-edit
                             >
-                              <fieldset class="quick-invoice__scope">
-                                <legend class="quick-invoice__sr">{t('lineChange')}</legend>
-                                <label
-                                  ><input type="radio" bind:group={edit.scope} value="invoice" data-quick-invoice-scope="invoice" />
-                                  <span><strong>{t('scopeInvoice')}</strong><small>{t('scopeInvoiceHelp')}</small></span></label
-                                >
-                                {#if preview.capabilities.canCorrectHours}
+                              {#if preview.capabilities.canCorrectHours && group.workerId && group.unit === 'hourly'}
+                                <fieldset class="quick-invoice__scope">
+                                  <legend class="quick-invoice__sr">{t('lineChange')}</legend>
+                                  <label
+                                    ><input type="radio" bind:group={edit.scope} value="invoice" data-quick-invoice-scope="invoice" />
+                                    <span><strong>{t('scopeInvoice')}</strong><small>{t('scopeInvoiceHelp')}</small></span></label
+                                  >
                                   <label
                                     ><input
                                       type="radio"
@@ -2613,83 +3052,139 @@
                                     />
                                     <span><strong>{t('scopeRecord')}</strong><small>{t('scopeRecordHelp')}</small></span></label
                                   >
-                                {/if}
-                              </fieldset>
-                              <div class="quick-invoice__edit-fields">
-                                <label class="quick-invoice__field"
-                                  ><span>{t('lineRate')} ({preview.currency}{t('perHour')})</span><input
-                                    type="text"
-                                    inputmode="decimal"
-                                    autocomplete="off"
-                                    bind:value={edit.rate}
-                                    data-quick-invoice-edit-rate
-                                  /></label
-                                >
-                                {#if edit.scope === 'invoice'}
+                                </fieldset>
+                              {/if}
+                              {#if edit.scope === 'invoice' && line}
+                                <InvoiceLineEditor
+                                  {locale}
+                                  idPrefix={`quick-invoice-line-edit-w${index}`}
+                                  name={line.name}
+                                  currency={preview.currency}
+                                  unitLabel={line.unitLabel}
+                                  hourly={line.hourly}
+                                  description={line.description}
+                                  allowDescription={Boolean(line.key)}
+                                  minutes={line.minutes}
+                                  rateMinor={line.rateMinor}
+                                  workerCount={line.workerCount}
+                                  workedText={group.workedMinutes !== undefined && group.workedMinutes !== group.minutes
+                                    ? quickInvoiceFormat(locale, 'lineWorked', { hours: hours(group.workedMinutes) })
+                                    : ''}
+                                  saving={lineSaving}
+                                  disabled={lineDisabled}
+                                  error={lineEditError}
+                                  money={(minor) => money(minor)}
+                                  onApply={(result) => applyLineEdit(line, result)}
+                                  onCancel={() => closeLineEditor(line.id)}
+                                />
+                              {:else}
+                                <div class="quick-invoice__edit-fields">
                                   <label class="quick-invoice__field"
-                                    ><span>{t('lineHours')}</span><input
+                                    ><span>{t('lineRate')} ({preview.currency}{t('perHour')})</span><input
                                       type="text"
                                       inputmode="decimal"
                                       autocomplete="off"
-                                      bind:value={edit.hours}
-                                      aria-describedby={`quick-invoice-worked-${index}`}
-                                      data-quick-invoice-edit-hours
-                                    /><small id={`quick-invoice-worked-${index}`}
-                                      >{quickInvoiceFormat(locale, 'lineWorked', { hours: hours(group.workedMinutes ?? group.minutes) })}</small
-                                    ></label
+                                      bind:value={edit.rate}
+                                      data-quick-invoice-edit-rate
+                                    /></label
                                   >
+                                  {#if edit.scope === 'invoice'}
+                                    <label class="quick-invoice__field"
+                                      ><span>{t('lineHours')}</span><input
+                                        type="text"
+                                        inputmode="decimal"
+                                        autocomplete="off"
+                                        bind:value={edit.hours}
+                                        aria-describedby={`quick-invoice-worked-${index}`}
+                                        data-quick-invoice-edit-hours
+                                      /><small id={`quick-invoice-worked-${index}`}
+                                        >{quickInvoiceFormat(locale, 'lineWorked', { hours: hours(group.workedMinutes ?? group.minutes) })}</small
+                                      ></label
+                                    >
+                                  {/if}
+                                </div>
+                                {#if edit.scope === 'record'}
+                                  {#if edit.loading}
+                                    <p class="quick-invoice__muted" role="status">{t('entriesLoading')}</p>
+                                  {:else}
+                                    <ul class="quick-invoice__entries">
+                                      {#each edit.entries as entry (entry.ref.id)}
+                                        <li>
+                                          <label class="quick-invoice__entry"
+                                            ><span>{dateText(entry.date)}{#if entry.summary}<small>{` · ${entry.summary}`}</small>{/if}</span><input
+                                              type="text"
+                                              inputmode="decimal"
+                                              autocomplete="off"
+                                              aria-label={quickInvoiceFormat(locale, 'entryHours', { date: dateText(entry.date) })}
+                                              bind:value={edit.entryHours[entry.ref.id]}
+                                              data-quick-invoice-entry-hours={entry.ref.id}
+                                            /><span aria-hidden="true">h</span></label
+                                          >
+                                        </li>
+                                      {/each}
+                                    </ul>
+                                    <label class="quick-invoice__field"
+                                      ><span>{t('correctionReason')}</span><textarea
+                                        rows="2"
+                                        maxlength="2000"
+                                        bind:value={edit.reason}
+                                        data-quick-invoice-correction-reason
+                                      ></textarea></label
+                                    >
+                                  {/if}
                                 {/if}
-                              </div>
-                              {#if edit.scope === 'record'}
-                                {#if edit.loading}
-                                  <p class="quick-invoice__muted" role="status">{t('entriesLoading')}</p>
-                                {:else}
-                                  <ul class="quick-invoice__entries">
-                                    {#each edit.entries as entry (entry.ref.id)}
-                                      <li>
-                                        <label class="quick-invoice__entry"
-                                          ><span>{dateText(entry.date)}{#if entry.summary}<small>{` · ${entry.summary}`}</small>{/if}</span><input
-                                            type="text"
-                                            inputmode="decimal"
-                                            autocomplete="off"
-                                            aria-label={quickInvoiceFormat(locale, 'entryHours', { date: dateText(entry.date) })}
-                                            bind:value={edit.entryHours[entry.ref.id]}
-                                            data-quick-invoice-entry-hours={entry.ref.id}
-                                          /><span aria-hidden="true">h</span></label
-                                        >
-                                      </li>
-                                    {/each}
-                                  </ul>
-                                  <label class="quick-invoice__field"
-                                    ><span>{t('correctionReason')}</span><textarea
-                                      rows="2"
-                                      maxlength="2000"
-                                      bind:value={edit.reason}
-                                      data-quick-invoice-correction-reason
-                                    ></textarea></label
+                                {#if edit.error}<p class="quick-invoice__error" role="alert">{edit.error}</p>{/if}
+                                <div class="quick-invoice__edit-actions">
+                                  <button
+                                    type="button"
+                                    class="primary-button"
+                                    disabled={edit.saving || previewLoading}
+                                    onclick={() => applyLine(group)}
+                                    data-quick-invoice-edit-apply>{edit.saving ? t('saving') : t('apply')}</button
                                   >
-                                {/if}
+                                  <button type="button" class="secondary-button" onclick={() => (line ? closeLineEditor(line.id) : (editing = ''))}>{t('cancel')}</button>
+                                  {#if group.overrideRate || group.overrideHours}
+                                    <button type="button" class="quick-invoice__linkbtn" onclick={() => undoLine(group)} data-quick-invoice-edit-undo
+                                      >{t('undoInvoiceChange')}</button
+                                    >
+                                  {/if}
+                                </div>
                               {/if}
-                              {#if edit.error}<p class="quick-invoice__error" role="alert">{edit.error}</p>{/if}
-                              <div class="quick-invoice__edit-actions">
-                                <button
-                                  type="button"
-                                  class="primary-button"
-                                  disabled={edit.saving || previewLoading}
-                                  onclick={() => applyLine(group)}
-                                  data-quick-invoice-edit-apply>{edit.saving ? t('saving') : t('apply')}</button
-                                >
-                                <button type="button" class="secondary-button" onclick={() => (editing = '')}>{t('cancel')}</button>
-                                {#if group.overrideRate || group.overrideHours}
-                                  <button type="button" class="quick-invoice__linkbtn" onclick={() => undoLine(group)} data-quick-invoice-edit-undo
-                                    >{t('undoInvoiceChange')}</button
-                                  >
-                                {/if}
-                              </div>
                             </div>
                           </td>
                         </tr>
                       {/if}
+                    {/each}
+                    {#if lineNotice?.id === '__all'}{@render lineNoticeRow(lineNotice.text)}{/if}
+                    {#each removedLines as removed (removed.id)}
+                      <tr class="quick-invoice__removed-row" data-line-removed={removed.id}>
+                        <td>
+                          <span class="quick-invoice__line-label">{li('removed', { name: removed.name })}</span>
+                          <small><span class="quick-invoice__struck">{removed.detail} · {money(removed.amountMinor)}</span> · {li('removedHelp')}</small>
+                        </td>
+                        <td class="quick-invoice__money">
+                          <button
+                            type="button"
+                            class="quick-invoice__line-action"
+                            aria-label={li('undoRemove', { name: removed.name })}
+                            disabled={lineDisabled}
+                            onclick={() => undoRemoveLine(removed.id)}
+                            data-line-undo-remove={removed.id}
+                          >
+                            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"
+                              ><path d="M9 14 4 9l5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><path
+                                d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                              /></svg
+                            >
+                            <span>{li('undo')}</span>
+                          </button>
+                        </td>
+                      </tr>
                     {/each}
                   {/if}
                   {#if fees.length}
@@ -3046,6 +3541,7 @@
                         overrides = { ...noOverrides(), purchaseNo: overrides.purchaseNo };
                         leaveOut = { hours: [], expenses: [] };
                         editing = '';
+                        clearLineEdits();
                         void loadPreview();
                       }}>{t('undoAll')}</button
                     >
@@ -3356,6 +3852,80 @@
 </div>
 
 <style>
+  .quick-invoice__line-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-left: -0.5rem;
+  }
+  .quick-invoice__line-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 0.5rem;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: none;
+    color: var(--ja-accent, #1d4ed8);
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: none;
+  }
+  .quick-invoice__line-action:hover:not(:disabled) {
+    border-color: var(--ja-border, #d8d6cc);
+    background: var(--ja-surface-muted, #f7f6f1);
+  }
+  .quick-invoice__money .quick-invoice__line-action {
+    margin-left: auto;
+  }
+  .quick-invoice__line-action:focus-visible {
+    outline: 2px solid var(--ja-accent, #1d4ed8);
+    outline-offset: 2px;
+  }
+  .quick-invoice__line-action:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .quick-invoice__line-action--danger {
+    color: var(--ja-danger, #b42318);
+  }
+  .quick-invoice__line-action[aria-expanded='true'] {
+    background: var(--ja-surface-muted, #f7f6f1);
+    border-color: var(--ja-accent, #1d4ed8);
+  }
+  .quick-invoice__edited {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .quick-invoice__edited .quick-invoice__badge {
+    margin-left: 0;
+  }
+  .quick-invoice__reset {
+    min-height: 32px;
+    padding: 0 0.4rem;
+    font-size: 0.8rem;
+  }
+  @media (max-width: 600px) {
+    .quick-invoice__reset {
+      min-height: 44px;
+    }
+    .quick-invoice__line-action span {
+      font-size: 0.8rem;
+    }
+  }
+  .quick-invoice__removed-row td {
+    color: var(--ja-text-muted, #6b6b62);
+    background: var(--ja-surface-muted, #f7f6f1);
+  }
+  .quick-invoice__removed-row td:first-child {
+    padding-left: 0.5rem;
+  }
   .quick-invoice__project-charges { text-align: start; font-weight: normal; white-space: normal; }
   .quick-invoice__project-charges > p { margin-block: .3rem; }
 

@@ -388,6 +388,7 @@ const REVIEWED_B5_MIGRATION_NAMES: Readonly<Record<number, string>> = {
   108: 'historical_overtime_coverage',
   109: 'expense_reimbursement_override',
   110: 'time_entry_hourly_rates',
+  111: 'owner_project_currency_change',
 };
 
 const MIGRATION_CONTRACT_VERSION = 'ja-migration-contract-v1';
@@ -396,7 +397,7 @@ const MIGRATION_CONTRACT_MANIFEST_RELATIVE_PATH = 'contracts/ja-b5-migration-con
 // startup.  The manifest is a release artifact: changing it without changing
 // this constant fails closed before any migration SQL can run.
 export const MIGRATION_CONTRACT_MANIFEST_SHA256 =
-  '8bf119ad297c9373c17e6f2e8b7b4b41dae918143a7a2522572f943164ec073c';
+  'ad722be49113f9a59bebbf6a03baf991cb7fc3e397c384350654a0f55995ab60';
 
 type MigrationContractEntry = Readonly<{
   version: number;
@@ -1273,6 +1274,21 @@ export type {
   InvoiceCompositionSourceRef,
 } from './domains/billing/invoice-composition.ts';
 export type { InvoiceOverrideInput } from './domains/billing/invoice-line-overrides.ts';
+export {
+  describeLineEdits,
+  hourTypeEditKey,
+  invoiceLineEditKeys,
+  lineMinutes,
+  lineRowEdit,
+  resolveLineEdits,
+  spreadLineMinutes,
+  workerEditKey,
+  type InvoiceLineEditInput,
+  type InvoiceLineEditKeys,
+  type InvoiceLineEditLayout,
+  type InvoiceLineRowEdit,
+  type ResolvedLineEdit,
+} from './domains/billing/invoice-line-edits.ts';
 export {
   LEAVE_OUT_COMPONENTS,
   billedHoursKey,

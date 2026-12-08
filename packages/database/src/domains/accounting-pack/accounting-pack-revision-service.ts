@@ -8,6 +8,7 @@ import { applyBasisPoints, hourlyRateForMinutes, money, type Currency } from '@j
 import { runImmediateTransaction } from '../../core/transaction.ts';
 import { EXTERNALLY_INVOICED_TIME_SQL } from '../owner/owner-time-external-mark.ts';
 import { currentInvoiceColumnSql } from '../billing/invoice-current-version.ts';
+import { projectCurrencyAtSql } from '../projects/project-currency-at.ts';
 import { canonicalJson as canonicalJsonValue, sha256 } from '../../core/canonical-json.ts';
 import {
   ensureCommand as writeFinanceCommand,
@@ -1125,20 +1126,20 @@ function validateAuthoritativeSourceItems(
     let row: DbRow | undefined;
     if (sourceType === 'time')
       row = rowFor(
-        `SELECT t.project_id,p.currency project_currency,t.version,t.work_date business_date,
+        `SELECT t.project_id,${projectCurrencyAtSql(sqlite,'p','t.work_date')} project_currency,t.version,t.work_date business_date,
                 t.project_timezone source_timezone
            FROM time_entry t JOIN project p ON p.id=t.project_id WHERE t.id=?`,
         sourceId,
       );
     else if (sourceType === 'expense')
       row = rowFor(
-        `SELECT e.project_id,p.currency project_currency,e.version,e.spent_on business_date
+        `SELECT e.project_id,${projectCurrencyAtSql(sqlite,'p','e.spent_on')} project_currency,e.version,e.spent_on business_date
            FROM expense e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
         sourceId,
       );
     else if (sourceType === 'milestone')
       row = rowFor(
-        `SELECT m.project_id,p.currency project_currency,m.version,
+        `SELECT m.project_id,${projectCurrencyAtSql(sqlite,'p','substr(COALESCE(m.due_on,m.approved_at,m.created_at),1,10)')} project_currency,m.version,
                 COALESCE(m.due_on,m.approved_at,m.created_at) business_date
            FROM project_milestone m JOIN project p ON p.id=m.project_id WHERE m.id=?`,
         sourceId,
@@ -1779,7 +1780,7 @@ function validateAuthoritativeSourceItems(
         `SELECT t.id,t.version,t.worker_id,t.project_id,t.category,t.activity_code,t.work_date,
                 t.minutes,t.approval_state,t.billability_state,
                 CAST(t.compensation_amount_minor AS TEXT) compensation_amount_minor,
-                t.project_timezone source_timezone,p.currency project_currency
+                t.project_timezone source_timezone,${projectCurrencyAtSql(sqlite,'p','t.work_date')} project_currency
            FROM time_entry t JOIN project p ON p.id=t.project_id
           WHERE t.work_date BETWEEN ? AND ?
             AND t.approval_state IN ('approved','locked','final')
@@ -1890,7 +1891,7 @@ function validateAuthoritativeSourceItems(
     sqlite
       .prepare(
         `SELECT e.id,e.project_id,e.spent_on,e.approval_state,e.who_paid,
-                COALESCE(e.billing_treatment,e.client_treatment) treatment,p.currency project_currency
+                COALESCE(e.billing_treatment,e.client_treatment) treatment,${projectCurrencyAtSql(sqlite,'p','e.spent_on')} project_currency
            FROM ${currentExpenseSql(sqlite)} e JOIN project p ON p.id=e.project_id
           WHERE e.spent_on BETWEEN ? AND ?
             AND e.approval_state IN ('approved','locked','final')
@@ -2053,7 +2054,7 @@ function validateAuthoritativeSourceItems(
       } else if (kind === 'time') {
         const row = rowFor(
           `SELECT t.version,t.worker_id,t.project_id,t.category,t.activity_code,t.work_date,
-                  t.minutes,t.approval_state,t.project_timezone source_timezone,p.currency project_currency
+                  t.minutes,t.approval_state,t.project_timezone source_timezone,${projectCurrencyAtSql(sqlite,'p','t.work_date')} project_currency
              FROM time_entry t JOIN project p ON p.id=t.project_id WHERE t.id=?`,
           sourceId,
         ) as TimeAuthorityRow | undefined;
@@ -2083,7 +2084,7 @@ function validateAuthoritativeSourceItems(
         }
       } else if (kind === 'expense') {
         const row = rowFor(
-          `SELECT e.version,e.project_id,p.currency project_currency,
+          `SELECT e.version,e.project_id,${projectCurrencyAtSql(sqlite,'p','e.spent_on')} project_currency,
                   CAST(e.project_currency_amount_minor AS TEXT) project_currency_amount_minor,
                   CAST(e.amount_minor AS TEXT) amount_minor,e.currency,e.spent_on,e.approval_state
              FROM ${currentExpenseSql(sqlite)} e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
@@ -2709,7 +2710,7 @@ function validateAuthoritativeSourceItems(
                     e.who_paid,${receiptReimbursementSql(sqlite)} receipt_reimbursement,
                     CAST(e.reimbursement_amount_minor AS TEXT) reimbursement_amount_minor,
                     COALESCE(e.billing_treatment,e.client_treatment) treatment,
-                    e.approval_state,p.currency project_currency
+                    e.approval_state,${projectCurrencyAtSql(sqlite,'p','e.spent_on')} project_currency
                FROM ${currentExpenseSql(sqlite)} e JOIN project p ON p.id=e.project_id WHERE e.id=?`,
             expenseId,
           );

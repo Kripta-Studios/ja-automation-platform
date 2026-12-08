@@ -3,6 +3,13 @@ import type { DatabaseSync } from 'node:sqlite';
 import { newId } from '@ja/domain';
 import type { ExtraItemKind } from '../commercial/extra-items.ts';
 import { MAX_ADJUSTED_QUANTITY, quantityFromUnits, quantityToken } from './invoice-nights.ts';
+import {
+  InvoiceLineEditValidationError,
+  lineEditsFromSnapshot,
+  resolveLineEdits,
+  type InvoiceLineEditInput,
+  type ResolvedLineEdit,
+} from './invoice-line-edits.ts';
 
 /**
  * Invoice-only overrides ("change for this invoice only"): a client rate and/or billed hours
@@ -28,6 +35,11 @@ export type InvoiceOverrideInput = Readonly<{
   purchaseNo?: string | null;
   /** Per diem / allowance days added to or removed from this invoice (R3), optional note. */
   extras?: ReadonlyArray<InvoiceExtraAdjustmentInput>;
+  /**
+   * Rows edited on the New invoice composer (description, billed hours, rate). Kept in the
+   * draft snapshot (`lineEdits`), not in `invoice_line_override`; see invoice-line-edits.ts.
+   */
+  lines?: ReadonlyArray<InvoiceLineEditInput>;
 }>;
 
 /**
@@ -101,6 +113,8 @@ export type ResolvedInvoiceOverrides = Readonly<{
   invoiceCreatedBy?: string;
   /** Absent or empty: no days adjustment (older callers, every invoice before R3). */
   extras?: readonly ResolvedExtraAdjustment[];
+  /** Absent or empty: no composer row edits. Not part of `hasInvoiceOverrides` (fingerprints). */
+  lines?: readonly ResolvedLineEdit[];
 }>;
 
 export const MAX_OVERRIDE_RATE_MINOR = 100_000_000n; // 1,000,000.00 per unit
@@ -261,7 +275,14 @@ export function resolveInvoiceOverrides(
       : null;
   people.sort((a, b) => a.workerId.localeCompare(b.workerId) || (a.category ?? '').localeCompare(b.category ?? ''));
   const extras = resolveExtraAdjustments(input.extras);
-  return { people, tax, purchaseNo, ...(extras.length ? { extras } : {}) };
+  let lines: ResolvedLineEdit[];
+  try {
+    lines = resolveLineEdits(input.lines);
+  } catch (error) {
+    if (error instanceof InvoiceLineEditValidationError) throw new InvoiceOverrideValidationError(error.message);
+    throw error;
+  }
+  return { people, tax, purchaseNo, ...(extras.length ? { extras } : {}), ...(lines.length ? { lines } : {}) };
 }
 
 type OverrideRow = {
@@ -302,10 +323,15 @@ export function loadInvoiceOverrides(
 ): ResolvedInvoiceOverrides | null {
   const rows = activeRows(sqlite, invoiceId);
   const extras = activeExtraAdjustments(sqlite, invoiceId);
-  if (!rows.length && !extras.length) return null;
+  const lines = lineEditsFromSnapshot(
+    (sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(invoiceId) as { snapshot_json?: unknown } | undefined)
+      ?.snapshot_json,
+  );
+  if (!rows.length && !extras.length && !lines.length) return null;
   const invoiceRow = rows.find((row) => row.target_kind === 'invoice');
   return {
     ...(extras.length ? { extras } : {}),
+    ...(lines.length ? { lines } : {}),
     people: rows
       .filter((row) => row.target_kind === 'person')
       .map((row) => ({

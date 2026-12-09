@@ -339,7 +339,10 @@ type DeliveryDocument = Readonly<{
   sha256: string;
   mediaType: string;
   content: Buffer;
+  /** The invoice's receipts second file (not counted as a project file in the text). */
+  receiptsOverflow?: boolean;
 }>;
+
 
 /**
  * Frozen files of an invoice e-mail, in payload order. The receipts second file of this exact
@@ -415,7 +418,10 @@ const readInvoiceEmailDocuments = (
       throw new PermanentDeliveryError('INVOICE_RECEIPTS_FILE_CHANGED', 'Invoice receipts file integrity mismatch');
     overflowBytes += content.length;
     overflowFiles.set(row.id, {
+      // Not a project file: the invoice text names it separately (core/email-preview.ts).
+      receiptsOverflow: true,
       filename,
+
       byteLength: content.length,
       sha256: row.sha256,
       mediaType: 'application/pdf',

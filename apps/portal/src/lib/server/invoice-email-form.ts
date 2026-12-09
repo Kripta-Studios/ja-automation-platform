@@ -7,7 +7,14 @@ import {
   type EmailDocumentSelection,
 } from '@ja/database';
 
+/**
+ * The database refusal (AccessDeniedError) when someone other than the owner presses "Send
+ * again" after an unclear delivery (packages/database invoice-email.ts). Actions show it as is.
+ */
+export const UNCLEAR_RESEND_OWNER_ONLY = 'Only the owner can send again after an unclear delivery.';
+
 /** "a@x.example,b@x.example" as posted by the confirmation dialog (no address contains a comma). */
+
 const addressList = (value: unknown): string[] =>
   String(value ?? '')
     .split(/[,\n]/u)
@@ -50,24 +57,32 @@ export function invoiceEmailDocumentSelection(
  * - `recipient`: one address (billing list, corrected invoice).
  * - `to` / `cc`: the send form's lists (comma separated, exactly as previewed); each
  *   address is queued as its own delivery in one transaction.
+ * - `resendNonce` (only from "Send again", after the person confirmed the e-mail once more):
+ *   a new delivery even for an address that already had this exact e-mail. Without it, the
+ *   same e-mail is not queued twice and its address comes back in `reusedTo`.
  */
 export function queueInvoiceEmailFromDialog(
   sqlite: DatabaseSync,
   principal: Principal,
   invoiceId: string,
   object: Record<string, unknown>,
-): { status: string; recipient: string; firstName?: string; more?: number } {
+): { status: string; recipient: string; firstName?: string; more?: number; reusedTo: string[] } {
   const emailConfirmed = object.emailConfirmed === 'true';
   const emailFingerprint = String(object.emailFingerprint ?? '');
   const documents = invoiceEmailDocumentSelection(object);
-  if (object.to === undefined)
-    return queueInvoiceEmail(sqlite, principal, {
+  const resendNonce =
+    typeof object.resendNonce === 'string' && object.resendNonce ? object.resendNonce : undefined;
+  if (object.to === undefined) {
+    const one = queueInvoiceEmail(sqlite, principal, {
       invoiceId,
       recipient: String(object.recipient ?? ''),
       emailConfirmed,
       emailFingerprint,
       ...(documents ? { documents } : {}),
+      ...(resendNonce ? { resendNonce } : {}),
     });
+    return { status: one.status, recipient: one.recipient, reusedTo: one.reused ? [one.recipient] : [] };
+  }
   const sent = queueInvoiceEmailToRecipients(sqlite, principal, {
     invoiceId,
     to: addressList(object.to),
@@ -75,6 +90,7 @@ export function queueInvoiceEmailFromDialog(
     emailConfirmed,
     emailFingerprint,
     ...(documents ? { documents } : {}),
+    ...(resendNonce ? { resendNonce } : {}),
   });
   const statuses = sent.deliveries.map((delivery) => delivery.status);
   return {
@@ -86,5 +102,7 @@ export function queueInvoiceEmailFromDialog(
     recipient: sent.deliveries[0]?.recipient ?? '',
     firstName: sent.firstName,
     more: sent.more,
+    reusedTo: sent.reusedTo,
   };
+
 }

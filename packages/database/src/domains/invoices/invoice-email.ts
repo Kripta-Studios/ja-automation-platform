@@ -336,7 +336,47 @@ export function previewInvoiceEmail(
   };
 }
 
-type InvoiceEmailDelivery = { id: string; status: string; recipient: string; inserted?: boolean };
+type InvoiceEmailDelivery = {
+  id: string;
+  status: string;
+  recipient: string;
+  inserted?: boolean;
+  /**
+   * True when this exact e-mail (same invoice, address, PDF and preview) was already requested
+   * earlier: nothing new is queued and the earlier delivery is returned. The send form says so
+   * and offers "Send again" (a new `resendNonce`).
+   */
+  reused?: true;
+};
+
+/** "Send again": a fresh token from the browser, one per confirmed re-send (16..64 of [A-Za-z0-9_-]). */
+export function invoiceEmailResendNonce(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/u.test(value))
+    throw new ValidationError('Reload the invoice and try again.');
+  return value;
+}
+
+/**
+ * The latest earlier request of this invoice e-mail to this address with this PDF (any
+ * preview), for the "Send again" checks and audit.
+ */
+function previousInvoiceEmail(
+  sqlite: DatabaseSync,
+  invoiceId: string,
+  recipient: string,
+  pdfSha256: string,
+): { id: string; status: string } | null {
+  const row = sqlite
+    .prepare(
+      `SELECT id,delivered_at,failed_at,last_error FROM outbox_event
+        WHERE topic='invoice.email.requested' AND aggregate_id=?
+          AND json_extract(payload_json,'$.recipient')=? AND json_extract(payload_json,'$.pdfSha256')=?
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    )
+    .get(invoiceId, recipient, pdfSha256);
+  return row ? { id: String(row.id), status: deliveryStatus(row) } : null;
+}
 
 /**
  * Inserts one confirmed delivery. `emailFingerprint` is the single-address preview the
@@ -354,13 +394,20 @@ function insertConfirmedInvoiceEmail(
   kind?: 'to' | 'cc',
   documents: readonly FrozenEmailDocument[] = [],
   origins: readonly InvoiceEmailAttachmentOrigin[] = [],
+  resendNonce?: string,
 ): InvoiceEmailDelivery {
   const preview = previewFor(invoice, recipient, documents);
   const emailFingerprint = emailPreviewFingerprint(preview);
   const { pdfSha256, revisionNumber } = invoice;
-  const key = `invoice-email:v2:${createHash('sha256')
-    .update(JSON.stringify([invoiceId, recipient, pdfSha256, emailFingerprint]))
-    .digest('hex')}`;
+  // Without a nonce: the historical key (a repeated or double-clicked send is the same row).
+  // "Send again" adds the nonce: a new row, and the same nonce posted twice is still one row.
+  const key = resendNonce
+    ? `invoice-email:v2r:${createHash('sha256')
+        .update(JSON.stringify([invoiceId, recipient, pdfSha256, emailFingerprint, resendNonce]))
+        .digest('hex')}`
+    : `invoice-email:v2:${createHash('sha256')
+        .update(JSON.stringify([invoiceId, recipient, pdfSha256, emailFingerprint]))
+        .digest('hex')}`;
   const existing = sqlite.prepare('SELECT * FROM outbox_event WHERE idempotency_key=?').get(key);
   if (existing) {
     const payload = JSON.parse(String(existing.payload_json));
@@ -373,8 +420,12 @@ function insertConfirmedInvoiceEmail(
       payload.emailFingerprint !== emailFingerprint
     )
       throw new ConflictError('Invoice email idempotency conflict');
-    return { id: String(existing.id), status: deliveryStatus(existing), recipient };
+    return { id: String(existing.id), status: deliveryStatus(existing), recipient, reused: true };
   }
+  const previous = resendNonce ? previousInvoiceEmail(sqlite, invoiceId, recipient, pdfSha256) : null;
+  // After an unclear delivery the e-mail may have arrived: only the owner decides to send again.
+  if (previous?.status === 'uncertain' && principal.role !== 'owner_admin')
+    throw new AccessDeniedError('Only the owner can send again after an unclear delivery.');
   const id = newId();
   const timestamp = new Date().toISOString();
   const batch = confirmedFingerprint !== emailFingerprint;
@@ -417,6 +468,15 @@ function insertConfirmedInvoiceEmail(
     subject: preview.subject,
     attachment: preview.attachments[0]?.filename ?? null,
     ...(kind ? { recipientKind: kind } : {}),
+    // "Send again" confirmed by the person (an earlier request of the same e-mail existed).
+    ...(resendNonce
+      ? {
+          resend: true,
+          resendNonce,
+          ...(previous ? { previousOutboxEventId: previous.id, previousDeliveryStatus: previous.status } : {}),
+        }
+      : {}),
+
     ...(documents.length
       ? {
           projectId: invoice.projectId,
@@ -457,12 +517,15 @@ export function queueInvoiceEmail(
     /** Absent: the billed documents ticked by default. */
     documents?: EmailDocumentSelection;
     pairedInvoiceId?: string;
+    /** "Send again" (owner confirmed): queue a new delivery even if this e-mail was sent before. */
+    resendNonce?: string;
   },
 ) {
   return runImmediateTransaction(sqlite, 'invoice-email', () => {
     authorize(sqlite, principal);
     if (input.emailConfirmed !== true || !isEmailFingerprint(input.emailFingerprint))
       throw new ValidationError('Email confirmation required');
+    const resendNonce = invoiceEmailResendNonce(input.resendNonce);
     const recipient = invoiceEmailRecipient(input.recipient);
     const invoice = loadSendableInvoice(sqlite, input.invoiceId);
     const pairing = { pairedInvoiceId: input.pairedInvoiceId };
@@ -479,6 +542,7 @@ export function queueInvoiceEmail(
       undefined,
       documents,
       origins,
+      resendNonce,
     );
     if (inserted)
       recordEmailDocumentAccess(sqlite, principal, documents, {
@@ -512,11 +576,14 @@ export function queueConfirmedInvoiceEmailRecipients(
     /** Absent: the billed documents ticked by default. */
     documents?: EmailDocumentSelection;
     pairedInvoiceId?: string;
+    /** "Send again" (owner confirmed): one nonce for the whole dialog; each address gets a new row. */
+    resendNonce?: string;
   }>,
 ): Array<InvoiceEmailDelivery & { kind: 'to' | 'cc' }> {
   authorize(sqlite, principal);
   if (input.emailConfirmed !== true || !isEmailFingerprint(input.emailFingerprint))
     throw new ValidationError('Email confirmation required');
+  const resendNonce = invoiceEmailResendNonce(input.resendNonce);
   if (!input.to.length) throw new ValidationError('Add at least one person.');
   const invoice = loadSendableInvoice(sqlite, input.invoiceId);
   const pairing = { pairedInvoiceId: input.pairedInvoiceId };
@@ -544,7 +611,9 @@ export function queueConfirmedInvoiceEmailRecipients(
         kind,
         documents,
         origins,
+        resendNonce,
       );
+
       if (inserted) {
         insertedIds.push(delivery.id);
         queued[kind].push(recipient);
@@ -564,14 +633,54 @@ export function queueConfirmedInvoiceEmailRecipients(
   return deliveries;
 }
 
-export function listInvoiceEmailDeliveries(sqlite: DatabaseSync, principal: Principal) {
+export const INVOICE_EMAIL_DELIVERIES_DEFAULT_LIMIT = 200;
+export const INVOICE_EMAIL_DELIVERIES_MAX_LIMIT = 1000;
+
+/**
+ * Invoice e-mail deliveries, newest first. Optional filters: one invoice, a list of invoices
+ * (for example the invoices on screen) and/or one project. At most `limit` rows (default 200,
+ * at most 1000).
+ */
+export function listInvoiceEmailDeliveries(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  options: Readonly<{
+    invoiceId?: string;
+    invoiceIds?: readonly string[];
+    projectId?: string;
+    limit?: number;
+  }> = {},
+) {
   authorize(sqlite, principal);
+  const where = ["o.topic='invoice.email.requested'"];
+  const params: Array<string | number> = [];
+  if (options.invoiceId !== undefined) {
+    where.push('o.aggregate_id=?');
+    params.push(String(options.invoiceId));
+  }
+  if (options.invoiceIds !== undefined) {
+    if (!options.invoiceIds.length) return [];
+    where.push('o.aggregate_id IN (SELECT value FROM json_each(?))');
+    params.push(JSON.stringify(options.invoiceIds.map(String)));
+  }
+  if (options.projectId !== undefined) {
+    where.push('o.aggregate_id IN (SELECT id FROM invoice WHERE project_id=?)');
+    params.push(String(options.projectId));
+  }
+  const requested = Number(options.limit ?? INVOICE_EMAIL_DELIVERIES_DEFAULT_LIMIT);
+  const limit = Number.isSafeInteger(requested) && requested > 0
+    ? Math.min(requested, INVOICE_EMAIL_DELIVERIES_MAX_LIMIT)
+    : INVOICE_EMAIL_DELIVERIES_DEFAULT_LIMIT;
+  params.push(limit);
   return sqlite
     .prepare(
-      "SELECT aggregate_id,payload_json,delivered_at,failed_at,last_error,created_at FROM outbox_event WHERE topic='invoice.email.requested' ORDER BY created_at DESC",
+      `SELECT o.aggregate_id,o.payload_json,o.delivered_at,o.failed_at,o.last_error,o.created_at
+         FROM outbox_event o WHERE ${where.join(' AND ')}
+        ORDER BY o.created_at DESC, o.rowid DESC LIMIT ?`,
     )
-    .all()
+    .all(...params)
     .map((row) => ({
+
       invoiceId: String(row.aggregate_id),
       recipient: String(JSON.parse(String(row.payload_json)).recipient),
       status: deliveryStatus(row),

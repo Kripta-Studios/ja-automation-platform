@@ -633,7 +633,57 @@ describe('billed documents ticked by default on invoice e-mails', () => {
     });
   });
 
+  it('pair send: an explicit choice wins for both e-mails (unticking all sends the PDFs only)', () => {
+    const { f, owner, invoiceId, doc, expenseInvoice } = setup();
+    const jedda = doc('Atendimento J-A - KHS Jedda.pdf', pdfBytes('KHS Jedda report'));
+    const expense = expenseInvoice();
+    const ids = [expense.id, invoiceId];
+    // The dialog unticked the billed report: docsChosen with two empty lists.
+    const none = previewInvoiceEmailPair(f.sqlite, owner, ids, [
+      { documentIds: [], sensitiveConfirmedIds: [] },
+      { documentIds: [], sensitiveConfirmedIds: [] },
+    ]);
+    expect(none.map((preview) => preview.documents.map((document) => document.documentId))).toEqual([[], []]);
+    expect(none.every((preview) => !preview.body.includes('Also attached'))).toBe(true);
+    // The fingerprint of the empty choice is not the default one (a stale dialog is refused).
+    const defaults = previewInvoiceEmailPair(f.sqlite, owner, ids);
+    expect(none[1]!.fingerprint).not.toBe(defaults[1]!.fingerprint);
+    expect(() =>
+      queueInvoiceEmailPair(f.sqlite, owner, {
+        emailConfirmed: true,
+        invoices: defaults.map((preview) => ({ invoiceId: preview.invoiceId, fingerprint: preview.fingerprint, documentIds: [] })),
+      }),
+    ).toThrow(/changed|confirm/i);
+    expect(f.sqlite.prepare("SELECT COUNT(*) n FROM outbox_event WHERE topic='invoice.email.requested'").get()).toMatchObject({ n: 0 });
+    queueInvoiceEmailPair(f.sqlite, owner, {
+      emailConfirmed: true,
+      invoices: none.map((preview) => ({ invoiceId: preview.invoiceId, fingerprint: preview.fingerprint, documentIds: [] })),
+    });
+    const rows = f.sqlite
+      .prepare("SELECT aggregate_id,payload_json FROM outbox_event WHERE topic='invoice.email.requested'")
+      .all() as Array<{ aggregate_id: string; payload_json: string }>;
+    expect(rows.some((row) => row.aggregate_id === invoiceId)).toBe(true);
+    expect(rows.some((row) => row.aggregate_id === expense.id)).toBe(true);
+    expect(rows.every((row) => JSON.parse(row.payload_json).documents === undefined)).toBe(true);
+
+    // Moving the report to the expenses invoice: honoured on that e-mail, the hours one goes alone.
+    const moved = previewInvoiceEmailPair(f.sqlite, owner, ids, [
+      { documentIds: [jedda.id], sensitiveConfirmedIds: [] },
+      { documentIds: [], sensitiveConfirmedIds: [] },
+    ]);
+    expect(moved.map((preview) => preview.documents.map((document) => document.documentId))).toEqual([[jedda.id], []]);
+    expect(moved[0]!.body).toContain('Also attached: 1 project file.');
+    // One file on both invoices is refused.
+    expect(() =>
+      previewInvoiceEmailPair(f.sqlite, owner, ids, [
+        { documentIds: [jedda.id], sensitiveConfirmedIds: [] },
+        { documentIds: [jedda.id], sensitiveConfirmedIds: [] },
+      ]),
+    ).toThrow(/one of the two invoices/);
+  });
+
   it('a void expense receipt is a report; a live one is not; excluded kinds and classifications never tick', () => {
+
     const { f, owner, project, invoiceId, doc } = setup();
     const expense = (receiptId: string, state: string) => {
       const id = randomUUID();
@@ -675,6 +725,122 @@ describe('billed documents ticked by default on invoice e-mails', () => {
     // workDate outside [S, E] wins over an upload date inside the window.
     expect(rowOf(list, outsideWork.id)).toMatchObject({ defaultSelected: false, defaultReason: 'outside_period' });
     expect(list.defaultDocumentIds).toEqual([voidReceipt.id]);
+  });
+
+  it('a receipt re-typed as a service report is a report and ticked even while still an expense receipt', () => {
+    // Owner decision 2026-12-09 (Izac): service reports uploaded as "receipt", one of them also
+    // the receipt of an expense; Antonny changes the type to Service report with the work date.
+    const { f, owner, project, invoiceId, doc } = setup();
+    const unbilledExpense = (receiptId: string) => {
+      const id = randomUUID();
+      const now = new Date().toISOString();
+      f.sqlite
+        .prepare(
+          `INSERT INTO expense(id,project_id,worker_id,spent_on,category,currency,amount_minor,client_treatment,created_at,updated_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?)`,
+        )
+        .run(id, project.id, f.worker.userId, '2026-11-09', 'hotel', 'EUR', 9000, 'reimbursable', now, now);
+      withoutTriggers(f, ['expense'], () => {
+        f.sqlite
+          .prepare("UPDATE expense SET receipt_document_id=?,approval_state='submitted',invoice_id=NULL WHERE id=?")
+          .run(receiptId, id);
+      });
+    };
+    const retyped = doc('Atendimento KHS 9 Nov.pdf', pdfBytes('izac service report 9 nov'));
+    unbilledExpense(retyped.id);
+    const plainReceipt = doc('Taxi.pdf', pdfBytes('taxi receipt'));
+    unbilledExpense(plainReceipt.id);
+
+    // Before the change of type: an internal-cost receipt (sensitive, never ticked).
+    let list = listInvoiceAttachableDocuments(f.sqlite, owner, invoiceId);
+    expect(rowOf(list, retyped.id)).toMatchObject({ group: 'receipt', sensitive: true, defaultSelected: false });
+
+    // Documents -> Change type: Service report, work date 9 Nov (billed for this worker).
+    // (Shaped directly here; the owner's change-type action is covered by its own tests.)
+    const retype = (from: string) =>
+      withoutTriggers(f, ['document'], () => {
+        f.sqlite
+          .prepare(
+            "UPDATE document SET artifact_type='service_report',artifact_classification='standard',artifact_metadata_json=? WHERE id=?",
+          )
+          .run(JSON.stringify({ workDateFrom: from, workDateTo: from }), retyped.id);
+      });
+    retype('2026-11-09');
+    list = listInvoiceAttachableDocuments(f.sqlite, owner, invoiceId);
+    expect(rowOf(list, retyped.id)).toMatchObject({
+      group: 'report',
+      linkedToExpense: true,
+      sensitive: false,
+      selectable: true,
+      defaultSelected: true,
+      defaultTier: 'B',
+      defaultReason: 'service_report',
+    });
+    // The other receipt of an unbilled expense keeps the internal-cost rule.
+    expect(rowOf(list, plainReceipt.id)).toMatchObject({ group: 'receipt', sensitive: true, defaultSelected: false });
+    expect(list.defaultDocumentIds).toEqual([retyped.id]);
+    // A send without a file list attaches it, without a sensitive confirmation.
+    const preview = previewInvoiceEmail(f.sqlite, owner, { invoiceId, recipient: 'client@example.test' });
+    expect(preview.documents.map((document) => document.documentId)).toEqual([retyped.id]);
+
+    // Work date outside the invoice: listed with the reports, not ticked.
+    retype('2026-10-01');
+    list = listInvoiceAttachableDocuments(f.sqlite, owner, invoiceId);
+    expect(rowOf(list, retyped.id)).toMatchObject({ group: 'report', sensitive: false, defaultSelected: false });
+  });
+
+  it('a service report that is also a receipt inside the invoice PDF is not attached a second time', () => {
+    const { f, owner, invoiceId, doc } = setup();
+    const both = doc('Atendimento KHS 10 Nov.pdf', pdfBytes('service report and receipt'), {
+      artifactType: 'service_report',
+      classification: 'standard',
+      metadata: { workDateFrom: '2026-11-10', workDateTo: '2026-11-10' },
+    });
+    withoutTriggers(f, ['invoice'], () => {
+      const snapshot = JSON.parse(
+        String(f.sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(invoiceId)?.snapshot_json),
+      ) as Record<string, unknown>;
+      snapshot.receiptsAppendix = {
+        version: 1,
+        included: true,
+        printMissingNote: true,
+        items: [
+          {
+            expenseId: 'e1',
+            documentId: both.id,
+            sha256: sha(both.bytes),
+            byteLength: both.bytes.length,
+            mediaType: 'application/pdf',
+            category: 'Hotel',
+            spentOn: '2026-11-10',
+            amountMinor: '100',
+            currency: 'EUR',
+            sensitive: false,
+            included: true,
+          },
+        ],
+      };
+      f.sqlite.prepare('UPDATE invoice SET snapshot_json=? WHERE id=?').run(JSON.stringify(snapshot), invoiceId);
+    });
+    const list = listInvoiceAttachableDocuments(f.sqlite, owner, invoiceId);
+    // The PDF already carries it: shown with the reports, not ticked, cannot be chosen.
+    expect(rowOf(list, both.id)).toMatchObject({
+      group: 'report',
+      alreadyInReceiptsAppendix: true,
+      selectable: false,
+      block: 'in_invoice_pdf',
+      defaultSelected: false,
+      defaultReason: 'in_invoice_pdf',
+    });
+    expect(list.defaultDocumentIds).toEqual([]);
+    expect(previewInvoiceEmail(f.sqlite, owner, { invoiceId, recipient: 'client@example.test' }).documents).toEqual([]);
+    expect(() =>
+      previewInvoiceEmail(f.sqlite, owner, {
+        invoiceId,
+        recipient: 'client@example.test',
+        documents: { documentIds: [both.id] },
+      }),
+    ).toThrow(/already in the invoice PDF/u);
   });
 
   it('already sent: another live invoice of the project counts, a void one does not', () => {
@@ -773,6 +939,10 @@ describe('billed documents ticked by default on invoice e-mails', () => {
       `${invoice.invoice_number}-receipts.pdf`,
       'Atendimento J-A - KHS Jedda.pdf',
     ]);
+    // The text counts only the chosen project file; the receipts file has its own sentence.
+    expect(preview.body).toContain('Also attached: 1 project file.');
+    expect(preview.body).not.toContain('2 project files');
+    expect(preview.body).toContain('Receipts that did not fit in the invoice PDF are attached as a separate file.');
     // "Invoice PDF only" still carries the second file (it is part of the invoice).
     const pdfOnly = previewInvoiceEmail(f.sqlite, owner, {
       invoiceId,
@@ -780,6 +950,11 @@ describe('billed documents ticked by default on invoice e-mails', () => {
       documents: { documentIds: [] },
     });
     expect(pdfOnly.documents.map((d) => d.documentId)).toEqual([overflowId]);
+    expect(pdfOnly.body).not.toContain('Also attached');
+    expect(pdfOnly.body).toBe(
+      'Please find your J&A Automation invoice attached.\n\nReceipts that did not fit in the invoice PDF are attached as a separate file.',
+    );
+
     // Posting the previewed ids back (as the pair queue does) does not freeze it twice.
     const echoed = previewInvoiceEmail(f.sqlite, owner, {
       invoiceId,

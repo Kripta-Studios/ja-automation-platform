@@ -267,10 +267,13 @@ describe('explicit invoice email lifecycle', () => {
       expect(outboxCount()).toBe(0);
       const queued = queueInvoiceEmail(sqlite, finance, input);
       expect(queued.status).toBe('queued');
-      expect(queueInvoiceEmail(sqlite, finance, input)).toEqual(queued);
+      expect(queued).not.toHaveProperty('reused');
+      // The same e-mail again: the earlier delivery, flagged as reused (nothing new queued).
+      expect(queueInvoiceEmail(sqlite, finance, input)).toEqual({ ...queued, reused: true });
       expect(
         queueInvoiceEmail(sqlite, finance, { ...input, recipient: 'Billing@Example.Test' }),
-      ).toEqual(queued);
+      ).toEqual({ ...queued, reused: true });
+
       expect(
         sqlite
           .prepare("SELECT count(*) n FROM outbox_event WHERE topic='invoice.email.requested'")

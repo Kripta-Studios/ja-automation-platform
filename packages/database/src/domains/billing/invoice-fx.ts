@@ -16,6 +16,7 @@ import {
   type InvoiceRateSource,
 } from '../fx/exchange-rates.ts';
 import { readIssuerDocumentSettings } from './issuer-document-settings.ts';
+import { currentInvoiceColumnSql, invoiceRevisionsAvailable } from './invoice-current-version.ts';
 import { InvoiceLineLabels } from './invoice-line-labels.ts';
 
 /**
@@ -39,7 +40,20 @@ export type InvoiceFxInput = Readonly<{
   rateDate: string | null;
   staleAcknowledged?: boolean;
   note?: string;
+  /**
+   * The invoice date the screen asked the proposal for (the browser's date). Used as the
+   * proposal date when it is within one day of the server's (UTC) date, so a US evening or a
+   * Dubai morning sees the same proposal as the server checks.
+   */
+  invoiceDate?: string;
 }>;
+
+/** The proposal date of an apply: the screen's invoice date when within one day of `serverToday`. */
+export function invoiceFxProposalDate(requested: string | undefined | null, serverToday: string): string {
+  if (!requested || !ISO_DATE.test(requested)) return serverToday;
+  const days = (Date.parse(`${requested}T00:00:00Z`) - Date.parse(`${serverToday}T00:00:00Z`)) / 86_400_000;
+  return Number.isFinite(days) && Math.abs(days) <= 1 ? requested : serverToday;
+}
 
 export type InvoiceFxProposalRecord = Readonly<{
   rate: string;
@@ -200,6 +214,79 @@ export function functionalShareMinor(
 }
 
 /**
+ * Collections (payments and reversals) of an fx invoice in the functional currency, allocated in
+ * proportion to the invoice (fx review 2026-12-09): after each event the functional amount
+ * collected so far is round(document collected so far x functional total / document total), and
+ * each event books the difference. A full payment is exactly the functional total and split
+ * payments add up to it, so a paid invoice never shows a few cents left (or -0.04) after the
+ * per-payment inverse-rate rounding. `documentMinor` is positive for a payment and negative for
+ * a reversal; the shares returned are positive amounts in event order.
+ */
+export function proportionalFunctionalShares(
+  documentAmounts: readonly bigint[],
+  whole: Readonly<{ documentMinor: bigint; functionalMinor: bigint }>,
+): bigint[] {
+  const functionalAt = (cumulative: bigint) => proportionalFunctionalMinor(cumulative, whole);
+  let cumulative = 0n;
+  return documentAmounts.map((amount) => {
+    const before = functionalAt(cumulative);
+    cumulative += amount;
+    const share = functionalAt(cumulative) - before;
+    return share < 0n ? -share : share;
+  });
+}
+
+/**
+ * A cumulative document-currency amount collected on an fx invoice in the functional currency:
+ * round(collected x functional total / document total), half away from zero. The total of
+ * proportionalFunctionalShares up to an event equals this value of the cumulative amount.
+ */
+export function proportionalFunctionalMinor(
+  cumulativeDocumentMinor: bigint,
+  whole: Readonly<{ documentMinor: bigint; functionalMinor: bigint }>,
+): bigint {
+  let documentTotal = whole.documentMinor;
+  let functionalTotal = whole.functionalMinor;
+  if (documentTotal < 0n) {
+    documentTotal = -documentTotal;
+    functionalTotal = -functionalTotal;
+  }
+  return documentTotal === 0n ? 0n : divideRounded(cumulativeDocumentMinor * functionalTotal, documentTotal);
+}
+
+/**
+ * The functional value of every payment and payment reversal of invoice `invoiceId`, keyed by
+ * their ids (proportionalFunctionalShares, in received / effective order over the invoice's
+ * CURRENT version). Null when the invoice is not converted (amounts are already functional).
+ * The accounting pack, the pack ledger and project economics all use this one allocation.
+ */
+export function invoiceFxCollectionShares(sqlite: DatabaseSync, invoiceId: string): Map<string, bigint> | null {
+  const documentTotal = currentInvoiceColumnSql(sqlite, 'i', 'total_minor');
+  const invoice = sqlite
+    .prepare(
+      `SELECT i.snapshot_json,CAST(${documentTotal} AS TEXT) document_total,
+              CAST(${currentInvoiceFunctionalAmountSql('i', 'total', documentTotal, invoiceRevisionsAvailable(sqlite))} AS TEXT) functional_total
+         FROM invoice i WHERE i.id=?`,
+    )
+    .get(invoiceId) as { snapshot_json: string | null; document_total: string; functional_total: string } | undefined;
+  if (!invoice || !invoiceSnapshotFx(invoice.snapshot_json)) return null;
+  const events = sqlite
+    .prepare(
+      `SELECT id,CAST(amount_minor AS TEXT) amount_minor,at,kind FROM (
+         SELECT id,amount_minor,received_at at,0 kind,created_at FROM payment WHERE invoice_id=?
+         UNION ALL
+         SELECT id,-amount_minor,effective_at at,1 kind,created_at FROM invoice_payment_reversal_event WHERE invoice_id=?
+       ) ORDER BY at,kind,created_at,id`,
+    )
+    .all(invoiceId, invoiceId) as Array<{ id: string; amount_minor: string }>;
+  const shares = proportionalFunctionalShares(
+    events.map((event) => BigInt(event.amount_minor)),
+    { documentMinor: BigInt(invoice.document_total ?? '0'), functionalMinor: BigInt(invoice.functional_total ?? '0') },
+  );
+  return new Map(events.map((event, index) => [event.id, shares[index]!]));
+}
+
+/**
  * The functional value of one invoice line of an fx invoice: the value written by
  * finalizeInvoiceFxLines, else the inverse conversion of its document amount.
  */
@@ -293,7 +380,13 @@ export function resolveInvoiceFx(
   if (input.source !== 'manual') {
     if (!proposal)
       throw new InvoiceFxError('FX_RATE_REQUIRED', 'No published rate for this currency: type the rate.');
-    if (proposal.rate !== rate || proposal.source !== input.source || (input.rateDate ?? null) !== proposal.rateDate)
+    // USD <-> a USD-pegged currency: the rate is the peg itself, whatever the day.
+    const pegOnly = proposal.source === 'ECB_USD_PEG' && !Object.keys(proposal.legs ?? {}).length;
+    if (
+      proposal.rate !== rate ||
+      proposal.source !== input.source ||
+      (!pegOnly && (input.rateDate ?? null) !== proposal.rateDate)
+    )
       throw new InvoiceFxError('FX_PROPOSAL_CHANGED', 'The proposed rate changed. Check the new rate.', proposal);
     if (proposal.stale && !staleAcknowledged)
       throw new InvoiceFxError(

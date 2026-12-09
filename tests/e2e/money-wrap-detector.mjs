@@ -83,7 +83,7 @@ const pagesFor = {
     ['finance-cash', '/finance/cash'],
     ['finance-conversions', '/finance/conversions'],
     ['finance-ready', '/finance/ready'],
-    ['finance-activity', '/finance/activity'],
+    ['finance-activity', '@first-activity'],
     ['finance-subcontractors', '/finance/subcontractors'],
     ['accounting', '/accounting'],
     ['reports', '/reports'],
@@ -108,7 +108,7 @@ const pagesFor = {
     ['finance-cash', '/finance/cash'],
     ['accounting', '/accounting'],
     ['reports', '/reports'],
-    ['pay', '/pay'],
+    // No '/pay' here: a finance admin has no own pay (403 by design; only worker/PM do).
     ['approvals', '/approvals'],
   ],
   pm: [
@@ -130,12 +130,18 @@ const pagesFor = {
   ],
 };
 
+// Each resolver: [list page, pathname pattern, keep the link's query string?] candidates, tried in order.
+const expenseLink = /\/app\/expenses\/[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const resolvers = {
-  '@first-invoice': ['/billing?view=invoices', /\/app\/billing\/invoices\/[0-9a-f]{8}-[0-9a-f-]{27}$/i],
-  '@first-project': ['/projects', /\/app\/projects\/[0-9a-f]{8}-[0-9a-f-]{27}$/i],
-  '@first-client': ['/projects?view=clients', /\/app\/clients\/[0-9a-f]{8}-[0-9a-f-]{27}$/i],
-  '@first-expense': ['/expenses', /\/app\/expenses\/[0-9a-f]{8}-[0-9a-f-]{27}$/i],
-  '@first-report': ['/reports', /\/app\/reports\/[0-9a-f]{8}-[0-9a-f-]{27}$/i],
+  '@first-invoice': [['/billing?view=invoices', /\/app\/billing\/invoices\/[0-9a-f]{8}-[0-9a-f-]{27}$/i]],
+  '@first-project': [['/projects', /\/app\/projects\/[0-9a-f]{8}-[0-9a-f-]{27}$/i]],
+  '@first-client': [['/projects?view=clients', /\/app\/clients\/[0-9a-f]{8}-[0-9a-f-]{27}$/i]],
+  // The owner's /expenses opens on a review view without row links; fall back to other lists.
+  '@first-expense': [['/expenses', expenseLink], ['/finance/cash', expenseLink], ['/approvals', expenseLink]],
+  '@first-report': [['/reports', /\/app\/reports\/[0-9a-f]{8}-[0-9a-f-]{27}$/i]],
+  // /finance/activity answers 400 without ?metric=&currency=; take a real link from the money overview.
+  // (?view=overview: a bare /finance reopens the last view the person chose, e.g. economic.)
+  '@first-activity': [['/finance?view=overview', /\/app\/finance\/activity$/i, true]],
 };
 
 // Runs inside the page. Returns every money match rendered on >1 line box.
@@ -326,11 +332,25 @@ async function resolvePath(page, path, cache) {
   const key = Object.keys(resolvers).find((k) => path.startsWith(k));
   if (!key) return path;
   if (!(key in cache)) {
-    const [list, pattern] = resolvers[key];
-    await page.goto(base + list, { waitUntil: 'networkidle' }).catch(() => {});
-    const hrefs = await page.$$eval('a[href]', (as) => as.map((a) => a.href)).catch(() => []);
-    const found = hrefs.map((h) => new URL(h)).find((u) => pattern.test(u.pathname));
-    cache[key] = found ? found.pathname.replace(/^.*\/app/, '') : null;
+    cache[key] = null;
+    for (const [list, pattern, keepSearch] of resolvers[key]) {
+      let hrefs = [];
+      let found;
+      // A loaded dev server can answer slowly: try each list page twice before giving up.
+      for (let attempt = 0; attempt < 2 && !found; attempt++) {
+        if (attempt) await new Promise((resolve) => setTimeout(resolve, 3000));
+        await page.goto(base + list, { waitUntil: 'networkidle', timeout: 90_000 }).catch(() => {});
+        hrefs = await page.$$eval('a[href]', (as) => as.map((a) => a.href)).catch(() => []);
+        found = hrefs.map((h) => new URL(h)).find((u) => pattern.test(u.pathname));
+      }
+      if (!found) {
+        console.warn(`resolver ${key}: nothing on ${list} (${hrefs.length} links, at ${page.url()})`);
+        continue;
+      }
+      found.searchParams.delete('lang');
+      cache[key] = found.pathname.replace(/^.*\/app/, '') + (keepSearch ? found.search : '');
+      break;
+    }
   }
   return cache[key] === null ? null : cache[key] + path.slice(key.length);
 }

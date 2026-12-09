@@ -6,6 +6,7 @@
   import { readyDetailHref, readyDetailCopy } from '../ready-detail';
   import ProjectInvoiceComposer from './ProjectInvoiceComposer.svelte';
   import InvoiceQuickCreate, { type AdvancedScope } from './InvoiceQuickCreate.svelte';
+  import IssuerOtherCurrencyBank from './IssuerOtherCurrencyBank.svelte';
   import { invoiceActionsText } from '../invoice-actions-copy';
   import { quickInvoiceText } from '../billing-quick-invoice-copy';
   import { journeyText } from '../project-invoice-journey';
@@ -454,6 +455,16 @@
     ['companyEmail', 'Email'],
     ['companyWebsite', 'Website'],
   ] as const;
+  /** "Add EUR to your company" (New invoice): open this company's "Add a currency" form, preselected. */
+  const addCurrencyIntent = $derived({
+    currency: $page.url.searchParams.get('addCurrency') ?? '',
+    entity: $page.url.searchParams.get('addCurrencyEntity') ?? '',
+  });
+  /** "Add bank details" (invoice page / New invoice): the other-currency bank editor, preselected. */
+  const addBankCurrency = $derived($page.url.searchParams.get('addBankCurrency') ?? '');
+  const addCurrencyCard = (card: { members: readonly Row[] }) =>
+    Boolean(addCurrencyIntent.entity) &&
+    card.members.some((member) => rowValue(member, 'id') === addCurrencyIntent.entity);
   const issuerSettingsIntent = $derived.by(() => {
     if (selectedIssuerSettings) return selectedIssuerSettings;
     if (billingFailureOperation === 'updateIssuerDocumentSettings') {
@@ -5665,7 +5676,7 @@
               'archiveLegalEntity',
               'finishIssuerSetup',
               'setLegalEntityGroup',
-            ].includes(billingFailureOperation)}
+            ].includes(billingFailureOperation) || Boolean(addCurrencyIntent.entity)}
             use:disclosure
           >
             <summary
@@ -5943,11 +5954,12 @@
                           </form>
                         </details>
                         <details
+                          id={`issuer-add-currency-${addCurrencyCard(card) ? addCurrencyIntent.entity : rowValue(entity, 'id')}`}
                           open={problemFor(
                             'addLegalEntityCurrency',
                             'sourceLegalEntityId',
                             rowValue(entity, 'id'),
-                          )}
+                          ) || addCurrencyCard(card)}
                         >
                           <summary>{setupCopy.addCurrency}</summary>
                           {#if problemFor('addLegalEntityCurrency', 'sourceLegalEntityId', rowValue(entity, 'id'))}
@@ -5978,7 +5990,8 @@
                             <label
                               ><span>{translate('Currency')}</span><select name="currency" required
                                 >{#each CURRENCIES.filter((code) => code !== rowValue(entity, 'currency')) as code (code)}<option
-                                    value={code}>{code}</option
+                                    value={code}
+                                    selected={addCurrencyCard(card) && addCurrencyIntent.currency === code}>{code}</option
                                   >{/each}</select
                               ></label
                             >
@@ -6309,6 +6322,18 @@
                         onclick={() => void openIssuerSettings(rowValue(entity, 'id'), 'remove')}
                         >{setupCopy.removeSettings}</button
                       >
+                      <!-- Per-invoice currency: bank accounts for invoices printed in another currency. -->
+                      <IssuerOtherCurrencyBank
+                        {locale}
+                        entityId={rowValue(entity, 'id')}
+                        entityCurrency={rowValue(entity, 'currency')}
+                        settings={Array.isArray(entity.other_currency_settings)
+                          ? (entity.other_currency_settings as unknown as Array<{ currency: string; version: number }>)
+                          : []}
+                        canEdit={canEditIssuerPayee}
+                        disabled={Boolean(issuerSettingsSavingId)}
+                        initialCurrency={addBankCurrency}
+                      />
                     {/if}
                   </section>
                 {/key}
@@ -8251,7 +8276,9 @@
                           {#key invoiceId}
                             <InvoiceSendPanel inline {invoiceId} {locale}
                               invoiceNumber={rowValue(invoice, 'invoice_number', 'invoiceNumber')}
-                              pdfReady={pdfStatus === 'ready'} />
+                              pdfReady={pdfStatus === 'ready'}
+                              canSendAgainAfterUnclear={String(data.user?.role ?? '') === 'owner_admin'} />
+
                           {/key}
                         {/if}
                       </div>

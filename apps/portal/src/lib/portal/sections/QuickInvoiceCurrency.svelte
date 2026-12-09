@@ -103,19 +103,19 @@
       ratesTarget: (cur: string) => `${cur} hourly rates already exist for this project and will be used.`,
       ratesNone: (cur: string, old: string, n: number) =>
         n
-          ? `Hourly rates are not converted: the ${n} ${old} rate${n === 1 ? '' : 's'} stop applying. Each person’s hours will ask for a ${cur} rate on this invoice.`
+          ? `Hourly rates are not converted: the ${n} ${old} rate${n === 1 ? '' : 's'} stop${n === 1 ? 's' : ''} applying. Each person’s hours will ask for a ${cur} rate on this invoice.`
           : `No hourly rates yet. Each person’s hours will ask for a ${cur} rate on this invoice.`,
       entryRates: (old: string, n: number) => `${n} hour entr${n === 1 ? 'y' : 'ies'} with their own ${old} rate will ask for a new rate too.`,
       pay: (old: string) => `People on the project keep being paid in ${old}.`,
       amounts: (cur: string) => `Other amounts on the project (budget, PO cap, fixed fee, per diems) keep their numbers and are read in ${cur}.`,
       use: (cur: string) => `Use ${cur} for this project’s invoices`,
       moneyTitle: (old: string) => `This project already has money recorded in ${old}:`,
-      issued: (n: number, old: string) => `${n} issued invoice${n === 1 ? '' : 's'} stay in ${old} with ${n === 1 ? 'its' : 'their'} totals, payments and credit notes unchanged.`,
+      issued: (n: number, old: string) => `${n} issued invoice${n === 1 ? '' : 's'} stay${n === 1 ? 's' : ''} in ${old} with ${n === 1 ? 'its' : 'their'} totals, payments and credit notes unchanged.`,
       drafts: (n: number, cur: string) => `${n} open draft${n === 1 ? '' : 's'} will be discarded; ${n === 1 ? 'its' : 'their'} hours and receipts return to “not invoiced” so you can rebuild ${n === 1 ? 'it' : 'them'} in ${cur}.`,
       kept: (n: number, old: string) => `${n} unsent invoice${n === 1 ? '' : 's'} with a number, PDF or payment stay${n === 1 ? 's' : ''} as ${n === 1 ? 'it is' : 'they are'}, in ${old}.`,
-      receiptsReset: (n: number, cur: string) => `${n} receipt${n === 1 ? '' : 's'} not invoiced yet lose ${n === 1 ? 'its' : 'their'} converted amount and must be converted to ${cur} again (Money › Currency conversions or this invoice).`,
-      receiptsBilled: (n: number) => `${n} receipt${n === 1 ? '' : 's'} already invoiced stay as billed.`,
-      settled: (n: number, old: string) => `${n} approved or settled pay record${n === 1 ? '' : 's'} stay in ${old}.`,
+      receiptsReset: (n: number, cur: string) => `${n} receipt${n === 1 ? '' : 's'} not invoiced yet lose${n === 1 ? 's' : ''} ${n === 1 ? 'its' : 'their'} converted amount and must be converted to ${cur} again (Money › Currency conversions or this invoice).`,
+      receiptsBilled: (n: number) => `${n} receipt${n === 1 ? '' : 's'} already invoiced stay${n === 1 ? 's' : ''} as billed.`,
+      settled: (n: number, old: string) => `${n} approved or settled pay record${n === 1 ? '' : 's'} stay${n === 1 ? 's' : ''} in ${old}.`,
       periods: (n: number) => `${n} billing period${n === 1 ? '' : 's'} in progress keep ${n === 1 ? 'its' : 'their'} dates; totals are rebuilt in the new currency.`,
       appliesFrom: (cur: string, day: string) => `${cur} applies to work from ${day}. Earlier days stay with the old currency.`,
       stranded: (h: number, r: number, old: string) => `${h} hour entr${h === 1 ? 'y' : 'ies'} and ${r} receipt${r === 1 ? '' : 's'} dated before that are not invoiced yet and can no longer be invoiced (their days are already invoiced in ${old}).`,
@@ -252,8 +252,11 @@
   } as const;
   const copy = $derived(translations[locale] ?? translations.en);
 
+  /** The company's "Add a currency" form (Billing setup, issuer list), the currency preselected. */
+  const addCurrencyHref = (entity: string, currency: string) =>
+    `${base}/app/billing?view=setup&addCurrency=${encodeURIComponent(currency)}&addCurrencyEntity=${encodeURIComponent(entity)}&lang=${locale}#issuer-add-currency-${encodeURIComponent(entity)}`;
   const issuerSettingsHref = (entity: string) =>
-    `${base}/app/billing?view=setup&setup=entity&issuerSettings=${encodeURIComponent(entity)}&lang=${locale}#issuer-settings-${encodeURIComponent(entity)}`;
+    `${base}/app/billing?view=setup&issuerSettings=${encodeURIComponent(entity)}&lang=${locale}#issuer-settings-${encodeURIComponent(entity)}`;
   const taxSettingsHref = $derived(`${base}/app/billing?view=setup&setup=tax&lang=${locale}`);
 
   const chosenIssuer = $derived(check?.issuer.choices.find((choice) => choice.id === issuerChoice) ?? null);
@@ -305,7 +308,9 @@
       const negative = minor < 0n;
       const abs = negative ? -minor : minor;
       const scale = 10n ** BigInt(digits);
-      const text = digits ? `${abs / scale}.${(abs % scale).toString().padStart(digits, '0')}` : `${abs}`;
+      // Grouped like every other amount ("USD 76,000.00", not "USD 76000.00").
+      const whole = (abs / scale).toLocaleString('en-US');
+      const text = digits ? `${whole}.${(abs % scale).toString().padStart(digits, '0')}` : whole;
       return `${negative ? '-' : ''}${total.currency} ${text}`;
     } catch {
       return `${total.currency} ${total.totalMinor}`;
@@ -389,7 +394,7 @@
           <span class="item">{copy.blockers[blocker.code]?.(blocker.count, check.target) ?? blocker.code}</span>
         {/each}
         {#if check.blockers.some((blocker) => blocker.code === 'no_issuer') && check.issuer.currentId}
-          <a href={issuerSettingsHref(check.issuer.currentId)}>{copy.addCurrency(check.target)}</a>
+          <a href={addCurrencyHref(check.issuer.currentId, check.target)} data-quick-currency-add-currency>{copy.addCurrency(check.target)}</a>
         {/if}
       </span>
     {:else}
@@ -413,7 +418,7 @@
               <span class="note">{copy.noBank(check.target)} <a href={issuerSettingsHref(chosenIssuer.id)}>{copy.addBank}</a></span>
             {/if}
             {#if !chosenIssuer?.sameCompany && check.issuer.currentId}
-              <a href={issuerSettingsHref(check.issuer.currentId)}>{copy.addCurrency(check.target)}</a>
+              <a href={addCurrencyHref(check.issuer.currentId, check.target)} data-quick-currency-add-currency>{copy.addCurrency(check.target)}</a>
             {/if}
           </span>
         {/if}

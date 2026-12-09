@@ -588,6 +588,10 @@ describe('invoice e-mail: Reply-To and the receipts second file', () => {
       [`${context.invoiceNumber}-receipts.pdf`, 'application/pdf'],
     ]);
     expect(delivery.attachments?.[1]?.content.equals(second)).toBe(true);
+    // The sent text matches the preview: no "project file" count for the receipts file.
+    expect(delivery.body).not.toContain('project file');
+    expect(delivery.body).toContain('Receipts that did not fit in the invoice PDF are attached as a separate file.');
+
     const smtp = await startFakeSmtp();
     try {
       await send(delivery, smtp.port);

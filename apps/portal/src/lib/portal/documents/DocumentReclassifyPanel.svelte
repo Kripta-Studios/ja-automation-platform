@@ -4,6 +4,7 @@
    * uploader re-types a committed document and sets its work date. Only the type and the work
    * period change; the server audits who, when and from → to.
    */
+  import { page } from '$app/state';
   import ProblemNotice from '../ui/ProblemNotice.svelte';
   import type { ProblemData } from '../../problem/contract';
   import type { PortalLocale } from '../../portal-i18n';
@@ -37,6 +38,16 @@
     values?: Record<string, unknown>;
   };
   const result = $derived(form as Result | null | undefined);
+  // Post to the same Documents URL (keeps ?reclassify=<id>, page, filters): a bare
+  // "?/reclassifyDocument" dropped the query, so the panel closed and neither "Type saved"
+  // nor the refusal (e.g. the missing "I understand" tick) was shown next to the form.
+  const actionHref = $derived.by(() => {
+    const params = new URLSearchParams(page.url.search);
+    for (const key of [...params.keys()]) if (key.startsWith('/')) params.delete(key);
+    if (view?.id) params.set('reclassify', view.id);
+    const query = params.toString();
+    return `?${query ? `${query}&` : ''}/reclassifyDocument`;
+  });
   const failed = $derived(
     result?.success === false && result.actionName === 'reclassifyDocument' ? result : null,
   );
@@ -69,7 +80,7 @@
       <p class="form-help">{c('changeTypeHelp')}</p>
       {#if failed}<ProblemNotice problem={failed} {remedyLinks} />{/if}
       {#key `${view.id}:${view.version}`}
-        <form method="POST" action="?/reclassifyDocument" class="doc-reclassify-form">
+        <form method="POST" action={actionHref} class="doc-reclassify-form">
           <input type="hidden" name="documentId" value={view.id} />
           <input type="hidden" name="version" value={view.version} />
           <div class="doc-reclassify-fields">

@@ -342,7 +342,8 @@
   }
   .payments__line {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+    /* min-content keeps the amounts column at least as wide as its longest amount. */
+    grid-template-columns: minmax(0, 2fr) minmax(min-content, 1fr) auto;
     gap: 0.8rem;
     align-items: center;
   }

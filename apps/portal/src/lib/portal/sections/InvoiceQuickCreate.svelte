@@ -59,7 +59,8 @@
   import type { InvoiceLineEdit, InvoiceLineEditable } from '$lib/portal/invoice-line-edits';
   import { invoiceLineEditFormat, type InvoiceLineEditCopyKey } from '$lib/portal/invoice-line-edit-copy';
   import InvoiceFxPanel from './InvoiceFxPanel.svelte';
-  import type { FxApplied, FxOverride, FxRow } from '$lib/portal/invoice-fx';
+  import { convertLineEditRates, type FxApplied, type FxOverride, type FxRow } from '$lib/portal/invoice-fx';
+  import { invoiceFxFormat } from '$lib/portal/invoice-fx-copy';
   import ProjectInvoiceExtraPicker from './ProjectInvoiceExtraPicker.svelte';
   import QuickInvoiceAttention, {
     type AttentionClient,
@@ -1247,15 +1248,17 @@
     const po = purchaseNo.trim() || overrides.purchaseNo;
     const extras = overrides.extras ?? [];
     const lines = activeLineEdits();
-    const fx = overrides.fx ?? null;
-    if (!overrides.people.length && !overrides.tax && !po && !extras.length && !lines.length && !fx) return null;
+    // undefined = keep what a saved draft recorded; null = back to the project currency (sent,
+    // so the server clears the rate of a saved draft).
+    const fx = overrides.fx;
+    if (!overrides.people.length && !overrides.tax && !po && !extras.length && !lines.length && fx === undefined) return null;
     return {
       people: overrides.people,
       tax: overrides.tax,
       purchaseNo: po || null,
       ...(extras.length ? { extras } : {}),
       ...(lines.length ? { lines } : {}),
-      ...(fx ? { fx } : {}),
+      ...(fx !== undefined ? { fx } : {}),
     };
   }
 
@@ -1275,13 +1278,13 @@
           ...(echoed.extras?.length ? { extras: echoed.extras.map((item) => ({ ...item })) } : {}),
           // Line edits stay as the composer keeps them (all layouts; only the current one is sent).
           ...(overrides.lines?.length ? { lines: overrides.lines } : {}),
-          ...(overrides.fx ? { fx: overrides.fx } : {}),
+          ...(overrides.fx !== undefined ? { fx: overrides.fx } : {}),
         }
       : {
           ...noOverrides(),
           purchaseNo: overrides.purchaseNo,
           ...(overrides.lines?.length ? { lines: overrides.lines } : {}),
-          ...(overrides.fx ? { fx: overrides.fx } : {}),
+          ...(overrides.fx !== undefined ? { fx: overrides.fx } : {}),
         };
     lastGoodOverrides = JSON.parse(JSON.stringify(overrides)) as Overrides;
   }
@@ -1548,11 +1551,14 @@
       person.rate !== undefined || (person.rateMinor !== undefined && person.rateMinor !== null);
     const hadRates = overrides.people.some(hasRate);
     const hadFx = Boolean(overrides.fx);
-    if (!hadLines && !hadRates && !hadFx) return false;
+    // A tax profile belongs to one currency (the issue check rejects another): pick it again.
+    const hadTax = overrides.tax?.mode === 'profile';
+    if (!hadLines && !hadRates && !hadFx && !hadTax) return false;
     // The project's new currency may be the one this invoice was converted to: convert again.
     const { lines: _dropped, fx: _fx, ...rest } = overrides;
     overrides = {
       ...rest,
+      ...(hadTax ? { tax: null } : {}),
       people: overrides.people
         .map((person) => ({ ...person, rate: undefined, rateMinor: undefined }))
         .filter((person) => person.billedHours !== undefined || (person.billedMinutes !== undefined && person.billedMinutes !== null)),
@@ -1562,7 +1568,7 @@
     lineNotice = null;
     editing = '';
     lastGoodOverrides = null;
-    return hadLines || hadRates;
+    return hadLines || hadRates || hadTax;
   }
   /** The project's invoice currency changed (Invoice currency switch): re-price the composer. */
   async function onCurrencyChanged(): Promise<void> {
@@ -1572,25 +1578,25 @@
   }
   /**
    * "Invoice in another currency" applied, changed or reset (fx null). Row edits keep their
-   * description and hours; a typed rate stays only while the invoice currency stays the same.
+   * description and hours; a typed rate is converted to the new currency exactly as the "What
+   * changes" preview shows it (convertTypedRate), and tagged with that currency.
    * Resolves the reason when the server refused it (the previous state is back on screen).
    */
   async function applyFx(fx: FxOverride | null): Promise<string | null> {
-    const target = fx?.currency ?? null;
     const before = { overrides: JSON.parse(JSON.stringify(overrides)) as Overrides, originals: lineOriginals };
-    let dropped = 0;
-    const lines = (overrides.lines ?? [])
-      .map((item) => {
-        const { currency, ...rest } = item;
-        if (rest.rateMinor !== undefined && (currency ?? null) !== target) {
-          delete rest.rateMinor;
-          dropped++;
-        }
-        return rest.rateMinor !== undefined && target ? { ...rest, currency: target } : rest;
-      })
-      .filter((item) => item.description !== undefined || item.rateMinor !== undefined || item.billedMinutes !== undefined);
+    const functional = preview?.fx?.functionalCurrency ?? preview?.currency ?? '';
+    const result = convertLineEditRates(overrides.lines ?? [], {
+      functional,
+      appliedRate: preview?.fx?.rate ?? null,
+      target: fx,
+    });
+    const { converted, dropped } = result;
+    const lines = result.lines.filter(
+      (item) => item.description !== undefined || item.rateMinor !== undefined || item.billedMinutes !== undefined,
+    );
     const { lines: _lines, fx: _fx, ...rest } = overrides;
-    overrides = { ...rest, ...(lines.length ? { lines } : {}), ...(fx ? { fx } : {}) };
+    // Reset keeps fx: null so it is sent: a saved draft's recorded rate is cleared too.
+    overrides = { ...rest, ...(lines.length ? { lines } : {}), fx };
     // Values remembered before an edit were in the old currency.
     lineOriginals = {};
     editing = '';
@@ -1609,7 +1615,11 @@
       void loadPreview();
       return t('previewFailed');
     }
-    currencyNotice = dropped ? li('currencyCleared') : '';
+    currencyNotice = dropped
+      ? invoiceFxFormat(locale, 'ratesCleared')
+      : converted
+        ? invoiceFxFormat(locale, 'ratesConverted', { to: fx?.currency ?? functional })
+        : '';
     return null;
   }
   /** The composer rows in the project currency, for the conversion preview. */
@@ -2429,7 +2439,7 @@
                 {locale} {pickerOnly} {repeatCharges} onRepeatCharge={setRepeatCharge} onOpenReceipt={watchExpenseWindow}
                 nothingToBill={preview.state === 'empty'}
                 role={preview.capabilities.role || role}
-                currency={preview.currency}
+                currency={preview.fx?.functionalCurrency ?? preview.currency}
                 attention={pickerOnly ? [] : preview.state === 'existing' ? existingExpenseSetup : preview.attention}
                 expenseRows={preview.expenseRows}
                 client={preview.client}
@@ -2583,6 +2593,7 @@
     {locale}
     functionalCurrency={current.fx?.functionalCurrency ?? current.currency}
     applied={current.fx ?? null}
+    issuerId={current.issuerLegalEntityId ?? null}
     rows={fxRows}
     disabled={previewLoading || creating || issuing || fixing}
     onApply={applyFx}
@@ -2892,7 +2903,7 @@
               </div>
               {#if fxAllowed && (preview.fx || (shown === preview && preview.state === 'ready'))}{@render fxPanel(preview)}{/if}
               {#if shown !== preview.projected}
-                {#each [{ id: 'main', profit: preview.profit, currency: preview.currency }, { id: 'expense', profit: preview.companion?.profit, currency: preview.companion?.currency ?? preview.currency }] as row (row.id)}
+                {#each [{ id: 'main', profit: preview.profit, currency: preview.fx?.functionalCurrency ?? preview.currency }, { id: 'expense', profit: preview.companion?.profit, currency: preview.fx?.functionalCurrency ?? preview.companion?.currency ?? preview.currency }] as row (row.id)}
                 {#if row.profit}
                 {@const profit = row.profit}
                 <div class="quick-invoice__profit" data-quick-invoice-profit={profit.profitMinor}>
@@ -2952,7 +2963,7 @@
                 {/each}
                 {#if preview.combinedProfit}
                   <p data-quick-invoice-combined-profit={preview.combinedProfit.profitMinor}>
-                    <strong>{quickInvoiceFormat(locale, 'invoiceProfitBoth', { amount: money(preview.combinedProfit.profitMinor), percent: profitPercent(preview.combinedProfit.marginBps) })}</strong>
+                    <strong>{quickInvoiceFormat(locale, 'invoiceProfitBoth', { amount: journeyMoney(preview.combinedProfit.profitMinor, preview.fx?.functionalCurrency ?? preview.currency, locale), percent: profitPercent(preview.combinedProfit.marginBps) })}</strong>
                     {#if preview.combinedProfit.estimate}<small>{moneyText(locale, 'estimate')}</small>{/if}
                   </p>
                 {/if}

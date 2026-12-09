@@ -305,6 +305,10 @@ export type QuickInvoiceFx = {
     toUnitMinor: string;
     fromSubtotalMinor: string;
     toSubtotalMinor: string;
+    /** The line's quantity, so a new rate is previewed like the server prices it (unit × qty). */
+    quantityNumerator: number;
+    quantityDenominator: number;
+    typedUnitMinor: string | null;
   }>;
   bank: { ok: boolean; source: 'own' | 'issuer_group' | 'missing' };
   blockers: string[];
@@ -2012,6 +2016,11 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
     );
   if (updatesDraft)
     issuer.push({ code: 'updates_existing_draft', severity: 'info', count: 0, minutes: 0, fix: 'invoice' });
+  // Rates typed on the draft page in another currency than this invoice's are dropped by the
+  // rebuild (their quantity stays): say so.
+  const droppedDraftRates = draftRatesDropped(invoice);
+  if (droppedDraftRates)
+    issuer.push({ code: 'line_rate_currency_changed', severity: 'info', count: droppedDraftRates, minutes: 0, fix: null });
   if (separateExpenses)
     issuer.push({ code: 'expenses_separate', severity: 'info', count: 0, minutes: 0, fix: null });
   const numberPreview = invoice.draft_number_preview as { number?: string | null } | null;
@@ -2052,6 +2061,17 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
   };
 }
 
+/** How many draft-page rates the (dry-run) rebuild dropped because the currency changed. */
+function draftRatesDropped(invoice: Row): number {
+  try {
+    const snapshot = typeof invoice.snapshot_json === 'string' ? JSON.parse(invoice.snapshot_json) : invoice.snapshot_json;
+    const count = Number((snapshot as Row | null)?.linePricingRatesDropped ?? 0);
+    return Number.isSafeInteger(count) && count > 0 ? count : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** preview.fx of a dry-run draft (present only when the draft was converted). */
 function fxPreviewOf(invoice: Row, lines: readonly EngineLine[]): { fx?: QuickInvoiceFx } {
   const fx = invoiceSnapshotFx(invoice.snapshot_json);
@@ -2081,6 +2101,14 @@ function fxPreviewOf(invoice: Row, lines: readonly EngineLine[]): { fx?: QuickIn
           toUnitMinor: line.unitPriceMinor,
           fromSubtotalMinor: lineFx.sourceSubtotalMinor,
           toSubtotalMinor: line.subtotalMinor,
+          quantityNumerator: Number(line.quantityNumerator),
+          quantityDenominator: Number(line.quantityDenominator) || 1,
+          // A rate typed on New invoice (a row edit, in the document currency): "Change rate"
+          // previews it converted like Apply converts it.
+          typedUnitMinor:
+            parseSnapshot(line.snapshotJson).rowEdit && line.unitPriceMinor !== lineFx.convertedUnitPriceMinor
+              ? line.unitPriceMinor
+              : null,
         }];
       }),
       bank: { ok: fx.bank?.source !== 'missing', source: fx.bank?.source ?? 'missing' },
@@ -3364,15 +3392,19 @@ export function quickInvoicePreview(context: Context, input: QuickInvoiceInput):
   const scoped = fxLineEdits(context, input);
   const preview = context.repository.withInvoiceFx(scoped.input.fx, () =>
     context.repository.withRepeatCharges(scoped.input.repeatCharges, () => context.repository.withExtrasPlacement(extrasOnOf(scoped.input), () => previewWithPlacement(context, scoped.input))));
-  return scoped.droppedRates
-    ? {
-        ...preview,
-        warnings: [
+  if (!scoped.droppedRates) return preview;
+  const existing = preview.warnings.find((warning) => warning.code === 'line_rate_currency_changed');
+  return {
+    ...preview,
+    warnings: existing
+      ? preview.warnings.map((warning) =>
+          warning === existing ? { ...warning, count: warning.count + scoped.droppedRates } : warning,
+        )
+      : [
           ...preview.warnings,
           { code: 'line_rate_currency_changed', severity: 'info', count: scoped.droppedRates, minutes: 0, fix: null },
         ],
-      }
-    : preview;
+  };
 }
 
 /**

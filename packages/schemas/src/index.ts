@@ -73,6 +73,8 @@ export const currencySchema = z.enum([
   'ARS',
   'CNY',
   'JPY',
+  // Document currency for per-invoice conversion (bank details, payments); see @ja/money.
+  'AED',
 ]);
 export const reportLocaleSchema = z.enum(['en', 'pt', 'es']);
 export const uuidSchema = z.uuid();

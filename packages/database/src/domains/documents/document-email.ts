@@ -173,17 +173,21 @@ export function assertCanEmailDocuments(sqlite: DatabaseSync, principal: Princip
  * The receipts-appendix predicate plus finance and customer-private files, and receipts of
  * expenses not billed on any invoice (internal costs, maybe a worker's card or personal data;
  * review 2026-12-08), so each needs its own confirmation tick.
+ * A file typed as a service report is not an internal-cost receipt even when an expense still
+ * points at it (owner decision 2026-12-09: Izac's service reports uploaded as receipts, re-typed
+ * by Antonny); the other rules (flag, sensitivity, classification) still apply.
  */
 export function isSensitiveEmailDocument(row: {
   sensitive: number | boolean | null;
   sensitivity: string | null;
   artifact_classification: string | null;
+  artifact_type?: string | null;
   internal_cost_receipt?: number | boolean | null;
 }): boolean {
   return (
     row.sensitive === 1 ||
     row.sensitive === true ||
-    Number(row.internal_cost_receipt ?? 0) === 1 ||
+    (Number(row.internal_cost_receipt ?? 0) === 1 && !isServiceReportType(row.artifact_type)) ||
     SENSITIVE_SENSITIVITIES.includes(row.sensitivity ?? '') ||
     EMAIL_SENSITIVE_CLASSIFICATIONS.includes(row.artifact_classification ?? '')
   );
@@ -215,8 +219,20 @@ export function emailDocumentFilename(row: {
   return name;
 }
 
+/** The "Service report" document type (upload form or Documents -> Change type). */
+export function isServiceReportType(type: string | null | undefined): boolean {
+  return (type ?? '').toLowerCase() === 'service_report';
+}
+
+/**
+ * The attach-list group. The Service report type wins over an expense link: a service report
+ * uploaded as a receipt (and still the receipt of an expense) is shown with the reports once
+ * re-typed (owner decision 2026-12-09). A receipt already inside the invoice PDF stays blocked
+ * (`in_invoice_pdf`) whatever its group, so it is never attached a second time.
+ */
 function groupOf(row: Pick<DocumentRow, 'artifact_type' | 'linked_expense'>): EmailDocumentGroup {
   const type = (row.artifact_type ?? '').toLowerCase();
+  if (isServiceReportType(type)) return 'report';
   if (type === 'receipt' || Number(row.linked_expense) === 1) return 'receipt';
   if (/report|service|technical|signed_timesheet/u.test(type)) return 'report';
   return 'other';
@@ -324,7 +340,7 @@ export function listAttachableDocuments(
     // Same gate as the download API; a file this person may not open is not listed at all.
     let block: AttachableDocumentBlock | null = null;
     try {
-      v3.authorizeDocument(principal, row.id);
+      v3.authorizeDocument(principal, row.id, { rejectArchived: true });
     } catch (cause) {
       if (cause instanceof V3AccessDeniedError) continue;
       block = 'unavailable';
@@ -412,7 +428,7 @@ export function freezeEmailDocuments(
   for (const id of ids) {
     let proof: ReturnType<V3Repository['authorizeDocument']>;
     try {
-      proof = v3.authorizeDocument(principal, id);
+      proof = v3.authorizeDocument(principal, id, { rejectArchived: true });
     } catch (cause) {
       if (cause instanceof V3AccessDeniedError)
         throw new AccessDeniedError('You cannot send one of the chosen files.');
@@ -575,7 +591,7 @@ export function readFrozenEmailDocumentsForDelivery(
   let total = 0;
   const result = frozen.map((document) => {
     try {
-      v3.authorizeDocument(principal, document.documentId);
+      v3.authorizeDocument(principal, document.documentId, { rejectArchived: true });
     } catch {
       throw new Error('Project file unavailable');
     }

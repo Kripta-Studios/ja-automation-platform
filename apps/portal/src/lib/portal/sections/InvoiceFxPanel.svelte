@@ -26,8 +26,10 @@
     type FxRow,
   } from '$lib/portal/invoice-fx';
 
-  let { locale, functionalCurrency, applied, rows, disabled = false, onApply }: {
+  let { locale, functionalCurrency, applied, issuerId = null, rows, disabled = false, onApply }: {
     locale: PortalLocale;
+    /** The issuing company: "Add bank details" opens its settings. */
+    issuerId?: string | null;
     /** Project (functional) currency, e.g. EUR. */
     functionalCurrency: string;
     /** preview.fx: the conversion in force (null = invoice in the project currency). */
@@ -54,6 +56,8 @@
   let error = $state('');
   let busy = $state(false);
   let controller: AbortController | null = null;
+  /** The invoice date the proposal was asked for; sent with the rate so the server checks the same day. */
+  let proposalDay = '';
 
   const choices = $derived(CURRENCIES.filter((code) => code !== functionalCurrency));
   const formOpen = $derived(editing || !applied);
@@ -63,7 +67,7 @@
   const rateInvalid = $derived(rateInput.trim() !== '' && !normalized);
   const canApply = $derived(Boolean(choice && normalized && (!needsAck || staleAck) && !busy && !disabled && !loading));
   const baseRows = $derived(applied ? rowsFromApplied(applied) : rows);
-  const previewRows = $derived(choice && normalized ? previewFxRows(baseRows, functionalCurrency, choice, normalized) : []);
+  const previewRows = $derived(choice && normalized ? previewFxRows(baseRows, functionalCurrency, choice, normalized, applied?.rate ?? null) : []);
   const fromTotal = $derived(sumMinor(previewRows.map((row) => row.fromAmountMinor)));
   const toTotal = $derived(sumMinor(previewRows.map((row) => row.toAmountMinor)));
 
@@ -94,7 +98,8 @@
     controller = current;
     loading = true;
     try {
-      const params = new URLSearchParams({ purpose: 'invoice', from: functionalCurrency, to: code, date: localToday() });
+      proposalDay = localToday();
+      const params = new URLSearchParams({ purpose: 'invoice', from: functionalCurrency, to: code, date: proposalDay });
       const response = await fetch(`${base}/app/api/currency/rates?${params}`, {
         headers: { accept: 'application/json' },
         signal: current.signal,
@@ -145,6 +150,7 @@
       rate: normalized,
       source,
       rateDate: manual ? localToday() : (proposal?.rateDate ?? null),
+      invoiceDate: proposalDay || localToday(),
       ...(needsAck ? { staleAcknowledged: true } : {}),
       ...(manual && note.trim() ? { note: note.trim().slice(0, 500) } : {}),
     };
@@ -189,7 +195,13 @@
     </p>
     <p class="fx__muted">{f('projectRatesKept')}</p>
     {#if applied.bank && !applied.bank.ok}
-      <p class="fx__warn" data-fx-bank-missing>{f('bankMissing', { to: applied.documentCurrency })}</p>
+      <p class="fx__warn" data-fx-bank-missing>
+        {f('bankMissing', { to: applied.documentCurrency })}
+        {#if issuerId}<a
+            href={`${base}/app/billing?view=setup&issuerSettings=${encodeURIComponent(issuerId)}&addBankCurrency=${encodeURIComponent(applied.documentCurrency)}&lang=${locale}#issuer-settings-${encodeURIComponent(issuerId)}`}
+            data-fx-bank-add>{f('bankAdd', { to: applied.documentCurrency })}</a
+          >{/if}
+      </p>
     {/if}
     {#if !editing}
       <div class="fx__actions">

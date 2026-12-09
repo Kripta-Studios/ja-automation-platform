@@ -731,6 +731,8 @@ const en = {
   'Open corporate webmail in a new tab': 'Open corporate webmail in a new tab',
   'action.billing.issuerPayeeSaved':
     'Bank and payee details saved for every invoice of this issuing company. The owner was notified.',
+  'action.billing.issuerOtherCurrencyBankSaved':
+    '{currency} bank details saved. They are printed on this company’s invoices in {currency}. The owner was notified.',
   'problem.billing.issuerPayeeOwnerOnly':
     'Only the owner can change the bank and payee details printed on invoices. The other fields can still be saved.',
   'problem.billing.previewIssuerFieldsCompanyWide':
@@ -1488,6 +1490,8 @@ const esBase: Record<keyof typeof en, string> = {
   'Open corporate webmail in a new tab': 'Abrir el correo corporativo en una pestaña nueva',
   'action.billing.issuerPayeeSaved':
     'Datos bancarios y de beneficiario guardados para todas las facturas de esta empresa emisora. Se avisó al propietario.',
+  'action.billing.issuerOtherCurrencyBankSaved':
+    'Datos bancarios en {currency} guardados. Se imprimen en las facturas de esta empresa en {currency}. Se avisó al propietario.',
   'problem.billing.issuerPayeeOwnerOnly':
     'Solo el propietario puede cambiar los datos bancarios y de beneficiario que se imprimen en las facturas. Los demás campos sí se pueden guardar.',
   'problem.billing.previewIssuerFieldsCompanyWide':
@@ -2233,6 +2237,8 @@ const ptBase: Record<keyof typeof en, string> = {
   'Open corporate webmail in a new tab': 'Abrir o e-mail corporativo em uma nova guia',
   'action.billing.issuerPayeeSaved':
     'Dados bancários e de beneficiário salvos para todas as faturas desta empresa emissora. O proprietário foi avisado.',
+  'action.billing.issuerOtherCurrencyBankSaved':
+    'Dados bancários em {currency} salvos. Eles são impressos nas faturas desta empresa em {currency}. O proprietário foi avisado.',
   'problem.billing.issuerPayeeOwnerOnly':
     'Somente o proprietário pode alterar os dados bancários e de beneficiário impressos nas faturas. Os demais campos podem ser salvos.',
   'problem.billing.previewIssuerFieldsCompanyWide':

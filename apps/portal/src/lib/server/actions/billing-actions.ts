@@ -36,7 +36,7 @@ import {
   voidInvoiceSchema,
 } from '@ja/schemas';
 import { openPortalRepository } from '$lib/server/portal-repository';
-import { queueInvoiceEmailFromDialog } from '$lib/server/invoice-email-form';
+import { UNCLEAR_RESEND_OWNER_ONLY, queueInvoiceEmailFromDialog } from '$lib/server/invoice-email-form';
 import { actionFail, actionFailure, actionSuccess, type ActionMessageKey } from './action-message';
 import { createInvoiceDraftResolvingPeriod } from '../invoice-draft';
 import {
@@ -1572,9 +1572,23 @@ export const billingActions = {
         context.principal,
         parsed.data,
       );
-      return (saved.changedFields ?? []).some((name) =>
+      const payeeChanged = (saved.changedFields ?? []).some((name) =>
         (issuerPayeeFields as readonly string[]).includes(name),
-      )
+      );
+      // Bank details for invoices converted to another currency (e.g. AED on a EUR company):
+      // only those invoices print them, so say which currency was saved.
+      const entityCurrency = (
+        context.sqlite.prepare('SELECT currency FROM legal_entity WHERE id=?').get(parsed.data.legalEntityId) as
+          | { currency?: string }
+          | undefined
+      )?.currency;
+      if (payeeChanged && entityCurrency && entityCurrency !== parsed.data.currency)
+        return actionSuccess(
+          'action.billing.issuerOtherCurrencyBankSaved',
+          { currency: parsed.data.currency },
+          `${parsed.data.currency} bank details saved. They are printed on this company’s invoices in ${parsed.data.currency}. The owner was notified.`,
+        );
+      return payeeChanged
         ? actionSuccess(
             'action.billing.issuerPayeeSaved',
             {},
@@ -2680,13 +2694,27 @@ export const billingActions = {
             values: safeBillingInputValues(object),
           },
         );
-      return actionSuccess(
-        `action.billing.invoiceEmail.${result.status}`,
-        {},
-        'Invoice email request recorded',
-      );
+      return {
+        ...actionSuccess(
+          `action.billing.invoiceEmail.${result.status}`,
+          {},
+          'Invoice email request recorded',
+        ),
+        // Addresses that already had this exact e-mail: nothing new was sent to them.
+        reusedTo: result.reusedTo,
+      };
     } catch (error) {
+      if (error instanceof AccessDeniedError && error.message === UNCLEAR_RESEND_OWNER_ONLY)
+        return actionFail(403, 'problem.billing.ownerRequired', {}, UNCLEAR_RESEND_OWNER_ONLY, {
+
+          code: 'INVOICE_EMAIL_RESEND_OWNER_ONLY',
+          inlineMessage: UNCLEAR_RESEND_OWNER_ONLY,
+          billingOperation: 'emailInvoice',
+          invoiceEmailRecipient: String(object.recipient ?? '').slice(0, 254),
+          invoiceEmailId: String(object.invoiceId ?? '').slice(0, 100),
+        });
       const failure = billingActionFailure(error, 'emailInvoice', context?.principal.role, {
+
         ...safeBillingInputValues(object),
         recipient: String(object.recipient ?? '').slice(0, 254),
       });

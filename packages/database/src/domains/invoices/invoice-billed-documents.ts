@@ -38,6 +38,12 @@ import { INVOICE_RECEIPTS_OVERFLOW_ARTIFACT_TYPE } from './invoice-receipts-over
  *   classification, not the receipt of a live expense, dated inside the window: its work
  *   period overlaps [S, E], or (no work period) it was uploaded in [S, T].
  * - Tier D (listed, not ticked): everything else, including owner/admin uploads.
+ * A file typed Service report with a work period is a service report even when it is still the
+ * receipt of an expense (owner decision 2026-12-09: uploaded as a receipt, re-typed by the owner):
+ * it is Tier B for the invoice billing its uploader on a day of that period, and the
+ * internal-cost-receipt sensitivity rule does not apply to it. If that same file is also a
+ * receipt inside the invoice PDF it is not ticked (`in_invoice_pdf`): the PDF already carries it,
+ * so the customer never gets it twice.
  * Never ticked by default: receipts already inside the invoice PDF (by id or sha256), files that
  * cannot be sent (type, scanner, size), sensitive files (owner answer 4), files already e-mailed
  * with another non-void invoice of P, and files over the e-mail size budget. Unscanned files are

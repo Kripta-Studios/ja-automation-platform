@@ -361,10 +361,15 @@ export function invoiceClientId(sqlite: DatabaseSync, principal: Principal, invo
 }
 
 export type InvoiceSendResult = Readonly<{
-  deliveries: Array<{ id: string; recipient: string; kind: 'to' | 'cc'; status: string }>;
+  deliveries: Array<{ id: string; recipient: string; kind: 'to' | 'cc'; status: string; reused?: true }>;
   /** For the toast "Sent to {name} and {count} more." */
   firstName: string;
   more: number;
+  /**
+   * Addresses that already had this exact e-mail (nothing new queued for them). The send form
+   * says "Already sent to … earlier — not sent again" and offers "Send again".
+   */
+  reusedTo: string[];
 }>;
 
 /**
@@ -393,6 +398,8 @@ export function queueInvoiceEmailToRecipients(
     documents?: EmailDocumentSelection;
     /** The other invoice of an hours + expenses pair sent together (pair rule). */
     pairedInvoiceId?: string;
+    /** "Send again" confirmed in the dialog: a new delivery even for an address already sent. */
+    resendNonce?: string;
   }>,
 ): InvoiceSendResult {
   authorizeBilling(sqlite, principal);
@@ -408,6 +415,7 @@ export function queueInvoiceEmailToRecipients(
       emailFingerprint: input.emailFingerprint,
       ...(input.documents ? { documents: input.documents } : {}),
       ...(input.pairedInvoiceId ? { pairedInvoiceId: input.pairedInvoiceId } : {}),
+      ...(input.resendNonce ? { resendNonce: input.resendNonce } : {}),
     });
     const invoice = invoiceContext(sqlite, input.invoiceId);
     const contacts = activeContacts(sqlite, String(invoice.client_id));
@@ -416,7 +424,9 @@ export function queueInvoiceEmailToRecipients(
       deliveries,
       firstName: contacts.find((contact) => contact.email === first)?.name ?? first,
       more: deliveries.length - 1,
+      reusedTo: deliveries.filter((delivery) => delivery.reused).map((delivery) => delivery.recipient),
     };
+
   });
 }
 

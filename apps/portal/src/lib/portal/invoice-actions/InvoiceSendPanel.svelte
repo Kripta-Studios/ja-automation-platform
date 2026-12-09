@@ -24,6 +24,7 @@
     pdfReady,
     open = $bindable(false),
     inline = false,
+    canSendAgainAfterUnclear = false,
     onsent,
   }: {
     invoiceId: string;
@@ -33,6 +34,8 @@
     /** Opened from outside too ("Send this version" after a fix). */
     open?: boolean;
     inline?: boolean;
+    /** Owner only: offer "Send again" after an unclear delivery (the server checks the role). */
+    canSendAgainAfterUnclear?: boolean;
     onsent?: (message: string) => void;
   } = $props();
 
@@ -119,7 +122,9 @@
       documentProjectId={attach?.projectId ?? ''}
       defaultDocumentIds={attach?.defaults ?? []}
       receiptsInPdf={attach?.receiptsInPdf ?? 0}
+      {canSendAgainAfterUnclear}
       {onsent}
+
     />
   {:else if loadFailed}
     <p role="alert">{t('recipientsUnavailable')}</p>

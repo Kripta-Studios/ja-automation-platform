@@ -1946,7 +1946,12 @@ export const sectionLoad: PageServerLoad = async ({ locals, params, url }) => {
           invoiceEmailDeliveries:
             context.principal.role === 'auditor_read_only'
               ? []
-              : listInvoiceEmailDeliveries(context.sqlite, context.principal),
+              : // Only the invoices on this page; the newest 1000 deliveries at most.
+                listInvoiceEmailDeliveries(context.sqlite, context.principal, {
+                  invoiceIds: billingInvoices.map((invoice) => String(invoice.id)),
+                  limit: 1000,
+                }),
+
           invoices: billingInvoices,
           replacementSettings: url.searchParams.get('newInvoice') === '1' && url.searchParams.has('replaces')
             && scope.projectIds.has(url.searchParams.get('project') ?? '')

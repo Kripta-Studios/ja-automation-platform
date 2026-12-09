@@ -11,6 +11,7 @@ import { currentInvoiceColumnSql, invoiceRevisionsAvailable } from '../billing/i
 import {
   currentInvoiceFunctionalAmountSql,
   functionalShareMinor,
+  invoiceFxCollectionShares,
   invoiceFunctionalCurrencySql,
   invoiceSnapshotFx,
 } from '../billing/invoice-fx.ts';
@@ -875,6 +876,21 @@ function validateAuthoritativeSourceItems(
   const engineCostModel = scope.costModel === ACCOUNTING_PACK_COST_MODEL;
   const invoiceIds = new Set<string>();
   const paymentIds = new Set<string>();
+  // fx invoices: the functional share of each payment / reversal (proportional allocation).
+  const fxCollectionShares = new Map<string, Map<string, bigint> | null>();
+  const collectionMinorText = (
+    invoiceId: string | undefined,
+    eventId: string,
+    value: unknown,
+    fxSnapshot: unknown,
+  ): string | undefined => {
+    if (value === null || value === undefined || !invoiceId || !invoiceSnapshotFx(fxSnapshot))
+      return packMinorText(value, fxSnapshot);
+    if (!fxCollectionShares.has(invoiceId))
+      fxCollectionShares.set(invoiceId, invoiceFxCollectionShares(sqlite, invoiceId));
+    const share = fxCollectionShares.get(invoiceId)?.get(eventId);
+    return share === undefined ? packMinorText(value, fxSnapshot) : share.toString();
+  };
   const paymentReversalIds = new Set<string>();
   const workerCostIds = new Set<string>();
   // R4b: on the engine cost model the worker-cost rows are the compensation segments; an
@@ -2199,7 +2215,7 @@ function validateAuthoritativeSourceItems(
         expectedVersion = 1;
         // fx invoice: the payment (document currency) counts at its functional value.
         const paymentFx = rowValue<string | null>(row, 'invoice_fx_snapshot') ?? null;
-        expectedAmount = packMinorText(rowValue<string>(row, 'amount_minor'), paymentFx);
+        expectedAmount = collectionMinorText(invoiceId, sourceId, rowValue<string>(row, 'amount_minor'), paymentFx);
         expectedCurrency = paymentFx
           ? rowValue<string>(row, 'invoice_currency')
           : rowValue<string>(row, 'currency');
@@ -2207,7 +2223,7 @@ function validateAuthoritativeSourceItems(
         sourceProjectId = rowValue<string>(row, 'project_id');
         if (row && !paymentIds.has(sourceId)) {
           paymentIds.add(sourceId);
-          collectedMinor += BigInt(packMinorText(rowValue<string>(row, 'amount_minor') ?? '0', paymentFx) ?? '0');
+          collectedMinor += BigInt(collectionMinorText(invoiceId, sourceId, rowValue<string>(row, 'amount_minor') ?? '0', paymentFx) ?? '0');
         }
       } else if (kind === 'payment_reversal') {
         const row = rowFor(
@@ -2279,7 +2295,7 @@ function validateAuthoritativeSourceItems(
           invoiceIsInScope(invoiceScopeRow, `${kind}:${sourceId}`);
         expectedVersion = 1;
         const reversalFx = rowValue<string | null>(row, 'invoice_fx_snapshot') ?? null;
-        expectedAmount = packMinorText(rowValue<string>(row, 'amount_minor'), reversalFx);
+        expectedAmount = collectionMinorText(invoiceId, sourceId, rowValue<string>(row, 'amount_minor'), reversalFx);
         expectedCurrency = reversalFx
           ? rowValue<string>(row, 'invoice_currency')
           : rowValue<string>(row, 'currency');
@@ -2287,7 +2303,7 @@ function validateAuthoritativeSourceItems(
         sourceProjectId = rowValue<string>(row, 'project_id');
         if (row && !paymentReversalIds.has(sourceId)) {
           paymentReversalIds.add(sourceId);
-          collectedMinor -= BigInt(packMinorText(rowValue<string>(row, 'amount_minor') ?? '0', reversalFx) ?? '0');
+          collectedMinor -= BigInt(collectionMinorText(invoiceId, sourceId, rowValue<string>(row, 'amount_minor') ?? '0', reversalFx) ?? '0');
         }
       } else if (kind === 'compensation_settlement') {
         const row = rowFor(
@@ -2951,7 +2967,8 @@ function validateAuthoritativeSourceItems(
     );
     // Payments are in the document currency; the amounts above are functional for an fx invoice.
     const invoiceFx = rowValue<string | null>(invoice, 'invoice_fx_snapshot') ?? null;
-    const packAmount = (value: string): bigint => BigInt(packMinorText(value, invoiceFx) ?? '0');
+    const packAmount = (eventId: string, value: string): bigint =>
+      BigInt(collectionMinorText(invoiceId, eventId, value, invoiceFx) ?? '0');
     const invoiceCurrency = rowValue<string>(invoice, 'currency');
     const invoiceProjectId = rowValue<string>(invoice, 'project_id');
     const persistedPayments = sqlite
@@ -2994,7 +3011,7 @@ function validateAuthoritativeSourceItems(
       if (payment.currency !== invoiceCurrency)
         reasons.push(`payment:${payment.id}:invoice_currency_mismatch`);
       if (sourceDateAtOrBeforePeriodEndFor(payment.received_at, invoiceProjectId))
-        invoiceOutstanding -= packAmount(payment.amount_minor);
+        invoiceOutstanding -= packAmount(payment.id, payment.amount_minor);
       if (
         sourceDateInPeriodFor(payment.received_at, invoiceProjectId) &&
         !declaredPaymentIds.has(payment.id)
@@ -3019,7 +3036,7 @@ function validateAuthoritativeSourceItems(
           `payment_reversal:${reversal.id}:cumulative_reversal_exceeds_original_payment`,
         );
       if (sourceDateAtOrBeforePeriodEndFor(reversal.effective_at, invoiceProjectId))
-        invoiceOutstanding += packAmount(reversal.amount_minor);
+        invoiceOutstanding += packAmount(reversal.id, reversal.amount_minor);
       if (
         sourceDateInPeriodFor(reversal.effective_at, invoiceProjectId) &&
         !declaredReversalIds.has(reversal.id)

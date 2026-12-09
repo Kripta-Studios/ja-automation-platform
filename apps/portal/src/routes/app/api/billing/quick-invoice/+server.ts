@@ -151,6 +151,8 @@ const overridesSchema = z
         rateDate: z.iso.date().nullable(),
         staleAcknowledged: z.boolean().optional(),
         note: z.string().trim().max(500).optional(),
+        /** The invoice date the screen asked the proposal for (its own date). */
+        invoiceDate: z.iso.date().optional(),
       })
       .strict()
       .nullable()
@@ -170,6 +172,7 @@ function engineFx(value: OverridesInput | undefined | null) {
     rateDate: value.fx.rateDate,
     ...(value.fx.staleAcknowledged !== undefined ? { staleAcknowledged: value.fx.staleAcknowledged } : {}),
     ...(value.fx.note ? { note: value.fx.note } : {}),
+    ...(value.fx.invoiceDate ? { invoiceDate: value.fx.invoiceDate } : {}),
   };
 }
 

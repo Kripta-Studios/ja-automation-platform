@@ -4236,7 +4236,8 @@
 
   .finance-overview__hero {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    /* Four across only when each card has room for a long amount. */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
     gap: 0.85rem;
   }
 
@@ -4260,6 +4261,8 @@
   }
   .finance-overview__hero-card {
     display: grid;
+    min-inline-size: 0;
+    container-type: inline-size;
     gap: 0.4rem;
     min-height: 8.5rem;
     padding: 1.05rem 1.1rem;
@@ -4299,7 +4302,8 @@
 
   .finance-overview__hero-card strong {
     color: var(--portal-ink, #20201d);
-    font-size: clamp(1.45rem, 2vw, 1.85rem);
+    font-size: min(clamp(1.45rem, 2vw, 1.85rem), max(1rem, 9cqi));
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.03em;
   }

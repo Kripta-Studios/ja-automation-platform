@@ -76,6 +76,45 @@ const copy = {
     'Tu empresa aún no tiene datos bancarios en {to}: añádelos antes de emitir esta factura.',
     'A sua empresa ainda não tem dados bancários em {to}: adicione-os antes de emitir esta fatura.',
   ],
+  ratesConverted: [
+    'The rates you typed were converted to {to}. Your descriptions and hours stay as you edited them.',
+    'Las tarifas que escribiste se convirtieron a {to}. Tus descripciones y horas se mantienen como las editaste.',
+    'As tarifas que escreveu foram convertidas para {to}. As suas descrições e horas ficam como as editou.',
+  ],
+  ratesCleared: [
+    'Some rates you typed could not be converted and were removed. Your descriptions and hours stay as you edited them.',
+    'Algunas tarifas que escribiste no se pudieron convertir y se quitaron. Tus descripciones y horas se mantienen como las editaste.',
+    'Algumas tarifas que escreveu não puderam ser convertidas e foram removidas. As suas descrições e horas ficam como as editou.',
+  ],
+  bankAdd: ['Add {to} bank details', 'Añadir datos bancarios en {to}', 'Adicionar dados bancários em {to}'],
+  // Billing > Setup > issuer settings: bank accounts for invoices printed in another currency.
+  otherBankTitle: [
+    'Bank details for other invoice currencies',
+    'Datos bancarios para facturas en otras monedas',
+    'Dados bancários para faturas em outras moedas',
+  ],
+  otherBankHelp: [
+    'Printed on an invoice of this company that you convert to another currency (for example AED). Payments of that invoice are recorded in that currency.',
+    'Se imprimen en una factura de esta empresa que conviertes a otra moneda (por ejemplo AED). Los pagos de esa factura se registran en esa moneda.',
+    'São impressos numa fatura desta empresa que converte para outra moeda (por exemplo AED). Os pagamentos dessa fatura são registados nessa moeda.',
+  ],
+  otherBankOwnerOnly: [
+    'Only the owner can add or change these bank details.',
+    'Solo el propietario puede añadir o cambiar estos datos bancarios.',
+    'Só o proprietário pode adicionar ou alterar estes dados bancários.',
+  ],
+  otherBankNone: ['No bank details in other currencies yet.', 'Aún no hay datos bancarios en otras monedas.', 'Ainda não há dados bancários em outras moedas.'],
+  otherBankAdd: ['Add bank details for another currency', 'Añadir datos bancarios en otra moneda', 'Adicionar dados bancários noutra moeda'],
+  otherBankCurrency: ['Currency of the invoices', 'Moneda de las facturas', 'Moeda das faturas'],
+  otherBankPick: ['Choose a currency', 'Elige una moneda', 'Escolha uma moeda'],
+  otherBankSave: ['Save {currency} bank details', 'Guardar datos bancarios en {currency}', 'Guardar dados bancários em {currency}'],
+  otherBankRemove: ['Remove {currency} bank details', 'Quitar datos bancarios en {currency}', 'Remover dados bancários em {currency}'],
+  otherBankEdit: ['Change', 'Cambiar', 'Alterar'],
+  otherBankSwift: ['Bank SWIFT code', 'Código SWIFT del banco', 'Código SWIFT do banco'],
+  otherBankAccount: ['Account number or IBAN', 'Número de cuenta o IBAN', 'Número da conta ou IBAN'],
+  otherBankName: ['Bank name', 'Nombre del banco', 'Nome do banco'],
+  otherBankBeneficiary: ['Beneficiary', 'Beneficiario', 'Beneficiário'],
+  otherBankAccountRequired: ['Enter the account number.', 'Escribe el número de cuenta.', 'Escreva o número da conta.'],
   failed: ['The conversion could not be applied: {reason}', 'No se pudo aplicar la conversión: {reason}', 'Não foi possível aplicar a conversão: {reason}'],
 } as const satisfies Record<string, Triple>;
 

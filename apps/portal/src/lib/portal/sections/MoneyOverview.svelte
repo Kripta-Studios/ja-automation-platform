@@ -670,6 +670,8 @@
   }
   .money {
     display: grid;
+    /* minmax(0, 1fr): a wide child must not stretch the column past the page. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 1.25rem;
     max-width: 82rem;
   }

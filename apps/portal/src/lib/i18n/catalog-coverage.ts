@@ -2356,6 +2356,7 @@ export const PORTAL_ACTION_KEYS = [
   'action.billing.invoiceVersionSaved',
   'action.billing.issuerSettingsSaved',
   'action.billing.issuerPayeeSaved',
+  'action.billing.issuerOtherCurrencyBankSaved',
   'action.finance.unusedIssuerReplaced',
 
   'action.expense.draftAlreadySaved',

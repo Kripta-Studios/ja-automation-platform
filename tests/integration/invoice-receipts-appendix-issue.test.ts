@@ -514,7 +514,11 @@ describe('issued expenses invoice with the receipts appendix', () => {
       const result = queueInvoiceEmailPair(f.sqlite, finance, { invoices, emailConfirmed: true });
       expect(result.map(r => r.deliveries.map(item => item.status))).toEqual([['accepted', 'accepted'], ['queued', 'queued']]);
       expect(count()).toBe(4);
-      expect(queueInvoiceEmailPair(f.sqlite, finance, { invoices, emailConfirmed: true })).toEqual(result);
+      // Sent again unchanged: the same deliveries, flagged as reused (nothing new queued).
+      expect(queueInvoiceEmailPair(f.sqlite, finance, { invoices, emailConfirmed: true })).toEqual(
+        result.map(r => ({ ...r, deliveries: r.deliveries.map(item => ({ ...item, reused: true })) })),
+      );
+
       expect(count()).toBe(4);
     } finally {
       if (previousRoot === undefined) delete process.env.JA_DOCUMENT_ROOT;

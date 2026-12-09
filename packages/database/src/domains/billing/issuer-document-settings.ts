@@ -52,6 +52,48 @@ export function readIssuerDocumentSettings(
     .get(legalEntityId);
   if (!issuer || issuer.currency !== currency)
     throw new Error('Issuing entity currency does not match document settings');
+  return issuerSettingsRow(sqlite, issuer, legalEntityId, currency);
+}
+
+/**
+ * Bank details an issuing company keeps for invoices printed in ANOTHER currency (per-invoice
+ * currency conversion, fx-contract section 6): the (entity, other currency) settings row. Only
+ * the bank and payee fields of such a row are used; company contact fields come from the
+ * entity's own currency row.
+ */
+export function readIssuerOtherCurrencySettings(
+  sqlite: DatabaseSync,
+  legalEntityId: string,
+  currency: string,
+) {
+  const issuer = sqlite
+    .prepare('SELECT id,code,currency,status FROM legal_entity WHERE id=?')
+    .get(legalEntityId);
+  if (!issuer || issuer.currency === currency)
+    throw new Error('Use the issuing company settings for its own currency');
+  return issuerSettingsRow(sqlite, issuer, legalEntityId, currency);
+}
+
+/** The saved (entity, other currency) bank rows of one issuing company, by currency. */
+export function listIssuerOtherCurrencySettings(sqlite: DatabaseSync, legalEntityId: string) {
+  const issuer = sqlite.prepare('SELECT currency FROM legal_entity WHERE id=?').get(legalEntityId);
+  if (!issuer) return [];
+  const currencies = sqlite
+    .prepare(
+      `SELECT s.currency FROM issuer_document_settings s JOIN deployment_identity d
+    ON d.tenant_id=s.tenant_id AND d.deployment_id=s.deployment_id AND d.singleton=1
+    WHERE s.legal_entity_id=? AND s.currency<>? ORDER BY s.currency`,
+    )
+    .all(legalEntityId, String(issuer.currency)) as Array<{ currency: string }>;
+  return currencies.map((row) => readIssuerOtherCurrencySettings(sqlite, legalEntityId, row.currency));
+}
+
+function issuerSettingsRow(
+  sqlite: DatabaseSync,
+  issuer: Record<string, unknown>,
+  legalEntityId: string,
+  currency: string,
+) {
   const row = sqlite
     .prepare(
       `SELECT s.* FROM issuer_document_settings s JOIN deployment_identity d
@@ -165,16 +207,25 @@ export function updateIssuerDocumentSettings(
     const issuer = sqlite
       .prepare("SELECT id,currency FROM legal_entity WHERE id=? AND status='active'")
       .get(data.legalEntityId);
-    if (!issuer || issuer.currency !== data.currency)
-      throw new errors.validation('Active issuing company with matching currency required');
-    const before = readIssuerDocumentSettings(sqlite, data.legalEntityId, data.currency);
+    if (!issuer) throw new errors.validation('Active issuing company with matching currency required');
+    // Bank details in another currency (an invoice of this company printed in AED, for example):
+    // owner only, bank and payee fields only.
+    const otherCurrency = issuer.currency !== data.currency;
+    if (otherCurrency && role !== 'owner_admin') throw new errors.access(ISSUER_PAYEE_OWNER_REQUIRED);
+    const before = otherCurrency
+      ? readIssuerOtherCurrencySettings(sqlite, data.legalEntityId, data.currency)
+      : readIssuerDocumentSettings(sqlite, data.legalEntityId, data.currency);
     if (before.version !== data.expectedVersion)
       throw new errors.conflict(
         'The issuing company payment or contact settings changed. Refresh before saving.',
       );
     const after = { ...before };
     for (const name of Object.keys(fields) as Array<keyof typeof fields>)
-      if (data[name] !== undefined) after[name] = data[name]!;
+      if (
+        data[name] !== undefined &&
+        (!otherCurrency || (issuerPayeeFields as readonly string[]).includes(name))
+      )
+        after[name] = data[name]!;
     const changed = (Object.keys(fields) as Array<keyof typeof fields>).filter(
       (name) => after[name] !== before[name],
     );

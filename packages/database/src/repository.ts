@@ -108,6 +108,7 @@ import {
   normalizeInvoiceFxRate,
   readIssuerDocumentSettingsForDocument,
   resolveInvoiceFx,
+  invoiceFxProposalDate,
   sameInvoiceFx,
   type InvoiceFxInput,
   type ResolvedInvoiceFx,
@@ -288,6 +289,7 @@ import {
 } from './domains/billing/invoice-draft-details.ts';
 import {
   readIssuerDocumentSettings,
+  listIssuerOtherCurrencySettings,
   issuerSettingsPresentation,
   updateIssuerDocumentSettings as persistIssuerDocumentSettings,
   invalidateDraftPresentation,
@@ -7633,6 +7635,8 @@ export class PortalRepository {
           String(row.id),
           String(row.currency),
         ),
+        /** Bank details saved for invoices printed in another currency (per-invoice FX). */
+        other_currency_settings: listIssuerOtherCurrencySettings(this.sqlite, String(row.id)),
         /** N1: false = no canonical revision/bridge yet; "Finish setup" makes it ready. */
         issuer_ready: issuerHasCanonicalRevision(this.sqlite, String(row.id)),
       }));
@@ -10837,7 +10841,8 @@ export class PortalRepository {
     // InvoiceFxError (FX_PROPOSAL_CHANGED, FX_STALE_UNCONFIRMED, ...) reaches the API as is.
     return resolveInvoiceFx(this.sqlite, input, {
       functionalCurrency,
-      invoiceDate: timestamp.slice(0, 10),
+      // The screen's own date (one day either side of UTC): the proposal it showed is the one checked.
+      invoiceDate: invoiceFxProposalDate(input.invoiceDate, timestamp.slice(0, 10)),
       actorUserId: principal?.userId ?? null,
       at: timestamp,
     });
@@ -10920,9 +10925,14 @@ export class PortalRepository {
           )?.snapshot_json
         : null;
       const keptDraft = invoicePresentationObject(keptSnapshot);
+      // The currency the kept draft was in (its draft-page rates were typed in it).
+      const keptDraftCurrency =
+        existing?.state === 'draft'
+          ? ((this.sqlite.prepare('SELECT currency FROM invoice WHERE id=?').get(existing.id)?.currency as string | undefined) ?? null)
+          : null;
       const repeated = this.repeatChargesForStream(String(this.sqlite.prepare('SELECT project_id FROM billing_rule WHERE id=?').get(billingRuleId)?.project_id),
         billingRuleId, periodStart, periodEnd, this.repeatChargeScope ?? (keptDraft.repeatCharges as RepeatCharge[] | undefined) ?? null, existing?.id);
-      const keptPricing = (keptDraft.linePricing ?? {}) as Record<string, { quantity?: string; rateMinor?: string }>;
+      const keptPricing = { ...((keptDraft.linePricing ?? {}) as Record<string, { quantity?: string; rateMinor?: string; currency?: string }>) };
       const keptLineGrouping = keptSnapshot ? invoiceLineGroupingOf(keptSnapshot) : null;
       // R2: the draft's title and recipients (snapshot only) survive its rebuild too.
       const keptPresentation = keptSnapshot ? invoiceSnapshotPresentationEntries(keptSnapshot) : {};
@@ -11592,10 +11602,30 @@ export class PortalRepository {
         appliedLineEdits = applied.changes;
         storedLineEdits = applied.edits;
       }
+      // A rate typed on the draft page is in the currency the draft had then (stored since the
+      // FX fixes; older edits: the kept draft's currency). When the invoice is now in another
+      // currency the rate is dropped (its quantity still applies) and the screen says so.
+      const keptPricingCurrency = String(keptFx?.documentCurrency ?? keptDraftCurrency ?? rule.currency);
+      let droppedPricingRates = 0;
+      for (const [key, edit] of Object.entries(keptPricing)) {
+        if (edit.rateMinor === undefined) continue;
+        const editCurrency = edit.currency ?? keptPricingCurrency;
+        if (editCurrency === documentCurrency) {
+          if (!edit.currency) keptPricing[key] = { ...edit, currency: documentCurrency };
+          continue;
+        }
+        const { rateMinor: _dropped, currency: _currency, ...rest } = edit;
+        droppedPricingRates += 1;
+        if (Object.keys(rest).length) keptPricing[key] = rest;
+        else delete keptPricing[key];
+      }
       if (Object.keys(keptPricing).length) {
         for (const row of this.sqlite.prepare('SELECT * FROM invoice_line WHERE invoice_id=? ORDER BY rowid').all(id)) {
           const edit = keptPricing[invoiceLineKey(row)];
-          if (edit) subtotal = add(subtotal, money(documentCurrency, this.applyDraftLinePricing(row, edit)));
+          if (edit) {
+            const { currency: _currency, ...pricing } = edit;
+            subtotal = add(subtotal, money(documentCurrency, this.applyDraftLinePricing(row, pricing)));
+          }
         }
       }
       // The PO cap is in the project currency: compare the functional value of the lines.
@@ -11760,6 +11790,8 @@ export class PortalRepository {
             ...keptPresentation,
             ...keptBillTo,
             ...(Object.keys(keptPricing).length ? { linePricing: keptPricing } : {}),
+            // Draft-page rates dropped by this rebuild (typed in another currency): shown once.
+            ...(droppedPricingRates ? { linePricingRatesDropped: droppedPricingRates } : {}),
             ...(keptDraft.lineDescriptions ? { lineDescriptions: keptDraft.lineDescriptions } : {}),
             // Composer row edits, applied again when the draft is rebuilt (loadInvoiceOverrides).
             ...(storedLineEdits.length ? { lineEdits: describeLineEdits(storedLineEdits) } : {}),
@@ -16092,12 +16124,14 @@ export class PortalRepository {
       if (!numeric && input.description === undefined) return { id: invoiceId };
       let deltaNet = 0n, deltaTax = 0n;
       if (numeric) {
-        const edits = (draft.linePricing ?? {}) as Record<string, { quantity?: string; rateMinor?: string }>;
+        const edits = (draft.linePricing ?? {}) as Record<string, { quantity?: string; rateMinor?: string; currency?: string }>;
         const update = {
           ...(input.quantity === undefined ? {} : { quantity: input.quantity }),
           ...(input.rateMinor === undefined ? {} : { rateMinor: input.rateMinor }),
         };
         deltaNet = this.applyDraftLinePricing(line, update);
+        // The rate is in this draft's (document) currency: a rebuild in another currency drops it.
+        const stored = input.rateMinor === undefined ? update : { ...update, currency: String(invoice.currency) };
         if (deltaNet > 0n && invoice.billing_model === 'capped_tm' && invoice.po_cap_minor != null) {
           const committed = this.sqlite.prepare(`SELECT CAST(COALESCE(SUM(${invoiceFunctionalSubtotalSql()}),0) AS TEXT) amount FROM invoice
             WHERE project_id=? AND state IN ('draft','approved','issued','sent','partially_paid','paid','overdue')`).get(String(invoice.project_id))!;
@@ -16107,7 +16141,7 @@ export class PortalRepository {
           if (BigInt(String(committed.amount)) + functionalDelta > BigInt(String(invoice.po_cap_minor)))
             throw new ValidationError('The edited invoice exceeds the remaining project cap.');
         }
-        draft.linePricing = { ...edits, [key]: { ...edits[key], ...update } };
+        draft.linePricing = { ...edits, [key]: { ...edits[key], ...stored } };
         if (invoice.stream_type !== 'adjustment' && invoice.stream_type !== SUPPLIER_RECOVERY_STREAM) {
           const tax = loadInvoiceOverrides(this.sqlite, invoiceId)?.tax;
           const profileId = tax ? tax.mode === 'profile' ? tax.taxProfileId : null : invoice.tax_profile_id;

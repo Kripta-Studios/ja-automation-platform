@@ -168,7 +168,9 @@ import {
   currentInvoiceFunctionalAmountSql,
   functionalShareMinor,
   invoiceFunctionalCurrencySql,
+  invoiceFxCollectionShares,
   invoiceSnapshotFx,
+  proportionalFunctionalMinor,
   type InvoiceSnapshotFx,
 } from './domains/billing/invoice-fx.ts';
 import {
@@ -6365,9 +6367,10 @@ export class V3Repository {
     const invoiceContributions = activeInvoiceRows.map((invoice) => {
       const paid = this.invoiceCollectionTotals(invoice.id, invoiceAsOf).netCollected;
       const fxRow = fxByInvoice.get(invoice.id);
-      // Payments of an fx invoice are in its document currency: count their functional share.
+      // Payments of an fx invoice are in its document currency: count their functional share,
+      // in proportion to the invoice (same allocation as the accounting pack).
       const functionalPaid = fxRow?.fx
-        ? functionalShareMinor(paid, fxRow.fx, {
+        ? proportionalFunctionalMinor(paid, {
             documentMinor: fxRow.documentTotal,
             functionalMinor: BigInt(invoice.total),
           })
@@ -10774,6 +10777,16 @@ export class V3Repository {
         const fx = packFxOf(invoiceId);
         return fx ? functionalShareMinor(BigInt(value), fx).toString() : String(value);
       };
+      // Payments / reversals of an fx invoice: proportional functional shares (exact when paid in
+      // full; the same allocation as the accounting pack checks and project economics).
+      const packCollectionCache = new Map<string, Map<string, bigint> | null>();
+      const packCollectionMinor = (invoiceId: string, eventId: string, value: string | number | bigint): string => {
+        if (!packFxOf(invoiceId)) return String(value);
+        if (!packCollectionCache.has(invoiceId))
+          packCollectionCache.set(invoiceId, invoiceFxCollectionShares(this.sqlite, invoiceId));
+        const share = packCollectionCache.get(invoiceId)?.get(eventId);
+        return share === undefined ? packMinor(invoiceId, value) : share.toString();
+      };
       const ledger = this.masterLedger(principal, { start: periodStart, end: periodEnd })
         .filter((row) => row.billingStatus !== 'void' && row.paymentStatus !== 'void')
         .map((row) => {
@@ -10789,8 +10802,14 @@ export class V3Repository {
             .get(row.invoiceId) as { subtotal: string; tax: string; total: string };
           const share = (value: string) => functionalShareMinor(BigInt(value), fx);
           const collected =
-            row.payments.reduce((sum, payment) => sum + share(payment.grossAmountMinor), 0n) -
-            row.paymentReversals.reduce((sum, reversal) => sum + share(reversal.amountMinor), 0n);
+            row.payments.reduce(
+              (sum, payment) => sum + BigInt(packCollectionMinor(row.invoiceId, payment.id, payment.grossAmountMinor)),
+              0n,
+            ) -
+            row.paymentReversals.reduce(
+              (sum, reversal) => sum + BigInt(packCollectionMinor(row.invoiceId, reversal.id, reversal.amountMinor)),
+              0n,
+            );
           const outstanding = BigInt(amounts.total) - collected;
           const appliedCredit = share(row.appliedCreditMinor);
           return {
@@ -10921,7 +10940,7 @@ export class V3Repository {
         Object.assign(payment, {
           document_currency: payment.currency,
           document_amount_minor: payment.amount_minor,
-          amount_minor: packMinor(payment.invoice_id, payment.amount_minor),
+          amount_minor: packCollectionMinor(payment.invoice_id, payment.payment_id, payment.amount_minor),
           currency: fx.functionalCurrency as V3Currency,
           invoice_currency: fx.functionalCurrency as V3Currency,
           total_minor:
@@ -10965,7 +10984,7 @@ export class V3Repository {
         Object.assign(reversal, {
           document_currency: reversal.currency,
           document_amount_minor: reversal.amount_minor,
-          amount_minor: packMinor(reversal.invoice_id, reversal.amount_minor),
+          amount_minor: packCollectionMinor(reversal.invoice_id, reversal.reversal_id, reversal.amount_minor),
           currency: fx.functionalCurrency as V3Currency,
           invoice_currency: fx.functionalCurrency as V3Currency,
           total_minor:
@@ -13763,9 +13782,15 @@ export class V3Repository {
     });
   }
 
+  /**
+   * The download gate (role, project scope, finance class, committed, scanner status).
+   * `rejectArchived` (e-mail attachment paths): an archived file (for example the old version
+   * of a corrected document) is refused too. Downloads keep access to archived versions.
+   */
   authorizeDocument(
     principal: Principal,
     documentId: string,
+    options: Readonly<{ rejectArchived?: boolean }> = {},
   ): {
     storageKey: SafeStorageKey;
     filename: string;
@@ -13777,7 +13802,7 @@ export class V3Repository {
     this.assertActive(principal);
     const document = this.sqlite
       .prepare(
-        'SELECT id,project_id,owner_id,storage_key,media_type,original_filename,safe_filename,sensitivity,sensitive,sha256,byte_length,state,scan_status,artifact_classification FROM document WHERE id=?',
+        'SELECT id,project_id,owner_id,storage_key,media_type,original_filename,safe_filename,sensitivity,sensitive,sha256,byte_length,state,scan_status,artifact_classification,archived_at FROM document WHERE id=?',
       )
       .get(documentId) as
       | {
@@ -13795,12 +13820,15 @@ export class V3Repository {
           state: string;
           scan_status: string;
           artifact_classification: ArtifactClassification;
+          archived_at: string | null;
         }
       | undefined;
     const scannerRequired = malwareScannerRequired();
     if (
       !document ||
       document.state !== 'committed' ||
+      (options.rejectArchived === true && document.archived_at !== null) ||
+
       !scannerStatusAllowsPrivateDownload(document.scan_status, scannerRequired)
     )
       throw new V3ValidationError('Document not found');

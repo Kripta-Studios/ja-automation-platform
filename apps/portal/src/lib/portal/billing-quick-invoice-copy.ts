@@ -207,6 +207,7 @@ const copy = {
   fix_finance: ['Open Finance', 'Abrir Finanzas', 'Abrir Finanças'],
   fix_issuer_authority: ['Set issuing company', 'Definir empresa emisora', 'Definir empresa emissora'],
   fix_numbering: ['Set up numbering', 'Configurar numeración', 'Configurar numeração'],
+  fix_bank_details: ['Add the bank details', 'Añadir los datos bancarios', 'Adicionar os dados bancários'],
   fix_issuer_settings: ['Add bank details', 'Añadir datos bancarios', 'Adicionar dados bancários'],
   fix_project_po: ['Add PO to project', 'Añadir PO al proyecto', 'Adicionar PO ao projeto'],
   fix_billing_setup: ['Set up billing', 'Configurar facturación', 'Configurar faturamento'],
@@ -983,6 +984,12 @@ export function quickInvoiceWarningText(locale: PortalLocale, warning: Warning):
       'El cliente debe firmar el informe del periodo antes de emitir esta factura.',
       'O cliente precisa assinar o relatório do período antes de emitir esta fatura.',
     ],
+    // Per-invoice currency (FX): the issuer has no bank account in the printed currency (e.g. AED).
+    issuer_bank_details_missing_for_currency: [
+      'Your company has no bank details in this invoice’s currency yet. Add them in Invoices › Company and numbering › Issuer payment and contact settings › Edit › Bank details for other invoice currencies, then issue the invoice.',
+      'Tu empresa aún no tiene datos bancarios en la moneda de esta factura. Añádelos en Facturas › Empresa y numeración › Configuración de pago y contacto del emisor › Editar › Datos bancarios para facturas en otras monedas y luego emite la factura.',
+      'A sua empresa ainda não tem dados bancários na moeda desta fatura. Adicione-os em Faturas › Empresa e numeração › Configurações de pagamento e contato do emissor › Editar › Dados bancários para faturas em outras moedas e depois emita a fatura.',
+    ],
     missing_issuer_settings: [
       'Bank details are missing on the invoice document.',
       'Faltan los datos bancarios en el documento de la factura.',
@@ -1017,6 +1024,11 @@ export function quickInvoiceWarningText(locale: PortalLocale, warning: Warning):
       'Expenses of this project go on a separate invoice (Advanced options → What to invoice).',
       'Los gastos de este proyecto van en otra factura (Opciones avanzadas → Qué facturar).',
       'As despesas deste projeto vão em outra fatura (Opções avançadas → O que faturar).',
+    ],
+    line_rate_currency_changed: [
+      `${n} ${n === 1 ? 'rate you typed was' : 'rates you typed were'} in another currency, so ${n === 1 ? 'it was' : 'they were'} removed. The hours stay. Type the rate again in this invoice’s currency.`,
+      `${n} ${n === 1 ? 'tarifa que escribiste estaba' : 'tarifas que escribiste estaban'} en otra moneda y se ${n === 1 ? 'quitó' : 'quitaron'}. Las horas se mantienen. Vuelve a escribir la tarifa en la moneda de esta factura.`,
+      `${n} ${n === 1 ? 'tarifa que escreveu estava' : 'tarifas que escreveu estavam'} em outra moeda e ${n === 1 ? 'foi removida' : 'foram removidas'}. As horas continuam. Digite a tarifa de novo na moeda desta fatura.`,
     ],
     cap_exhausted: [
       'The PO cap of this project is used up.',

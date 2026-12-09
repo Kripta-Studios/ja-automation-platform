@@ -358,6 +358,19 @@
           label: 'fix_overtime_rate',
         },
         missing_client_rate: { href: financeHref, label: 'fix_invoice' },
+        // Per-invoice currency: no bank account in this invoice's currency yet; open the
+        // company's "Bank details for other invoice currencies" with that currency chosen.
+        issuer_bank_details_missing_for_currency: {
+          href: invoice.issuer_legal_entity_id
+            ? `${base}/app/billing?${new URLSearchParams({
+                view: 'setup',
+                issuerSettings: String(invoice.issuer_legal_entity_id),
+                addBankCurrency: String(invoice.currency ?? ''),
+                lang: locale,
+              }).toString()}#issuer-settings-${encodeURIComponent(String(invoice.issuer_legal_entity_id))}`
+            : null,
+          label: 'fix_bank_details',
+        },
         // Round 2: a stale draft is refreshed in place (form below), never a raw code.
         stale_billing_configuration: { href: null, label: 'refreshDraft' },
       };
@@ -1961,8 +1974,10 @@
           bind:open={sendPanelOpen}
           {locale}
           pdfReady={pdfStatus === 'ready'}
+          canSendAgainAfterUnclear={isOwner}
           onsent={(message) => (lifecycleNotice = message)}
         />
+
       {/if}
       <!-- Who got this invoice by e-mail, with which project files (owner request 2026-12-08). -->
       <InvoiceEmailHistory

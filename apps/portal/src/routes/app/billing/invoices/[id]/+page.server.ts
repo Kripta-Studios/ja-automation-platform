@@ -9,7 +9,8 @@ import { formObject } from '$lib/server/action-utils';
 import { base } from '$app/paths';
 import { ConflictError, ValidationError, canRecalculateInvoiceCost, listInvoiceEmailHistory } from '@ja/database';
 import { ensureInvoiceRevisionPdf } from '$lib/server/invoice-revision-pdf';
-import { queueInvoiceEmailFromDialog } from '$lib/server/invoice-email-form';
+import { UNCLEAR_RESEND_OWNER_ONLY, queueInvoiceEmailFromDialog } from '$lib/server/invoice-email-form';
+
 import { quickInvoiceBillTo } from '$lib/server/quick-invoice-bill-to';
 import { invoiceExtrasMoveOffer, moveInvoiceExtrasFromDraft } from '$lib/server/invoice-extras-move';
 import type { Actions, PageServerLoad } from './$types';
@@ -400,10 +401,15 @@ export const actions: Actions = {
         ...extra,
         email: result.status,
         ...(result.firstName ? { firstName: result.firstName, more: result.more ?? 0 } : {}),
+        // Addresses that already had this exact e-mail: nothing new was sent to them.
+        reusedTo: result.reusedTo ?? [],
       };
     } catch (caught) {
       if (caught instanceof AccessDeniedError)
-        return fail(403, 'Only finance or the owner can email an invoice.', 'INVOICE_EMAIL_FORBIDDEN');
+        return caught.message === UNCLEAR_RESEND_OWNER_ONLY
+          ? fail(403, UNCLEAR_RESEND_OWNER_ONLY, 'INVOICE_EMAIL_RESEND_OWNER_ONLY')
+          : fail(403, 'Only finance or the owner can email an invoice.', 'INVOICE_EMAIL_FORBIDDEN');
+
       if (caught instanceof ConflictError) return fail(409, caught.message, 'INVOICE_EMAIL_CONFLICT');
       if (caught instanceof ValidationError) return fail(400, caught.message, 'INVOICE_EMAIL_INVALID');
       return billingActionFailure(caught, 'emailInvoice', context.principal.role);

@@ -151,4 +151,10 @@ export const emailConfirmLiteralOverrides: Record<string, readonly [string, stri
   // Confirmation dialog: project files attached to the e-mail.
   'Total size': ['Tamaño total', 'Tamanho total'],
   'sensitive, confirmed': ['sensible, confirmado', 'sensível, confirmado'],
+  // "Send again" after an unclear delivery (invoice send form).
+  'Only the owner can send again after an unclear delivery.': [
+    'Solo el propietario puede volver a enviarlo después de un envío dudoso.',
+    'Só o proprietário pode enviar de novo depois de um envio incerto.',
+  ],
 };
+

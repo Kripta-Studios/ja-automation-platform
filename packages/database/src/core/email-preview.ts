@@ -116,12 +116,31 @@ export function invoiceEmailCopy(
       };
 }
 
-/** A project file frozen for an e-mail: the name shown and sent, its size and sha256. */
+/**
+ * A file frozen for an e-mail: the name shown and sent, its size and sha256. The receipts
+ * "second file" of an invoice (origin `receipts_overflow`, see invoice-receipts-overflow.ts)
+ * travels in the same list but is not a project file; it is marked by `origin` (queue path) or
+ * `receiptsOverflow` (mail worker).
+ */
 export type EmailDocumentAttachmentInput = Readonly<{
   filename: string;
   byteLength: number;
   sha256: string;
+  documentId?: string;
+  origin?: string;
+  receiptsOverflow?: boolean;
 }>;
+
+/**
+ * True for the invoice's receipts second file. The mail worker builds that file without a
+ * `documentId` (project files always carry one) and with its bytes in `content`; that shape is
+ * accepted too, so the worker's rebuilt preview matches the queued one even before it sets
+ * `receiptsOverflow` itself.
+ */
+export function isReceiptsOverflowAttachment(document: EmailDocumentAttachmentInput): boolean {
+  if (document.origin === 'receipts_overflow' || document.receiptsOverflow === true) return true;
+  return document.documentId === undefined && 'content' in (document as object);
+}
 
 /**
  * Attachment names as sent: each project file keeps its own name, and a name already used in
@@ -164,6 +183,23 @@ export function invoiceDocumentsLine(count: number): string {
   return count === 1 ? 'Also attached: 1 project file.' : `Also attached: ${count} project files.`;
 }
 
+/** The line added when the receipts did not fit in the invoice PDF and go as their own file. */
+export const INVOICE_RECEIPTS_OVERFLOW_LINE =
+  'Receipts that did not fit in the invoice PDF are attached as a separate file.';
+
+/**
+ * The extra lines of the invoice text: the count of project files the sender chose (never the
+ * receipts second file), then the receipts line when that file is attached. Empty when neither.
+ */
+export function invoiceAttachmentLines(documents: readonly EmailDocumentAttachmentInput[]): string[] {
+  const overflow = documents.some(isReceiptsOverflowAttachment);
+  const projectFiles = documents.filter((document) => !isReceiptsOverflowAttachment(document)).length;
+  return [
+    ...(projectFiles ? [invoiceDocumentsLine(projectFiles)] : []),
+    ...(overflow ? [INVOICE_RECEIPTS_OVERFLOW_LINE] : []),
+  ];
+}
+
 /**
  * The invoice e-mail. Without `documents` the result is exactly the historical preview, so
  * fingerprints of rows queued before project files existed stay valid.
@@ -183,12 +219,14 @@ export function invoiceEmailPreview(input: {
     sha256: input.pdfSha256,
   };
   const documents = input.documents ?? [];
+  const lines = invoiceAttachmentLines(documents);
   return {
     kind: 'invoice',
     to: [input.recipient],
     cc: [],
     subject: copy.subject,
-    body: documents.length ? `${copy.body}\n\n${invoiceDocumentsLine(documents.length)}` : copy.body,
+    body: lines.length ? `${copy.body}\n\n${lines.join('\n')}` : copy.body,
+
     attachments: [pdf, ...documentAttachments(documents, [pdf.filename])],
   };
 }

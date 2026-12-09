@@ -4564,7 +4564,7 @@
                     if (event.button === 1) void transferPrivateDocument(event, document, 'view');
                   }}
                   >{String(
-                    document.safe_filename ?? document.original_filename ?? translate('Document'),
+                    document.original_filename ?? document.safe_filename ?? translate('Document'),
                   )}</a
                 >
                 <small
@@ -4624,7 +4624,7 @@
                     class="preview-link"
                     data-document-change-type
                     href={documentListHref({ reclassify: String(document.id) })}
-                    aria-label={`${documentKindCopy(locale, 'changeType')} · ${String(document.safe_filename ?? document.original_filename ?? '')}`}
+                    aria-label={`${documentKindCopy(locale, 'changeType')} · ${String(document.original_filename ?? document.safe_filename ?? '')}`}
                     >{documentKindCopy(locale, 'changeType')}</a
                   >
                 {/if}
@@ -4727,7 +4727,7 @@
                   <article class="invoice-row document-entry" data-archived-document={String(document.id)}>
                     <div>
                       <details data-document-facts data-archive-file-details>
-                        <summary>{String(document.safe_filename ?? document.original_filename ?? translate('Document'))}</summary>
+                        <summary>{String(document.original_filename ?? document.safe_filename ?? translate('Document'))}</summary>
                         <dl>
                           <dt>{documentDetailText('fileType', locale)}</dt><dd>{documentKindText(document.artifact_type, locale)}</dd>
                           <dt>{documentDetailText('size', locale)}</dt><dd>{humanFileSize(document.byte_length, locale)}</dd>

@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AccessDeniedError,
   EMAIL_DOCUMENTS_MAX_BYTES,
+  V3Repository,
+
   ValidationError,
   emailPreviewFingerprint,
   freezeEmailDocuments,
@@ -16,9 +18,11 @@ import {
   listInvoiceEmailHistory,
   previewInvoiceEmail,
   previewInvoiceEmailPair,
+  listInvoiceEmailDeliveries,
   previewProjectDocumentsEmail,
   projectDocumentsSendForm,
   queueInvoiceEmail,
+
   queueInvoiceEmailToRecipients,
   queueProjectDocumentsEmail,
 } from '@ja/database';
@@ -871,5 +875,224 @@ describe('project files sent by e-mail', () => {
         projectId: project.id,
       }),
     ).toHaveLength(1);
+  });
+
+  it('a file typed Service report is a report, not an internal-cost receipt, even while an expense points at it', () => {
+    // Owner decision 2026-12-09: Izac's service reports uploaded as receipts, re-typed by Antonny.
+    const { f, owner, project, doc } = setup();
+    const expense = (receiptId: string) => {
+      const expenseId = randomUUID();
+      const now = new Date().toISOString();
+      f.sqlite
+        .prepare(
+          `INSERT INTO expense(id,project_id,worker_id,spent_on,category,currency,amount_minor,client_treatment,created_at,updated_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?)`,
+        )
+        .run(expenseId, project.id, f.worker.userId, '2026-08-10', 'hotel', 'EUR', 9000, 'non_billable', now, now);
+      f.sqlite.prepare('UPDATE expense SET receipt_document_id=? WHERE id=?').run(receiptId, expenseId);
+    };
+    const report = doc('Atendimento KHS.pdf', pdfBytes('service report'), {
+      artifactType: 'service_report',
+      classification: 'standard',
+    });
+    expense(report.id);
+    // The other sensitivity rules still apply to a service report.
+    const flagged = doc('Atendimento private.pdf', pdfBytes('flagged service report'), {
+      artifactType: 'service_report',
+      classification: 'standard',
+      sensitive: true,
+      sensitivity: 'sensitive',
+    });
+    expense(flagged.id);
+    const documents = listAttachableDocuments(f.sqlite, owner, { projectId: project.id }).documents;
+    expect(documents.find((item) => item.id === report.id)).toMatchObject({
+      group: 'report',
+      linkedToExpense: true,
+      sensitive: false,
+      selectable: true,
+    });
+    expect(documents.find((item) => item.id === flagged.id)).toMatchObject({ group: 'report', sensitive: true });
+    expect(
+      freezeEmailDocuments(f.sqlite, owner, { documentIds: [report.id], projectId: project.id }),
+    ).toMatchObject([{ documentId: report.id, sensitive: false, sensitiveConfirmed: false }]);
+    expect(() => freezeEmailDocuments(f.sqlite, owner, { documentIds: [flagged.id], projectId: project.id })).toThrow(
+      /sensitive/,
+    );
+  });
+});
+describe('re-sending an invoice e-mail, unclear deliveries, delivery list, archived files', () => {
+  const nonce = (letter: string) => letter.repeat(24);
+  const auditOf = (f: B5LifecycleSecurityFixture, outboxId: string) =>
+    JSON.parse(
+      String(
+        (
+          f.sqlite
+            .prepare("SELECT details_json FROM audit_event WHERE action='invoice.send' AND details_json LIKE ? ORDER BY rowid DESC LIMIT 1")
+            .get(`%${outboxId}%`) as { details_json: string }
+        ).details_json,
+      ),
+    ) as Record<string, unknown>;
+
+  it('the same e-mail again is reported as reused; "Send again" with a nonce queues one new delivery', () => {
+    const { f, owner, invoiceId } = setup();
+    const recipient = 'client@example.test';
+    const preview = previewInvoiceEmail(f.sqlite, owner, { invoiceId, recipient, documents: { documentIds: [] } });
+    const send = (extra: Record<string, unknown> = {}) =>
+      queueInvoiceEmail(f.sqlite, owner, {
+        invoiceId,
+        recipient,
+        emailConfirmed: true,
+        emailFingerprint: preview.fingerprint,
+        documents: { documentIds: [] },
+        ...extra,
+      });
+    const first = send();
+    expect(first.reused).toBeUndefined();
+    const again = send();
+    expect(again).toMatchObject({ id: first.id, reused: true });
+    // To/CC path: the address is listed as reused.
+    const viaForm = queueInvoiceEmailToRecipients(f.sqlite, owner, {
+      invoiceId,
+      to: [recipient],
+      emailConfirmed: true,
+      emailFingerprint: preview.fingerprint,
+      documents: { documentIds: [] },
+    });
+    expect(viaForm.reusedTo).toEqual([recipient]);
+    expect(viaForm.deliveries[0]!.id).toBe(first.id);
+
+    const resent = send({ resendNonce: nonce('a') });
+    expect(resent.id).not.toBe(first.id);
+    expect(resent.reused).toBeUndefined();
+    // Double click on the same "Send again": still one new row.
+    expect(send({ resendNonce: nonce('a') })).toMatchObject({ id: resent.id, reused: true });
+    expect(
+      f.sqlite.prepare("SELECT COUNT(*) n FROM outbox_event WHERE topic='invoice.email.requested'").get(),
+    ).toMatchObject({ n: 2 });
+    expect(auditOf(f, resent.id)).toMatchObject({ resend: true, previousOutboxEventId: first.id });
+    // Same nonce through the To/CC path for a second address: a new row, not a conflict.
+    const both = queueInvoiceEmailToRecipients(f.sqlite, owner, {
+      invoiceId,
+      to: [recipient],
+      emailConfirmed: true,
+      emailFingerprint: preview.fingerprint,
+      documents: { documentIds: [] },
+      resendNonce: nonce('b'),
+    });
+    expect(both.reusedTo).toEqual([]);
+    expect(() => send({ resendNonce: 'short' })).toThrow(ValidationError);
+  });
+
+  it('an unclear delivery: only the owner can send again, and it is audited', () => {
+    const { f, owner, finance, invoiceId } = setup();
+    const recipient = 'site@example.test';
+    const preview = previewInvoiceEmail(f.sqlite, owner, { invoiceId, recipient, documents: { documentIds: [] } });
+    const send = (who: typeof owner, extra: Record<string, unknown> = {}) =>
+      queueInvoiceEmail(f.sqlite, who, {
+        invoiceId,
+        recipient,
+        emailConfirmed: true,
+        emailFingerprint: preview.fingerprint,
+        documents: { documentIds: [] },
+        ...extra,
+      });
+    const first = send(owner);
+    f.sqlite
+      .prepare("UPDATE outbox_event SET failed_at=?,last_error='SMTP_DELIVERY_UNCERTAIN' WHERE id=?")
+      .run(new Date().toISOString(), first.id);
+    expect(send(owner)).toMatchObject({ id: first.id, status: 'uncertain', reused: true });
+    expect(() => send(finance, { resendNonce: nonce('c') })).toThrow(AccessDeniedError);
+    const resent = send(owner, { resendNonce: nonce('c') });
+    expect(resent).toMatchObject({ status: 'queued' });
+    expect(resent.id).not.toBe(first.id);
+    expect(auditOf(f, resent.id)).toMatchObject({
+      resend: true,
+      previousOutboxEventId: first.id,
+      previousDeliveryStatus: 'uncertain',
+    });
+  });
+
+  it('send form: the same e-mail comes back as reusedTo; resendNonce from "Send again" queues it once more', () => {
+    const { f, owner, invoiceId } = setup();
+    const to = 'client@example.test';
+    const preview = previewInvoiceEmail(f.sqlite, owner, { invoiceId, to: [to], documents: { documentIds: [] } });
+    const post = (extra: Record<string, string> = {}) =>
+      queueInvoiceEmailFromDialog(f.sqlite, owner, invoiceId, {
+        to,
+        cc: '',
+        emailConfirmed: 'true',
+        emailFingerprint: preview.fingerprint,
+        attachDocumentIds: '',
+        sensitiveConfirmedDocumentIds: '',
+        ...extra,
+      });
+    const count = () =>
+      (f.sqlite.prepare("SELECT COUNT(*) n FROM outbox_event WHERE topic='invoice.email.requested'").get() as { n: number }).n;
+    expect(post()).toMatchObject({ status: 'queued', reusedTo: [] });
+    expect(post()).toMatchObject({ reusedTo: [to] });
+    expect(count()).toBe(1);
+    expect(post({ resendNonce: nonce('d') })).toMatchObject({ status: 'queued', reusedTo: [] });
+    expect(post({ resendNonce: nonce('d') })).toMatchObject({ reusedTo: [to] });
+    expect(count()).toBe(2);
+    // Single-recipient path (billing list).
+    const single = (extra: Record<string, string> = {}) =>
+      queueInvoiceEmailFromDialog(f.sqlite, owner, invoiceId, {
+        recipient: to,
+        emailConfirmed: 'true',
+        emailFingerprint: preview.fingerprint,
+        attachDocumentIds: '',
+        ...extra,
+      });
+    expect(single()).toMatchObject({ reusedTo: [to] });
+    expect(single({ resendNonce: nonce('e') })).toMatchObject({ status: 'queued', reusedTo: [] });
+    expect(count()).toBe(3);
+    expect(() => single({ resendNonce: 'bad nonce' })).toThrow(ValidationError);
+  });
+
+  it('lists deliveries per invoice or project, newest first, with a limit', () => {
+
+    const { f, owner, invoiceId, project } = setup();
+    for (const recipient of ['a@example.test', 'b@example.test', 'c@example.test']) {
+      const preview = previewInvoiceEmail(f.sqlite, owner, { invoiceId, recipient, documents: { documentIds: [] } });
+      queueInvoiceEmail(f.sqlite, owner, {
+        invoiceId,
+        recipient,
+        emailConfirmed: true,
+        emailFingerprint: preview.fingerprint,
+        documents: { documentIds: [] },
+      });
+    }
+    expect(listInvoiceEmailDeliveries(f.sqlite, owner)).toHaveLength(3);
+    expect(listInvoiceEmailDeliveries(f.sqlite, owner, { invoiceId }).map((row) => row.recipient)).toEqual([
+      'c@example.test',
+      'b@example.test',
+      'a@example.test',
+    ]);
+    expect(listInvoiceEmailDeliveries(f.sqlite, owner, { invoiceId: randomUUID() })).toEqual([]);
+    expect(listInvoiceEmailDeliveries(f.sqlite, owner, { invoiceIds: [] })).toEqual([]);
+    expect(listInvoiceEmailDeliveries(f.sqlite, owner, { invoiceIds: [invoiceId] })).toHaveLength(3);
+    expect(listInvoiceEmailDeliveries(f.sqlite, owner, { projectId: project.id })).toHaveLength(3);
+    expect(listInvoiceEmailDeliveries(f.sqlite, owner, { projectId: randomUUID() })).toEqual([]);
+    expect(listInvoiceEmailDeliveries(f.sqlite, owner, { limit: 2 })).toHaveLength(2);
+    expect(listInvoiceEmailDeliveries(f.sqlite, owner, { limit: -1 })).toHaveLength(3);
+  });
+
+  it('archived files: still downloadable, never attachable', () => {
+    const { f, owner, project, invoiceId, doc } = setup();
+    const report = doc('Old report.pdf', pdfBytes('old report'), { artifactType: 'service_report', classification: 'standard' });
+    f.sqlite.prepare('UPDATE document SET archived_at=? WHERE id=?').run(new Date().toISOString(), report.id);
+    const v3 = new V3Repository(f.sqlite);
+    expect(v3.authorizeDocument(owner, report.id).sha256).toBe(sha(report.bytes));
+    expect(() => v3.authorizeDocument(owner, report.id, { rejectArchived: true })).toThrow(/not found/);
+    expect(() => freezeEmailDocuments(f.sqlite, owner, { documentIds: [report.id], projectId: project.id })).toThrow(
+      /no longer available/,
+    );
+    expect(() =>
+      previewInvoiceEmail(f.sqlite, owner, {
+        invoiceId,
+        recipient: 'client@example.test',
+        documents: { documentIds: [report.id] },
+      }),
+    ).toThrow(/no longer available/);
   });
 });

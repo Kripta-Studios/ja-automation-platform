@@ -13,6 +13,7 @@
   import { invoiceEmailPreviewUrl, sentSummary, type ContactOption } from './invoice-actions-logic';
   import DocumentAttachPicker from '../documents/DocumentAttachPicker.svelte';
   import { documentEmailText } from '../documents/document-email-copy';
+  import { isUnclearDeliveryAnswer, reusedAddresses, sendAgainText } from './send-again-copy';
   import {
     DEFAULT_DOCUMENT_EMAIL_LIMITS,
     confirmedSensitive,
@@ -49,6 +50,7 @@
     documentProjectId = '',
     defaultDocumentIds = [],
     receiptsInPdf = 0,
+    canSendAgainAfterUnclear = false,
     onsent,
   }: {
     invoiceId: string;
@@ -73,8 +75,22 @@
     defaultDocumentIds?: string[];
     /** Receipts already inside the invoice PDF (one summary line in the picker). */
     receiptsInPdf?: number;
+    /** Owner only: "Send again" is offered after an unclear delivery too (the server checks). */
+    canSendAgainAfterUnclear?: boolean;
     onsent?: (message: string) => void;
   } = $props();
+
+  /**
+   * The same e-mail was already requested (nothing new queued), or the earlier delivery is
+   * unclear: say so, and offer "Send again", which opens the confirmation once more and posts a
+   * fresh `resendNonce` (one new delivery; the same nonce posted twice is still one).
+   */
+  let sendAgain = $state<{ kind: 'reused' | 'unclear'; list: string } | null>(null);
+  let resendNonce = $state('');
+  const newResendNonce = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
 
   // Project files to attach (owner request 2026-12-08). Kept in attachment (screen) order.
   let attachSelected = $state<string[]>([]);
@@ -127,6 +143,20 @@
   async function review(event: SubmitEvent): Promise<void> {
     // The fields' capture-phase check already stopped an invalid submit.
     event.preventDefault();
+    // A plain "Send" is never a re-send.
+    resendNonce = '';
+    sendAgain = null;
+    await openReview();
+  }
+
+  /** "Send again": the same review, with a new nonce posted by the dialog. */
+  async function reviewAgain(): Promise<void> {
+    if (preview || loading) return;
+    resendNonce = newResendNonce();
+    await openReview();
+  }
+
+  async function openReview(): Promise<void> {
     if (!fields || preview || loading || !pdfReady) return;
     // "Send me a copy" is already in CC here, so the dialog shows that address too.
     const current = fields.recipients();
@@ -166,16 +196,28 @@
 
   async function sent(answer: Record<string, unknown>, shown: EmailPreviewData): Promise<void> {
     const name = typeof answer.firstName === 'string' && answer.firstName ? answer.firstName : '';
-    notice = name
-      ? Number(answer.more) > 0
-        ? contactsText(locale, 'sentMore', { name, count: Number(answer.more) })
-        : contactsText(locale, 'sent', { name })
-      : sentSummary(locale, shown.to, shown.cc, contacts);
+    const reused = reusedAddresses(answer);
+    const everyAddress = [...shown.to, ...shown.cc];
+    const allReused = reused.length > 0 && everyAddress.every((address) => reused.includes(address.toLowerCase()) || reused.includes(address));
+    notice = allReused
+      ? ''
+      : name
+        ? Number(answer.more) > 0
+          ? contactsText(locale, 'sentMore', { name, count: Number(answer.more) })
+          : contactsText(locale, 'sent', { name })
+        : sentSummary(locale, shown.to, shown.cc, contacts);
+    resendNonce = '';
+    sendAgain = reused.length ? { kind: 'reused', list: reused.join(', ') } : null;
+    if (sendAgain) notice = `${notice ? `${notice} ` : ''}${sendAgainText(locale, 'alreadySent', { list: sendAgain.list })}`;
+
     // Say which project files went with the invoice (the e-mail history lists them too).
     const files = shown.attachments.filter((attachment) => attachment.documentId).map((attachment) => attachment.filename);
-    if (files.length) notice = `${notice} ${documentEmailText(locale, 'sentWithFiles', { list: files.join(', ') })}`;
-    attachSelected = [];
-    attachSensitiveOk = [];
+    if (files.length && !allReused) notice = `${notice} ${documentEmailText(locale, 'sentWithFiles', { list: files.join(', ') })}`;
+    // Keep the files when nothing new went out, so "Send again" offers the same e-mail.
+    if (!sendAgain) {
+      attachSelected = [];
+      attachSensitiveOk = [];
+    }
     previewDocuments = { ids: [], ok: [], chosen: false };
     onsent?.(notice);
     await invalidateAll();
@@ -230,19 +272,63 @@
         cc: preview.cc.join(','),
         emailChoice: 'yes',
         ...documentEmailFields(previewDocuments.ids, previewDocuments.ok, previewDocuments.chosen),
+        ...(resendNonce ? { resendNonce } : {}),
       }
     : {}}
   {notes}
   {t}
-  onclose={() => (preview = null)}
+  onclose={() => {
+    preview = null;
+    // Closing without sending drops the "Send again" token; a later Send is a plain send.
+    resendNonce = '';
+  }}
   onresult={(result) => {
     const shown = preview;
     if (result.type === 'success' && shown) void sent(result.data ?? {}, shown);
+    else if (result.type === 'failure' && isUnclearDeliveryAnswer(result.data)) {
+      sendAgain = { kind: 'unclear', list: shown ? [...shown.to, ...shown.cc].join(', ') : '' };
+      preview = null;
+    }
   }}
 />
+{#if sendAgain && !preview}
+  <div class="invoice-send-again" role="status" data-invoice-send-again={sendAgain.kind}>
+    {#if sendAgain.kind === 'unclear'}
+      <p>{sendAgainText(locale, 'unclear')}</p>
+    {/if}
+    {#if sendAgain.kind === 'reused' || canSendAgainAfterUnclear}
+      <p class="invoice-send-again__help">{sendAgainText(locale, 'sendAgainHelp')}</p>
+      <button type="button" class="secondary-button" data-invoice-send-again-button disabled={loading} onclick={reviewAgain}>
+        {sendAgainText(locale, 'sendAgain')}
+      </button>
+    {:else}
+      <p class="invoice-send-again__help">{sendAgainText(locale, 'unclearOwner')}</p>
+    {/if}
+  </div>
+{/if}
 
 <style>
+  .invoice-send-again {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+    padding: 0.75rem;
+    border: 1px solid var(--line, #e7e5df);
+    border-radius: 0.6rem;
+    overflow-wrap: anywhere;
+  }
+  .invoice-send-again p {
+    margin: 0;
+  }
+  .invoice-send-again__help {
+    color: var(--muted, #57534e);
+  }
+  .invoice-send-again > button {
+    justify-self: start;
+    min-height: 2.75rem;
+  }
   .invoice-send-attach {
+
     min-width: 0;
     padding: 0 0.75rem;
     border: 1px solid var(--line, #e7e5df);

@@ -329,6 +329,20 @@
   padding: 0.35rem 0;
 }
 
+/* On narrow cards the 7rem label column leaves too little room for a long
+   amount: stack the label above the value instead. */
+[data-ui='table-region'][data-mobile-representation='cards'] [data-row] {
+  container-type: inline-size;
+}
+
+@container (max-width: 18rem) {
+  /* [data-row] > raises specificity above the 47.99rem media rule further down. */
+  [data-ui='table-region'][data-mobile-representation='cards'] [data-row] > [data-label] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+}
+
 [data-ui='table-region'][data-mobile-representation='cards'] [data-label]::before {
   color: var(--ja-steel, #77756d);
   content: attr(data-label);

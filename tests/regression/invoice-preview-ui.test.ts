@@ -37,10 +37,9 @@ describe('Invoice PDF preview surface', () => {
   it('keeps lifecycle badges aligned with the billing register semantics', () => {
     const value = source();
 
-    expect(value).toContain("case 'draft':\n        return 'neutral';");
-    expect(value).toContain("case 'paid':\n        return 'success';");
-    expect(value).toMatch(/case 'void':[\s\S]*return 'danger';/);
-    expect(value).toContain("case 'credited':\n      case 'credit_note':");
+    // The same shared map as the Billing list and the collections ledger.
+    expect(value).toContain("import { invoiceStatusVariant } from '$lib/portal/invoice-status-variant';");
+    expect(value).toContain('variant={invoiceStatusVariant(invoiceState)}');
     expect(value).toContain('data-invoice-status={invoiceState}');
     expect(value).toContain('✓ ');
   });

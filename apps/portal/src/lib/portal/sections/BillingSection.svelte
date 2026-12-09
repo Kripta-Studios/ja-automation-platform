@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { invoiceStatusVariant as statusVariant } from '$lib/portal/invoice-status-variant';
   import { CURRENCIES } from '$lib/portal/currencies';
   import { groupIssuersForList, issuerCardCurrencies, issuerOptionLabel } from '../issuer-groups';
   import { round2Text } from '../ux-round2-copy';
@@ -319,6 +320,9 @@
   // `open={...}` expression re-runs whenever `data` changes (same render effect as its count),
   // which folded the section shut after "Save AED bank details" (browser check 2026-12-09).
   let issuerDocumentSettingsOpen = $state(false);
+  // Same fold-on-save for "Invoice issuers" and "Tax profiles": remember what the person opened.
+  let issuerDirectoryOpen = $state(false);
+  let taxProfileDirectoryOpen = $state(false);
   let selectedIssuerSettings = $state<{ id: string; mode: 'edit' | 'remove' } | null>(null);
   let addingIssuerSettings = $state(false);
   let selectedTaxProfileId = $state('');
@@ -2745,33 +2749,6 @@
     }
   }
 
-  function statusVariant(value: unknown): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
-    switch (String(value ?? '').toLowerCase()) {
-      case 'paid':
-        return 'success';
-      case 'issued':
-      case 'sent':
-      case 'partially_paid':
-      case 'approved':
-        return 'info';
-      case 'overdue':
-        return 'danger';
-      case 'draft':
-        return 'neutral';
-      case 'wip':
-      case 'ready':
-        return 'warning';
-      case 'void':
-      case 'voided':
-        return 'danger';
-      case 'credited':
-      case 'credit_note':
-      case 'credit':
-        return 'warning';
-      default:
-        return 'neutral';
-    }
-  }
 
   function dateValue(value: unknown): string {
     const raw = String(value ?? '').trim();
@@ -5680,7 +5657,10 @@
               'archiveLegalEntity',
               'finishIssuerSetup',
               'setLegalEntityGroup',
-            ].includes(billingFailureOperation) || Boolean(addCurrencyIntent.entity)}
+            ].includes(billingFailureOperation) ||
+              Boolean(addCurrencyIntent.entity) ||
+              issuerDirectoryOpen}
+            ontoggle={(event) => (issuerDirectoryOpen = event.currentTarget.open)}
             use:disclosure
           >
             <summary
@@ -6349,8 +6329,10 @@
           <details
             class="billing-reference-directory billing-section__settings-directory"
             data-tax-profile-directory
-            open={Boolean($page.url.searchParams.get('taxProfile')) ||
+            open={taxProfileDirectoryOpen ||
+              Boolean($page.url.searchParams.get('taxProfile')) ||
               ['updateTaxProfile', 'archiveTaxProfile'].includes(billingFailureOperation)}
+            ontoggle={(event) => (taxProfileDirectoryOpen = event.currentTarget.open)}
             use:disclosure
           >
             <summary

@@ -14,6 +14,13 @@
 export const INVOICE_TITLE_MAX = 120;
 export const INVOICE_RECIPIENTS_MAX = 5;
 
+/**
+ * Antonny (owner) is prefilled in "Copy to (CC)" of every invoice send, so he gets each e-mail the
+ * client gets (owner decision 2026-12-09). It shows in the confirmation and can be removed for
+ * one send. Same address as the portal's Reply-To (outbox-mail-delivery DEFAULT_MAIL_REPLY_TO).
+ */
+export const OWNER_COPY_ADDRESS = 'antonny.luty@j-aautomation.com';
+
 export type InvoiceRecipients = Readonly<{ to: readonly string[]; cc: readonly string[] }>;
 
 type Row = Record<string, unknown>;

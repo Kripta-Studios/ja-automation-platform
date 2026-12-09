@@ -499,7 +499,7 @@ describe('issued expenses invoice with the receipts appendix', () => {
       expect(() => previewInvoiceEmailPair(f.sqlite, worker, ids)).toThrow();
       const reviews = previewInvoiceEmailPair(f.sqlite, owner, ids);
       expect(reviews.map(r => [r.to, r.cc, r.attachments[0]!.filename])).toEqual(ids.map((_, i) =>
-        [['to' + i + '@example.test'], ['cc' + i + '@example.test'], reviews[i]!.invoiceNumber + '.pdf']));
+        [['to' + i + '@example.test'], ['cc' + i + '@example.test', 'antonny.luty@j-aautomation.com'], reviews[i]!.invoiceNumber + '.pdf']));
       const invoices = reviews.map(r => ({ invoiceId: r.invoiceId, fingerprint: r.fingerprint }));
       expect(count()).toBe(0);
       expect(() => queueInvoiceEmailPair(f.sqlite, owner, { invoices, emailConfirmed: false })).toThrow();
@@ -510,16 +510,16 @@ describe('issued expenses invoice with the receipts appendix', () => {
         to: first.to, cc: first.cc, emailConfirmed: true, emailFingerprint: first.fingerprint });
       for (const item of accepted.deliveries)
         f.sqlite.prepare('UPDATE outbox_event SET delivered_at=? WHERE id=?').run(new Date().toISOString(), item.id);
-      expect(count()).toBe(2);
+      expect(count()).toBe(3);
       const result = queueInvoiceEmailPair(f.sqlite, finance, { invoices, emailConfirmed: true });
-      expect(result.map(r => r.deliveries.map(item => item.status))).toEqual([['accepted', 'accepted'], ['queued', 'queued']]);
-      expect(count()).toBe(4);
+      expect(result.map(r => r.deliveries.map(item => item.status))).toEqual([['accepted', 'accepted', 'accepted'], ['queued', 'queued', 'queued']]);
+      expect(count()).toBe(6);
       // Sent again unchanged: the same deliveries, flagged as reused (nothing new queued).
       expect(queueInvoiceEmailPair(f.sqlite, finance, { invoices, emailConfirmed: true })).toEqual(
         result.map(r => ({ ...r, deliveries: r.deliveries.map(item => ({ ...item, reused: true })) })),
       );
 
-      expect(count()).toBe(4);
+      expect(count()).toBe(6);
     } finally {
       if (previousRoot === undefined) delete process.env.JA_DOCUMENT_ROOT;
       else process.env.JA_DOCUMENT_ROOT = previousRoot;

@@ -520,7 +520,10 @@ describe('client offices', () => {
     f.repository.updateClient(f.owner, f.client.id, { billingAddress: 'Moved HQ' }, 1);
     expect(row()).toEqual(before);
     expect(html()).toBe(htmlBefore);
-    expect(invoiceSendForm(f.sqlite, f.finance, issuedId).cc).toMatchObject([{ email: 'controller@khs.example', source: 'invoice' }]);
+    expect(invoiceSendForm(f.sqlite, f.finance, issuedId).cc).toMatchObject([
+      { email: 'controller@khs.example', source: 'invoice' },
+      { email: 'antonny.luty@j-aautomation.com', source: 'owner_copy' },
+    ]);
     expect(() => f.repository.setInvoiceDraftBillTo(f.finance, issuedId, { office: 'default' })).toThrow(
       ConflictError,
     );

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { invoiceStatusVariant } from '../../apps/portal/src/lib/portal/invoice-status-variant';
 
 const source = (): string =>
   readFileSync(
@@ -124,11 +125,18 @@ describe('Billing section lifecycle surface', () => {
   it('maps invoice lifecycle states to the finance status pill semantics', () => {
     const value = source();
 
-    expect(value).toContain("case 'draft':\n        return 'neutral';");
-    expect(value).toContain("case 'issued':\n      case 'sent':");
-    expect(value).toContain("case 'paid':\n        return 'success';");
-    expect(value).toMatch(/case 'void':[\s\S]*return 'danger';/);
-    expect(value).toMatch(/case 'credited':[\s\S]*case 'credit_note':[\s\S]*return 'warning';/);
+    // One shared map (list, collections ledger and invoice page use the same colours).
+    expect(value).toContain("import { invoiceStatusVariant as statusVariant } from '$lib/portal/invoice-status-variant';");
+    expect(value).toContain('variant={statusVariant(invoiceStateValue)}');
+    expect(invoiceStatusVariant('draft')).toBe('neutral');
+    expect(invoiceStatusVariant('issued')).toBe('info');
+    expect(invoiceStatusVariant('sent')).toBe('info');
+    expect(invoiceStatusVariant('partially_paid')).toBe('info');
+    expect(invoiceStatusVariant('paid')).toBe('success');
+    expect(invoiceStatusVariant('overdue')).toBe('danger');
+    expect(invoiceStatusVariant('void')).toBe('danger');
+    expect(invoiceStatusVariant('credited')).toBe('warning');
+    expect(invoiceStatusVariant('credit_note')).toBe('warning');
     expect(value).toContain('invoiceStatusText(invoice)');
     expect(value).toContain('✓ ');
   });

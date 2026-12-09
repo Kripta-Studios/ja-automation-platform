@@ -43,6 +43,7 @@ export type SendFormData = {
   clientName: string;
   recipients: SendRecipient[];
   prefillTo: string[];
+  prefillCc: string[];
   ownCopyAddress: string | null;
   invoices: Array<{
     id: string;
@@ -82,6 +83,7 @@ export function readSendForm(value: unknown): SendFormData | null {
       ? form.recipients.filter((item) => item && typeof item.email === 'string')
       : [],
     prefillTo: Array.isArray(form.prefillTo) ? form.prefillTo.filter((item) => typeof item === 'string') : [],
+    prefillCc: Array.isArray(form.prefillCc) ? form.prefillCc.filter((item) => typeof item === 'string') : [],
     ownCopyAddress: typeof form.ownCopyAddress === 'string' ? form.ownCopyAddress : null,
     invoices: Array.isArray(form.invoices) ? form.invoices : [],
     documents: form.documents,

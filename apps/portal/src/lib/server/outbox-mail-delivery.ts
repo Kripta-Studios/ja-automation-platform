@@ -306,32 +306,12 @@ const replyAddress = (value: unknown): string | undefined => {
 };
 
 /**
- * Reply-To of an invoice e-mail: the company e-mail printed on the PDF being sent (issuer
- * settings, frozen in the issued or corrected snapshot), else the configured fallback.
+ * Reply-To of every e-mail the portal sends to people (invoices, project files, invitations,
+ * notifications, worker messages): always Antonny's mailbox, so a client who answers reaches a
+ * person and never no-reply@ (owner decision 2026-12-09). JA_MAIL_REPLY_TO can override it.
+ * The website enquiry notice is the one exception: its replies go to the visitor.
  */
-const invoiceReplyTo = (
-  sqlite: DatabaseSync,
-  invoiceId: string,
-  revisionNumber: number | null,
-  fallback: string | undefined,
-): string | undefined => {
-  const row = (
-    revisionNumber
-      ? sqlite
-          .prepare('SELECT snapshot_json FROM invoice_revision WHERE invoice_id=? AND revision_number=?')
-          .get(invoiceId, revisionNumber)
-      : sqlite.prepare('SELECT snapshot_json FROM invoice WHERE id=?').get(invoiceId)
-  ) as { snapshot_json: string | null } | undefined;
-  let printed: unknown;
-  try {
-    const snapshot = JSON.parse(row?.snapshot_json ?? '{}') as Record<string, unknown>;
-    const company = (snapshot.companyInfo ?? snapshot.company_info) as Record<string, unknown> | undefined;
-    printed = company && typeof company === 'object' ? company.email : undefined;
-  } catch {
-    printed = undefined;
-  }
-  return replyAddress(printed) ?? replyAddress(fallback);
-};
+export const DEFAULT_MAIL_REPLY_TO = 'antonny.luty@j-aautomation.com';
 
 type DeliveryDocument = Readonly<{
   filename: string;
@@ -469,7 +449,7 @@ export const resolveMailDelivery = (
     documentRoot?: string | undefined;
     publicOrigin?: string | undefined;
     publicBasePath?: string | undefined;
-    /** JA_MAIL_REPLY_TO: Reply-To for invoice / project-file e-mails with no company e-mail. */
+    /** JA_MAIL_REPLY_TO: overrides DEFAULT_MAIL_REPLY_TO on every e-mail except the enquiry notice. */
     replyTo?: string | undefined;
   }> = {},
 ): MailDelivery | 'already-delivered' => {
@@ -506,7 +486,7 @@ export const resolveMailDelivery = (
   // The worker may enrich an inquiry request; mail content and identity always
   // come from the database, never from a signed caller's substituted values.
   let attachments: MailAttachment[] = [];
-  let replyTo: string | undefined;
+  let replyTo: string | undefined = replyAddress(options.replyTo) ?? DEFAULT_MAIL_REPLY_TO;
   let recipient: string;
   let copy: { subject: string; body: string };
   // What the person saw and accepted in the confirmation dialog; recomputed
@@ -595,7 +575,6 @@ export const resolveMailDelivery = (
       request.aggregateId,
       requestedBy,
     );
-    replyTo = invoiceReplyTo(sqlite, request.aggregateId, pdf.revisionNumber, options.replyTo);
     previewed = invoiceEmailPreview({
       invoiceNumber: pdf.invoiceNumber,
       revisionNumber: pdf.revisionNumber,
@@ -647,14 +626,6 @@ export const resolveMailDelivery = (
       { projectId: request.aggregateId, requestedBy, otherAttachmentBytes: pdf?.content.length ?? 0 },
     );
     if (!documents.length) throw new Error('Project files are missing');
-    replyTo = pdf
-      ? invoiceReplyTo(
-          sqlite,
-          requiredText((payload.invoice as Record<string, unknown>).invoiceId, 'invoiceId'),
-          pdf.revisionNumber,
-          options.replyTo,
-        )
-      : replyAddress(options.replyTo);
     previewed = projectDocumentsEmailPreview({
       recipient,
       subject: typeof payload.subject === 'string' ? payload.subject : '',

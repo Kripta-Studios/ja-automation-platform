@@ -545,17 +545,18 @@ describe('invoice e-mail: Reply-To and the receipts second file', () => {
     );
   }
 
-  it('sets Reply-To to the company e-mail printed on the invoice, else the configured fallback', () => {
+  it("sets Reply-To to Antonny's mailbox whatever the invoice prints, unless JA_MAIL_REPLY_TO overrides it", () => {
     const context = issuedInvoice('Billing@J-AAutomation.com');
-    const delivery = resolveMailDelivery(context.f.sqlite, queue(context, []), undefined, {
-      documentRoot: context.root,
-      replyTo: 'fallback@j-aautomation.com',
-    });
-    expect(delivery).toMatchObject({ replyTo: 'billing@j-aautomation.com' });
+    expect(
+      resolveMailDelivery(context.f.sqlite, queue(context, []), undefined, { documentRoot: context.root }),
+    ).toMatchObject({ replyTo: 'antonny.luty@j-aautomation.com' });
     const none = issuedInvoice('no-reply@j-aautomation.com');
     expect(
-      resolveMailDelivery(none.f.sqlite, queue(none, []), undefined, { documentRoot: none.root }),
-    ).not.toHaveProperty('replyTo');
+      resolveMailDelivery(none.f.sqlite, queue(none, []), undefined, {
+        documentRoot: none.root,
+        replyTo: 'no-reply@j-aautomation.com',
+      }),
+    ).toMatchObject({ replyTo: 'antonny.luty@j-aautomation.com' });
     expect(
       resolveMailDelivery(none.f.sqlite, queue(none, []), undefined, {
         documentRoot: none.root,

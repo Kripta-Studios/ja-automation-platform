@@ -23,7 +23,7 @@ import {
   normalizeInvoiceEmailRecipients,
   type SendableInvoice,
 } from '../invoices/invoice-email.ts';
-import { INVOICE_RECIPIENTS_MAX } from '../invoices/invoice-snapshot-presentation.ts';
+import { INVOICE_RECIPIENTS_MAX, OWNER_COPY_ADDRESS } from '../invoices/invoice-snapshot-presentation.ts';
 import {
   EMAIL_DOCUMENT_LIMITS,
   assertCanEmailDocuments,
@@ -66,6 +66,8 @@ export type ProjectDocumentsSendForm = Readonly<{
   clientName: string;
   recipients: ProjectDocumentsRecipient[];
   prefillTo: string[];
+  /** "Copy to (CC)" prefill: Antonny (OWNER_COPY_ADDRESS), removable for one send. */
+  prefillCc: string[];
   ownCopyAddress: string | null;
   invoices: Array<{
     id: string;
@@ -219,6 +221,7 @@ export function projectDocumentsSendForm(
     clientName: String(project.client_name ?? ''),
     recipients,
     prefillTo: billing ? [billing.email] : clientBilling ? [clientBilling] : [],
+    prefillCc: [OWNER_COPY_ADDRESS],
     ownCopyAddress: safeAddress(own?.email),
     invoices,
     documents: listAttachableDocuments(sqlite, principal, { projectId }).documents,

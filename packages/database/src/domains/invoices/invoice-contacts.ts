@@ -12,7 +12,7 @@ import {
   queueConfirmedInvoiceEmailRecipients,
 } from './invoice-email.ts';
 import { draftBillToChoice, resolveInvoiceBillTo } from '../clients/client-offices.ts';
-import { INVOICE_RECIPIENTS_MAX } from './invoice-snapshot-presentation.ts';
+import { INVOICE_RECIPIENTS_MAX, OWNER_COPY_ADDRESS } from './invoice-snapshot-presentation.ts';
 import type { EmailDocumentSelection } from '../documents/document-email.ts';
 import { listInvoiceAttachableDocuments } from './invoice-billed-documents.ts';
 
@@ -212,7 +212,7 @@ export function listClientContactsByArchive(
 export type SendFormRecipient = Readonly<{
   email: string;
   name: string | null;
-  source: 'invoice' | 'billing_contact' | 'billing_rule' | 'office' | 'client';
+  source: 'invoice' | 'billing_contact' | 'billing_rule' | 'office' | 'client' | 'owner_copy';
 }>;
 
 export type InvoiceSendForm = Readonly<{
@@ -321,6 +321,7 @@ export function invoiceSendForm(sqlite: DatabaseSync, principal: Principal, invo
     if (!to.length) add(to, safeAddress(invoice.recipient_email), 'billing_rule');
     if (!to.length) add(to, safeAddress(invoice.billing_email), 'client');
   }
+  add(cc, OWNER_COPY_ADDRESS, 'owner_copy');
   const user = sqlite.prepare('SELECT email FROM user WHERE id=?').get(principal.userId) as { email?: string } | undefined;
   const alreadySentTo = [
     ...new Set(

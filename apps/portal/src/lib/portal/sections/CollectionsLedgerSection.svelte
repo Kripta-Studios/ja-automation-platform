@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { invoiceStatusVariant as statusVariant } from '$lib/portal/invoice-status-variant';
   import { round2Text } from '../ux-round2-copy';
   import { useViewPreferences } from '../ui/view-preferences.svelte';
   import CollectionsWorkbench from './CollectionsWorkbench.svelte';
@@ -366,25 +367,6 @@
     return stream ? translateControlledValue(locale, 'billingStream', stream) : '—';
   }
 
-  function statusVariant(
-    valueToClass: unknown,
-  ): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
-    switch (String(valueToClass ?? '')) {
-      case 'paid':
-        return 'success';
-      case 'partially_paid':
-      case 'overdue':
-        return 'warning';
-      case 'void':
-      case 'credited':
-        return 'danger';
-      case 'issued':
-      case 'sent':
-        return 'info';
-      default:
-        return 'neutral';
-    }
-  }
 
   function sourceCount(row: Row): string {
     return Array.isArray(row.sources) ? String(row.sources.length) : '0';

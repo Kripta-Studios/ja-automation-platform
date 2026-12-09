@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { invoiceStatusVariant } from '$lib/portal/invoice-status-variant';
   import DirectionIcon from '$lib/portal/ui/DirectionIcon.svelte';
   import PrintIcon from '$lib/portal/ui/PrintIcon.svelte';
   import StatusBadge from '$lib/portal/ui/StatusBadge.svelte';
@@ -115,24 +116,6 @@
   const invoiceStatusLabel = $derived(
     invoiceState === 'void' ? ia('cancelled') : translateControlledValue(locale, 'status', invoiceState),
   );
-  function invoiceStatusVariant(
-    state: string,
-  ): 'neutral' | 'success' | 'warning' | 'danger' | 'info' {
-    switch (state) {
-      case 'draft':
-        return 'neutral';
-      case 'paid':
-        return 'success';
-      case 'overdue':
-        return 'warning';
-      case 'void':
-        return 'danger';
-      case 'credited':
-      case 'credit_note':
-      default:
-        return 'info';
-    }
-  }
   const hasDraftPreview = $derived(
     ['draft', 'approved'].includes(invoiceState) &&
       (invoice.invoice_number === null || invoice.invoice_number === undefined) &&

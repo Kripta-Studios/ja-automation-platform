@@ -210,6 +210,9 @@
       selected = start.selected;
       leftOut = start.leftOut;
       to = data.prefillTo.filter(emailLooksValid).slice(0, data.maxPerList);
+      cc = data.prefillCc
+        .filter((email) => emailLooksValid(email) && !to.some((item) => same(item, email)))
+        .slice(0, data.maxPerList);
     } catch {
       loadError = c('loadFailed');
     } finally {

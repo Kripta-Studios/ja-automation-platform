@@ -23,7 +23,10 @@ import {
  * 4.15): every block message has its fix button, a refused batch lists the blocked rows by
  * reason with "Untick these", and the project Hours tab opens the rows by state.
  */
-const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+// Sources are checked in with CRLF endings; compare with LF so the function-end slice
+// below finds the real closing brace instead of running to the end of the file.
+const read = (path: string) =>
+  readFileSync(resolve(process.cwd(), path), 'utf8').replace(/\r\n/gu, '\n');
 const locales = ['en', 'es', 'pt'] as const;
 const invoice = { id: 'inv-1', number: 'CP-IMPC-001', state: 'sent' };
 

@@ -59,6 +59,7 @@ import type { openPortalRepository } from './portal-repository';
 import { personDisplayName } from '../portal/display-name';
 import { InvoiceLineLabels, NOT_BILLED_TIME_ENTRY_SQL, nextInvoicePeriod } from '@ja/database';
 import { clientBillingIssues } from '../portal/client-billing-issues';
+import { closedUnbilledRecords, projectCurrencyStart, projectCurrencyStartSql } from './project-currency-start';
 
 import { combinedInvoiceProfit, quickInvoiceProfit, type QuickInvoiceProfit } from './invoice-profit';
 import { createHash } from 'node:crypto';
@@ -118,6 +119,8 @@ export type QuickInvoiceWarning = {
   fix: 'time' | 'approvals' | 'finance_approvals' | 'expenses' | 'expense_classification' | 'rates' | 'overtime' | 'finance' | 'issuer_authority' | 'numbering' | 'issuer_settings' | 'project_po' | 'billing_setup' | 'invoice' | 'signoff' | null;
   /** Server explanation when no plain-language text exists for the code. */
   message?: string;
+  /** currency_closed_days: the first day of the project currency and the currency before it. */
+  params?: { day: string; currency: string; projectCurrency: string };
 };
 
 export type QuickInvoiceGroup = {
@@ -483,6 +486,7 @@ export type QuickInvoiceAttention = {
   minutes?: number;
   fix?: QuickInvoiceWarning['fix'];
   message?: string;
+  params?: QuickInvoiceWarning['params'];
   billingSetup?: {
     legalEntities: IssuerChoice[];
     taxProfiles: Array<{ id: string; name: string; legalEntityId: string | null; basisPoints: number }>;
@@ -584,14 +588,35 @@ function streamDto(row: Row): QuickInvoiceStream {
   };
 }
 
+/**
+ * Projects whose owner changed the currency after invoicing: project id -> current currency.
+ * Their streams in the old currency only keep what they already invoiced (project-currency-start.ts).
+ */
+function changedCurrencyProjects(context: Context, projectId?: string): Map<string, string> {
+  const rows = context.sqlite
+    .prepare(
+      `SELECT p.id,p.currency FROM project p WHERE ${projectId ? 'p.id=? AND ' : ''}${projectCurrencyStartSql('p.id')} IS NOT NULL`,
+    )
+    .all(...(projectId ? [projectId] : [])) as Array<{ id: string; currency: string }>;
+  return new Map(rows.map((row) => [row.id, row.currency]));
+}
+
+/** A stream left in the old currency by an owner currency change: it makes no new invoice. */
+function closedStream(changed: Map<string, string>, row: Row): boolean {
+  const current = changed.get(String(row.project_id));
+  return current !== undefined && String(row.currency) !== current;
+}
+
 function enabledStreams(context: Context, projectId?: string): QuickInvoiceStream[] {
+  const changed = changedCurrencyProjects(context, projectId);
   return context.repository
     .listBillingRules(context.principal)
     .filter(
       (row) =>
         Number(row.enabled) === 1 &&
         ['labor', 'expense', 'milestone'].includes(String(row.stream_type)) &&
-        (!projectId || String(row.project_id) === projectId),
+        (!projectId || String(row.project_id) === projectId) &&
+        !closedStream(changed, row),
     )
     .map((row) => ({ ...streamDto(row), projectId: String(row.project_id) }))
     .map(({ projectId: _projectId, ...stream }) => stream);
@@ -614,7 +639,8 @@ function unbilledExtrasFrom(context: Context): Map<string, string> {
   const days = context.sqlite.prepare(
     `SELECT DISTINCT worker_id workerId,work_date date FROM time_entry
       WHERE project_id=? AND approval_state IN ('approved','locked') AND minutes>0
-        AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}`,
+        AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
+        AND work_date>=COALESCE(${projectCurrencyStartSql('time_entry.project_id')},'')`,
   );
   for (const projectId of projectIds) {
     try {
@@ -714,9 +740,10 @@ export type InvoiceProjectExtras = ReturnType<typeof quickInvoiceProjectExtras>;
 export function quickInvoiceProjects(context: Context): QuickInvoiceProject[] {
   authorize(context);
   const projects = context.repository.listFinanceProjects(context.principal);
+  const changed = changedCurrencyProjects(context);
   const rules = context.repository
     .listBillingRules(context.principal)
-    .filter((row) => Number(row.enabled) === 1);
+    .filter((row) => Number(row.enabled) === 1 && !closedStream(changed, row));
   const clients = new Map(
     (
       context.sqlite.prepare('SELECT id,display_name,legal_name FROM client').all() as Array<{
@@ -733,6 +760,8 @@ export function quickInvoiceProjects(context: Context): QuickInvoiceProject[] {
           `SELECT project_id projectId,SUM(minutes) minutes,MIN(work_date) firstDate FROM time_entry
             WHERE approval_state IN ('approved','locked') AND invoice_id IS NULL
               AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
+              -- Days before an owner currency change are closed (project-currency-start.ts).
+              AND time_entry.work_date>=COALESCE(${projectCurrencyStartSql('time_entry.project_id')},'')
               AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
                      WHERE source.source_type='time' AND source.source_id=time_entry.id
                        AND invoice.state NOT IN ('void','cancelled','superseded'))
@@ -756,6 +785,7 @@ export function quickInvoiceProjects(context: Context): QuickInvoiceProject[] {
              FROM time_entry
             WHERE approval_state IN ('draft','submitted','needs_changes','approved','locked') AND invoice_id IS NULL
               AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
+              AND time_entry.work_date>=COALESCE(${projectCurrencyStartSql('time_entry.project_id')},'')
               AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
                      WHERE source.source_type='time' AND source.source_id=time_entry.id
                        AND invoice.state NOT IN ('void','cancelled','superseded'))
@@ -1513,6 +1543,7 @@ function nearbyApprovedDates(
     .prepare(
       `SELECT DISTINCT work_date workDate FROM time_entry
         WHERE project_id=? AND (work_date<? OR work_date>?)
+          AND work_date>=COALESCE(${projectCurrencyStartSql('time_entry.project_id')},'')
           AND (approval_state IN ('submitted','approved','locked')
             OR (approval_state IN ('draft','needs_changes') AND worker_id=?)) AND invoice_id IS NULL
           AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
@@ -1544,6 +1575,7 @@ function nearbyApprovedExpenseDates(
     .prepare(
       `SELECT DISTINCT spent_on workDate FROM ${currentExpenseSql(context.sqlite)} e
         WHERE project_id=? AND (spent_on<? OR spent_on>?)
+          AND spent_on>=COALESCE(${projectCurrencyStartSql('e.project_id')},'')
           AND (approval_state IN ('submitted','approved','locked')
             OR (approval_state IN ('draft','needs_changes') AND worker_id=?)) AND invoice_id IS NULL
           AND ${OPEN_CUSTOMER_EXPENSE_SQL}
@@ -1682,6 +1714,7 @@ function lateWork(context: Context, projectId: string, before: string): QuickInv
     .prepare(
       `SELECT COALESCE(SUM(minutes),0) minutes,MIN(work_date) first,MAX(work_date) last FROM time_entry
         WHERE project_id=? AND work_date<?
+          AND work_date>=COALESCE(${projectCurrencyStartSql('time_entry.project_id')},'')
           AND approval_state IN ('draft','submitted','needs_changes','approved','locked') AND invoice_id IS NULL
           AND billability_state IN ('pending','billable') AND NOT ${NOT_BILLED_TIME_ENTRY_SQL}
           AND NOT EXISTS (SELECT 1 FROM invoice_source source JOIN invoice ON invoice.id=source.invoice_id
@@ -1697,7 +1730,59 @@ function lateWork(context: Context, projectId: string, before: string): QuickInv
     : null;
 }
 
+/**
+ * Owner currency change after invoicing (project-currency-start.ts): days before the first day
+ * of the project currency are closed. The invoice starts on that day (or there is nothing to
+ * invoice), receipts dated before it are never picked, and the screen says why.
+ */
 function computeCore(context: Context, input: QuickInvoiceInput): Computed {
+  const closed = projectCurrencyStart(context.sqlite, input.projectId);
+  if (!closed) return computeCoreInner(context, input, null);
+  const picked = input.includedExpenseIds ?? [];
+  const before = picked.length
+    ? new Set(
+        (
+          context.sqlite
+            .prepare(
+              `SELECT id FROM ${currentExpenseSql(context.sqlite)} AS expense
+                WHERE project_id=? AND spent_on<? AND id IN (SELECT value FROM json_each(?))`,
+            )
+            .all(input.projectId, closed.day, JSON.stringify(picked)) as Array<{ id: string }>
+        ).map((row) => row.id),
+      )
+    : new Set<string>();
+  const scoped = before.size ? { ...input, includedExpenseIds: picked.filter((id) => !before.has(id)) } : input;
+  const computed = computeCoreInner(context, scoped, closed);
+  if (input.periodStart >= closed.day && !before.size) return computed;
+  const left = closedUnbilledRecords(context.sqlite, input.projectId, closed.day);
+  const warning: QuickInvoiceWarning = {
+    code: 'currency_closed_days',
+    severity: 'info',
+    count: left.hours + left.receipts,
+    minutes: 0,
+    fix: null,
+    params: { day: closed.day, currency: closed.previousCurrency, projectCurrency: computed.preview.currency },
+  };
+  return { ...computed, preview: { ...computed.preview, warnings: [...computed.preview.warnings, warning] } };
+}
+
+/** A suggested period never inside the closed days (it moves to the first open cycle). */
+function openSuggestion(
+  stream: QuickInvoiceStream,
+  closed: ProjectCurrencyStartValue | null,
+  period: { start: string; end: string } | null,
+): { start: string; end: string } | null {
+  if (!closed || !period || period.start >= closed.day) return period;
+  if (period.end >= closed.day) return { start: closed.day, end: period.end };
+  const around = cyclePeriodAround(stream, closed.day);
+  return around && around.end >= closed.day
+    ? { start: around.start < closed.day ? closed.day : around.start, end: around.end }
+    : null;
+}
+
+type ProjectCurrencyStartValue = NonNullable<ReturnType<typeof projectCurrencyStart>>;
+
+function computeCoreInner(context: Context, input: QuickInvoiceInput, closed: ProjectCurrencyStartValue | null): Computed {
   const project = context.repository
     .listFinanceProjects(context.principal)
     .find((row) => String(row.id) === input.projectId);
@@ -1718,8 +1803,21 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
         stream = expense;
     }
   }
-  if (input.billingRuleId && !stream) throw new ValidationError('Billing stream not found');
+  if (input.billingRuleId && !stream) {
+    if (closed && context.sqlite.prepare('SELECT 1 FROM billing_rule WHERE id=? AND project_id=?').get(input.billingRuleId, input.projectId))
+      throw new ValidationError(
+        `This project invoices in ${String(project.currency)} from ${closed.day}. Days before that stay in ${closed.previousCurrency} and cannot be invoiced any more.`,
+      );
+    throw new ValidationError('Billing stream not found');
+  }
   const collected: ReadinessReason[] = [];
+  // Days before an owner currency change are closed: start on the first open day, or there
+  // is nothing to invoice for these dates.
+  let closedOnly = false;
+  if (closed && stream && input.periodStart < closed.day) {
+    if (input.periodEnd >= closed.day) input = { ...input, periodStart: closed.day };
+    else closedOnly = true;
+  }
   // A stream's terms apply only inside its effective window: bill the part of the
   // requested period the stream covers and show the dates actually used.
   const manualDatesAllowed = stream?.streamType === 'expense' || input.customDates === true;
@@ -1732,7 +1830,9 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
   }
   const alternatives = streams.filter((candidate) => candidate.id !== stream?.id);
   const base = {
-    ...emptyPreview(input, stream, alternatives, String(project.currency)),
+    // One currency per invoice: the stream's (= the project currency for every stream that
+    // can still invoice). Receipts are converted to this same currency.
+    ...emptyPreview(input, stream, alternatives, stream?.currency ?? String(project.currency)),
     openDrafts: (
       context.sqlite
         .prepare(
@@ -1744,14 +1844,19 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
     ).map((row) => ({ ...row })),
   };
   if (
-    stream && !manualDatesAllowed &&
-    (input.periodEnd < stream.effectiveFrom || (stream.effectiveTo !== null && input.periodStart > stream.effectiveTo))
+    stream && (closedOnly || (!manualDatesAllowed &&
+    (input.periodEnd < stream.effectiveFrom || (stream.effectiveTo !== null && input.periodStart > stream.effectiveTo))))
   ) {
-    // The dates lie outside the stream (e.g. "Last month" for a stream that starts mid-month):
-    // nothing to bill here; suggest the stream's first open period instead of a blocker.
+    // The dates lie outside the stream (e.g. "Last month" for a stream that starts mid-month)
+    // or before an owner currency change: nothing to bill here; suggest the stream's first
+    // open period instead of a blocker.
     const nearby = nearbyForStream(context, stream, input.projectId, input.periodStart, input.periodEnd);
     return {
-      preview: { ...base, state: 'empty', suggestedPeriod: suggestPeriod(stream, nearby) ?? firstStreamPeriod(stream) },
+      preview: {
+        ...base,
+        state: 'empty',
+        suggestedPeriod: openSuggestion(stream, closed, suggestPeriod(stream, nearby) ?? firstStreamPeriod(stream)),
+      },
       selection: null,
       reasons: collected,
       lines: [],
@@ -1887,10 +1992,10 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
           ...base,
           state: 'empty',
           warnings: excluded,
-          suggestedPeriod: suggestPeriod(
+          suggestedPeriod: openSuggestion(stream, closed, suggestPeriod(
             stream,
             nearbyForStream(context, stream, input.projectId, input.periodStart, input.periodEnd),
-          ),
+          )),
         },
         selection: null,
       reasons: collected,
@@ -1915,10 +2020,10 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
         preview: {
           ...base,
           state: 'empty',
-          suggestedPeriod: suggestPeriod(
+          suggestedPeriod: openSuggestion(stream, closed, suggestPeriod(
             stream,
             nearbyForStream(context, stream, input.projectId, input.periodStart, input.periodEnd),
-          ),
+          )),
         },
         selection: null,
         reasons: collected,
@@ -1954,7 +2059,7 @@ function computeCore(context: Context, input: QuickInvoiceInput): Computed {
           ...(nothing ? [] : groupedWarnings(context, dryRun.reasons, () => 'blocker')),
           ...excluded,
         ],
-        suggestedPeriod: nothing ? suggestPeriod(stream, nearby) : null,
+        suggestedPeriod: nothing ? openSuggestion(stream, closed, suggestPeriod(stream, nearby)) : null,
       },
       selection: null,
       reasons: collected,
@@ -2664,6 +2769,7 @@ function buildAttention(
       minutes: warning.minutes,
       fix: warning.fix,
       ...(warning.message ? { message: warning.message } : {}),
+      ...(warning.params ? { params: warning.params } : {}),
     });
   }
   if (warnings.some((warning) => warning.code === 'missing_purchase_order')) {
@@ -2792,7 +2898,11 @@ function compute(context: Context, input: QuickInvoiceInput): Computed {
       ).map(line => ({ invoiceId:line.invoiceId, revision:line.revision, lineId:line.lineId, description:line.description, amountMinor:line.subtotalMinor })) ?? [];
       return {id,workerId,workerName,date,minutes,category,summary,approvalState,financeAccepted,billabilityState,billingState,invoicedOutside,containingInvoice,repeatLines};
     });
-    projectExpenses = allSources.filter(source => source.type === 'expense' && source.approvalState !== 'void');
+    // Receipts of days closed by an owner currency change can no longer be invoiced: only the
+    // ones already on an invoice are still listed (project-currency-start.ts).
+    const closedFrom = projectCurrencyStart(context.sqlite, input.projectId)?.day ?? null;
+    projectExpenses = allSources.filter(source => source.type === 'expense' && source.approvalState !== 'void' &&
+      !(closedFrom && source.date < closedFrom && !source.containingInvoice));
     const picked = new Set(input.includedExpenseIds ?? []);
     inventory = preview.state === 'existing' ? [] : allSources.filter(source =>
       source.type !== 'expense' || (source.date >= preview.periodStart && source.date <= preview.periodEnd) || picked.has(source.id));

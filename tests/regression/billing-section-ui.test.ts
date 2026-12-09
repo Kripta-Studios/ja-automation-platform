@@ -6,7 +6,7 @@ const source = (): string =>
   readFileSync(
     resolve(process.cwd(), 'apps/portal/src/lib/portal/sections/BillingSection.svelte'),
     'utf8',
-  );
+  ).replace(/\r\n/gu, '\n'); // the component is checked in with CRLF endings
 
 describe('Billing section lifecycle surface', () => {
   it('uses a context, one New invoice action, a status filter and a list-first invoice register', () => {

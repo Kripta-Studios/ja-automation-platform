@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  PAIR_UNCLEAR_OWNER_ONLY,
   fileOnBothInvoices,
+  pairSendAnswer,
   pairPreviewQuery,
   pairSendBody,
   pickerSelection,
@@ -107,6 +109,42 @@ describe('pair send: the person\'s file choice', () => {
     expect(source).toContain('<DocumentAttachPicker');
     expect(source).toContain('pairSendBody(previews, previewed)');
     expect(source).toContain('data-quick-invoice-send-both');
+  });
+});
+
+describe('pair send: already sent / unclear, "Send again"', () => {
+  it('reads the send answer', () => {
+    expect(pairSendAnswer(200, { deliveries: [] })).toEqual({ kind: 'sent', reused: [], queued: 0 });
+    expect(
+      pairSendAnswer(200, {
+        deliveries: [
+          { invoiceId: 'a', deliveries: [{ recipient: 'a@x.test', reused: true }, { recipient: 'b@x.test', status: 'queued' }] },
+          { invoiceId: 'b', deliveries: [{ recipient: 'a@x.test', reused: true }] },
+        ],
+      }),
+    ).toEqual({ kind: 'sent', reused: ['a@x.test'], queued: 1 });
+    expect(pairSendAnswer(409, { code: 'INVOICE_EMAIL_PAIR_ALREADY_SENT', reusedTo: ['a@x.test', 3] })).toEqual({
+      kind: 'reused',
+      list: ['a@x.test'],
+      ownerOnly: false,
+    });
+    expect(pairSendAnswer(409, { code: 'INVOICE_EMAIL_PAIR_UNCLEAR', reusedTo: [] })).toMatchObject({ kind: 'unclear' });
+    expect(pairSendAnswer(403, { message: PAIR_UNCLEAR_OWNER_ONLY })).toMatchObject({ kind: 'unclear', ownerOnly: true });
+    expect(pairSendAnswer(403, { message: 'Forbidden' })).toEqual({ kind: 'failed' });
+    expect(pairSendAnswer(409, { message: 'stale' })).toEqual({ kind: 'failed' });
+    expect(pairSendAnswer(500, null)).toEqual({ kind: 'failed' });
+  });
+
+  it('the owner-only text is the server text', () => {
+    const form = readFileSync('apps/portal/src/lib/server/invoice-email-form.ts', 'utf8');
+    expect(form).toContain(`'${PAIR_UNCLEAR_OWNER_ONLY}'`);
+  });
+
+  it('the review offers "Send again" and posts a nonce only after it', () => {
+    const source = readFileSync('apps/portal/src/lib/portal/invoice-actions/InvoicePairSendReview.svelte', 'utf8');
+    expect(source).toContain('onclick={reviewAgain}');
+    expect(source).toContain('...(resendNonce ? { resendNonce } : {})');
+    expect(source).toContain("sendAgainText(locale, 'unclearOwner')");
   });
 });
 

@@ -9,7 +9,9 @@ import { manualCatalog } from '../../apps/portal/src/lib/server/manual-catalog';
  */
 describe('Help PDFs are shipped in the portal image', () => {
   it('copies every PDF the manual catalog serves into /app/manuals', () => {
-    const dockerfile = readFileSync('deployment/Dockerfile.portal', 'utf8');
+    // The Dockerfile is checked in with CRLF endings; Docker accepts `\` + CRLF as a line
+    // continuation, so normalise before joining continued COPY lines.
+    const dockerfile = readFileSync('deployment/Dockerfile.portal', 'utf8').replace(/\r\n/gu, '\n');
     const copyLines = dockerfile
       .replace(/\\\n/gu, ' ')
       .split('\n')

@@ -283,8 +283,8 @@ describe('3. accounting pack: collections of an fx invoice', () => {
       const id = issueAed(env, `fx-pack-${parts[0]}`);
       const row = invoiceRow(env, id);
       const snapshot = JSON.parse(row.snapshot_json);
-      // EUR 7,200.00 + tax (the functional tax is the AED tax converted back: EUR 1,512.01).
-      expect(snapshot.fx).toMatchObject({ functionalSubtotalMinor: '720000', functionalTotalMinor: '871201' });
+      // EUR 7,200.00 + EUR 1,512.00 tax (21 % of the EUR net; not the AED tax read back, EUR 1,512.01).
+      expect(snapshot.fx).toMatchObject({ functionalSubtotalMinor: '720000', functionalTotalMinor: '871200' });
       const functionalTotal = String(snapshot.fx.functionalTotalMinor);
       expect(row.subtotal).toBe('2872960');
       const total = BigInt(row.total);

@@ -97,11 +97,13 @@ import {
   applyInvoiceFxToLines,
   finalizeInvoiceFxLines,
   functionalMinor,
+  functionalShareMinor,
   fxKeyLine,
   invoiceFunctionalCurrency,
   invoiceFunctionalSubtotalSql,
   invoiceFxAuditDetails,
   invoiceFxFromSnapshot,
+  invoiceFxFunctionalTaxOfDraft,
   invoiceFxIssueBlockers,
   invoiceSnapshotFx,
   invoiceSnapshotFxBlock,
@@ -8693,6 +8695,8 @@ export class PortalRepository {
     selection?: readonly InvoiceCompositionSourceRef[],
     currentInvoiceId?: string,
     manualDates = false,
+    /** Recalculating an invoice kept in the old currency by an owner currency change. */
+    allowCurrencyClosedDays = false,
   ) {
     assertDate(periodStart, 'Period start');
     assertDate(periodEnd, 'Period end');
@@ -8770,6 +8774,14 @@ export class PortalRepository {
           )
           .get(billingRuleId, periodStart, periodEnd) as { id: string; state: string } | undefined);
     const reasons: ReadinessReason[] = [];
+    // Owner currency change after invoicing: days before the new currency are closed for new
+    // invoices (in either currency). An invoiced period keeps its own status.
+    if (
+      !allowCurrencyClosedDays &&
+      (!existingInvoice || existingInvoice.state === 'draft') &&
+      this.currencyClosedDays(rule.project_id, rule.rule_currency, periodStart)
+    )
+      reasons.push({ code: 'billing_period_currency_closed' });
     if (hasPositiveFixedFee) {
       // A fixed fee belongs to its billing cycle. For a stream with no scheduled cycle,
       // the invoice's own service dates identify the period covered by that fee.
@@ -10771,6 +10783,31 @@ export class PortalRepository {
     return this.createInvoiceDraftCore(billingRuleId, periodStart, periodEnd, null, execution);
   }
 
+  /**
+   * After the owner changed a project's currency with invoices recorded, the old issuing
+   * authority ends after the last invoiced day; the project currency applies from the next
+   * day. Returns that day and the old currency when a stream in `ruleCurrency` would invoice
+   * days before it (or is itself in the old currency), else null.
+   */
+  private currencyClosedDays(
+    projectId: string,
+    ruleCurrency: string,
+    periodStart: string,
+  ): { day: string; previous: string; current: string } | null {
+    const row = this.sqlite
+      .prepare(
+        `SELECT date(substr(a.effective_to,1,10),'+1 day') day,upper(r.base_currency) previous,upper(cp.currency) current
+           FROM effective_project_legal_entity_assignment a
+           JOIN legal_entity_revision r ON r.revision_id=a.legal_entity_revision_id
+           JOIN project cp ON cp.id=a.project_id
+          WHERE a.project_id=? AND a.effective_to IS NOT NULL AND upper(r.base_currency)<>upper(cp.currency)
+          ORDER BY substr(a.effective_to,1,10) DESC LIMIT 1`,
+      )
+      .get(projectId) as { day: string | null; previous: string; current: string } | undefined;
+    if (!row?.day) return null;
+    return periodStart < row.day || ruleCurrency.toUpperCase() !== row.current ? { day: row.day, previous: row.previous, current: row.current } : null;
+  }
+
   private createInvoiceDraftCore(
     billingRuleId: string,
     periodStart: string,
@@ -10893,6 +10930,18 @@ export class PortalRepository {
               .get(billingRuleId, periodStart, periodEnd) as
               | { id: string; state: string }
               | undefined);
+      // Days closed by an owner currency change get no new invoice (New invoice, Billing ›
+      // Create draft, automatic drafts); recalculating an invoice kept in the old currency may.
+      if (!recovery) {
+        const closedRule = this.sqlite
+          .prepare('SELECT br.project_id,br.currency FROM billing_rule br WHERE br.id=?')
+          .get(billingRuleId) as { project_id: string; currency: string } | undefined;
+        const closed = closedRule ? this.currencyClosedDays(closedRule.project_id, closedRule.currency, periodStart) : null;
+        if (closed)
+          throw new ValidationError(
+            `This project invoices in ${closed.current} from ${closed.day}. Days before that stay in ${closed.previous} and cannot be invoiced any more. Start this invoice on ${closed.day} or later.`,
+          );
+      }
       const readiness = this.billingReadinessCore(
         billingRuleId,
         periodStart,
@@ -10902,6 +10951,7 @@ export class PortalRepository {
         selection,
         refreshInvoiceId,
         principal !== null,
+        recovery !== undefined,
       );
       if (readiness.state !== 'ready' && readiness.state !== 'already_closed')
         throw new ReadinessError(readiness.reasons);
@@ -11743,7 +11793,17 @@ export class PortalRepository {
         fx && fxSettings
           ? invoiceSnapshotFxBlock(
               fx,
-              { functionalSubtotalMinor: functionalSubtotal, functionalTaxMinor: tax.minorUnits === 0n ? 0n : functionalMinor(tax.minorUnits, fx) },
+              {
+                functionalSubtotalMinor: functionalSubtotal,
+                // The same tax rules on the functional lines (not the document tax read back).
+                functionalTaxMinor: invoiceFxFunctionalTaxOfDraft(
+                  this.sqlite,
+                  id,
+                  fx,
+                  components.map((component) => ({ basisPoints: component.basis_points, compound: component.compound === 1 })),
+                  tax.minorUnits,
+                ),
+              },
               fxSettings.bank,
             )
           : null;
@@ -12178,8 +12238,16 @@ export class PortalRepository {
       // functional reversal is exact (fx-contract section 2). Other adjustments are unchanged.
       const originalFx = invoiceSnapshotFx(original.snapshot_json);
       if (originalFx) {
-        const functionalNet = signedNet === 0n ? 0n : functionalMinor(signedNet, originalFx);
-        const functionalTax = signedTax === 0n ? 0n : functionalMinor(signedTax, originalFx);
+        // A full reversal of the net / tax is exactly the original's functional net / tax.
+        const originalTax = BigInt(original.tax_minor);
+        const functionalNet = functionalShareMinor(signedNet, originalFx, {
+          documentMinor: originalTax - BigInt(original.total_minor),
+          functionalMinor: -BigInt(originalFx.functionalSubtotalMinor),
+        });
+        const functionalTax = functionalShareMinor(signedTax, originalFx, {
+          documentMinor: -originalTax,
+          functionalMinor: -BigInt(originalFx.functionalTaxMinor),
+        });
         this.sqlite.prepare('UPDATE invoice SET snapshot_json=? WHERE id=?').run(
           JSON.stringify({
             fx: {
@@ -14048,6 +14116,27 @@ export class PortalRepository {
            FROM tax_component WHERE tax_profile_id=? ORDER BY calculation_order,id`,
         )
         .all(context.tax_profile_id);
+      // Per-invoice currency: the functional tax is the same tax rules on the functional lines
+      // (a draft saved before 2026-12-09 carried the document tax read back, a cent off).
+      const issueFxTotals = issueFx
+        ? (() => {
+            const functionalTax = invoiceFxFunctionalTaxOfDraft(
+              this.sqlite,
+              invoiceId,
+              issueFx,
+              taxComponents.map((component) => ({
+                basisPoints: Number(component.basis_points),
+                compound: Number(component.compound) === 1,
+              })),
+              BigInt(String(invoice.tax_minor)),
+            );
+            return {
+              ...issueFx,
+              functionalTaxMinor: functionalTax.toString(),
+              functionalTotalMinor: (BigInt(issueFx.functionalSubtotalMinor) + functionalTax).toString(),
+            };
+          })()
+        : null;
       const policy = this.sqlite
         .prepare(
           `SELECT prefix,digits,${invoiceNumberFormatColumn(this.sqlite)} FROM invoice_number_policy WHERE legal_entity_id=? AND accountant_approved_at IS NOT NULL AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?) ORDER BY effective_from DESC LIMIT 1`,
@@ -14356,19 +14445,19 @@ export class PortalRepository {
           taxMinor: String(invoice.tax_minor),
           totalMinor: String(invoice.total_minor),
           // Per-invoice currency: the same invoice in the project currency (PO cap, P&L).
-          ...(issueFx
+          ...(issueFxTotals
             ? {
                 functional: {
-                  currency: issueFx.functionalCurrency,
-                  subtotalMinor: issueFx.functionalSubtotalMinor,
-                  taxMinor: issueFx.functionalTaxMinor,
-                  totalMinor: issueFx.functionalTotalMinor,
+                  currency: issueFxTotals.functionalCurrency,
+                  subtotalMinor: issueFxTotals.functionalSubtotalMinor,
+                  taxMinor: issueFxTotals.functionalTaxMinor,
+                  totalMinor: issueFxTotals.functionalTotalMinor,
                 },
               }
             : {}),
         },
         // The rate, its source and date, copied from the draft (printed under the totals).
-        ...(issueFx ? { fx: { ...issueFx, bank: issueBank?.bank ?? issueFx.bank } } : {}),
+        ...(issueFxTotals ? { fx: { ...issueFxTotals, bank: issueBank?.bank ?? issueFxTotals.bank } } : {}),
         dueAt: due,
         billingRuleId: invoice.billing_rule_id,
         ...(issuedOverrides.length ? { invoiceOverrides: issuedOverrides } : {}),
@@ -16123,6 +16212,8 @@ export class PortalRepository {
       }
       if (!numeric && input.description === undefined) return { id: invoiceId };
       let deltaNet = 0n, deltaTax = 0n;
+      // The tax rules of the edited draft (per-invoice currency: also its functional tax).
+      let lineTaxComponents: Array<{ basisPoints: number; compound: boolean }> | null = null;
       if (numeric) {
         const edits = (draft.linePricing ?? {}) as Record<string, { quantity?: string; rateMinor?: string; currency?: string }>;
         const update = {
@@ -16146,8 +16237,8 @@ export class PortalRepository {
           const tax = loadInvoiceOverrides(this.sqlite, invoiceId)?.tax;
           const profileId = tax ? tax.mode === 'profile' ? tax.taxProfileId : null : invoice.tax_profile_id;
           const components = this.sqlite.prepare('SELECT basis_points,compound FROM tax_component WHERE tax_profile_id=? ORDER BY calculation_order,id').all(profileId ?? null);
-          const recomputed = this.allocateInvoiceHoursTax(invoiceId, invoice.currency as Currency,
-            components.map((component) => ({ basisPoints: Number(component.basis_points), compound: component.compound === 1 })));
+          lineTaxComponents = components.map((component) => ({ basisPoints: Number(component.basis_points), compound: component.compound === 1 }));
+          const recomputed = this.allocateInvoiceHoursTax(invoiceId, invoice.currency as Currency, lineTaxComponents);
           deltaTax = recomputed.minorUnits - BigInt(String(invoice.tax_minor));
         }
         this.rebuildInvoiceCommercialManifest(invoiceId,
@@ -16176,7 +16267,9 @@ export class PortalRepository {
       if (editedFx) {
         const functionalSubtotal = finalizeInvoiceFxLines(this.sqlite, invoiceId, editedFx);
         const taxNow = BigInt(String(invoice.tax_minor)) + deltaTax;
-        const functionalTax = taxNow === 0n ? 0n : functionalMinor(taxNow, editedFx);
+        const functionalTax = lineTaxComponents
+          ? invoiceFxFunctionalTaxOfDraft(this.sqlite, invoiceId, editedFx, lineTaxComponents, taxNow)
+          : taxNow === 0n ? 0n : functionalMinor(taxNow, editedFx);
         draft.fx = {
           ...editedFx,
           functionalSubtotalMinor: functionalSubtotal.toString(),

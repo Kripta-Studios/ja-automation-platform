@@ -8,7 +8,7 @@ const source = (): string =>
   readFileSync(
     resolve(process.cwd(), 'apps/portal/src/lib/portal/sections/BillingSection.svelte'),
     'utf8',
-  );
+  ).replace(/\r\n/gu, '\n'); // the component is checked in with CRLF endings
 
 describe('Billing invoice planning surface', () => {
   it('posts the established planning contract with optimistic concurrency fields', () => {

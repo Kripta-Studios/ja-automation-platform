@@ -409,8 +409,24 @@ export class ExpenseCommercialClassificationRepository {
         3,
       ).toUpperCase();
       const projectCurrency = this.text(project.currency, 'Project currency', 3).toUpperCase();
-      if (authorityCurrency !== projectCurrency)
+      if (authorityCurrency !== projectCurrency) {
+        // After an owner currency change with invoices, the receipt's day is still covered by the
+        // old issuing authority: those days are closed for new invoices (plain message).
+        const closedFrom = (
+          this.deps.sqlite
+            .prepare(
+              `SELECT date(MAX(substr(a.effective_to,1,10)),'+1 day') d FROM effective_project_legal_entity_assignment a
+                 JOIN legal_entity_revision r ON r.revision_id=a.legal_entity_revision_id
+                WHERE a.project_id=? AND a.effective_to IS NOT NULL AND upper(r.base_currency)<>?`,
+            )
+            .get(projectId, projectCurrency) as { d: string | null } | undefined
+        )?.d;
+        if (closedFrom && spentOn < closedFrom)
+          return this.failConflict(
+            `This receipt is dated before ${closedFrom}, when the project started invoicing in ${projectCurrency}. Those days stay in ${authorityCurrency} and cannot be invoiced any more.`,
+          );
         return this.failConflict('Canonical legal-entity currency does not match project currency');
+      }
       const sourceAmountMinor = rowValue<number>(expense, 'amount_minor');
       if (!Number.isSafeInteger(sourceAmountMinor) || (sourceAmountMinor ?? 0) <= 0)
         return this.failValidation('Expense amount is invalid');

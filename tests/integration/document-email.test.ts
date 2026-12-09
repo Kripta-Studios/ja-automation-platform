@@ -1049,6 +1049,58 @@ describe('re-sending an invoice e-mail, unclear deliveries, delivery list, archi
     expect(() => single({ resendNonce: 'bad nonce' })).toThrow(ValidationError);
   });
 
+  it('send form To/CC: one unclear address queues nothing for the others (all or nothing)', () => {
+    const { f, owner, finance, invoiceId } = setup();
+    const unclear = 'site@example.test';
+    const fresh = 'new@example.test';
+    const count = () =>
+      (f.sqlite.prepare("SELECT COUNT(*) n FROM outbox_event WHERE topic='invoice.email.requested'").get() as { n: number }).n;
+    const one = previewInvoiceEmail(f.sqlite, owner, { invoiceId, to: [unclear], documents: { documentIds: [] } });
+    const first = queueInvoiceEmailToRecipients(f.sqlite, owner, {
+      invoiceId,
+      to: [unclear],
+      emailConfirmed: true,
+      emailFingerprint: one.fingerprint,
+      documents: { documentIds: [] },
+    });
+    f.sqlite
+      .prepare("UPDATE outbox_event SET failed_at=?,last_error='SMTP_DELIVERY_UNCERTAIN' WHERE id=?")
+      .run(new Date().toISOString(), first.deliveries[0]!.id);
+    expect(count()).toBe(1);
+    const both = previewInvoiceEmail(f.sqlite, owner, { invoiceId, to: [unclear, fresh], documents: { documentIds: [] } });
+    const post = (who: typeof owner, extra: Record<string, string> = {}) =>
+      queueInvoiceEmailFromDialog(f.sqlite, who, invoiceId, {
+        to: `${unclear},${fresh}`,
+        cc: '',
+        emailConfirmed: 'true',
+        emailFingerprint: both.fingerprint,
+        attachDocumentIds: '',
+        sensitiveConfirmedDocumentIds: '',
+        ...extra,
+      });
+    // The form says "unclear": and indeed nothing was queued, not even for the new address.
+    expect(post(owner)).toMatchObject({ status: 'uncertain', reusedTo: [unclear] });
+    expect(count()).toBe(1);
+    const viaDatabase = queueInvoiceEmailToRecipients(f.sqlite, owner, {
+      invoiceId,
+      to: [unclear, fresh],
+      emailConfirmed: true,
+      emailFingerprint: both.fingerprint,
+      documents: { documentIds: [] },
+    });
+    expect(viaDatabase).toMatchObject({ uncertainTo: [unclear], deliveries: [{ recipient: unclear, status: 'uncertain' }] });
+    expect(viaDatabase.deliveries).toHaveLength(1);
+    expect(count()).toBe(1);
+    // Finance cannot "Send again" after an unclear delivery; nothing is queued either.
+    expect(() => post(finance, { resendNonce: nonce('f') })).toThrow(
+      new AccessDeniedError('Only the owner can send again after an unclear delivery.'),
+    );
+    expect(count()).toBe(1);
+    // The owner's "Send again": both addresses, one new delivery each.
+    expect(post(owner, { resendNonce: nonce('g') })).toMatchObject({ status: 'queued', reusedTo: [] });
+    expect(count()).toBe(3);
+  });
+
   it('lists deliveries per invoice or project, newest first, with a limit', () => {
 
     const { f, owner, invoiceId, project } = setup();

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 const component = readFileSync(
   'apps/portal/src/lib/portal/sections/FinanceConfigurationSection.svelte',
   'utf8',
-);
+).replace(/\r\n/gu, '\n'); // the component is checked in with CRLF endings
 
 describe('canonical project legal-entity Finance UI', () => {
   it('renders a labeled normal-flow assignment form and human-readable history', () => {

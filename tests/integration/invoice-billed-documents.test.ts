@@ -3,6 +3,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  AccessDeniedError,
+  InvoiceEmailPairResendError,
   emailPreviewFingerprint,
   invoiceEmailPreview,
   listInvoiceAttachableDocuments,
@@ -631,6 +633,44 @@ describe('billed documents ticked by default on invoice e-mails', () => {
       defaultReason: 'already_sent',
       defaultInvoiceNumber: invoice.invoice_number,
     });
+  });
+
+  it('pair send: an unclear earlier e-mail queues nothing for both; "Send again" (owner only) re-sends both', () => {
+    const { f, owner, finance, invoiceId, expenseInvoice } = setup();
+    const expense = expenseInvoice();
+    const count = () =>
+      (f.sqlite.prepare("SELECT COUNT(*) n FROM outbox_event WHERE topic='invoice.email.requested'").get() as { n: number }).n;
+    const previews = previewInvoiceEmailPair(f.sqlite, owner, [expense.id, invoiceId]);
+    const invoices = previews.map((preview) => ({ invoiceId: preview.invoiceId, fingerprint: preview.fingerprint }));
+    const sent = queueInvoiceEmailPair(f.sqlite, owner, { emailConfirmed: true, invoices });
+    const total = count();
+    expect(total).toBeGreaterThanOrEqual(2);
+    // Unchanged again: nothing new, every delivery flagged as reused (the review offers "Send again").
+    const again = queueInvoiceEmailPair(f.sqlite, owner, { emailConfirmed: true, invoices });
+    expect(again.flatMap((item) => item.deliveries).every((delivery) => delivery.reused === true)).toBe(true);
+    expect(count()).toBe(total);
+    // The hours e-mail's delivery became unclear: nothing is queued for either invoice.
+    const hoursDelivery = sent.find((item) => item.invoiceId === invoiceId)!.deliveries[0]!;
+    f.sqlite
+      .prepare("UPDATE outbox_event SET failed_at=?,last_error='SMTP_DELIVERY_UNCERTAIN' WHERE id=?")
+      .run(new Date().toISOString(), hoursDelivery.id);
+    let refusal: unknown;
+    try {
+      queueInvoiceEmailPair(f.sqlite, owner, { emailConfirmed: true, invoices });
+    } catch (caught) {
+      refusal = caught;
+    }
+    expect(refusal).toBeInstanceOf(InvoiceEmailPairResendError);
+    expect(refusal).toMatchObject({ code: 'INVOICE_EMAIL_PAIR_UNCLEAR', reason: 'unclear', reusedTo: [hoursDelivery.recipient] });
+    expect(count()).toBe(total);
+    // Finance may not send again after an unclear delivery; the owner may (one new row per address).
+    expect(() =>
+      queueInvoiceEmailPair(f.sqlite, finance, { emailConfirmed: true, invoices, resendNonce: 'p'.repeat(24) }),
+    ).toThrow(new AccessDeniedError('Only the owner can send again after an unclear delivery.'));
+    expect(count()).toBe(total);
+    const resent = queueInvoiceEmailPair(f.sqlite, owner, { emailConfirmed: true, invoices, resendNonce: 'q'.repeat(24) });
+    expect(resent.flatMap((item) => item.deliveries).every((delivery) => delivery.status === 'queued' && !delivery.reused)).toBe(true);
+    expect(count()).toBe(total * 2);
   });
 
   it('pair send: an explicit choice wins for both e-mails (unticking all sends the PDFs only)', () => {

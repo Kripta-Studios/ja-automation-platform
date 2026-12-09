@@ -870,7 +870,21 @@ export function quickInvoiceFormat(
   );
 }
 
-type Warning = { code: string; count: number; minutes: number };
+type Warning = {
+  code: string;
+  count: number;
+  minutes: number;
+  /** currency_closed_days: first day of the project currency and the currency before it. */
+  params?: { day: string; currency: string; projectCurrency: string };
+};
+
+/** "1 Sep 2026" in the locale (a calendar day, no time zone shift). */
+const dayText = (day: string, locale: PortalLocale) => {
+  const date = new Date(`${day.slice(0, 10)}T00:00:00Z`);
+  return Number.isNaN(date.getTime())
+    ? day
+    : new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
+};
 
 /** Decimal hours with the locale's decimal separator ("1,5 h" in ES/PT). */
 const hours = (minutes: number, locale: PortalLocale = 'en') => {
@@ -883,7 +897,18 @@ export function quickInvoiceWarningText(locale: PortalLocale, warning: Warning):
   const n = warning.count;
   const h = warning.minutes ? ` (${hours(warning.minutes, locale)} h)` : '';
   const i = index(locale);
+  const closed = warning.params;
+  const closedDay = closed ? dayText(closed.day, locale) : '';
   const messages: Record<string, Triple> = {
+    // Owner currency change after invoicing (project-currency-start.ts).
+    currency_closed_days: [
+      `This project invoices in ${closed?.projectCurrency ?? ''} from ${closedDay}. Days before that stay in ${closed?.currency ?? ''} and are closed.` +
+        (n ? ` ${n} hour ${n === 1 ? 'entry or receipt' : 'entries or receipts'} from those days ${n === 1 ? 'was' : 'were'} never invoiced and can no longer be invoiced.` : ''),
+      `Este proyecto factura en ${closed?.projectCurrency ?? ''} desde el ${closedDay}. Los días anteriores se quedan en ${closed?.currency ?? ''} y están cerrados.` +
+        (n ? ` ${n} ${n === 1 ? 'registro de horas o recibo' : 'registros de horas o recibos'} de esos días no se ${n === 1 ? 'facturó' : 'facturaron'} y ya no se ${n === 1 ? 'puede' : 'pueden'} facturar.` : ''),
+      `Este projeto fatura em ${closed?.projectCurrency ?? ''} a partir de ${closedDay}. Os dias anteriores ficam em ${closed?.currency ?? ''} e estão fechados.` +
+        (n ? ` ${n} ${n === 1 ? 'registo de horas ou recibo' : 'registos de horas ou recibos'} desses dias não ${n === 1 ? 'foi faturado e já não pode' : 'foram faturados e já não podem'} ser faturado${n === 1 ? '' : 's'}.` : ''),
+    ],
     pending_time_submission: [
       `${n} time ${n === 1 ? 'entry is' : 'entries are'} not submitted yet${h}.`,
       `${n} ${n === 1 ? 'registro de horas no está enviado' : 'registros de horas no están enviados'}${h}.`,

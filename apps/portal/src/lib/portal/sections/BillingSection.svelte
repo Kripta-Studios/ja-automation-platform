@@ -315,6 +315,10 @@
   );
   let setupAction = $state<BillingSetupAction>('stream');
   let issuerSettingsSavingId = $state('');
+  // "Issuer payment and contact settings" opened by the person: kept open across a save. The
+  // `open={...}` expression re-runs whenever `data` changes (same render effect as its count),
+  // which folded the section shut after "Save AED bank details" (browser check 2026-12-09).
+  let issuerDocumentSettingsOpen = $state(false);
   let selectedIssuerSettings = $state<{ id: string; mode: 'edit' | 'remove' } | null>(null);
   let addingIssuerSettings = $state(false);
   let selectedTaxProfileId = $state('');
@@ -6020,8 +6024,10 @@
           <details
             id="issuer-document-settings"
             class="billing-reference-directory billing-section__settings-directory"
-            open={Boolean($page.url.searchParams.get('issuerSettings')) ||
+            open={issuerDocumentSettingsOpen ||
+              Boolean($page.url.searchParams.get('issuerSettings')) ||
               billingFailureOperation === 'updateIssuerDocumentSettings'}
+            ontoggle={(event) => (issuerDocumentSettingsOpen = event.currentTarget.open)}
             use:disclosure
           >
             <summary

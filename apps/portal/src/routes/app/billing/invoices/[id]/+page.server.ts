@@ -7,12 +7,18 @@ import { actionFail, actionSuccess } from '$lib/server/actions/action-message';
 import { decimalToMinor } from '$lib/server/action-utils';
 import { formObject } from '$lib/server/action-utils';
 import { base } from '$app/paths';
-import { ConflictError, ValidationError, canRecalculateInvoiceCost, listInvoiceEmailHistory } from '@ja/database';
+import { ConflictError, InvoiceFxError, ValidationError, canRecalculateInvoiceCost, listInvoiceEmailHistory } from '@ja/database';
 import { ensureInvoiceRevisionPdf } from '$lib/server/invoice-revision-pdf';
 import { UNCLEAR_RESEND_OWNER_ONLY, queueInvoiceEmailFromDialog } from '$lib/server/invoice-email-form';
 
 import { quickInvoiceBillTo } from '$lib/server/quick-invoice-bill-to';
 import { invoiceExtrasMoveOffer, moveInvoiceExtrasFromDraft } from '$lib/server/invoice-extras-move';
+import {
+  DraftCurrencyInputError,
+  changeDraftInvoiceCurrency,
+  draftCurrencyPanel,
+  parseDraftCurrencyFx,
+} from '$lib/server/invoice-draft-currency';
 import type { Actions, PageServerLoad } from './$types';
 
 function invoiceLineMinor(value: string | undefined, currency: unknown): string | undefined {
@@ -91,6 +97,15 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
         : null;
     // "Put them on the hours / expenses invoice" on an open draft (plan 04 §6.5); null otherwise.
     const extrasMove = state === 'draft' ? invoiceExtrasMoveOffer(context, params.id) : null;
+    // "Currency" of a saved draft: change the rate or go back to the project currency (owner / finance).
+    let draftCurrency: ReturnType<typeof draftCurrencyPanel> = null;
+    if (state === 'draft') {
+      try {
+        draftCurrency = draftCurrencyPanel(context, params.id);
+      } catch {
+        draftCurrency = null;
+      }
+    }
     // Who got this invoice by e-mail, with which project files (owner / finance only).
     let emailHistory: ReturnType<typeof listInvoiceEmailHistory> = [];
     if (!['draft', 'approved'].includes(state) && ['owner_admin', 'finance_admin'].includes(context.principal.role)) {
@@ -107,6 +122,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
       issueCheck,
       balance,
       extrasMove,
+      draftCurrency,
       costRecalc,
       emailHistory,
       documentSnapshot: invoiceDocumentSnapshot(preview, locale),
@@ -461,6 +477,57 @@ export const actions: Actions = {
       context.sqlite.close();
     }
     redirect(303, target);
+  },
+  /**
+   * "Currency" of a saved draft (fx review 2026-12-09): apply or change the per-invoice rate, or
+   * go back to the project currency (fx empty / null). The draft is rebuilt by the same engine
+   * path as New invoice (rate checked against the server's proposal, fx_apply / fx_clear audit).
+   * Answers JSON for the panel: the draft id to show (a period draft may get a new id).
+   */
+  changeInvoiceCurrency: async ({ locals, request, params }) => {
+    const extra = { actionName: 'changeInvoiceCurrency', correlationId: locals.correlationId };
+    if (!locals.user)
+      return actionFail(401, 'action.error.unauthenticated', {}, undefined, {
+        ...extra,
+        code: 'INVOICE_SIGN_IN_REQUIRED',
+      });
+    const object = await formObject(request).catch(() => null);
+    const version = Number(object?.version);
+    if (!object || !Number.isSafeInteger(version) || version < 1)
+      return actionFail(400, 'action.error.validation', {}, 'Reload the invoice and try again.', {
+        ...extra,
+        code: 'INVOICE_CURRENCY_VERSION_REQUIRED',
+      });
+    const context = openPortalRepository(locals);
+    try {
+      const fx = parseDraftCurrencyFx(object.fx);
+      const result = changeDraftInvoiceCurrency(context, params.id, { expectedVersion: version, fx });
+      return {
+        ...actionSuccess('action.billing.invoiceDraftDetailsSaved', {}, 'Invoice saved.'),
+        action: 'changeInvoiceCurrency',
+        invoiceId: result.id,
+        ratesConverted: result.ratesConverted,
+        ratesRemoved: result.ratesRemoved,
+      };
+    } catch (caught) {
+      // The rate moved, is stale or cannot be proposed: the panel explains it (fx-api.md codes).
+      if (caught instanceof InvoiceFxError)
+        return fail(caught.code === 'FX_INVALID' ? 400 : 409, {
+          success: false,
+          action: 'changeInvoiceCurrency',
+          code: caught.code,
+          message: caught.message,
+          ...(caught.proposal ? { proposal: caught.proposal } : {}),
+        });
+      if (caught instanceof DraftCurrencyInputError)
+        return actionFail(400, 'action.error.validation', {}, caught.message, {
+          ...extra,
+          code: 'INVOICE_CURRENCY_INVALID',
+        });
+      return billingActionFailure(caught, 'changeInvoiceCurrency', context.principal.role);
+    } finally {
+      context.sqlite.close();
+    }
   },
   /** Round 2: rebuild a stale draft from the current hours, rates and settings. */
   refreshInvoiceDraft: async ({ locals, request, params, url }) => {

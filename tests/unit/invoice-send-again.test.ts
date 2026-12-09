@@ -37,6 +37,11 @@ describe('invoice e-mail already sent / unclear: "Send again"', () => {
     expect(database).toContain(`'${UNCLEAR_RESEND_OWNER_ONLY}'`);
   });
 
+  it('the send form says the same owner-only words as the server, in en, es and pt', () => {
+    for (const locale of ['en', 'es', 'pt'] as const)
+      expect(sendAgainText(locale, 'unclearOwner')).toBe(portalText(locale, UNCLEAR_RESEND_OWNER_ONLY));
+  });
+
   it('the send form posts a resend nonce only from "Send again", never a one-click send', () => {
 
     const source = readFileSync('apps/portal/src/lib/portal/invoice-actions/InvoiceSendForm.svelte', 'utf8');

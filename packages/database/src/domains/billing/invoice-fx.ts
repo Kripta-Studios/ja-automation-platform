@@ -18,6 +18,7 @@ import {
 import { readIssuerDocumentSettings } from './issuer-document-settings.ts';
 import { currentInvoiceColumnSql, invoiceRevisionsAvailable } from './invoice-current-version.ts';
 import { InvoiceLineLabels } from './invoice-line-labels.ts';
+import { invoiceHoursTax } from './invoice-hours-tax.ts';
 
 /**
  * Per-invoice currency conversion (FX overlay, fx-contract.md). The project keeps its
@@ -657,6 +658,65 @@ export function finalizeInvoiceFxLines(sqlite: DatabaseSync, invoiceId: string, 
 /** A document-currency amount in the functional currency (inverse conversion, half away). */
 export function functionalMinor(documentMinor: bigint, fx: Pick<ResolvedInvoiceFx, 'rate' | 'documentCurrency' | 'functionalCurrency'>): bigint {
   return convertInverseExact(money(fx.documentCurrency, documentMinor), fx.rate, fx.functionalCurrency).minorUnits;
+}
+
+/** One tax rule of a tax profile (tax_component), as the invoice tax is computed with. */
+export type InvoiceFxTaxComponent = Readonly<{ basisPoints: number; compound: boolean }>;
+
+/**
+ * The tax of an fx invoice in the functional (project) currency (fx review 2026-12-09): the SAME
+ * tax rules the document tax uses (invoiceHoursTax: the profile's components on the taxable
+ * hours lines, rounded once) applied to the functional value of each line, NOT the document tax
+ * converted back. 160 h x EUR 45.00 at 21 % is EUR 7,200.00 + EUR 1,512.00 in EUR, while the AED
+ * tax 6,033.22 read back at 3.9902 would be EUR 1,512.01. The functional net is the EUR value of
+ * the lines (the source amounts, edited lines converted back), so the functional tax is the rate
+ * on that net and functional net + tax = functional total, exactly like an invoice in the project
+ * currency. Every consumer (accounting pack, finance dashboards, budgets, notifications) reads
+ * this one value from snapshot.fx.functionalTaxMinor; none recomputes it.
+ *
+ * `lines` are invoice_line rows (id, source_type, source_id, subtotal_minor in the document
+ * currency, snapshot_json); each line's functional value is its frozen `fx.functionalSubtotalMinor`
+ * (finalizeInvoiceFxLines) unless `functionalOf` gives it (a corrected line on a new version).
+ */
+export function invoiceFxFunctionalTax(
+  fx: Pick<ResolvedInvoiceFx, 'rate' | 'documentCurrency' | 'functionalCurrency'>,
+  components: readonly InvoiceFxTaxComponent[],
+  lines: readonly Readonly<Record<string, unknown>>[],
+  functionalOf?: (line: Readonly<Record<string, unknown>>, index: number) => bigint | null | undefined,
+): bigint {
+  if (!components.length || !lines.length) return 0n;
+  const functionalLines = lines.map((line, index) => {
+    const document = /^-?\d+$/u.test(String(line.subtotal_minor ?? '')) ? BigInt(String(line.subtotal_minor)) : 0n;
+    const value = functionalOf?.(line, index) ?? invoiceLineFunctionalMinor(line, document, fx);
+    return {
+      id: String(line.id ?? index),
+      source_type: String(line.source_type ?? ''),
+      source_id: String(line.source_id ?? ''),
+      subtotal_minor: value.toString(),
+    };
+  });
+  return invoiceHoursTax(fx.functionalCurrency, components, functionalLines).tax.minorUnits;
+}
+
+/**
+ * invoiceFxFunctionalTax for a draft's stored lines (call after finalizeInvoiceFxLines). Zero when
+ * the document tax is zero (exempt / no taxable hours), so both figures always agree on "no tax".
+ */
+export function invoiceFxFunctionalTaxOfDraft(
+  sqlite: DatabaseSync,
+  invoiceId: string,
+  fx: Pick<ResolvedInvoiceFx, 'rate' | 'documentCurrency' | 'functionalCurrency'>,
+  components: readonly InvoiceFxTaxComponent[],
+  documentTaxMinor: bigint,
+): bigint {
+  if (documentTaxMinor === 0n) return 0n;
+  const lines = sqlite
+    .prepare(
+      `SELECT id,source_type,source_id,CAST(subtotal_minor AS TEXT) subtotal_minor,snapshot_json
+         FROM invoice_line WHERE invoice_id=? ORDER BY rowid`,
+    )
+    .all(invoiceId) as Array<Record<string, unknown>>;
+  return invoiceFxFunctionalTax(fx, components, lines);
 }
 
 /** Whether a same-issuer-group entity's bank account may be printed (owner opt-in flag). */

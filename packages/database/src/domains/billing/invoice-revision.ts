@@ -1,6 +1,6 @@
 import { isCurrency } from '@ja/money';
 import { invoiceHoursTax, taxableInvoiceHours } from './invoice-hours-tax.ts';
-import { functionalMinor, invoiceSnapshotFx } from './invoice-fx.ts';
+import { functionalMinor, invoiceFxFunctionalTax, invoiceLineFunctionalMinor, invoiceSnapshotFx } from './invoice-fx.ts';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, type Principal } from '@ja/domain';
@@ -76,6 +76,14 @@ const COLLECTIBLE = ['issued', 'sent', 'partially_paid', 'paid', 'overdue'];
 
 const object = (value: unknown): Row =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Row) : {};
+
+const safeJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+};
 
 const minor = (value: unknown): bigint | null => {
   const text = typeof value === 'bigint' ? value.toString() : String(value ?? '');
@@ -280,6 +288,9 @@ export function correctIssuedInvoice(
     let invoiceNumber = current.invoiceNumber;
     let deltaNet = 0n;
     let deltaTax = 0n;
+    // Per-invoice currency: the functional tax when the tax was computed again from the frozen
+    // rules (the same rules on the functional line values, invoiceFxFunctionalTax).
+    let recomputedFunctionalTax: bigint | null = null;
     const value = String(input.value ?? '').trim();
     if (input.field in REVISION_TEXT_FIELDS) {
       const spec = REVISION_TEXT_FIELDS[input.field as RevisionTextField];
@@ -344,6 +355,23 @@ export function correctIssuedInvoice(
         after.lines = lines.map((line, position) => (position === index ? change.after : line));
         deltaNet = change.deltaNet;
         deltaTax = change.deltaTax;
+        // An fx invoice: the corrected line's functional value moves by the inverse conversion of
+        // its change (same rule as the functional subtotal below), recorded on the new version.
+        const lineFxOf = invoiceSnapshotFx(before);
+        const correctedFunctional =
+          lineFxOf && change.deltaNet !== 0n
+            ? invoiceLineFunctionalMinor(lines[index]!, BigInt(String(lines[index]!.subtotal_minor ?? '0')), lineFxOf) +
+              functionalMinor(change.deltaNet, lineFxOf)
+            : null;
+        if (correctedFunctional !== null) {
+          const raw = change.after.snapshot_json;
+          const lineSnapshot = typeof raw === 'string' ? object(safeJson(raw)) : null;
+          if (lineSnapshot && lineSnapshot.fx && typeof lineSnapshot.fx === 'object')
+            after.lines = (after.lines as Row[]).map((line, position) =>
+              position === index
+                ? { ...line, snapshot_json: JSON.stringify({ ...lineSnapshot, fx: { ...object(lineSnapshot.fx), functionalSubtotalMinor: correctedFunctional.toString() } }) }
+                : line);
+        }
         const frozenTax = object(before.taxProfile).components;
         if (deltaNet !== 0n && Array.isArray(frozenTax) && isCurrency(current.currency) &&
             taxableInvoiceHours({ source_type: String(change.after.source_type), source_id: String(change.after.source_id) })) {
@@ -362,6 +390,16 @@ export function correctIssuedInvoice(
             };
           });
           deltaTax = tax.minorUnits - current.taxMinor;
+          if (lineFxOf)
+            recomputedFunctionalTax =
+              tax.minorUnits === 0n
+                ? 0n
+                : invoiceFxFunctionalTax(
+                    lineFxOf,
+                    frozenTax.map((raw) => ({ basisPoints: Number(object(raw).basis_points), compound: Boolean(object(raw).compound) })),
+                    updatedLines,
+                    (_line, position) => (position === index ? correctedFunctional : null),
+                  );
         }
         changes.push({
           field: 'line',
@@ -423,7 +461,11 @@ export function correctIssuedInvoice(
     const revisionFx = invoiceSnapshotFx(before);
     if (revisionFx && (deltaNet !== 0n || deltaTax !== 0n)) {
       const functionalSubtotal = BigInt(revisionFx.functionalSubtotalMinor) + (deltaNet === 0n ? 0n : functionalMinor(deltaNet, revisionFx));
-      const functionalTax = BigInt(revisionFx.functionalTaxMinor) + (deltaTax === 0n ? 0n : functionalMinor(deltaTax, revisionFx));
+      // Tax recomputed from the rules: the same rules on the functional lines (not the document
+      // tax read back, which drifts by a cent: EUR 1,512.01 instead of 1,512.00).
+      const functionalTax =
+        recomputedFunctionalTax ??
+        BigInt(revisionFx.functionalTaxMinor) + (deltaTax === 0n ? 0n : functionalMinor(deltaTax, revisionFx));
       const functional = {
         functionalSubtotalMinor: functionalSubtotal.toString(),
         functionalTaxMinor: functionalTax.toString(),

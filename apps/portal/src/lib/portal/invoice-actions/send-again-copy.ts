@@ -18,10 +18,12 @@ const copy = {
     'Dudoso: compruébalo antes de volver a enviarlo. El servidor de correo no confirmó el envío anterior; puede que haya llegado.',
     'Incerto — verifique antes de enviar de novo. O servidor de e-mail não confirmou o envio anterior; ele pode ter chegado.',
   ],
+  // Same words as the server refusal (UNCLEAR_RESEND_OWNER_ONLY, invoice-email-form.ts) and its
+  // translations (email-confirm-literals.ts), so a finance user reads one message everywhere.
   unclearOwner: [
-    'Only the owner can send it again.',
-    'Solo el propietario puede volver a enviarlo.',
-    'Só o proprietário pode enviar de novo.',
+    'Only the owner can send again after an unclear delivery.',
+    'Solo el propietario puede volver a enviarlo después de un envío dudoso.',
+    'Só o proprietário pode enviar de novo depois de um envio incerto.',
   ],
   sendAgain: ['Send again', 'Enviar de nuevo', 'Enviar novamente'],
   sendAgainHelp: [

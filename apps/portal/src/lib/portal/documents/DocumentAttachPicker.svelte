@@ -180,7 +180,7 @@
           {#each entry.documents as document (document.id)}
             {@const checked = selected.includes(document.id)}
             {@const rowId = `${idPrefix}-attach-${document.id}`}
-            {@const note = defaultNoteText(document, locale)}
+            {@const note = defaultNoteText(document, locale, checked)}
             <li
               class="attach-picker__row"
               class:attach-picker__row--blocked={!document.selectable}

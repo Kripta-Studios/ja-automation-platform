@@ -11,6 +11,7 @@ export const BILLING_READINESS_MESSAGE_KEYS = {
   missing_legal_entity: 'action.billing.readiness.missingLegalEntity',
   archived_legal_entity: 'action.billing.readiness.archivedLegalEntity',
   legal_entity_currency_mismatch: 'action.billing.readiness.legalEntityCurrencyMismatch',
+  billing_period_currency_closed: 'action.billing.readiness.billingPeriodCurrencyClosed',
   tax_profile_currency_mismatch: 'action.billing.readiness.taxProfileCurrencyMismatch',
   tax_profile_legal_entity_mismatch: 'action.billing.readiness.taxProfileLegalEntityMismatch',
   invalid_period: 'action.billing.readiness.invalidPeriod',

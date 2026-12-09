@@ -136,4 +136,15 @@ describe('billed reports ticked by default (invoice send form)', () => {
     expect(documentEmailText('en', 'receiptsInPdf', { count: 1 })).toBe('1 receipt is already inside the invoice PDF.');
     expect(documentEmailText('es', 'receiptsInPdf', { count: 2 })).toBe('2 recibos ya están dentro del PDF de la factura.');
   });
+
+  it('follows the tick: no "already ticked" once the owner unticks a row', () => {
+    expect(defaultNoteText(billed!, 'en', true)).toBe('Report for billed work, already ticked');
+    expect(defaultNoteText(billed!, 'en', false)).toBe('Report for billed work');
+    expect(defaultNoteText(fresh!, 'en', false)).toBe('New report for billed work');
+    expect(defaultNoteText(fresh!, 'es', false)).toBe('Nuevo informe del trabajo facturado');
+    expect(defaultNoteText(again!, 'en', false)).toBe('Sent before with this invoice');
+    expect(defaultNoteText(again!, 'pt', false)).toBe('Enviado antes com esta fatura');
+    expect(defaultNoteText(big!, 'en', true)).toBe('');
+    expect(defaultNoteText(sentElsewhere!, 'en', true)).toBe('Already sent with invoice CP-009-3001');
+  });
 });

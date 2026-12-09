@@ -26,6 +26,7 @@ vi.mock('../../apps/portal/src/lib/server/portal-repository.js', async (importOr
 }));
 import { documentActions } from '../../apps/portal/src/lib/server/actions/document-actions.js';
 import { expenseActions } from '../../apps/portal/src/lib/server/actions/expense-actions.js';
+import { documentClassificationFor } from '../../apps/portal/src/lib/server/document-classification-load.js';
 
 let value: B5LifecycleSecurityFixture;
 const originalRoot = process.env.JA_DOCUMENT_ROOT;
@@ -431,6 +432,50 @@ describe('re-typing an existing document', () => {
     expect(JSON.parse(audit.metadata_json)).toMatchObject({
       linkedExpenseIds: [expense.id],
       confirmedLinkedExpense: true,
+    });
+  });
+
+  it('owner "Change type" links the uploader’s hours of those days and the form names the uploader', async () => {
+    const { owner, worker, colleague } = setup();
+    const workerHours = value.repository.createTimeEntry(worker, {
+      projectId: value.project.id,
+      workDate: '2026-08-20',
+      category: 'regular',
+      minutes: 480,
+      summary: 'Uploader hours',
+    });
+    value.repository.createTimeEntry(colleague, {
+      projectId: value.project.id,
+      workDate: '2026-08-20',
+      category: 'regular',
+      minutes: 60,
+      summary: 'Someone else',
+    });
+    const id = await uploadAs(worker, { documentKind: 'receipt' }, 'misfiled-report-hours');
+    act(owner);
+    const ownerView = documentClassificationFor({ ...value, principal: owner }, id);
+    const uploaderName = (
+      value.sqlite.prepare('SELECT name FROM user WHERE id=?').get(worker.userId) as { name: string }
+    ).name;
+    expect(ownerView).toMatchObject({ id, uploaderIsYou: false, uploaderName });
+    expect(documentClassificationFor({ ...value, principal: worker }, id)).toMatchObject({
+      uploaderIsYou: true,
+    });
+    const result = await documentActions.reclassifyDocument(
+      formEvent('documents', {
+        documentId: id,
+        version: String(documentRow(id).version),
+        documentKind: 'service_report',
+        workDateMode: 'day',
+        workDateFrom: '2026-08-20',
+        linkTimeEntries: 'on',
+      }),
+    );
+    expect(result).toMatchObject({ success: true });
+    expect(JSON.parse(documentRow(id).artifact_metadata_json!)).toEqual({
+      workDateFrom: '2026-08-20',
+      workDateTo: '2026-08-20',
+      timeEntryIds: workerHours.id,
     });
   });
 

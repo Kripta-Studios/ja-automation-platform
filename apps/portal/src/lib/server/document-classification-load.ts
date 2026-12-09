@@ -29,14 +29,26 @@ export function withDocumentClassificationFacts<
   };
 }
 
-/** The "Change type" form for `?reclassify=<id>`; `null` when it is not available to the viewer. */
+/**
+ * The "Change type" form for `?reclassify=<id>`; `null` when it is not available to the viewer.
+ * "Link to time entries" links the UPLOADER's hours of those days (DocumentClassificationService
+ * .reclassify uses the document owner), so the form also gets whose hours they are.
+ */
 export function documentClassificationFor(
   context: Context,
   documentId: string | null,
-): DocumentClassificationView | null {
+): (DocumentClassificationView & { uploaderName: string; uploaderIsYou: boolean }) | null {
   if (!documentId || documentId.length > 64) return null;
   try {
-    return context.repository.documentClassification(context.principal, documentId);
+    const view = context.repository.documentClassification(context.principal, documentId);
+    const uploader = context.sqlite
+      .prepare('SELECT d.owner_id,u.name FROM document d LEFT JOIN user u ON u.id=d.owner_id WHERE d.id=?')
+      .get(view.id) as { owner_id?: string; name?: string | null } | undefined;
+    return {
+      ...view,
+      uploaderName: String(uploader?.name ?? '').trim(),
+      uploaderIsYou: uploader?.owner_id === context.principal.userId,
+    };
   } catch {
     return null;
   }

@@ -98,6 +98,37 @@ describe('email-pair route', () => {
     expect(state.queue.mock.calls[0]![2]).toEqual(body);
   });
 
+  it('already sent / unclear: 409 with the code and addresses; "Send again" posts its nonce', async () => {
+    const { InvoiceEmailPairResendError } = await import('@ja/database');
+    const post = (body: unknown) => {
+      const request = new Request('http://localhost/app/api/invoices/email-pair', {
+        method: 'POST',
+        headers: { origin: 'http://localhost', 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return POST({ locals, request, url: new URL(request.url) } as never) as Promise<Response>;
+    };
+    const invoices = [
+      { invoiceId: A, fingerprint: 'a'.repeat(64) },
+      { invoiceId: B, fingerprint: 'b'.repeat(64) },
+    ];
+    state.queue.mockImplementationOnce(() => {
+      throw new InvoiceEmailPairResendError('unclear', ['client@example.test']);
+    });
+    const refused = await post({ emailConfirmed: true, invoices });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      success: false,
+      code: 'INVOICE_EMAIL_PAIR_UNCLEAR',
+      reason: 'unclear',
+      reusedTo: ['client@example.test'],
+    });
+    const nonce = 'n'.repeat(24);
+    expect((await post({ emailConfirmed: true, invoices, resendNonce: nonce })).status).toBe(200);
+    expect(state.queue.mock.calls[1]![2]).toMatchObject({ resendNonce: nonce });
+    expect((await post({ emailConfirmed: true, invoices, resendNonce: 'short' })).status).toBe(400);
+  });
+
   it('a send without the confirmation is refused before the database', async () => {
     const request = new Request('http://localhost/app/api/invoices/email-pair', {
       method: 'POST',

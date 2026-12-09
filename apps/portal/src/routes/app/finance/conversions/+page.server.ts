@@ -2,6 +2,7 @@ import { error, redirect } from '@sveltejs/kit';
 import { assertLiveSession, AccessDeniedError, latestStoredRateDate } from '@ja/database';
 import { foldSearchText } from '$lib/portal/client-directory';
 import { openPortalRepository } from '$lib/server/portal-repository';
+import { projectCurrencyStartSql } from '$lib/server/project-currency-start';
 import type { PageServerLoad } from './$types';
 
 const PAGE = 25;
@@ -62,6 +63,9 @@ export const load: PageServerLoad = ({ locals, url }) => {
            JOIN user u ON u.id=e.worker_id
           WHERE e.currency<>p.currency AND e.approval_state NOT IN ('void','rejected')
             AND (e.invoice_id IS NULL OR ?='all')
+            -- Receipts of days closed by an owner currency change can no longer be invoiced:
+            -- nothing to convert (project-currency-start.ts).
+            AND (e.invoice_id IS NOT NULL OR e.spent_on>=COALESCE(${projectCurrencyStartSql('p.id')},''))
             AND NOT EXISTS(SELECT 1 FROM record_correction_link l WHERE l.record_type='expense' AND l.original_id=e.id)
           ORDER BY e.spent_on DESC,e.id DESC
           LIMIT 2000`,

@@ -296,6 +296,23 @@ export function recordCurrencyConversion(
         throw new CurrencyConversionError('locked', 'Invoiced expense keeps its conversion');
       if (input.targetCurrency !== expense.project_currency)
         throw new CurrencyConversionError('invalid', 'Expenses convert into the project currency');
+      // After an owner currency change with invoices (portal billing-stream-currency.ts) the
+      // days before the new currency are closed: their receipts are never invoiced, in either
+      // currency, so a conversion into the new currency would bill them at the wrong amount.
+      const closed = sqlite
+        .prepare(
+          `SELECT date(substr(a.effective_to,1,10),'+1 day') d,upper(r.base_currency) previous
+             FROM effective_project_legal_entity_assignment a
+             JOIN legal_entity_revision r ON r.revision_id=a.legal_entity_revision_id
+            WHERE a.project_id=? AND a.effective_to IS NOT NULL AND upper(r.base_currency)<>upper(?)
+            ORDER BY substr(a.effective_to,1,10) DESC LIMIT 1`,
+        )
+        .get(expense.project_id, expense.project_currency) as { d: string | null; previous: string } | undefined;
+      if (closed?.d && expense.spent_on < closed.d)
+        throw new CurrencyConversionError(
+          'locked',
+          `This receipt is dated before ${closed.d}, when the project started invoicing in ${expense.project_currency}. Those days stay in ${closed.previous} and cannot be invoiced any more.`,
+        );
       sourceCurrency = expense.currency;
       sourceAmountMinor = BigInt(expense.amount_minor);
       documentDate = expense.spent_on;

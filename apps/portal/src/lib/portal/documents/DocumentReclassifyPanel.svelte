@@ -62,6 +62,15 @@
         )
       : {};
   });
+  // The hours linked are the uploader's: name them when the uploader is someone else.
+  const uploader = $derived(view as (typeof view & { uploaderName?: string; uploaderIsYou?: boolean }) | null | undefined);
+  const linkTimeLabel = $derived(
+    !uploader || uploader.uploaderIsYou !== false
+      ? ''
+      : uploader.uploaderName
+        ? c('linkTimeOf', { name: uploader.uploaderName })
+        : c('linkTimeUploader'),
+  );
   const linkedDates = $derived(
     (view?.linkedExpenses ?? []).map((expense) => expense.spentOn).join(', '),
   );
@@ -93,6 +102,7 @@
               initialFrom={values.workDateFrom ?? view.workDateFrom ?? ''}
               initialTo={values.workDateTo ?? view.workDateTo ?? ''}
               initialMode={values.workDateMode ?? ''}
+              {linkTimeLabel}
             />
           </div>
           {#if view.linkedExpenses.length}

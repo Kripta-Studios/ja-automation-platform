@@ -48,6 +48,18 @@ const COPY = {
     'Vincular a mis horas de esos días',
     'Vincular às minhas horas desses dias',
   ],
+  // "Change type" by the owner or finance on someone else's file: the hours linked are the
+  // uploader's (browser check 2026-12-09), so the label names that person.
+  linkTimeOf: [
+    'Link to {name}’s time entries of these days',
+    'Vincular a las horas de {name} de esos días',
+    'Vincular às horas de {name} desses dias',
+  ],
+  linkTimeUploader: [
+    'Link to the uploader’s time entries of these days',
+    'Vincular a las horas de quien lo subió de esos días',
+    'Vincular às horas de quem enviou desses dias',
+  ],
   changeType: ['Change type', 'Cambiar tipo', 'Mudar tipo'],
   changeTypeTitle: ['Change type · {file}', 'Cambiar tipo · {file}', 'Mudar tipo · {file}'],
   changeTypeHelp: [

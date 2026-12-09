@@ -6,3 +6,6 @@ migrations/**/*.json text eol=lf
 
 # Preserve application-native evidence bytes, including BOM and CRLF endings.
 docs/evidence/bbs-readiness-20261006/external-supplier-pm/artifacts/*.csv -text -diff
+
+# Frozen byte-exact fixture (B5 migration contract hash): never convert line endings.
+tests/fixtures/b5-migration-legacy-fixture.sql -text

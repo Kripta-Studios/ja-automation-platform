@@ -278,18 +278,28 @@ const BILLED_REASONS: readonly string[] = [
  * The short note next to a row of the invoice send form: why a billed report is ticked, or
  * why a report is not ticked (already sent, goes with the other invoice, does not fit).
  * Empty when there is nothing useful to say (blocked and sensitive rows have their own text).
+ * `checked` is the row's current tick (defaults to the server's default): once the owner
+ * unticks a billed report the note no longer says "already ticked" (browser check 2026-12-09),
+ * and a row the owner ticks by hand no longer says "Not ticked".
  */
-export function defaultNoteText(document: AttachableDocumentOption, locale: PortalLocale | string): string {
+export function defaultNoteText(
+  document: AttachableDocumentOption,
+  locale: PortalLocale | string,
+  checked: boolean = document.defaultSelected === true,
+): string {
   const reason = document.defaultReason ?? '';
   const number = document.defaultInvoiceNumber ?? '';
   if (document.defaultSelected) {
-    if (reason === 'previously_sent') return documentEmailText(locale, 'notePreviouslySent');
-    if (BILLED_REASONS.includes(reason))
-      return documentEmailText(locale, document.defaultNew ? 'noteBilledNew' : 'noteBilled');
+    if (reason === 'previously_sent')
+      return documentEmailText(locale, checked ? 'notePreviouslySent' : 'notePreviouslySentUnticked');
+    if (BILLED_REASONS.includes(reason)) {
+      if (checked) return documentEmailText(locale, document.defaultNew ? 'noteBilledNew' : 'noteBilled');
+      return documentEmailText(locale, document.defaultNew ? 'noteBilledNewUnticked' : 'noteBilledUnticked');
+    }
     return '';
   }
   if (reason === 'already_sent' && number) return documentEmailText(locale, 'noteAlreadySent', { number });
   if (reason === 'sent_with' && number) return documentEmailText(locale, 'noteSentWith', { number });
-  if (reason === 'over_budget') return documentEmailText(locale, 'noteOverBudget');
+  if (reason === 'over_budget' && !checked) return documentEmailText(locale, 'noteOverBudget');
   return '';
 }

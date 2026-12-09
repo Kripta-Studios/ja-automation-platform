@@ -117,7 +117,7 @@
       receiptsBilled: (n: number) => `${n} receipt${n === 1 ? '' : 's'} already invoiced stay${n === 1 ? 's' : ''} as billed.`,
       settled: (n: number, old: string) => `${n} approved or settled pay record${n === 1 ? '' : 's'} stay${n === 1 ? 's' : ''} in ${old}.`,
       periods: (n: number) => `${n} billing period${n === 1 ? '' : 's'} in progress keep ${n === 1 ? 'its' : 'their'} dates; totals are rebuilt in the new currency.`,
-      appliesFrom: (cur: string, day: string) => `${cur} applies to work from ${day}. Earlier days stay with the old currency.`,
+      appliesFrom: (cur: string, day: string, old: string) => `This project invoices in ${cur} from ${day}. Days before that stay in ${old}: what is already invoiced keeps ${old}, and no new invoice can include those days.`,
       stranded: (h: number, r: number, old: string) => `${h} hour entr${h === 1 ? 'y' : 'ies'} and ${r} receipt${r === 1 ? '' : 's'} dated before that are not invoiced yet and can no longer be invoiced (their days are already invoiced in ${old}).`,
       reports: (old: string, cur: string) => `Project totals and profit for this project will add ${old} and ${cur} amounts together.`,
       ownerOnly: 'Only the owner can change the currency of a project that already has money recorded.',
@@ -178,7 +178,7 @@
       receiptsBilled: (n: number) => `${n} recibo${n === 1 ? '' : 's'} ya facturado${n === 1 ? '' : 's'} se queda${n === 1 ? '' : 'n'} como se facturó.`,
       settled: (n: number, old: string) => `${n} pago${n === 1 ? '' : 's'} aprobado${n === 1 ? '' : 's'} o liquidado${n === 1 ? '' : 's'} sigue${n === 1 ? '' : 'n'} en ${old}.`,
       periods: (n: number) => `${n} periodo${n === 1 ? '' : 's'} de facturación en curso mantiene${n === 1 ? '' : 'n'} sus fechas; los totales se rehacen en la nueva moneda.`,
-      appliesFrom: (cur: string, day: string) => `${cur} se aplica al trabajo desde el ${day}. Los días anteriores siguen en la moneda anterior.`,
+      appliesFrom: (cur: string, day: string, old: string) => `Este proyecto factura en ${cur} desde el ${day}. Los días anteriores se quedan en ${old}: lo ya facturado sigue en ${old} y ninguna factura nueva puede incluir esos días.`,
       stranded: (h: number, r: number, old: string) => `${h} registro${h === 1 ? '' : 's'} de horas y ${r} recibo${r === 1 ? '' : 's'} anteriores sin facturar ya no se podrán facturar (sus días ya están facturados en ${old}).`,
       reports: (old: string, cur: string) => `Los totales y el beneficio de este proyecto sumarán importes en ${old} y ${cur}.`,
       ownerOnly: 'Solo el propietario puede cambiar la moneda de un proyecto que ya tiene importes registrados.',
@@ -239,7 +239,7 @@
       receiptsBilled: (n: number) => `${n} recibo${n === 1 ? '' : 's'} já faturado${n === 1 ? '' : 's'} fica${n === 1 ? '' : 'm'} como foi faturado.`,
       settled: (n: number, old: string) => `${n} pagamento${n === 1 ? '' : 's'} aprovado${n === 1 ? '' : 's'} ou liquidado${n === 1 ? '' : 's'} continua${n === 1 ? '' : 'm'} em ${old}.`,
       periods: (n: number) => `${n} período${n === 1 ? '' : 's'} de faturação em curso mantém${n === 1 ? '' : ''} as datas; os totais são refeitos na nova moeda.`,
-      appliesFrom: (cur: string, day: string) => `${cur} aplica-se ao trabalho a partir de ${day}. Os dias anteriores ficam na moeda anterior.`,
+      appliesFrom: (cur: string, day: string, old: string) => `Este projeto fatura em ${cur} a partir de ${day}. Os dias anteriores ficam em ${old}: o que já foi faturado fica em ${old} e nenhuma fatura nova pode incluir esses dias.`,
       stranded: (h: number, r: number, old: string) => `${h} registo${h === 1 ? '' : 's'} de horas e ${r} recibo${r === 1 ? '' : 's'} anteriores por faturar já não podem ser faturados (os seus dias já estão faturados em ${old}).`,
       reports: (old: string, cur: string) => `Os totais e o lucro deste projeto vão somar valores em ${old} e ${cur}.`,
       ownerOnly: 'Só o proprietário pode mudar a moeda de um projeto que já tem valores registados.',
@@ -251,6 +251,13 @@
     },
   } as const;
   const copy = $derived(translations[locale] ?? translations.en);
+  /** "1 Sep 2026" in the locale (a calendar day). */
+  const dayText = (day: string) => {
+    const date = new Date(`${day.slice(0, 10)}T00:00:00Z`);
+    return Number.isNaN(date.getTime())
+      ? day
+      : new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
+  };
 
   /** The company's "Add a currency" form (Billing setup, issuer list), the currency preselected. */
   const addCurrencyHref = (entity: string, currency: string) =>
@@ -456,7 +463,7 @@
           {#if c.billedReceipts}<span class="item">{copy.receiptsBilled(c.billedReceipts)}</span>{/if}
           {#if c.settlements}<span class="item">{copy.settled(c.settlements, check.current)}</span>{/if}
           {#if c.periodsInProgress}<span class="item">{copy.periods(c.periodsInProgress)}</span>{/if}
-          {#if c.appliesFrom}<span class="item">{copy.appliesFrom(check.target, c.appliesFrom)}</span>{/if}
+          {#if c.appliesFrom}<span class="item" data-currency-applies-from={c.appliesFrom}>{copy.appliesFrom(check.target, dayText(c.appliesFrom), check.current)}</span>{/if}
           {#if c.strandedHours || c.strandedReceipts}<span class="item">{copy.stranded(c.strandedHours, c.strandedReceipts, check.current)}</span>{/if}
           {#if c.issuedInvoices}<span class="item">{copy.reports(check.current, check.target)}</span>{/if}
         </span>

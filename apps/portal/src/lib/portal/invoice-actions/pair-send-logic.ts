@@ -122,3 +122,46 @@ export function pairSendBody(
     })),
   };
 }
+
+/**
+ * The database refusal when a finance user presses "Send again" after an unclear delivery
+ * (same text as UNCLEAR_RESEND_OWNER_ONLY in lib/server/invoice-email-form.ts).
+ */
+export const PAIR_UNCLEAR_OWNER_ONLY = 'Only the owner can send again after an unclear delivery.';
+
+/** What the pair review shows after "Send both" (POST /app/api/invoices/email-pair). */
+export type PairSendAnswer =
+  /** `reused`: addresses that already had this exact e-mail (not sent again); `queued`: new ones. */
+  | { kind: 'sent'; reused: string[]; queued: number }
+  | { kind: 'failed' }
+  | { kind: 'reused' | 'unclear'; list: string[]; ownerOnly: boolean };
+
+/**
+ * Reads the POST answer. 200: what was queued and which addresses already had the same e-mail
+ * (`reused`, nothing new sent to them). 409 `INVOICE_EMAIL_PAIR_ALREADY_SENT` /
+ * `INVOICE_EMAIL_PAIR_UNCLEAR`: nothing was queued for either invoice; "Send again" is offered.
+ * 403 with the owner-only text: a finance user tried "Send again" after an unclear delivery.
+ */
+export function pairSendAnswer(status: number, body: unknown): PairSendAnswer {
+  const row = (body && typeof body === 'object' ? body : {}) as Row;
+  if (status >= 200 && status < 300) {
+    const deliveries = (Array.isArray(row.deliveries) ? row.deliveries : []).flatMap((item) =>
+      item && typeof item === 'object' && Array.isArray((item as Row).deliveries) ? ((item as Row).deliveries as unknown[]) : [],
+    ) as Row[];
+    const reused = deliveries
+      .filter((delivery) => delivery?.reused === true && typeof delivery.recipient === 'string')
+      .map((delivery) => String(delivery.recipient));
+    return {
+      kind: 'sent',
+      reused: [...new Set(reused)],
+      queued: deliveries.filter((delivery) => delivery && delivery.reused !== true).length,
+    };
+  }
+  const list = Array.isArray(row.reusedTo)
+    ? row.reusedTo.filter((item): item is string => typeof item === 'string' && item.length > 0)
+    : [];
+  if (status === 409 && row.code === 'INVOICE_EMAIL_PAIR_UNCLEAR') return { kind: 'unclear', list, ownerOnly: false };
+  if (status === 409 && row.code === 'INVOICE_EMAIL_PAIR_ALREADY_SENT') return { kind: 'reused', list, ownerOnly: false };
+  if (status === 403 && row.message === PAIR_UNCLEAR_OWNER_ONLY) return { kind: 'unclear', list, ownerOnly: true };
+  return { kind: 'failed' };
+}

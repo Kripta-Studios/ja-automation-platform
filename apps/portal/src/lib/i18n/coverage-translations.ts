@@ -8789,6 +8789,10 @@ const actionExact: Record<string, readonly [string, string]> = {
     'La entidad jurídica de este flujo está archivada. Restaúrala o asígnale una activa en Configuración financiera.',
     'A entidade legal deste fluxo está arquivada. Restaure-a ou atribua uma ativa em Configuração financeira.',
   ],
+  'action.billing.readiness.billingPeriodCurrencyClosed': [
+    'Estas fechas son anteriores al cambio de moneda del proyecto y están cerradas.',
+    'Estas datas são anteriores à mudança de moeda do projeto e estão fechadas.',
+  ],
   'action.billing.readiness.legalEntityCurrencyMismatch': [
     'La moneda de la entidad jurídica no coincide con la del flujo. Corrígela en Configuración financiera.',
     'A moeda da entidade legal não coincide com a do fluxo. Corrija em Configuração financeira.',
@@ -9805,6 +9809,8 @@ function englishActionMessage(key: string): string {
       'This billing stream has no legal entity. Assign one in Finance configuration.',
     'action.billing.readiness.archivedLegalEntity':
       'This stream’s legal entity is archived. Restore it or assign an active entity in Finance configuration.',
+    'action.billing.readiness.billingPeriodCurrencyClosed':
+      'These dates are before the project’s currency change and are closed.',
     'action.billing.readiness.legalEntityCurrencyMismatch':
       'The legal entity currency does not match this billing stream. Correct it in Finance configuration.',
     'action.billing.readiness.taxProfileCurrencyMismatch':

@@ -370,7 +370,22 @@ export type InvoiceSendResult = Readonly<{
    * says "Already sent to … earlier — not sent again" and offers "Send again".
    */
   reusedTo: string[];
+  /**
+   * Addresses whose earlier identical e-mail is unclear (the mail server did not confirm it).
+   * When there is one, NOTHING is queued for any address (all or nothing): the form says
+   * "Unclear — check before sending again" and only "Send again" (owner) sends.
+   */
+  uncertainTo?: string[];
 }>;
+
+/** Rolls back a To/CC send that met an unclear earlier delivery (see `uncertainTo`). */
+class UnclearEarlierDelivery extends Error {
+  readonly deliveries: InvoiceSendResult['deliveries'];
+  constructor(deliveries: InvoiceSendResult['deliveries']) {
+    super('Unclear earlier delivery');
+    this.deliveries = deliveries;
+  }
+}
 
 /**
  * Sends the current version of an issued invoice to 1..5 "To" and 0..5 "CC" addresses, only
@@ -383,6 +398,11 @@ export type InvoiceSendResult = Readonly<{
  * on invoice + address + PDF hash), all in one transaction: either every address is queued
  * or none. Owner decision: CC addresses stay separate deliveries ("Each address gets its own
  * email."); they are recorded as `kind: 'cc'`.
+ *
+ * Unclear earlier delivery (browser check 2026-12-09): when one address already had this exact
+ * e-mail and that delivery is unclear (no "Send again" nonce), the whole send rolls back, so
+ * the form's "unclear" answer is true for every address: nothing new was queued. The result
+ * then lists only the unclear deliveries (`uncertainTo`).
  */
 export function queueInvoiceEmailToRecipients(
   sqlite: DatabaseSync,
@@ -405,6 +425,28 @@ export function queueInvoiceEmailToRecipients(
   authorizeBilling(sqlite, principal);
   if (input.emailConfirmed !== true) throw new ValidationError('Email confirmation required');
   const { to, cc } = normalizeInvoiceEmailRecipients(sqlite, principal, input);
+  try {
+    return queueRecipientsOnce(sqlite, principal, input, to, cc);
+  } catch (error) {
+    if (!(error instanceof UnclearEarlierDelivery)) throw error;
+    const first = error.deliveries[0]!.recipient;
+    return {
+      deliveries: error.deliveries,
+      firstName: first,
+      more: error.deliveries.length - 1,
+      reusedTo: error.deliveries.map((delivery) => delivery.recipient),
+      uncertainTo: error.deliveries.map((delivery) => delivery.recipient),
+    };
+  }
+}
+
+function queueRecipientsOnce(
+  sqlite: DatabaseSync,
+  principal: Principal,
+  input: Parameters<typeof queueInvoiceEmailToRecipients>[2],
+  to: readonly string[],
+  cc: readonly string[],
+): InvoiceSendResult {
   return runImmediateTransaction(sqlite, 'invoice-email-recipients', () => {
     authorizeBilling(sqlite, principal);
     const deliveries = queueConfirmedInvoiceEmailRecipients(sqlite, principal, {
@@ -417,6 +459,12 @@ export function queueInvoiceEmailToRecipients(
       ...(input.pairedInvoiceId ? { pairedInvoiceId: input.pairedInvoiceId } : {}),
       ...(input.resendNonce ? { resendNonce: input.resendNonce } : {}),
     });
+    const unclear = deliveries.filter((delivery) => delivery.status === 'uncertain');
+    // All or nothing: never queue the other addresses while the form reports "unclear".
+    if (unclear.length && deliveries.some((delivery) => !delivery.reused))
+      throw new UnclearEarlierDelivery(
+        unclear.map(({ id, recipient, kind, status }) => ({ id, recipient, kind, status, reused: true as const })),
+      );
     const invoice = invoiceContext(sqlite, input.invoiceId);
     const contacts = activeContacts(sqlite, String(invoice.client_id));
     const first = to[0]!;
@@ -487,7 +535,36 @@ function resolvePairDocumentSelections(
   });
 }
 
-/** Re-read both messages under the same write lock. A stale message rolls back both delivery requests. */
+/**
+ * The pair send met an e-mail that was already requested before (same invoice, address, PDF
+ * and text) whose delivery is unclear (`unclear`: it may have arrived) or failed
+ * (`already_sent`). Nothing was queued for either invoice (all or nothing). The review then
+ * offers "Send again" (a new `resendNonce`; owner only after an unclear delivery).
+ */
+export class InvoiceEmailPairResendError extends ConflictError {
+  readonly code: 'INVOICE_EMAIL_PAIR_ALREADY_SENT' | 'INVOICE_EMAIL_PAIR_UNCLEAR';
+  readonly reason: 'already_sent' | 'unclear';
+  readonly reusedTo: string[];
+  constructor(reason: 'already_sent' | 'unclear', reusedTo: string[]) {
+    super(
+      reason === 'unclear'
+        ? 'Unclear — check before sending again. Nothing was sent.'
+        : 'These emails were already sent. Nothing was sent again.',
+    );
+    this.reason = reason;
+    this.code = reason === 'unclear' ? 'INVOICE_EMAIL_PAIR_UNCLEAR' : 'INVOICE_EMAIL_PAIR_ALREADY_SENT';
+    this.reusedTo = reusedTo;
+  }
+}
+
+/**
+ * Re-read both messages under the same write lock. A stale message rolls back both delivery
+ * requests. An address that already had that exact e-mail (queued or accepted) is not sent
+ * again and comes back with `reused: true` (the review says so and offers "Send again"); if
+ * one of those earlier deliveries is unclear or failed, nothing is queued for either invoice
+ * and `InvoiceEmailPairResendError` says so. `resendNonce` (from "Send again", after the person
+ * saw both e-mails once more) queues one new delivery per address.
+ */
 export function queueInvoiceEmailPair(
   sqlite: DatabaseSync,
   principal: Principal,
@@ -499,6 +576,8 @@ export function queueInvoiceEmailPair(
       documentIds?: readonly string[];
       sensitiveConfirmedIds?: readonly string[];
     }>;
+    /** "Send again" confirmed in the review: one token for both e-mails. */
+    resendNonce?: string;
   },
 ) {
   authorizeBilling(sqlite, principal);
@@ -516,7 +595,7 @@ export function queueInvoiceEmailPair(
       input.invoices.map(item => item.invoiceId),
       selections,
     );
-    return previews.map((preview, index) => {
+    const results = previews.map((preview, index) => {
       const queued = queueInvoiceEmailToRecipients(sqlite, principal, {
         invoiceId: preview.invoiceId, to: preview.to, cc: preview.cc, emailConfirmed: true,
         emailFingerprint: input.invoices[index]!.fingerprint,
@@ -528,10 +607,18 @@ export function queueInvoiceEmailPair(
             .map((document) => document.documentId),
         },
         pairedInvoiceId: input.invoices[1 - index]!.invoiceId,
+        ...(input.resendNonce ? { resendNonce: input.resendNonce } : {}),
       });
-      if (queued.deliveries.some(item => item.status === 'uncertain' || item.status === 'failed'))
-        throw new ConflictError('Check the delivery history of both invoices before sending again.');
       return { invoiceId: preview.invoiceId, deliveries: queued.deliveries };
     });
+    const blocked = results.flatMap((result) =>
+      result.deliveries.filter((delivery) => delivery.status === 'uncertain' || delivery.status === 'failed'),
+    );
+    if (blocked.length)
+      throw new InvoiceEmailPairResendError(
+        blocked.some((delivery) => delivery.status === 'uncertain') ? 'unclear' : 'already_sent',
+        [...new Set(blocked.map((delivery) => delivery.recipient))],
+      );
+    return results;
   });
 }

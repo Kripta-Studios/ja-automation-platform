@@ -2176,7 +2176,13 @@
   function attentionText(item: AttentionItem): string {
     return (
       item.message ??
-      quickInvoiceWarningText(locale, { code: item.code ?? '', count: item.totalCount, minutes: item.minutes ?? 0 }) ??
+      quickInvoiceWarningText(locale, {
+        code: item.code ?? '',
+        count: item.totalCount,
+        minutes: item.minutes ?? 0,
+        // currency_closed_days: the day the project currency starts and the one before it.
+        params: (item as AttentionItem & { params?: { day: string; currency: string; projectCurrency: string } }).params,
+      }) ??
       translate(billingReadinessMessageKey(item.code ?? ''))
     );
   }

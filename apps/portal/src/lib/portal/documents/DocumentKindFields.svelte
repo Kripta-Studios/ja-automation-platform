@@ -26,6 +26,7 @@
     initialMode = '',
     showLinkTime = true,
     linkTimeChecked = true,
+    linkTimeLabel = '',
   }: {
     locale: PortalLocale;
     idPrefix?: string;
@@ -38,6 +39,8 @@
     initialMode?: string;
     showLinkTime?: boolean;
     linkTimeChecked?: boolean;
+    /** Replaces "Link to my time entries…" when the hours are someone else's (Change type). */
+    linkTimeLabel?: string;
   } = $props();
 
   const c = (key: DocumentKindCopyKey) => documentKindCopy(locale, key);
@@ -123,7 +126,7 @@
     {#if showLinkTime}
       <label class="doc-choice doc-link-time">
         <input type="checkbox" name="linkTimeEntries" value="on" checked={linkTimeChecked} />
-        <span>{c('linkTime')}</span>
+        <span>{linkTimeLabel || c('linkTime')}</span>
       </label>
     {/if}
   </fieldset>

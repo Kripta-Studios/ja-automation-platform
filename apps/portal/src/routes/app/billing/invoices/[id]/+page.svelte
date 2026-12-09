@@ -59,6 +59,9 @@
     type InvoiceEmailHistoryEntry,
   } from '$lib/portal/invoice-actions/InvoiceEmailHistory.svelte';
   import { snapshotInvoiceTitle } from '$lib/portal/invoice-actions/invoice-actions-logic';
+  import DraftInvoiceCurrency, {
+    type DraftCurrencyPanelData,
+  } from '$lib/portal/invoice-actions/DraftInvoiceCurrency.svelte';
 
   type Row = Record<string, unknown>;
   type InvoiceRow = Row & {
@@ -401,6 +404,10 @@
   const extrasMove = $derived((data.extrasMove ?? null) as ExtrasMoveOffer | null);
   const extrasMoveDeletes = $derived(Boolean(extrasMove?.deletesThis || extrasMove?.deletesOther));
   const extrasMoved = $derived($page.url.searchParams.get('extrasMoved') === '1');
+  // "Currency" of a saved draft: change the rate or go back to the project currency (owner / finance).
+  const draftCurrency = $derived(
+    ((data as { draftCurrency?: DraftCurrencyPanelData | null }).draftCurrency ?? null),
+  );
   let extrasMoveDialog = $state<HTMLDialogElement>();
   let movingExtras = $state(false);
   const sendKey = $derived(`send-${invoiceId}-${String(invoice.version ?? '')}`);
@@ -1710,6 +1717,9 @@
             </p>
           {/if}
         </div>
+      {/if}
+      {#if invoiceState === 'draft' && draftCurrency}
+        <DraftInvoiceCurrency panel={draftCurrency} {locale} />
       {/if}
       {#if !isOwner && invoiceState === 'draft' && preview.lines.length > 0}
         <p>{billingFixText(locale, 'financeDiscardOwnerOnly')}</p>

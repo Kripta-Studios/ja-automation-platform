@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { base } from '$app/paths';
+  import { page } from '$app/state';
   import type { PortalLocale } from '$lib/portal-i18n';
   import { contactsText } from '../client-contacts-copy';
   import type { EmailPreviewData } from '../ui/EmailConfirmDialog.svelte';
@@ -8,8 +9,10 @@
   import { documentEmailText } from '../documents/document-email-copy';
   import { selectionProblem } from '../documents/document-email-logic';
   import { pairSendText } from './pair-send-copy';
+  import { sendAgainText } from './send-again-copy';
   import {
     fileOnBothInvoices,
+    pairSendAnswer,
     pairPreviewQuery,
     pairSendBody,
     pickerSelection,
@@ -47,6 +50,21 @@
   let problem = $state<{ index: number; text: string; documentId: string } | null>(null);
   let completed = $state(false);
   const endpoint = base + '/app/api/invoices/email-pair';
+  /**
+   * Already sent / unclear (the server queued nothing for either invoice): say so and offer
+   * "Send again", which rebuilds both e-mails for one more look and then posts a fresh
+   * `resendNonce` with "Send both". After an unclear delivery only the owner may send again
+   * (the server checks too; `ownerOnly` is its refusal for a finance user).
+   */
+  let sendAgain = $state<{ kind: 'reused' | 'unclear'; list: string; ownerOnly?: boolean } | null>(null);
+  let resendNonce = $state('');
+  /** Some addresses got the e-mail now, others had it already (shown with the "Send again" note). */
+  let partlySent = $state(false);
+  const isOwner = $derived((page.data as { user?: { role?: string } } | undefined)?.user?.role === 'owner_admin');
+  const newResendNonce = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
 
   const current = $derived(
     lists.map((list, index) => pickerSelection(list.documents, selected[index] ?? [], sensitiveOk[index] ?? [])),
@@ -119,22 +137,39 @@
   }
 
   async function send() {
-    if (busy || completed || previews.length !== 2 || changed) return;
+    if (busy || completed || previews.length !== 2 || changed || sendAgain) return;
     busy = true;
     try {
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify(pairSendBody(previews, previewed)),
+        body: JSON.stringify({ ...pairSendBody(previews, previewed), ...(resendNonce ? { resendNonce } : {}) }),
       });
-      if (!response.ok) throw new Error();
-      completed = true;
+      const answer = pairSendAnswer(response.status, await response.json().catch(() => null));
+      resendNonce = '';
+      if (answer.kind === 'sent') {
+        // Addresses that already had this exact e-mail: said plainly, with "Send again".
+        if (answer.reused.length) {
+          sendAgain = { kind: 'reused', list: answer.reused.join(', ') };
+          partlySent = answer.queued > 0;
+        } else completed = true;
+      } else if (answer.kind === 'failed') throw new Error();
+      else sendAgain = { kind: answer.kind, list: answer.list.join(', '), ownerOnly: answer.ownerOnly };
     } catch {
       previews = [];
       error = 'send';
     } finally {
       busy = false;
     }
+  }
+
+  /** "Send again": both e-mails once more on screen (same ticks), then "Send both" re-sends. */
+  async function reviewAgain() {
+    if (busy) return;
+    sendAgain = null;
+    partlySent = false;
+    await load(current);
+    if (!error) resendNonce = newResendNonce();
   }
 
   function retry() {
@@ -185,6 +220,23 @@
     {#if error}
       <p role="alert">{contactsText(locale, error === 'preview' ? 'pairPreviewFailed' : 'pairSendFailed')}</p>
       <button type="button" disabled={busy} onclick={retry}>{translate('Try again')}</button>
+    {:else if sendAgain}
+      <div class="pair-send-again" role="status" data-invoice-pair-send-again={sendAgain.kind}>
+        {#if partlySent}<p>{contactsText(locale, 'pairRecorded')}</p>{/if}
+        {#if sendAgain.kind === 'unclear'}
+          <p>{sendAgainText(locale, 'unclear')}</p>
+        {:else}
+          <p>{sendAgainText(locale, 'alreadySent', { list: sendAgain.list })}</p>
+        {/if}
+        {#if !sendAgain.ownerOnly && (sendAgain.kind === 'reused' || isOwner)}
+          <p class="pair-send-again__help">{sendAgainText(locale, 'sendAgainHelp')}</p>
+          <button type="button" class="secondary-button" data-invoice-pair-send-again-button disabled={busy} onclick={reviewAgain}>
+            {sendAgainText(locale, 'sendAgain')}
+          </button>
+        {:else}
+          <p class="pair-send-again__help">{sendAgainText(locale, 'unclearOwner')}</p>
+        {/if}
+      </div>
     {:else if previews.length === 2 && changed}
       <p role="status">{pairSendText(locale, 'changedHelp')}</p>
       <button type="button" data-invoice-pair-update disabled={busy} onclick={update}>
@@ -206,4 +258,8 @@
   .message { white-space: pre-wrap; }
   .pair-attach { margin-top: .75rem; min-width: 0; }
   .pair-attach__title { font-weight: 600; margin: 0 0 .25rem; }
+  .pair-send-again { display: grid; gap: .5rem; justify-items: start; }
+  .pair-send-again p { margin: 0; overflow-wrap: anywhere; }
+  .pair-send-again__help { color: var(--muted, #6b6a64); font-size: .9rem; }
+  .pair-send-again button { min-height: 2.75rem; }
 </style>

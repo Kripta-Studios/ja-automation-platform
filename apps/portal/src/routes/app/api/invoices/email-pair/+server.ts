@@ -1,5 +1,6 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import {
+  InvoiceEmailPairResendError,
   emailDocumentIdList,
   listInvoiceAttachableDocuments,
   previewInvoiceEmailPair,
@@ -64,9 +65,28 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
       documentIds: z.array(idSchema).max(20).optional(),
       sensitiveConfirmedIds: z.array(idSchema).max(20).optional(),
     })).length(2),
+    // "Send again" (after the person saw both e-mails once more): a fresh token per re-send.
+    resendNonce: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/u).optional(),
   }).safeParse(body.body);
   if (!input.success) return deny(400, correlationId);
-  return withContext(locals, correlationId, 'Invoice email pair', 'Check the two invoices and try again.', context =>
-    json({ deliveries: queueInvoiceEmailPair(context.sqlite, context.principal, input.data) }, { headers }),
-  );
+  return withContext(locals, correlationId, 'Invoice email pair', 'Check the two invoices and try again.', context => {
+    try {
+      return json({ deliveries: queueInvoiceEmailPair(context.sqlite, context.principal, input.data) }, { headers });
+    } catch (caught) {
+      // Already sent / unclear: nothing was queued; the review offers "Send again".
+      if (caught instanceof InvoiceEmailPairResendError)
+        return json(
+          {
+            success: false,
+            code: caught.code,
+            reason: caught.reason,
+            reusedTo: caught.reusedTo,
+            message: caught.message,
+            correlationId,
+          },
+          { status: 409, headers },
+        );
+      throw caught;
+    }
+  });
 };

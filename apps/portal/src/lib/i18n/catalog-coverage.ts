@@ -3844,6 +3844,7 @@ export const PORTAL_ACTION_KEYS = [
   'action.billing.readiness.missingLegalEntity',
   'action.billing.readiness.archivedLegalEntity',
   'action.billing.readiness.legalEntityCurrencyMismatch',
+  'action.billing.readiness.billingPeriodCurrencyClosed',
   'action.billing.readiness.taxProfileCurrencyMismatch',
   'action.billing.readiness.taxProfileLegalEntityMismatch',
   'action.billing.readiness.invalidPeriod',

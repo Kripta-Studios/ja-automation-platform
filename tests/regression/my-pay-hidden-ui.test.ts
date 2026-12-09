@@ -8,7 +8,7 @@ import { portalText } from '../../apps/portal/src/lib/portal-i18n';
 const source = readFileSync(
   resolve(process.cwd(), 'apps/portal/src/lib/PortalShell.svelte'),
   'utf8',
-);
+).replace(/\r\n/gu, '\n'); // the shell is checked in with CRLF endings
 const payStart = source.indexOf("{:else if data.section === 'pay'}");
 const payBranch = source.slice(
   payStart,

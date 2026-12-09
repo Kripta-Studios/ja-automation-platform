@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const read = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8');
+// Sources are checked in with CRLF or LF endings; compare them with LF so multi-line
+// expectations do not depend on the checkout's line endings.
+const read = (path: string): string =>
+  readFileSync(resolve(process.cwd(), path), 'utf8').replace(/\r\n/gu, '\n');
 const sections = 'apps/portal/src/lib/portal/sections';
 
 /** Source-level guards for the 2026-11-22 audit G6 phone-layout fixes (browser evidence in the fix report). */

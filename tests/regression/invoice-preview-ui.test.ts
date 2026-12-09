@@ -7,7 +7,7 @@ const source = (): string =>
   readFileSync(
     resolve(process.cwd(), 'apps/portal/src/routes/app/billing/invoices/[id]/+page.svelte'),
     'utf8',
-  );
+  ).replace(/\r\n/gu, '\n'); // the page is checked in with CRLF endings
 
 const styles = (): string =>
   readFileSync(

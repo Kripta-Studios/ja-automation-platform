@@ -114,6 +114,22 @@ const copy = {
     'Nuevo informe del trabajo facturado, ya marcado',
     'Novo relatório do trabalho faturado, já marcado',
   ],
+  // Same notes once the owner unticks the row (browser check 2026-12-09).
+  noteBilledUnticked: [
+    'Report for billed work',
+    'Informe del trabajo facturado',
+    'Relatório do trabalho faturado',
+  ],
+  noteBilledNewUnticked: [
+    'New report for billed work',
+    'Nuevo informe del trabajo facturado',
+    'Novo relatório do trabalho faturado',
+  ],
+  notePreviouslySentUnticked: [
+    'Sent before with this invoice',
+    'Enviado antes con esta factura',
+    'Enviado antes com esta fatura',
+  ],
   notePreviouslySent: [
     'Sent before with this invoice, ticked again',
     'Enviado antes con esta factura, marcado otra vez',

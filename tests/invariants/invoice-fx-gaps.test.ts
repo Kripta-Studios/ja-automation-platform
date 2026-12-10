@@ -328,7 +328,7 @@ describe('bank details of another company of the group (owner opt-in)', () => {
       ...env.input, fx: usdFx, expectedTotalMinor: preview.totalMinor, requestKey: 'fx-gap-usd-off', locale: 'en', lineGrouping: 'hour_type',
     });
     expect(blocked.ok).toBe(false);
-    expect((blocked as { message?: string }).message).toMatch(/bank details for USD/u);
+    expect((blocked as { message?: string }).message).toMatch(/company’s bank details/u);
   });
 
   it('with JA_FX_ALLOW_GROUP_BANK_FALLBACK=1 prints the group company USD account', () => {

@@ -67,7 +67,7 @@ export type FxApplied = {
     /** A rate the owner typed on this row (in the document currency), when it differs from the conversion. */
     typedUnitMinor?: string | null;
   }>;
-  bank?: { ok: boolean; source: 'own' | 'issuer_group' | 'missing' };
+  bank?: { ok: boolean; source: 'own' | 'issuer_group' | 'standard' | 'missing' };
   blockers?: string[];
 };
 

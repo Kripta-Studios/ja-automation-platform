@@ -14075,7 +14075,7 @@ export class PortalRepository {
         throw new ReadinessError(
           fxBlockers.map((code) => ({ code, sourceId: invoice.id })),
           fxBlockers.includes('issuer_bank_details_missing_for_currency')
-            ? `Add the bank details for ${invoice.currency} invoices before issuing this invoice`
+            ? 'Add your company’s bank details before issuing this invoice'
             : 'Confirm the exchange rate before issuing this invoice',
         );
       const deployment = this.deploymentIdentity();

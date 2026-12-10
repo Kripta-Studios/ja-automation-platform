@@ -84,7 +84,12 @@ export type ResolvedInvoiceFx = Readonly<{
 export type InvoiceFxBank = Readonly<{
   legalEntityId: string;
   currency: string;
-  source: 'own' | 'issuer_group' | 'missing';
+  /**
+   * own: a saved account for this currency (override); issuer_group: a sibling company's account
+   * (owner flag); standard: the company's usual account (its own-currency settings), printed when
+   * no account is saved for this currency; missing: the company has no bank account at all.
+   */
+  source: 'own' | 'issuer_group' | 'standard' | 'missing';
 }>;
 
 /** invoice.snapshot_json.fx */
@@ -725,10 +730,31 @@ export function invoiceFxGroupBankFallbackAllowed(): boolean {
 }
 
 /**
+ * The company's standard account (its own-currency settings) as printed on an invoice in another
+ * currency (owner decision 2026-12-10: one Bank of America account for every currency). Fields
+ * that only work for one currency are left off: the ACH routing number only on USD invoices
+ * (US domestic transfers), the "SWIFT code for EUR payments" only on EUR invoices, and the
+ * domestic wire routing number on every non-EUR invoice (as on USD invoices). Account number,
+ * SWIFT, bank name and beneficiary always print.
+ */
+export function standardBankForDocumentCurrency<
+  T extends { bankAchRouting: string; bankWireRouting: string; bankSwiftEur: string },
+>(settings: T, documentCurrency: string): T {
+  const currency = documentCurrency.toUpperCase();
+  return {
+    ...settings,
+    bankAchRouting: currency === 'USD' ? settings.bankAchRouting : '',
+    bankWireRouting: currency === 'EUR' ? '' : settings.bankWireRouting,
+    bankSwiftEur: currency === 'EUR' ? settings.bankSwiftEur : '',
+  };
+}
+
+/**
  * Bank and company details printed on a document-currency invoice (fx-contract section 6): the
- * entity's own (entity, document currency) settings row, else (only with
+ * entity's own (entity, document currency) settings row (an optional override), else (only with
  * JA_FX_ALLOW_GROUP_BANK_FALLBACK=1) an active sibling entity of the same issuer group in that
- * currency, else the functional settings with source 'missing'
+ * currency, else the company's standard account (source 'standard', see
+ * standardBankForDocumentCurrency). Only a company with no bank account at all gets 'missing'
  * (issue is then blocked with issuer_bank_details_missing_for_currency).
  */
 export function readIssuerDocumentSettingsForDocument(
@@ -784,6 +810,11 @@ export function readIssuerDocumentSettingsForDocument(
         bank: { legalEntityId: sibling.id, currency: documentCurrency, source: 'issuer_group' },
       };
   }
+  if (functionalSettings.bankAccountNumber.trim())
+    return {
+      settings: { ...standardBankForDocumentCurrency(functionalSettings, documentCurrency), currency: documentCurrency },
+      bank: { legalEntityId, currency: functionalCurrency, source: 'standard' },
+    };
   return {
     settings: functionalSettings,
     bank: { legalEntityId, currency: functionalCurrency, source: 'missing' },

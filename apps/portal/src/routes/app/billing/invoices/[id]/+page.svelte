@@ -344,14 +344,12 @@
           label: 'fix_overtime_rate',
         },
         missing_client_rate: { href: financeHref, label: 'fix_invoice' },
-        // Per-invoice currency: no bank account in this invoice's currency yet; open the
-        // company's "Bank details for other invoice currencies" with that currency chosen.
+        // Per-invoice currency: the company has no bank account at all; open its issuer settings.
         issuer_bank_details_missing_for_currency: {
           href: invoice.issuer_legal_entity_id
             ? `${base}/app/billing?${new URLSearchParams({
                 view: 'setup',
                 issuerSettings: String(invoice.issuer_legal_entity_id),
-                addBankCurrency: String(invoice.currency ?? ''),
                 lang: locale,
               }).toString()}#issuer-settings-${encodeURIComponent(String(invoice.issuer_legal_entity_id))}`
             : null,

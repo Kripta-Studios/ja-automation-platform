@@ -194,11 +194,19 @@
       {#if applied.rateSource === 'manual'}<span class="fx__badge" data-fx-manual>{f('manualBadge')}</span>{/if}
     </p>
     <p class="fx__muted">{f('projectRatesKept')}</p>
-    {#if applied.bank && !applied.bank.ok}
+    {#if applied.bank?.source === 'standard'}
+      <p class="fx__muted" data-fx-bank-standard>
+        {f('bankStandard')}
+        {#if issuerId}<a
+            href={`${base}/app/billing?view=setup&issuerSettings=${encodeURIComponent(issuerId)}&addBankCurrency=${encodeURIComponent(applied.documentCurrency)}&lang=${locale}#issuer-settings-${encodeURIComponent(issuerId)}`}
+            data-fx-bank-override>{f('bankOverride', { to: applied.documentCurrency })}</a
+          >{/if}
+      </p>
+    {:else if applied.bank && !applied.bank.ok}
       <p class="fx__warn" data-fx-bank-missing>
         {f('bankMissing', { to: applied.documentCurrency })}
         {#if issuerId}<a
-            href={`${base}/app/billing?view=setup&issuerSettings=${encodeURIComponent(issuerId)}&addBankCurrency=${encodeURIComponent(applied.documentCurrency)}&lang=${locale}#issuer-settings-${encodeURIComponent(issuerId)}`}
+            href={`${base}/app/billing?view=setup&issuerSettings=${encodeURIComponent(issuerId)}&lang=${locale}#issuer-settings-${encodeURIComponent(issuerId)}`}
             data-fx-bank-add>{f('bankAdd', { to: applied.documentCurrency })}</a
           >{/if}
       </p>

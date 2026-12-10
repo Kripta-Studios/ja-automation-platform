@@ -72,9 +72,20 @@ const copy = {
     'As tarifas do projeto não mudam.',
   ],
   bankMissing: [
-    'Your company has no {to} bank details yet: add them before you issue this invoice.',
-    'Tu empresa aún no tiene datos bancarios en {to}: añádelos antes de emitir esta factura.',
-    'A sua empresa ainda não tem dados bancários em {to}: adicione-os antes de emitir esta fatura.',
+    'Your company has no bank details yet: add them before you issue this invoice.',
+    'Tu empresa aún no tiene datos bancarios: añádelos antes de emitir esta factura.',
+    'A sua empresa ainda não tem dados bancários: adicione-os antes de emitir esta fatura.',
+  ],
+  // No account saved for this currency: the company's usual account prints (owner decision 2026-12-10).
+  bankStandard: [
+    'Prints your company’s usual bank account.',
+    'Se imprime la cuenta bancaria habitual de tu empresa.',
+    'É impressa a conta bancária habitual da sua empresa.',
+  ],
+  bankOverride: [
+    'Use a different {to} account',
+    'Usar otra cuenta para {to}',
+    'Usar outra conta para {to}',
   ],
   ratesConverted: [
     'The rates you typed were converted to {to}. Your descriptions and hours stay as you edited them.',
@@ -94,16 +105,20 @@ const copy = {
     'Dados bancários para faturas em outras moedas',
   ],
   otherBankHelp: [
-    'Printed on an invoice of this company that you convert to another currency (for example AED). Payments of that invoice are recorded in that currency.',
-    'Se imprimen en una factura de esta empresa que conviertes a otra moneda (por ejemplo AED). Los pagos de esa factura se registran en esa moneda.',
-    'São impressos numa fatura desta empresa que converte para outra moeda (por exemplo AED). Os pagamentos dessa fatura são registados nessa moeda.',
+    'Optional. An invoice of this company in another currency (for example AED) prints the usual bank account above. Add an account here only if invoices in that currency must be paid into a different one.',
+    'Opcional. Una factura de esta empresa en otra moneda (por ejemplo AED) imprime la cuenta habitual de arriba. Añade aquí una cuenta solo si las facturas en esa moneda se deben pagar en otra distinta.',
+    'Opcional. Uma fatura desta empresa noutra moeda (por exemplo AED) imprime a conta habitual acima. Adicione aqui uma conta só se as faturas nessa moeda tiverem de ser pagas noutra diferente.',
   ],
   otherBankOwnerOnly: [
     'Only the owner can add or change these bank details.',
     'Solo el propietario puede añadir o cambiar estos datos bancarios.',
     'Só o proprietário pode adicionar ou alterar estes dados bancários.',
   ],
-  otherBankNone: ['No bank details in other currencies yet.', 'Aún no hay datos bancarios en otras monedas.', 'Ainda não há dados bancários em outras moedas.'],
+  otherBankNone: [
+    'None: invoices in every currency print the usual account.',
+    'Ninguna: las facturas en cualquier moneda imprimen la cuenta habitual.',
+    'Nenhuma: as faturas em qualquer moeda imprimem a conta habitual.',
+  ],
   otherBankAdd: ['Add bank details for another currency', 'Añadir datos bancarios en otra moneda', 'Adicionar dados bancários noutra moeda'],
   otherBankCurrency: ['Currency of the invoices', 'Moneda de las facturas', 'Moeda das faturas'],
   otherBankPick: ['Choose a currency', 'Elige una moneda', 'Escolha uma moeda'],

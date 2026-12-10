@@ -3,6 +3,7 @@ import {
   InvoiceFxError,
   invoiceFunctionalSubtotalSql,
   proposeInvoiceExchangeRate,
+  standardBankForDocumentCurrency,
   storeEcbRates,
 } from '@ja/database';
 import { invoiceFxNoticeText, renderInvoiceTemplate } from '../../packages/invoice-templates/src/index.ts';
@@ -169,6 +170,21 @@ const addAedBank = (env: ReturnType<typeof setup>) => {
       'Emirates test bank', 'FX issuer', new Date().toISOString(), new Date().toISOString(), env.owner.userId);
 };
 
+/** The company's usual account, saved in its own currency (EUR), like J&A's Bank of America row. */
+const addStandardBank = (env: ReturnType<typeof setup>) => {
+  const deployment = env.f.sqlite.prepare('SELECT tenant_id,deployment_id FROM deployment_identity WHERE singleton=1').get() as {
+    tenant_id: string; deployment_id: string;
+  };
+  env.f.sqlite
+    .prepare(
+      `INSERT INTO issuer_document_settings(tenant_id,deployment_id,legal_entity_id,currency,bank_swift_number,bank_account_number,
+         bank_name,beneficiary,bank_ach_routing_number,bank_wire_routing_number,bank_swift_eur,version,created_at,updated_at,updated_by)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)`,
+    )
+    .run(deployment.tenant_id, deployment.deployment_id, env.entity.id, 'EUR', 'BOFAUS3N', '488117823145', 'Bank of America',
+      'FX issuer', '111000025', '026009593', 'BOFAUS6S', new Date().toISOString(), new Date().toISOString(), env.owner.userId);
+};
+
 describe('ECB proposals for an invoice', () => {
   it('proposes ECB direct, the USD peg, a 6-decimal cross rate, manual and stale', () => {
     const { f } = setup();
@@ -329,7 +345,7 @@ describe('an invoice in another currency', () => {
     });
     if (blocked.ok) throw new Error('expected the issue to be blocked');
     expect(blocked).toMatchObject({ reason: 'issue_failed' });
-    expect((blocked as { message?: string }).message).toMatch(/bank details for AED/u);
+    expect((blocked as { message?: string }).message).toMatch(/company’s bank details/u);
     // The owner adds the AED bank account; the approved draft now issues.
     addAedBank(env);
     const issuedId = (blocked as { invoiceId: string }).invoiceId;
@@ -384,5 +400,58 @@ describe('an invoice in another currency', () => {
     const again = quickInvoicePreview(env.context, env.input);
     expect(again.fx ?? null).toBeNull();
     expect(renderInvoiceTemplate(JSON.parse(row.snapshot_json)).totalsBody).not.toContain('fx-notice');
+  });
+});
+
+describe('an invoice in a currency without its own bank account (owner decision 2026-12-10)', () => {
+  it('issues an AED invoice with the company’s usual account: account, SWIFT and wire routing, no ACH or EUR SWIFT', () => {
+    const env = setup();
+    addStandardBank(env);
+    const preview = quickInvoicePreview(env.context, { ...env.input, fx: pegFx() });
+    expect(preview.fx).toMatchObject({ documentCurrency: 'AED', bank: { ok: true, source: 'standard' }, blockers: [] });
+    const issued = quickInvoiceIssue(env.context, {
+      ...env.input, fx: pegFx(), expectedTotalMinor: preview.totalMinor, requestKey: 'fx-standard-bank', locale: 'en',
+      lineGrouping: 'hour_type',
+    });
+    if (!issued.ok) throw new Error(JSON.stringify(issued));
+    const row = invoiceRow(env, (issued as unknown as { invoiceId: string }).invoiceId);
+    expect(row).toMatchObject({ currency: 'AED', state: 'issued' });
+    const snapshot = JSON.parse(row.snapshot_json);
+    expect(snapshot.fx.bank).toMatchObject({ legalEntityId: env.entity.id, currency: 'EUR', source: 'standard' });
+    expect(snapshot.termsAndInstructions).toMatchObject({
+      bankAccountNumber: '488117823145', bankSwiftNumber: 'BOFAUS3N', bankName: 'Bank of America', beneficiary: 'FX issuer',
+      bankWireRouting: '026009593', bankAchRouting: '', bankSwiftEur: '',
+    });
+    const html = Object.values(renderInvoiceTemplate(snapshot)).join('');
+    expect(html).toContain('data-invoice-field="bankAccountNumber"');
+    expect(html).toContain('data-invoice-field="bankSwiftNumber"');
+    expect(html).toContain('data-invoice-field="bankWireRouting"');
+    expect(html).not.toContain('data-invoice-field="bankAchRouting"');
+    expect(html).not.toContain('data-invoice-field="bankSwiftEur"');
+  });
+
+  it('still prints a saved AED account first (the optional override wins over the usual account)', () => {
+    const env = setup();
+    addStandardBank(env);
+    addAedBank(env);
+    const preview = quickInvoicePreview(env.context, { ...env.input, fx: pegFx() });
+    expect(preview.fx).toMatchObject({ bank: { ok: true, source: 'own' }, blockers: [] });
+    const issued = quickInvoiceIssue(env.context, {
+      ...env.input, fx: pegFx(), expectedTotalMinor: preview.totalMinor, requestKey: 'fx-override-bank', locale: 'en',
+      lineGrouping: 'hour_type',
+    });
+    if (!issued.ok) throw new Error(JSON.stringify(issued));
+    const snapshot = JSON.parse(invoiceRow(env, (issued as unknown as { invoiceId: string }).invoiceId).snapshot_json);
+    expect(snapshot.fx.bank).toMatchObject({ source: 'own', currency: 'AED' });
+    expect(snapshot.termsAndInstructions).toMatchObject({
+      bankName: 'Emirates test bank', bankAccountNumber: 'AE07 0331 2345 6789 0123 456', bankSwiftNumber: 'AEDSWIFT',
+    });
+  });
+
+  it('keeps the ACH routing on a USD invoice and the EUR SWIFT only on EUR', () => {
+    const terms = { bankAchRouting: '111000025', bankWireRouting: '026009593', bankSwiftEur: 'BOFAUS6S' };
+    expect(standardBankForDocumentCurrency(terms, 'USD')).toEqual({ ...terms, bankSwiftEur: '' });
+    expect(standardBankForDocumentCurrency(terms, 'AED')).toEqual({ ...terms, bankAchRouting: '', bankSwiftEur: '' });
+    expect(standardBankForDocumentCurrency(terms, 'EUR')).toEqual({ ...terms, bankAchRouting: '', bankWireRouting: '' });
   });
 });

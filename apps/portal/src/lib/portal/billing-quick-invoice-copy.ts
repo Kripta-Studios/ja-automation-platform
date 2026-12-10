@@ -1009,11 +1009,12 @@ export function quickInvoiceWarningText(locale: PortalLocale, warning: Warning):
       'El cliente debe firmar el informe del periodo antes de emitir esta factura.',
       'O cliente precisa assinar o relatório do período antes de emitir esta fatura.',
     ],
-    // Per-invoice currency (FX): the issuer has no bank account in the printed currency (e.g. AED).
+    // Per-invoice currency (FX): the issuer has no bank account at all (a currency without its own
+    // account prints the usual one since 2026-12-10, so only a company with none is stopped).
     issuer_bank_details_missing_for_currency: [
-      'Your company has no bank details in this invoice’s currency yet. Add them in Invoices › Company and numbering › Issuer payment and contact settings › Edit › Bank details for other invoice currencies, then issue the invoice.',
-      'Tu empresa aún no tiene datos bancarios en la moneda de esta factura. Añádelos en Facturas › Empresa y numeración › Configuración de pago y contacto del emisor › Editar › Datos bancarios para facturas en otras monedas y luego emite la factura.',
-      'A sua empresa ainda não tem dados bancários na moeda desta fatura. Adicione-os em Faturas › Empresa e numeração › Configurações de pagamento e contato do emissor › Editar › Dados bancários para faturas em outras moedas e depois emita a fatura.',
+      'Your company has no bank details yet. Add them in Invoices › Company and numbering › Issuer payment and contact settings › Edit, then issue the invoice.',
+      'Tu empresa aún no tiene datos bancarios. Añádelos en Facturas › Empresa y numeración › Configuración de pago y contacto del emisor › Editar y luego emite la factura.',
+      'A sua empresa ainda não tem dados bancários. Adicione-os em Faturas › Empresa e numeração › Configurações de pagamento e contato do emissor › Editar e depois emita a fatura.',
     ],
     missing_issuer_settings: [
       'Bank details are missing on the invoice document.',

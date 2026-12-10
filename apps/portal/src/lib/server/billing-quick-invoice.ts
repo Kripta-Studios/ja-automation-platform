@@ -313,7 +313,7 @@ export type QuickInvoiceFx = {
     quantityDenominator: number;
     typedUnitMinor: string | null;
   }>;
-  bank: { ok: boolean; source: 'own' | 'issuer_group' | 'missing' };
+  bank: { ok: boolean; source: 'own' | 'issuer_group' | 'standard' | 'missing' };
   blockers: string[];
 };
 

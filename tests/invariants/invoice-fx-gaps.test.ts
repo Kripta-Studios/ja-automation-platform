@@ -21,6 +21,13 @@ const fixtures: B5LifecycleSecurityFixture[] = [];
 afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
 const period = { periodStart: '2026-08-01', periodEnd: '2026-08-31' };
 const today = new Date().toISOString().slice(0, 10);
+/** The pack period up to today in the project's own timezone: just after local midnight an invoice
+ * is already issued "tomorrow" compared with the UTC date, so a UTC period would leave it out. */
+function packPeriod(env: { f: { sqlite: { prepare(sql: string): { get(...args: unknown[]): unknown } }; project: { id: string } } }): [string, string] {
+  const row = env.f.sqlite.prepare('SELECT timezone FROM project WHERE id=?').get(env.f.project.id) as { timezone: string | null } | undefined;
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: row?.timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return [`${day.slice(0, 8)}01`, day];
+}
 
 function addDays(iso: string, days: number): string {
   const date = new Date(`${iso}T00:00:00Z`);
@@ -204,8 +211,7 @@ describe('an AED invoice on an EUR project keeps its project figures in EUR', ()
   it('books the invoice in the EUR accounting pack at its EUR amounts, printed AED amounts kept', () => {
     const env = setup();
     const id = issueAed(env, 'fx-gap-pack');
-    const day = new Date().toISOString().slice(0, 10);
-    const pack = env.f.v3.createAccountingPack(env.finance, `${day.slice(0, 8)}01`, day) as unknown as {
+    const pack = env.f.v3.createAccountingPack(env.finance, ...packPeriod(env)) as unknown as {
       snapshot: {
         totalsByCurrency: Array<Record<string, unknown>>;
         invoiceRegister: Array<Record<string, unknown>>;
@@ -232,8 +238,7 @@ describe('an AED invoice on an EUR project keeps its project figures in EUR', ()
       invoiceId: id, amountMinor: 100000n, currency: 'AED', receivedAt: new Date().toISOString(),
       idempotencyKey: 'fx-gap-payment',
     });
-    const day = new Date().toISOString().slice(0, 10);
-    const pack = env.f.v3.createAccountingPack(env.finance, `${day.slice(0, 8)}01`, day) as unknown as {
+    const pack = env.f.v3.createAccountingPack(env.finance, ...packPeriod(env)) as unknown as {
       snapshot: { totalsByCurrency: Array<Record<string, unknown>>; collections: Array<Record<string, unknown>> };
       reconciliation: Record<string, unknown>;
     };

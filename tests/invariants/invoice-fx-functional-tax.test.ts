@@ -27,6 +27,13 @@ const fixtures: B5LifecycleSecurityFixture[] = [];
 afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
 const period = { periodStart: '2026-08-01', periodEnd: '2026-08-31' };
 const today = new Date().toISOString().slice(0, 10);
+/** The pack period up to today in the project's own timezone: just after local midnight an invoice
+ * is already issued "tomorrow" compared with the UTC date, so a UTC period would leave it out. */
+function packPeriod(env: { f: { sqlite: { prepare(sql: string): { get(...args: unknown[]): unknown } }; project: { id: string } } }): [string, string] {
+  const row = env.f.sqlite.prepare('SELECT timezone FROM project WHERE id=?').get(env.f.project.id) as { timezone: string | null } | undefined;
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: row?.timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return [`${day.slice(0, 8)}01`, day];
+}
 
 function addDays(iso: string, days: number): string {
   const date = new Date(`${iso}T00:00:00Z`);
@@ -184,7 +191,7 @@ describe('1b. the 160 h invoice in AED: one functional tax everywhere', () => {
     const snapshot = JSON.parse(row.snapshot_json);
     expect(snapshot.fx).toMatchObject({ functionalSubtotalMinor: '720000', functionalTaxMinor: '151200', functionalTotalMinor: '871200' });
     expect(snapshot.calculation.functional).toMatchObject({ currency: 'EUR', subtotalMinor: '720000', taxMinor: '151200', totalMinor: '871200' });
-    const pack = env.f.v3.createAccountingPack(env.finance, `${today.slice(0, 8)}01`, today) as unknown as {
+    const pack = env.f.v3.createAccountingPack(env.finance, ...packPeriod(env)) as unknown as {
       snapshot: { invoiceRegister: Array<Record<string, unknown>> };
     };
     expect(pack.snapshot.invoiceRegister.find((invoice) => invoice.invoiceId === id)).toMatchObject({

@@ -26,6 +26,13 @@ const fixtures: B5LifecycleSecurityFixture[] = [];
 afterEach(() => fixtures.splice(0).forEach(closeB5LifecycleSecurityFixture));
 const period = { periodStart: '2026-08-01', periodEnd: '2026-08-31' };
 const today = new Date().toISOString().slice(0, 10);
+/** The pack period up to today in the project's own timezone: just after local midnight an invoice
+ * is already issued "tomorrow" compared with the UTC date, so a UTC period would leave it out. */
+function packPeriod(env: { f: { sqlite: { prepare(sql: string): { get(...args: unknown[]): unknown } }; project: { id: string } } }): [string, string] {
+  const row = env.f.sqlite.prepare('SELECT timezone FROM project WHERE id=?').get(env.f.project.id) as { timezone: string | null } | undefined;
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: row?.timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return [`${day.slice(0, 8)}01`, day];
+}
 
 function addDays(iso: string, days: number): string {
   const date = new Date(`${iso}T00:00:00Z`);
@@ -269,7 +276,7 @@ describe('3. accounting pack: collections of an fx invoice', () => {
   });
 
   const pack = (env: Env) =>
-    env.f.v3.createAccountingPack(env.finance, `${today.slice(0, 8)}01`, today) as unknown as {
+    env.f.v3.createAccountingPack(env.finance, ...packPeriod(env)) as unknown as {
       snapshot: { totalsByCurrency: Array<Record<string, unknown>>; invoiceRegister: Array<Record<string, unknown>> };
       reconciliation: Record<string, unknown> & { reasons?: string[] };
     };

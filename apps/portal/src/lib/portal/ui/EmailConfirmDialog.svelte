@@ -6,7 +6,12 @@
     subject: string;
     body: string;
     /** Project files carry their document id; `sensitive` ones were ticked in the form. */
-    attachments: { filename: string; byteLength?: number; documentId?: string; sensitive?: boolean }[];
+    attachments: {
+      filename: string;
+      byteLength?: number;
+      documentId?: string;
+      sensitive?: boolean;
+    }[];
     /** All attachments together (sent when project files are attached). */
     totalBytes?: number;
     fingerprint: string;
@@ -134,8 +139,8 @@
                   <li data-email-attachment={attachment.documentId ?? 'invoice'}>
                     {attachment.filename}{size(attachment.byteLength)
                       ? ` (${size(attachment.byteLength)})`
-                      : ''}{#if attachment.sensitive}<span class="email-confirm__sensitive">
-                        · {t('sensitive, confirmed')}</span
+                      : ''}{#if attachment.sensitive}<span class="email-confirm__sensitive"
+                        >{' · '}{t('sensitive, confirmed')}</span
                       >{/if}
                   </li>
                 {/each}

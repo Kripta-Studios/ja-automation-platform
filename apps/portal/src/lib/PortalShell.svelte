@@ -4570,8 +4570,8 @@
                 <small
                   >{document.project_number
                     ? String(document.project_number)
-                    : translate('Private')} · {documentKindText(document.artifact_type, locale)}{#if document.work_date_from}
-                    · <span data-document-work-period>{documentKindCopy(locale, 'workPeriod', {
+                    : translate('Private')} · {documentKindText(document.artifact_type, locale)}{#if document.work_date_from}{' · '}<span
+                    data-document-work-period>{documentKindCopy(locale, 'workPeriod', {
                       range: workPeriodText(locale, document.work_date_from, document.work_date_to),
                     })}</span>{/if} ·
                   {document.byte_length == null
